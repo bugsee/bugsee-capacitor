@@ -6,7 +6,7 @@
 - (void)showReportController:(CDVInvokedUrlCommand*)command;
 - (void)registerEvent:(CDVInvokedUrlCommand*)command;
 - (void)traceKey:(CDVInvokedUrlCommand*)command;
-- (void)uploadWithSummary:(CDVInvokedUrlCommand*)command;
+- (void)upload:(CDVInvokedUrlCommand*)command;
 - (void)reportAssert:(CDVInvokedUrlCommand*)command;
 
 @end

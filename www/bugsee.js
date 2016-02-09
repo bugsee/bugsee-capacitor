@@ -25,8 +25,8 @@ Bugsee.prototype.showReportController = function(summary, description, severity)
 	exec(function(){}, function(){}, this.serviceName, "showReportController", [ summary, description, severity ]);
 };
 
-Bugsee.prototype.uploadWithSummary = function(summary, description, severity) {
-	exec(function(){}, function(){}, this.serviceName, "uploadWithSummary", [ summary, description, severity ]);
+Bugsee.prototype.upload = function(summary, description, severity) {
+	exec(function(){}, function(){}, this.serviceName, "upload", [ summary, description, severity ]);
 };
 
 Bugsee.prototype.registerEvent = function(name, params) {

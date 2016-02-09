@@ -90,7 +90,7 @@
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
-- (void)uploadWithSummary:(CDVInvokedUrlCommand*)command {
+- (void)upload:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
 
@@ -101,7 +101,7 @@
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
     } else {
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
-                                         messageAsString:@"uploadWithSummary: missing parameters!"];
+                                         messageAsString:@"upload: missing parameters!"];
     }
     
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];

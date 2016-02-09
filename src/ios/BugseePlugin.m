@@ -1,4 +1,5 @@
 #import "BugseePlugin.h"
+#import "BugseePluginVersion.h"
 #import "Bugsee.h"
 
 
@@ -18,6 +19,12 @@
     if ([arguments count] > 0) {
         
         NSString *appToken = [arguments objectAtIndex:0];
+
+        [Bugsee sharedInstance].wrapperInfo = @{
+                                    @"type": @"CORDOVA",
+                                    @"version": BUGSEE_PLUGIN_VERSION,
+                                    @"build": BUGSEE_PLUGIN_BUILD,
+                                 };
         
         if ([arguments count] > 1) {
             instance = [Bugsee launchWithToken:appToken

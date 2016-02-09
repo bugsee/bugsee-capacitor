@@ -1,0 +1,23 @@
+{
+  "name": "com.bugsee.cordova-plugin",
+  "version": "1.0.0",
+  "description": "Bugsee plugin for Cordova",
+  "cordova": {
+    "id": "com.bugsee.cordova-plugin",
+    "platforms": [
+      "ios"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bugsee/cordova"
+  },
+  "keywords": [
+    "cordova",
+    "cordova-ios",
+    "bugsee"
+  ],
+  "author": "Bugsee",
+  "license": "Commercial",
+  "homepage": "https://github.com/bugsee/cordova"
+}

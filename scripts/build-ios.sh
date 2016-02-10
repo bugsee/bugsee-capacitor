@@ -1,4 +1,15 @@
 
+BUGSEE_PLUGIN_VERSION=`cat ${WORKSPACE}/version.txt`
+BUGSEE_PLUGIN_BUILD=`git rev-parse --short HEAD`
+
+cat > ${WORKSPACE}/src/ios/BugseePluginVersion.h <<INJ
+#define BUGSEE_PLUGIN_VERSION  @"${BUGSEE_PLUGIN_VERSION}"
+#define BUGSEE_PLUGIN_BUILD @"${BUGSEE_PLUGIN_BUILD}-${BUILD_NUMBER}"
+INJ
+
+sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/plugin.xml.template" > "${WORKSPACE}/plugin.xml"
+
+
 mkdir -p temp
 cd temp
 curl http://download.bugsee.com/sdk/ios/Bugsee.zip > Bugsee.zip

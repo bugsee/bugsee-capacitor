@@ -12,7 +12,7 @@ sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/plugin
 
 mkdir -p temp
 cd temp
-curl http://download.bugsee.com/sdk/ios/Bugsee-${IOS_VERSION} > Bugsee.zip
+curl http://download.bugsee.com/sdk/ios/Bugsee-${IOS_VERSION}.zip > Bugsee.zip
 unzip Bugsee.zip
 cp -R Bugsee.bundle ../src/ios
 cp -R Bugsee.framework/Headers/* ../src/ios

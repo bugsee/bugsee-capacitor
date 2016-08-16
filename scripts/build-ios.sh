@@ -8,6 +8,7 @@ cat > ${WORKSPACE}/src/ios/BugseePluginVersion.h <<INJ
 INJ
 
 sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/plugin.xml.template" > "${WORKSPACE}/plugin.xml"
+sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/package.json.template" > "${WORKSPACE}/package.json"
 
 
 mkdir -p temp

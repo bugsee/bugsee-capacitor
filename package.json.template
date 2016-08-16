@@ -1,6 +1,6 @@
 {
   "name": "com.bugsee.cordova-plugin",
-  "version": "1.0.0",
+  "version": "BUGSEE_PLUGIN_VERSION",
   "description": "Bugsee plugin for Cordova",
   "cordova": {
     "id": "com.bugsee.cordova-plugin",

@@ -29,7 +29,10 @@
     <header-file src='src/ios/BugseeNetworkEvent.h'/>
     <header-file src='src/ios/BugseeLogger.h'/>
     <header-file src='src/ios/BugseePluginVersion.h'/>
+    <header-file src='src/ios/Bugsee.h'/>
     <source-file src='src/ios/BugseePlugin.m'/>
+    <source-file framework='true' src='src/ios/Bugsee.a'/>
+
     <framework src='libc++.tbd'/>
     <framework src='AVFoundation.framework'/>
     <framework src='CoreGraphics.framework'/>
@@ -40,9 +43,7 @@
     <framework src='SystemConfiguration.framework'/>
     <framework src='UIKit.framework'/>
     <framework src='Foundation.framework' autogen='true'/>
-    <header-file src='src/ios/Bugsee.h'/>
-    <header-file src='src/ios/BugseeLogger.h'/>
+
     <resource-file src='src/ios/Bugsee.bundle'/>
-    <source-file framework='true' src='src/ios/Bugsee.a'/>
   </platform>
 </plugin>

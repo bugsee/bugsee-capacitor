@@ -25,6 +25,9 @@
       </feature>
     </config-file>
     <header-file src='src/ios/BugseePlugin.h'/>
+    <header-file src='src/ios/BugseeConstants.h'/>
+    <header-file src='src/ios/BugseeNetworkEvent.h'/>
+    <header-file src='src/ios/BugseeLogger.h'/>
     <header-file src='src/ios/BugseePluginVersion.h'/>
     <source-file src='src/ios/BugseePlugin.m'/>
     <framework src='libc++.tbd'/>

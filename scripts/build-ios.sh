@@ -7,8 +7,9 @@ cat > ${WORKSPACE}/src/ios/BugseePluginVersion.h <<INJ
 #define BUGSEE_PLUGIN_BUILD @"${BUGSEE_PLUGIN_BUILD}-${BUILD_NUMBER}"
 INJ
 
-sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/plugin.xml.template" > "${WORKSPACE}/plugin.xml"
-sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/package.json.template" > "${WORKSPACE}/package.json"
+sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/templates/plugin.xml" > "${WORKSPACE}/plugin.xml"
+sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/templates/package.json" > "${WORKSPACE}/package.json"
+sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/templates/README.md" > "${WORKSPACE}/README.md"
 
 
 mkdir -p temp

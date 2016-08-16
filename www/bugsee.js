@@ -10,7 +10,10 @@ var Bugsee = function() {
 
 Bugsee.prototype.launch = function(token, options) {
 	if (token) {
-		exec(function(){}, function(){}, this.serviceName, "launch", [ token, options ]);
+        var params = [token];
+        if (options)
+               params.push(options);
+        exec(function(){}, function(){}, this.serviceName, "launch", params);
 	} else {
 		var errorString = "Token is required.";
 		if (failureCallback) {
@@ -21,25 +24,47 @@ Bugsee.prototype.launch = function(token, options) {
 	}
 };
 
-Bugsee.prototype.showReportController = function(summary, description, severity) {
-	exec(function(){}, function(){}, this.serviceName, "showReportController", [ summary, description, severity ]);
+Bugsee.prototype.showReportDialog = function(summary, description, severity) {
+	exec(function(){}, function(){}, this.serviceName, "showReportDialog", arguments);
 };
 
 Bugsee.prototype.upload = function(summary, description, severity) {
-	exec(function(){}, function(){}, this.serviceName, "upload", [ summary, description, severity ]);
+	exec(function(){}, function(){}, this.serviceName, "upload", arguments);
 };
 
-Bugsee.prototype.registerEvent = function(name, params) {
-	exec(function(){}, function(){}, this.serviceName, "registerEvent", [ name, params ]);
+Bugsee.prototype.event = function(name, params) {
+	exec(function(){}, function(){}, this.serviceName, "event", arguments);
 };
 
-Bugsee.prototype.traceKey = function(name, value) {
-	exec(function(){}, function(){}, this.serviceName, "traceKey", [ name, value ]);
+Bugsee.prototype.trace = function(name, value) {
+	exec(function(){}, function(){}, this.serviceName, "trace", arguments);
 };
 
-Bugsee.prototype.assert = function(condition, summary, description) {
-	if (!condition)
-		exec(function(){}, function(){}, this.serviceName, "reportAssert", [ summary, description ]);
+Bugsee.prototype.pause = function() {
+    exec(function(){}, function(){}, this.serviceName, "pause", [ ]);
+};
+
+Bugsee.prototype.resume = function() {
+    exec(function(){}, function(){}, this.serviceName, "resume", [ ]);
+};
+
+Bugsee.prototype.log = function(message, level, timestamp) {
+    var params = [message];
+    if (level)
+            params.push(level);
+    if (timestamp)
+            params.push(timestamp.getTime());
+    exec(function(){}, function(){}, this.serviceName, "log", params);
+};
+
+
+Bugsee.prototype.LogLevel = {
+               Low: 0,
+               Error: 1,
+               Warning: 2,
+               Info: 3,
+               Debug: 4,
+               Verbose: 5
 };
 
 module.exports = new Bugsee();

@@ -3,10 +3,14 @@
 @interface BugseePlugin : CDVPlugin
 
 - (void)launch:(CDVInvokedUrlCommand*)command;
-- (void)showReportController:(CDVInvokedUrlCommand*)command;
-- (void)registerEvent:(CDVInvokedUrlCommand*)command;
-- (void)traceKey:(CDVInvokedUrlCommand*)command;
+
+- (void)event:(CDVInvokedUrlCommand*)command;
+- (void)trace:(CDVInvokedUrlCommand*)command;
+
+- (void)showReportDialog:(CDVInvokedUrlCommand*)command;
 - (void)upload:(CDVInvokedUrlCommand*)command;
-- (void)reportAssert:(CDVInvokedUrlCommand*)command;
+
+- (void)pause:(CDVInvokedUrlCommand*)command;
+- (void)resume:(CDVInvokedUrlCommand*)command;
 
 @end

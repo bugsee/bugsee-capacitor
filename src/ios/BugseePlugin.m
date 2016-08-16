@@ -51,7 +51,7 @@
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
-- (void)showReportController:(CDVInvokedUrlCommand*)command {
+- (void)showReportDialog:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
     
@@ -69,7 +69,7 @@
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
-- (void)registerEvent:(CDVInvokedUrlCommand*)command {
+- (void)event:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
 
@@ -85,7 +85,7 @@
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
-- (void)traceKey:(CDVInvokedUrlCommand*)command {
+- (void)trace:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
 
@@ -115,6 +115,57 @@
                                          messageAsString:@"upload: missing parameters!"];
     }
     
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)pause:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+
+    [Bugsee pause];
+
+    pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)resume:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    
+    [Bugsee resume];
+
+    pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)log:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+    NSString *message;
+    BugseeLogLevel level;
+
+
+    pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+
+    if ([arguments count] > 0) {
+        message = [arguments objectAtIndex:0];
+
+        if ([arguments count] > 1) {
+            level = [[arguments objectAtIndex:1] intValue];
+            if ([arguments count] > 2) {
+                int64_t timestamp = [[arguments objectAtIndex:2] longLongValue];
+                [Bugsee log:message level:level timestamp:timestamp];
+            } else {
+                [Bugsee log:message level:level];
+            }
+        } else {
+            [Bugsee log:message];
+        }
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"log: missing parameters!"];
+    }
+
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 

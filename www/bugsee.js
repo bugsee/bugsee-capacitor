@@ -67,4 +67,12 @@ Bugsee.prototype.LogLevel = {
                Verbose: 5
 };
 
+Bugsee.prototype.Options = {
+               ShakeToReport: "ShakeToReport",
+               ScreenshotToReport: "ScreenshotToReport",
+               CrashReport: "CrashReport",
+               MaxRecordingTime: "MaxRecordingTime"
+
+};
+
 module.exports = new Bugsee();

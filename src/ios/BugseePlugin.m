@@ -16,23 +16,27 @@
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
     Bugsee *instance = nil;
+    NSMutableDictionary *options;
     if ([arguments count] > 0) {
         
         NSString *appToken = [arguments objectAtIndex:0];
-
-        [Bugsee sharedInstance].wrapperInfo = @{
-                                    @"type": @"CORDOVA",
-                                    @"version": BUGSEE_PLUGIN_VERSION,
-                                    @"build": BUGSEE_PLUGIN_BUILD,
-                                 };
-        
         if ([arguments count] > 1) {
-            instance = [Bugsee launchWithToken:appToken
-                                    andOptions:[arguments objectAtIndex:1]];
+            options = [NSMutableDictionary dictionaryWithDictionary:[arguments objectAtIndex:1]];;
         } else {
-            instance = [Bugsee launchWithToken:appToken];
+            options = [NSMutableDictionary new];
         }
-        
+
+        [options setObject:@{
+                             @"type": @"CORDOVA",
+                             @"version": BUGSEE_PLUGIN_VERSION,
+                             @"build": BUGSEE_PLUGIN_BUILD,
+                             } forKey:@"wrapper_info"];
+
+
+        instance = [Bugsee launchWithToken:appToken
+                                andOptions:options];
+
+
         if (instance)
             pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
         else
@@ -113,23 +117,5 @@
     
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
-
-- (void)reportAssert:(CDVInvokedUrlCommand*)command {
-    CDVPluginResult* pluginResult = nil;
-    NSArray* arguments = command.arguments;
-
-    if ([arguments count] > 1) {
-        [Bugsee validateAssert:NO
-                   withSummary:[arguments objectAtIndex:0]
-                andDescription:[arguments objectAtIndex:1]];
-        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
-    } else {
-        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
-                                         messageAsString:@"reportAssert: missing parameters!"];
-    }
-    
-    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
-}
-
 
 @end

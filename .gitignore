@@ -3,3 +3,11 @@ tmp/
 plugin.xml
 package.json
 BugseePluginVersion.h
+README.md
+Bugsee.a
+Bugsee.bundle/
+Bugsee.h
+BugseeAttachment.h
+BugseeConstants.h
+BugseeLogger.h
+BugseeNetworkEvent.h

@@ -14,7 +14,12 @@ sed -e "s/IOS_VERSION/${IOS_VERSION}/g" "${WORKSPACE}/templates/README.md" > "${
 
 mkdir -p temp
 cd temp
+if [ ${IOS_VERSION} == "latest" ]
+then
+curl http://download.bugsee.com/sdk/ios/Bugsee.zip > Bugsee.zip
+else
 curl http://download.bugsee.com/sdk/ios/Bugsee-${IOS_VERSION}.zip > Bugsee.zip
+fi
 unzip Bugsee.zip
 cp -R Bugsee.bundle ../src/ios
 cp -R Bugsee.framework/Headers/* ../src/ios

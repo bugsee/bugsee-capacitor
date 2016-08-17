@@ -25,19 +25,26 @@ Bugsee.prototype.launch = function(token, options) {
 };
 
 Bugsee.prototype.showReportDialog = function(summary, description, severity) {
-	exec(function(){}, function(){}, this.serviceName, "showReportDialog", arguments);
+	params = [];
+	if (summary) params.push(summary);
+	if (description) params.push(description);
+	if (severity) params.push(severity);
+	exec(function(){}, function(){}, this.serviceName, "showReportDialog", params);
 };
 
 Bugsee.prototype.upload = function(summary, description, severity) {
-	exec(function(){}, function(){}, this.serviceName, "upload", arguments);
+	exec(function(){}, function(){}, this.serviceName, "upload", [summary, description, severity]]);
 };
 
 Bugsee.prototype.event = function(name, params) {
-	exec(function(){}, function(){}, this.serviceName, "event", arguments);
+    var _params = [name];
+    if (params)
+        _params.push(params);
+	exec(function(){}, function(){}, this.serviceName, "event", _params);
 };
 
 Bugsee.prototype.trace = function(name, value) {
-	exec(function(){}, function(){}, this.serviceName, "trace", arguments);
+	exec(function(){}, function(){}, this.serviceName, "trace", [name, value]]);
 };
 
 Bugsee.prototype.pause = function() {
@@ -72,7 +79,14 @@ Bugsee.prototype.Options = {
                ScreenshotToReport: "ScreenshotToReport",
                CrashReport: "CrashReport",
                MaxRecordingTime: "MaxRecordingTime"
+};
 
+Bugsee.prototype.Severity = {
+			    Low : 1,
+			    Medium: 2,
+			    High: 3,
+			    Critical: 4,
+			    Blocker: 5
 };
 
 module.exports = new Bugsee();

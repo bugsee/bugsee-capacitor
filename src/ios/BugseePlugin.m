@@ -55,7 +55,7 @@
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
     
-    if ([arguments count] > 0) {
+    if ([arguments count] > 2) {
         [Bugsee showReportControllerWithSummary:[arguments objectAtIndex:0]
                                       description:[arguments objectAtIndex:1]
                                          severity:[[arguments objectAtIndex:2] intValue]];
@@ -73,9 +73,14 @@
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
 
-    if ([arguments count] > 1) {
-        [Bugsee registerEvent:[arguments objectAtIndex:0]
-                     withParams:[arguments objectAtIndex:1]];
+    if ([arguments count] > 0) {
+        if ([arguments count] > 1) {
+            [Bugsee registerEvent:[arguments objectAtIndex:0]
+                       withParams:[arguments objectAtIndex:1]];
+        } else {
+            [Bugsee registerEvent:[arguments objectAtIndex:0]];
+        }
+
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
     } else {
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR

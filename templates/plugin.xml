@@ -46,4 +46,28 @@
 
     <resource-file src='src/ios/Bugsee.bundle'/>
   </platform>
+
+  <platform name="android">
+
+    <!-- config.xml -->
+    <config-file target="res/xml/config.xml" parent="/*">
+      <feature name="Bugsee">
+        <param name="android-package" value="com.bugsee.cordova.BugseePlugin"/>
+      </feature>
+    </config-file>
+
+    <!-- Plugin files -->
+
+    <framework src="src/android/build.gradle" custom="true" type="gradleReference" />
+    <source-file src="src/android/BugseePlugin.java" target-dir="src/com/bugsee/cordova"/>
+    <resource-file src="src/android/bugsee.aar" target-dir="libs/bugsee.aar"/>
+
+    <!-- AndroidManifest.xml -->
+
+    <config-file target="AndroidManifest.xml" parent="/manifest">
+      <uses-permission android:name="android.permission.INTERNET"/>
+      <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+      <uses-permission android:name="android.permission.GET_TASKS"/>
+    </config-file>
+  </platform>
 </plugin>

@@ -9,7 +9,7 @@ Bugsee is free crash and bug reporting with video, network and logs. Sign up for
 ## SDK Version
 
 - iOS : IOS_VERSION
-- Android : TBD
+- Android : ANDROID_VERSION
 
 ## Installation
 

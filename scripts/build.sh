@@ -1,5 +1,4 @@
-
-BUGSEE_PLUGIN_VERSION=`cat ${WORKSPACE}/version.txt`
+source ${WORKSPACE}/version.txt
 BUGSEE_PLUGIN_BUILD=`git rev-parse --short HEAD`
 
 cat > ${WORKSPACE}/src/ios/BugseePluginVersion.h <<INJ
@@ -9,9 +8,9 @@ INJ
 
 sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/templates/plugin.xml" > "${WORKSPACE}/plugin.xml"
 sed -e "s/BUGSEE_PLUGIN_VERSION/${BUGSEE_PLUGIN_VERSION}/g" "${WORKSPACE}/templates/package.json" > "${WORKSPACE}/package.json"
-sed -e "s/IOS_VERSION/${IOS_VERSION}/g" "${WORKSPACE}/templates/README.md" > "${WORKSPACE}/README.md"
+sed -e "s/IOS_VERSION/${IOS_VERSION}/g" -e "s/ANDROID_VERSION/${ANDROID_VERSION}/g" "${WORKSPACE}/templates/README.md" > "${WORKSPACE}/README.md"
 
-
+# IOS
 mkdir -p temp
 cd temp
 if [ ${IOS_VERSION} == "latest" ]
@@ -24,5 +23,13 @@ unzip Bugsee.zip
 cp -R Bugsee.bundle ../src/ios
 cp -R Bugsee.framework/Headers/* ../src/ios
 cp Bugsee.framework/Bugsee ../src/ios/Bugsee.a
+cd ..
+rm -rf temp
+
+# ANDROID
+mkdir -p temp
+cd temp
+curl http://repo1.maven.org/maven2/com/bugsee/bugsee-android/${ANDROID_VERSION}/bugsee-android-${ANDROID_VERSION}.aar > bugsee.aar
+cp -R bugsee.aar ../src/android
 cd ..
 rm -rf temp

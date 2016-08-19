@@ -25,7 +25,7 @@ Bugsee.prototype.launch = function(token, options) {
 };
 
 Bugsee.prototype.showReportDialog = function(summary, description, severity) {
-	params = [];
+	var params = [];
 	if (summary) params.push(summary);
 	if (description) params.push(description);
 	if (severity) params.push(severity);
@@ -33,7 +33,7 @@ Bugsee.prototype.showReportDialog = function(summary, description, severity) {
 };
 
 Bugsee.prototype.upload = function(summary, description, severity) {
-	exec(function(){}, function(){}, this.serviceName, "upload", [summary, description, severity]]);
+	exec(function(){}, function(){}, this.serviceName, "upload", [summary, description, severity]);
 };
 
 Bugsee.prototype.event = function(name, params) {
@@ -44,7 +44,7 @@ Bugsee.prototype.event = function(name, params) {
 };
 
 Bugsee.prototype.trace = function(name, value) {
-	exec(function(){}, function(){}, this.serviceName, "trace", [name, value]]);
+	exec(function(){}, function(){}, this.serviceName, "trace", [name, value]);
 };
 
 Bugsee.prototype.pause = function() {

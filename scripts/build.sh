@@ -20,7 +20,6 @@ else
 curl http://download.bugsee.com/sdk/ios/Bugsee-${IOS_VERSION}.zip > Bugsee.zip
 fi
 unzip Bugsee.zip
-cp -R Bugsee.bundle ../src/ios
 cp -R Bugsee.framework/Headers/* ../src/ios
 cp Bugsee.framework/Bugsee ../src/ios/Bugsee.a
 cd ..

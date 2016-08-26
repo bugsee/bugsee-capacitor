@@ -44,7 +44,6 @@
     <framework src='UIKit.framework'/>
     <framework src='Foundation.framework' autogen='true'/>
 
-    <resource-file src='src/ios/Bugsee.bundle'/>
   </platform>
 
   <platform name="android">

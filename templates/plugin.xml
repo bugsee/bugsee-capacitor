@@ -27,6 +27,7 @@
     <header-file src='src/ios/BugseePlugin.h'/>
     <header-file src='src/ios/BugseeConstants.h'/>
     <header-file src='src/ios/BugseeNetworkEvent.h'/>
+    <header-file src='src/ios/BugseeAttachment.h'/>
     <header-file src='src/ios/BugseeLogger.h'/>
     <header-file src='src/ios/BugseePluginVersion.h'/>
     <header-file src='src/ios/Bugsee.h'/>

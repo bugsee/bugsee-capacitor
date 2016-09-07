@@ -10,5 +10,6 @@ Bugsee.h
 BugseeAttachment.h
 BugseeConstants.h
 BugseeLogger.h
+BugseeReport.h
 BugseeNetworkEvent.h
 src/android/bugsee.aar

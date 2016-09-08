@@ -3,6 +3,7 @@ tmp/
 plugin.xml
 package.json
 BugseePluginVersion.h
+BugseePluginVersion.java
 README.md
 Bugsee.a
 Bugsee.bundle/

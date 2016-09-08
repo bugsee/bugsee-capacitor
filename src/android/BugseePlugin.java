@@ -2,6 +2,7 @@ package com.bugsee.cordova;
 
 import android.text.TextUtils;
 import com.bugsee.library.Bugsee;
+import com.bugsee.library.BugseeCordovaAdapter;
 
 import org.apache.cordova.CordovaPlugin;
 import org.apache.cordova.CallbackContext;
@@ -62,11 +63,13 @@ public class BugseePlugin extends CordovaPlugin {
         }
 
         HashMap<String, Object> options = toMap(args.optJSONObject(1));
-        options.put("wrapper_version", "1.0.7");
-        options.put("wrapper_build", "234");
-        options.put("debug", true);
+        HashMap<String, Object> wrapperInfo = new HashMap();
+        wrapperInfo.put("type", "CORDOVA");
+        wrapperInfo.put("version", BugseePluginVersion.VERSION);
+        wrapperInfo.put("build", BugseePluginVersion.BUILD);
+        options.put("wrapper_info", wrapperInfo);
 
-        Bugsee.launch(cordova.getActivity().getApplication(), appToken, options);
+        BugseeCordovaAdapter.launch(cordova.getActivity(), appToken, options);
 
         ctx.success();
 

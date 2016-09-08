@@ -1,8 +1,6 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <plugin xmlns='http://apache.org/cordova/ns/plugins/1.0' id='com.bugsee.cordova-plugin' version='BUGSEE_PLUGIN_VERSION'>
-  <name>
-     Bugsee Plugin
-  </name>
+  <name>Bugsee Plugin</name>
   <description>
      Bugsee SDK plugin for Cordova
   </description>

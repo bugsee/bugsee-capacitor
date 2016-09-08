@@ -89,4 +89,20 @@ Bugsee.prototype.Severity = {
 			    Blocker: 5
 };
 
-module.exports = new Bugsee();
+var bugseeInstance = module.exports = new Bugsee();
+
+window.onerror = function(msg, filename, lineno, colno, error) {
+    var message;
+
+    if (error && error.stack) {
+        message = decodeURIComponent(error.stack);
+    } else {
+        message = decodeURIComponent(msg + "\n" + filename + ":" + lineno)
+    }
+
+    bugseeInstance.log(message, bugseeInstance.LogLevel.Warning);
+
+};
+
+};
+

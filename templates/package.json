@@ -8,10 +8,6 @@
       "ios"
     ]
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/bugsee/cordova.git"
-  },
   "keywords": [
     "cordova",
     "cordova-ios",

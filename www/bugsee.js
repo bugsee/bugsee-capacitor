@@ -101,8 +101,5 @@ window.onerror = function(msg, filename, lineno, colno, error) {
     }
 
     bugseeInstance.log(message, bugseeInstance.LogLevel.Warning);
-
-};
-
 };
 

@@ -33,10 +33,10 @@ Bugsee behavior is very customizable, if default configuration is not satisfying
 
 ```javascript
   ... other initialization code
-  Bugsee.launch("your_app_token", {
-    Bugsee.Options.ShakeToReport: true,
-    Bugsee.Options.CrashReport: false
-  });
+  var options = {};
+  options[Bugsee.Options.ShakeToReport] = true;
+  options[Bugsee.Options.ScreenshotToReport] = true;
+  Bugsee.launch("your_app_token", options);
 ```
 
 ### Available Options

@@ -1,3 +1,4 @@
+WORKSPACE=${WORKSPACE-$PWD}
 source ${WORKSPACE}/version.txt
 BUGSEE_PLUGIN_BUILD=`git rev-parse --short HEAD`
 

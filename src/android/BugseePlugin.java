@@ -2,7 +2,7 @@ package com.bugsee.cordova;
 
 import android.text.TextUtils;
 import com.bugsee.library.Bugsee;
-import com.bugsee.library.BugseeCordovaAdapter;
+import com.bugsee.library.BugseeInternalAdapter;
 import com.bugsee.library.data.IssueSeverity;
 import com.bugsee.library.events.BugseeLogLevel;
 
@@ -79,7 +79,7 @@ public class BugseePlugin extends CordovaPlugin {
         wrapperInfo.put("build", BugseePluginVersion.BUILD);
         options.put("wrapper_info", wrapperInfo);
 
-        BugseeCordovaAdapter.launch(cordova.getActivity(), appToken, options);
+        BugseeInternalAdapter.launch(cordova.getActivity(), appToken, options);
 
         ctx.success();
 

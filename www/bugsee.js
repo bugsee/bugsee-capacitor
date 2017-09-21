@@ -64,6 +64,9 @@ Bugsee.prototype.log = function(message, level, timestamp) {
     exec(function(){}, function(){}, this.serviceName, "log", params);
 };
 
+Bugsee.prototype.registerTopView = function(topViewName) {
+    exec(function(){}, function(){}, this.serviceName, "trace", ["___cordovaview", topViewName]);
+};
 
 Bugsee.prototype.LogLevel = {
                None: 0,

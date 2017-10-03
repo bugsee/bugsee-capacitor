@@ -13,4 +13,15 @@
 - (void)pause:(CDVInvokedUrlCommand*)command;
 - (void)resume:(CDVInvokedUrlCommand*)command;
 
+- (void)showFeedbackUI:(CDVInvokedUrlCommand*)command;
+- (void)setDefaultFeedbackGreeting:(CDVInvokedUrlCommand*)command;
+
+- (void)setAttribute:(CDVInvokedUrlCommand*)command;
+- (void)getAttribute:(CDVInvokedUrlCommand*)command;
+- (void)clearAttribute:(CDVInvokedUrlCommand*)command;
+- (void)clearAllAttributes:(CDVInvokedUrlCommand*)command;
+
+- (void)setEmail:(CDVInvokedUrlCommand*)command;
+- (void)getEmail:(CDVInvokedUrlCommand*)command;
+
 @end

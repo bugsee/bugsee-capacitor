@@ -4,68 +4,133 @@ var argscheck = require('cordova/argscheck'),
 utils = require('cordova/utils'),
 exec = require('cordova/exec');
 
+var SN = 'Bugsee';
+var noop = function () {};
+var execWrap = function (method, params, callback) {
+    exec(callback || noop, noop, SN, method, params);
+};
+
 var Bugsee = function() {
-	this.serviceName = "Bugsee";
+  this.serviceName = SN;
 }
 
 Bugsee.prototype.launch = function(token, options) {
-	if (token) {
+  if (token) {
         var params = [token];
-        if (options)
-               params.push(options);
-        exec(function(){}, function(){}, this.serviceName, "launch", params);
-	} else {
-		var errorString = "Token is required.";
-		if (failureCallback) {
-			failureCallback(errorString);
-		} else {
-			console.error(errorString);
-		}
-	}
+
+        if (options) params.push(options);
+
+        execWrap("launch", params);
+  } else {
+    var errorString = "Token is required.";
+
+    if (failureCallback) {
+      failureCallback(errorString);
+    } else {
+      console.error(errorString);
+    }
+  }
 };
 
 Bugsee.prototype.showReportDialog = function(summary, description, severity) {
-	var params = [];
-	if (summary) params.push(summary);
-	if (description) params.push(description);
-	if (severity) params.push(severity);
-	exec(function(){}, function(){}, this.serviceName, "showReportDialog", params);
+  var params = [];
+
+  if (summary) params.push(summary);
+  if (description) params.push(description);
+  if (severity) params.push(severity);
+
+  execWrap("showReportDialog", params);
 };
 
 Bugsee.prototype.upload = function(summary, description, severity) {
-	exec(function(){}, function(){}, this.serviceName, "upload", [summary, description, severity]);
+  execWrap("upload", [summary, description, severity]);
 };
 
 Bugsee.prototype.event = function(name, params) {
     var _params = [name];
-    if (params)
-        _params.push(params);
-	exec(function(){}, function(){}, this.serviceName, "event", _params);
+
+    if (params) _params.push(params);
+
+    execWrap("event", _params);
 };
 
 Bugsee.prototype.trace = function(name, value) {
-	exec(function(){}, function(){}, this.serviceName, "trace", [name, value]);
+    execWrap("trace", [name, value]);
 };
 
 Bugsee.prototype.pause = function() {
-    exec(function(){}, function(){}, this.serviceName, "pause", [ ]);
+    execWrap("pause", [ ]);
 };
 
 Bugsee.prototype.resume = function() {
-    exec(function(){}, function(){}, this.serviceName, "resume", [ ]);
+    execWrap("resume", [ ]);
 };
 
 Bugsee.prototype.log = function(message, level, timestamp) {
     var params = [message];
-    if (level)
-            params.push(level);
-    if (timestamp)
-            params.push(timestamp.getTime());
-    exec(function(){}, function(){}, this.serviceName, "log", params);
+
+    if (level) params.push(level);
+    if (timestamp) params.push(timestamp.getTime());
+
+    execWrap("log", params);
 };
 
 Bugsee.prototype.registerTopView = function(topViewName) {
-    exec(function(){}, function(){}, this.serviceName, "trace", ["___cordovaview", topViewName]);
+    execWrap("trace", ["___cordovaview", topViewName]);
+};
+
+Bugsee.prototype.showFeedbackUI = function () {
+    execWrap("showFeedbackUI", [ ]);
+};
+
+Bugsee.prototype.setDefaultFeedbackGreeting = function (message) {
+    execWrap("setDefaultFeedbackGreeting", [message]);
+};
+
+Bugsee.prototype.setAttribute = function(name, value) {
+    var rawValue = '';
+
+    if (typeof value === 'object') {
+        rawValue = JSON.stringify(value);
+    } else {
+        rawValue = value;
+    }
+
+    execWrap("setAttribute", [name, rawValue]);
+};
+
+Bugsee.prototype.getAttribute = function(name, callback) {
+    execWrap("getAttribute", [name], function (rawResult) {
+        var result;
+
+        if (rawResult && (typeof rawResult === 'string')) {
+            try {
+              result = JSON.parse(rawResult);
+            } catch (e) {
+              result = rawResult;
+            }
+        } else {
+          result = rawResult;
+        }
+
+        callback(result);
+    });
+};
+
+Bugsee.prototype.clearAttribute = function(name) {
+    execWrap("clearAttribute", [name]);
+};
+
+Bugsee.prototype.clearAllAttributes = function() {
+    execWrap("clearAllAttributes", [ ]);
+};
+
+Bugsee.prototype.getEmail = function(callback) {
+    execWrap("getEmail", [ ], callback);
+};
+
+Bugsee.prototype.setEmail = function(email) {
+    execWrap("setEmail", [email]);
 };
 
 Bugsee.prototype.LogLevel = {
@@ -85,11 +150,11 @@ Bugsee.prototype.Options = {
 };
 
 Bugsee.prototype.Severity = {
-			    Low : 1,
-			    Medium: 2,
-			    High: 3,
-			    Critical: 4,
-			    Blocker: 5
+          Low : 1,
+          Medium: 2,
+          High: 3,
+          Critical: 4,
+          Blocker: 5
 };
 
 var bugseeInstance = module.exports = new Bugsee();
@@ -105,4 +170,3 @@ window.onerror = function(msg, filename, lineno, colno, error) {
 
     bugseeInstance.log(message, bugseeInstance.LogLevel.Warning);
 };
-

@@ -25,18 +25,18 @@
         } else {
             options = [NSMutableDictionary new];
         }
-
+        
         [options setObject:@{
                              @"type": @"CORDOVA",
                              @"version": BUGSEE_PLUGIN_VERSION,
                              @"build": BUGSEE_PLUGIN_BUILD,
                              } forKey:@"wrapper_info"];
-
-
+        
+        
         instance = [Bugsee launchWithToken:appToken
                                 andOptions:options];
-
-
+        
+        
         if (instance)
             pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
         else
@@ -57,14 +57,14 @@
     
     if ([arguments count] > 2) {
         [Bugsee showReportControllerWithSummary:[arguments objectAtIndex:0]
-                                      description:[arguments objectAtIndex:1]
-                                         severity:[[arguments objectAtIndex:2] intValue]];
+                                    description:[arguments objectAtIndex:1]
+                                       severity:[[arguments objectAtIndex:2] intValue]];
     } else {
         [Bugsee showReportController];
     }
     
     pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
-
+    
     
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
@@ -72,7 +72,7 @@
 - (void)event:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
-
+    
     if ([arguments count] > 0) {
         if ([arguments count] > 1) {
             [Bugsee registerEvent:[arguments objectAtIndex:0]
@@ -80,7 +80,7 @@
         } else {
             [Bugsee registerEvent:[arguments objectAtIndex:0]];
         }
-
+        
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
     } else {
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
@@ -93,27 +93,27 @@
 - (void)trace:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
-
+    
     if ([arguments count] > 1) {
         [Bugsee traceKey:[arguments objectAtIndex:0]
-                 withValue:[arguments objectAtIndex:1]];
+               withValue:[arguments objectAtIndex:1]];
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
     } else {
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
                                          messageAsString:@"traceKey: missing parameters!"];
     }
-
+    
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
 - (void)upload:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
-
+    
     if ([arguments count] > 2) {
         [Bugsee uploadWithSummary:[arguments objectAtIndex:0]
-                        description:[arguments objectAtIndex:1]
-                           severity:[[arguments objectAtIndex:2] intValue]];
+                      description:[arguments objectAtIndex:1]
+                         severity:[[arguments objectAtIndex:2] intValue]];
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
     } else {
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
@@ -125,11 +125,11 @@
 
 - (void)pause:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
-
+    
     [Bugsee pause];
-
+    
     pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
-
+    
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
@@ -137,9 +137,9 @@
     CDVPluginResult* pluginResult = nil;
     
     [Bugsee resume];
-
+    
     pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
-
+    
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
@@ -148,13 +148,13 @@
     NSArray* arguments = command.arguments;
     NSString *message;
     BugseeLogLevel level;
-
-
+    
+    
     pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
-
+    
     if ([arguments count] > 0) {
         message = [arguments objectAtIndex:0];
-
+        
         if ([arguments count] > 1) {
             level = [[arguments objectAtIndex:1] intValue];
             if ([arguments count] > 2) {
@@ -170,8 +170,126 @@
         pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
                                          messageAsString:@"log: missing parameters!"];
     }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
 
+- (void)showFeedbackUI:(CDVInvokedUrlCommand*)command {
+    [Bugsee showFeedbackController];
+    
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)setDefaultFeedbackGreeting:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult;
+    NSArray* arguments = command.arguments;
+    NSString* message;
+    
+    if ([arguments count] > 0) {
+        message = [arguments objectAtIndex:0];
+        
+        [Bugsee setDefaultFeedbackGreeting:message];
+        
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"setDefaultFeedbackGreeting: missing parameters!"];
+    }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)setAttribute:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+    
+    if ([arguments count] > 1) {
+        NSString* name = [arguments objectAtIndex:0];
+        NSData* value = [arguments objectAtIndex:1];
+        
+        [Bugsee setAttribute:name withValue:value];
+        
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"setAttribute: missing parameters!"];
+    }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)getAttribute:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+    
+    if ([arguments count] > 0) {
+        NSString* name = [arguments objectAtIndex:0];
+
+        NSString* value = [Bugsee getAttribute:name];
+        
+        // TODO: do we need to cast NSData here?
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsString:value];
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"getAttribute: missing parameters!"];
+    }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)clearAttribute:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+    
+    if ([arguments count] > 0) {
+        NSString *name = [arguments objectAtIndex:0];
+        
+        [Bugsee clearAttribute:name];
+        
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"setAttribute: missing parameters!"];
+    }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)clearAllAttributes:(CDVInvokedUrlCommand*)command {
+    [Bugsee clearAllAttributes];
+    
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)setEmail:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+    
+    if ([arguments count] > 0) {
+        NSString* email = [arguments objectAtIndex:0];
+        
+        [Bugsee setEmail:email];
+        
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"setEmail: missing parameters!"];
+    }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)getEmail:(CDVInvokedUrlCommand*)command {
+    NSString* email = [Bugsee getEmail];
+    
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsString:email];
+    
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
 @end
+

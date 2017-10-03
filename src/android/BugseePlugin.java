@@ -8,6 +8,7 @@ import com.bugsee.library.events.BugseeLogLevel;
 
 import org.apache.cordova.CordovaPlugin;
 import org.apache.cordova.CallbackContext;
+import org.apache.cordova.PluginResult;
 import org.apache.cordova.LOG;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -59,6 +60,22 @@ public class BugseePlugin extends CordovaPlugin {
             return resume(args, ctx);
         } else if ("log".equals(action)) {
             return log(args, ctx);
+        } else if ("showFeedbackUI".equals(action)) {
+            return showFeedbackUI(args, ctx);
+        } else if ("setDefaultFeedbackGreeting".equals(action)) {
+            return setDefaultFeedbackGreeting(args, ctx);
+        } else if ("setAttribute".equals(action)) {
+            return setAttribute(args, ctx);
+        } else if ("getAttribute".equals(action)) {
+            return getAttribute(args, ctx);
+        } else if ("clearAttribute".equals(action)) {
+            return clearAttribute(args, ctx);
+        } else if ("clearAllAttributes".equals(action)) {
+            return clearAllAttributes(args, ctx);
+        } else if ("setEmail".equals(action)) {
+            return setEmail(args, ctx);
+        } else if ("getEmail".equals(action)) {
+            return getEmail(args, ctx);
         }
 
         return true;
@@ -261,6 +278,118 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.log(message, bugseeLogLevel);
 
         ctx.success();
+
+        return true;
+    }
+
+    private boolean showFeedbackUI(JSONArray args, final CallbackContext ctx) {
+        Bugsee.showFeedbackActivity(this.cordova.getActivity());
+
+        ctx.success();
+
+        return true;
+    }
+
+    private boolean setDefaultFeedbackGreeting(JSONArray args, final CallbackContext ctx) {
+        String message = args.optString(0);
+
+        if (TextUtils.isEmpty(message)) {
+            this.error(ctx, "Message is missing!");
+            return false;
+        }
+
+        Bugsee.setDefaultFeedbackGreeting(message);
+
+        ctx.success();
+
+        return true;
+    }
+
+    private boolean setAttribute(JSONArray args, final CallbackContext ctx) {
+        String name = args.optString(0);
+
+        if (TextUtils.isEmpty(name)) {
+            this.error(ctx, "Attribute name is missing!");
+            return false;
+        }
+
+        JSONObject jsonObject = args.optJSONObject(1);
+        JSONArray jsonArray = args.optJSONArray(1);
+
+        if (jsonObject != null) {
+            HashMap<String, Object> value = toMap(jsonObject);
+            Bugsee.setAttribute(name, value);
+        } else {
+            Bugsee.setAttribute(name, args.opt(1));
+        }
+
+        return true;
+    }
+
+    private boolean getAttribute(JSONArray args, final CallbackContext ctx) {
+        String name = args.optString(0);
+
+        if (TextUtils.isEmpty(name)) {
+            this.error(ctx, "Attribute name is missing!");
+            return false;
+        }
+
+        Object value = Bugsee.getAttribute(name);
+        PluginResult result = null;
+
+        if (value != null) {
+            result = new PluginResult(PluginResult.Status.OK, value.toString());
+        } else {
+            result = new PluginResult(PluginResult.Status.OK, (String)null);
+        }
+
+        ctx.sendPluginResult(result);
+
+        return true;
+    }
+
+    private boolean clearAttribute(JSONArray args, final CallbackContext ctx) {
+        String name = args.optString(0);
+
+        if (TextUtils.isEmpty(name)) {
+            this.error(ctx, "Attribute name is missing!");
+            return false;
+        }
+
+        Bugsee.clearAttribute(name);
+
+        ctx.success();
+
+        return true;
+    }
+
+    private boolean clearAllAttributes(JSONArray args, final CallbackContext ctx) {
+        Bugsee.clearAllAttributes();
+
+        ctx.success();
+
+        return true;
+    }
+
+    private boolean setEmail(JSONArray args, final CallbackContext ctx) {
+        String email = args.optString(0);
+
+        if (TextUtils.isEmpty(email)) {
+            this.error(ctx, "Email is missing!");
+            return false;
+        }
+
+        Bugsee.setEmail(email);
+
+        ctx.success();
+
+        return true;
+    }
+
+    private boolean getEmail(JSONArray args, final CallbackContext ctx) {
+        String email = Bugsee.getEmail();
+
+        ctx.success(email);
 
         return true;
     }

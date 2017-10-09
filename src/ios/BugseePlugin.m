@@ -291,5 +291,29 @@
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
+- (void)logException:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+    
+    if ([arguments count] > 1) {
+        NSString* exceptionJson = [arguments objectAtIndex:0];
+        BOOL isHandled = [arguments objectAtIndex:1];
+        NSMutableArray *frames = [NSMutableArray array];
+
+        [Bugsee logException:@"CordovaWebException" 
+                reason:exceptionJson
+                frames:frames
+                type:@"cordova"
+                handled:isHandled];
+        
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"logException: missing parameters!"];
+    }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
 @end
 

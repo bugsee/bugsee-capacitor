@@ -19,6 +19,11 @@ import java.util.Iterator;
 
 
 public class BugseePlugin extends CordovaPlugin {
+    private static class CordovaWebException extends Throwable {
+        public CordovaWebException(String message) {
+            super(message);
+        }
+    }
 
     private static String LOG_TAG = "Bugsee Plugin";
 
@@ -76,6 +81,8 @@ public class BugseePlugin extends CordovaPlugin {
             return setEmail(args, ctx);
         } else if ("getEmail".equals(action)) {
             return getEmail(args, ctx);
+        } else if ("logException".equals(action)) {
+            return logException(args, ctx);
         }
 
         return true;
@@ -390,6 +397,23 @@ public class BugseePlugin extends CordovaPlugin {
         String email = Bugsee.getEmail();
 
         ctx.success(email);
+
+        return true;
+    }
+
+    private boolean logException(JSONArray args, final CallbackContext ctx) {
+        String exceptionJson = args.optString(0);
+        boolean isHandled = args.optBoolean(1);
+
+        CordovaWebException ex = new CordovaWebException(exceptionJson);
+
+        if (isHandled) {
+            Bugsee.logException(ex);
+        } else {
+            Bugsee.onUncaughtException(Thread.currentThread(), ex);
+        }
+
+        ctx.success();
 
         return true;
     }

@@ -24,4 +24,6 @@
 - (void)setEmail:(CDVInvokedUrlCommand*)command;
 - (void)getEmail:(CDVInvokedUrlCommand*)command;
 
+- (void)logException:(CDVInvokedUrlCommand*)command;
+
 @end

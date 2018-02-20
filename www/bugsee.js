@@ -160,12 +160,50 @@ Bugsee.prototype.LogLevel = {
   Verbose: 5
 };
 
-Bugsee.prototype.Options = {
-  ShakeToReport: "ShakeToReport",
-  ScreenshotToReport: "ScreenshotToReport",
-  CrashReport: "CrashReport",
-  MaxRecordingTime: "MaxRecordingTime"
+Bugsee.prototype.IOSOptions = {
+              ShakeToReport: "ShakeToReport",
+              ScreenshotToReport: "ScreenshotToReport",
+              CrashReport: "CrashReport",
+              MaxRecordingTime: "MaxRecordingTime",
+              BugseeKillDetection: "BugseeKillDetectionKey",
+              BugseeVideoEnabled: "VideoEnabled",
+              BugseeScreenshotEnabled: "ScreenshotEnabled",
+              BugseeCaptureLogs: "CaptureLogs",
+              BugseeMonitorNetwork: "MonitorNetwork",
+              BugseeReportPrioritySelector: "BugseeReportPrioritySelector",
+              BugseeDefaultCrashPriority: "BugseeDefaultCrashPriority",
+              BugseeDefaultBugPriority: "BugseeDefaultBugPriority",
+              BugseeWifiOnlyUpload: "WifiOnlyUpload",
+              BugseeMaxDataSize: "MaxDataSize",
+              BugseeFrameRate: "FrameRate",
+              BugseeVideoScale: "VideoScale"
+}
+
+Bugsee.prototype.AndroidOptions = {
+               ShakeToReport: "ShakeToReport",
+               CrashReport: "CrashReport",
+               MaxRecordingTime: "MaxRecordingTime",
+               UseSdCard: "UseSdCard",
+               VideoEnabled: "VideoEnabled",
+               NotificationBarTrigger: "NotificationBarTrigger",
+               ScreenshotEnabled: "ScreenshotEnabled",
+               ExtendedVideoMode: "ExtendedVideoMode",
+               MonitorNetwork: "MonitorNetwork",
+               ServiceMode: "ServiceMode",
+               CaptureLogs: "CaptureLogs",
+               MaxDataSize: "MaxDataSize",
+               FrameRate: "FrameRate",
+               WifiOnlyUpload: "WifiOnlyUpload",
+               ReportPrioritySelector: "BugseeReportPrioritySelector",
+               DefaultCrashPriority: "BugseeDefaultCrashPriority",
+               DefaultBugPriority: "BugseeDefaultBugPriority"
 };
+
+Bugsee.prototype.FrameRate = {
+  Low: 1,
+  Medium: 2,
+  High: 3
+}
 
 Bugsee.prototype.Severity = {
   Low : 1,

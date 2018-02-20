@@ -165,18 +165,18 @@ Bugsee.prototype.IOSOptions = {
               ScreenshotToReport: "ScreenshotToReport",
               CrashReport: "CrashReport",
               MaxRecordingTime: "MaxRecordingTime",
-              BugseeKillDetection: "BugseeKillDetectionKey",
-              BugseeVideoEnabled: "VideoEnabled",
-              BugseeScreenshotEnabled: "ScreenshotEnabled",
-              BugseeCaptureLogs: "CaptureLogs",
-              BugseeMonitorNetwork: "MonitorNetwork",
-              BugseeReportPrioritySelector: "BugseeReportPrioritySelector",
-              BugseeDefaultCrashPriority: "BugseeDefaultCrashPriority",
-              BugseeDefaultBugPriority: "BugseeDefaultBugPriority",
-              BugseeWifiOnlyUpload: "WifiOnlyUpload",
-              BugseeMaxDataSize: "MaxDataSize",
-              BugseeFrameRate: "FrameRate",
-              BugseeVideoScale: "VideoScale"
+              KillDetection: "BugseeKillDetectionKey",
+              VideoEnabled: "VideoEnabled",
+              ScreenshotEnabled: "ScreenshotEnabled",
+              CaptureLogs: "CaptureLogs",
+              MonitorNetwork: "MonitorNetwork",
+              ReportPrioritySelector: "BugseeReportPrioritySelector",
+              DefaultCrashPriority: "BugseeDefaultCrashPriority",
+              DefaultBugPriority: "BugseeDefaultBugPriority",
+              WifiOnlyUpload: "WifiOnlyUpload",
+              MaxDataSize: "MaxDataSize",
+              FrameRate: "FrameRate",
+              VideoScale: "VideoScale"
 }
 
 Bugsee.prototype.AndroidOptions = {

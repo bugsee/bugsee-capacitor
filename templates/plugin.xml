@@ -60,7 +60,7 @@
     <framework src="src/android/build.gradle" custom="true" type="gradleReference" />
     <source-file src="src/android/BugseePlugin.java" target-dir="src/com/bugsee/cordova"/>
     <source-file src="src/android/BugseePluginVersion.java" target-dir="src/com/bugsee/cordova"/>
-    <resource-file src="src/android/bugsee.aar" target="libs/bugsee.aar"/>
+    <resource-file src="src/android/bugsee.aar" target="../../libs/bugsee.aar"/>
 
     <!-- AndroidManifest.xml -->
 

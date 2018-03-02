@@ -154,10 +154,9 @@ public class BugseePlugin extends CordovaPlugin {
     private boolean showReportDialog(JSONArray args, final CallbackContext ctx) {
         String summary = args.optString(0, "");
         String description = args.optString(1, "");
-        int level = args.optInt(2, 2);
+        int level = args.optInt(2, -1);
 
-        IssueSeverity severity;
-
+        IssueSeverity severity = null;
         switch (level) {
             case 1:
                 severity = IssueSeverity.VeryLow;
@@ -174,8 +173,6 @@ public class BugseePlugin extends CordovaPlugin {
             case 5:
                 severity = IssueSeverity.Blocker;
                 break;
-            default:
-                severity = IssueSeverity.Medium;
         }
 
         Bugsee.showReportDialog(summary, description, severity);

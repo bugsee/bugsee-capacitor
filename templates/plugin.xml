@@ -29,6 +29,9 @@
     <header-file src='src/ios/BugseeReport.h'/>
     <header-file src='src/ios/BugseeLogger.h'/>
     <header-file src='src/ios/BugseePluginVersion.h'/>
+    <header-file src='src/ios/BugseeLogEvent.h'/>
+    <header-file src='src/ios/BugseeOptions.h'/>
+    <header-file src='src/ios/BugseeTheme.h'/>
     <header-file src='src/ios/Bugsee.h'/>
     <source-file src='src/ios/BugseePlugin.m'/>
     <source-file framework='true' src='src/ios/Bugsee.a'/>

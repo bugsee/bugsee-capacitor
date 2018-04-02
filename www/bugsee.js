@@ -16,9 +16,243 @@ var SN = 'Bugsee';
  */
 var SF_REGEX = /^(?:(?:(.*?)@)*(.*)(?::(\d+))(?::(\d+))|(?:(?:\s*at\s*)*([^ ]+)\s*\((.*?)(?::(\d+):(\d+))*\)))$/ig;
 var noop = function () {};
-var execWrap = function (method, params, callback) {
+
+function execWrap(method, params, callback) {
   exec(callback || noop, noop, SN, method, params);
-};
+}
+
+function logProccessedException(exception, isHandled) {
+    exception = JSON.stringify(exception);
+
+    execWrap("logException", [exception, isHandled]);
+}
+
+var processAndLogException = (function (loggerMethod) {
+    var ERROR_TYPES = [
+        'EvalError',
+        'InternalError',
+        'RangeError',
+        'ReferenceError',
+        'SyntaxError',
+        'TypeError',
+        'URIError'
+    ];
+
+    function getErrorName(exception) {
+        var errName = '';
+
+        for (var i = 0; i < ERROR_TYPES.length; ++i) {
+            errName = ERROR_TYPES[i];
+
+            if (window[errName] && (exception instanceof window[errName])) {
+                return errName;
+            }
+        }
+
+        return null;
+    }
+
+    function handleStackFrame(frame) {
+        SF_REGEX.lastIndex = 0;
+        var m = SF_REGEX.exec(frame);
+
+        if (m && m.length) {
+            var method = m[1] || m[5] || '<anonymous>';
+            var file = m[2] || m[6] || '';
+            var line = m[3] || m[7] || 0;
+
+            // Uncomment if we need columns (minified case?)
+            // var col = m[4] || m[8] || 0;
+
+            // 'file' is a full path to target resource. Take basename
+            var fileParts = file.split('/');
+            file = fileParts[fileParts.length - 1];
+
+            return method + ' () (' + file + ':' + line + ')';
+        }
+
+        return frame;
+    }
+
+    function logException(exception, isHandled) {
+        if (loggerMethod && exception) {
+            var name = getErrorName(exception);
+            var reason = '';
+            var frames = [];
+
+            var stack = exception.stack;
+
+            if (stack) {
+                var lines = stack.split('\n');
+                var message = exception.message || '';
+
+                // Check whether stack contains message as first line
+                if (lines.length && !lines[0].match(SF_REGEX)) {
+                    message = lines.shift() || message;
+                }
+
+                frames = lines.map(function (frame) {
+                    return {
+                        trace: handleStackFrame(frame),
+                        user: true
+                    };
+                });
+
+                if (name) {
+                    reason = message.replace(name + ':', '').trim();
+                } else {
+                    name = 'Error';
+                    reason = message;
+                }
+            } else {
+                name = 'Error';
+                reason = exception.message || '';
+            }
+
+            // Log BugseeException
+            loggerMethod({
+                name: name,
+                reason: reason,
+                frames: frames
+            }, isHandled || false);
+        }
+    }
+
+    function logRejection(e) {
+        if (e && e.reason) {
+            logException(e.reason);
+        }
+    }
+
+    function logError(evt, url, lineNumber, colNumber, error) {
+        if (loggerMethod) {
+            if (error && error.stack) {
+                return logException(error);
+            }
+
+            if (evt.error && evt.error.stack) {
+                return logException(evt.error);
+            }
+
+            var msg = evt.message || '';
+            var filename = url || evt.filename;
+            var lineno = lineNumber || evt.lineno;
+
+            var exception = {
+                name: '',
+                reason: msg,
+                frames: []
+            };
+
+            loggerMethod(exception, false);
+        }
+    }
+
+
+    function patch(obj, method, replace) {
+        var orig = obj[method];
+        obj[method] = replace(orig);
+    }
+
+    function wrapListener(listener) {
+        if (typeof listener !== 'function') {
+            return listener;
+        }
+
+        if (!listener.bugsee_wrp) {
+            listener.bugsee_wrp = function () {
+                try {
+                    return listener.apply(this, arguments);
+                } catch (e) {
+                    logException(e);
+
+                    throw e;
+                }
+            };
+
+            listener.bugsee_wrp.bugsee_wrp = listener.bugsee_wrp;
+        }
+
+        return listener.bugsee_wrp;
+    };
+
+    function timerWrapper(listener) {
+        return function (func, timeout) {
+            if (typeof func === 'function') {
+                func = wrapListener(func);
+                var args = Array.prototype.slice.call(arguments, 2);
+                return listener(function () {
+                    func.apply(this, args);
+                }, timeout);
+            } else {
+                return listener(func, timeout);
+            }
+        };
+    };
+
+
+    function handleEvents() {
+        // Error events
+        window.addEventListener('error', logError, true);
+
+        // Commented out for now. Need to think on adding option for it (enable/disable).
+        // window.addEventListener('unhandledrejection', logRejection, true);
+    }
+
+    function patchAsync() {
+        // Patch async methods
+        patch(window, 'setTimeout', timerWrapper);
+        patch(window, 'setInterval', timerWrapper);
+        patch(window, 'requestAnimationFrame', function (listener) {
+            return function (callback) {
+                return listener(wrapListener(callback));
+            };
+        });
+    }
+
+    function patchObjects() {
+        // Wrapping event handlers attaching/detaching
+        Object.getOwnPropertyNames(window).forEach(function (wKey) {
+            var item = window[wKey];
+
+            if (!item || !item.prototype) {
+                return;
+            }
+
+            var prototype = item.prototype;
+
+            if (prototype && prototype.hasOwnProperty && prototype['addEventListener']) {
+                patch(prototype, 'addEventListener', function (orig) {
+                    // Don't use arrow function here to keep original contest and 'this'
+                    return function (type, listener, useCapture, wantsUntrusted) {
+                        try {
+                            if (listener && listener.handleEvent) {
+                                listener.handleEvent = wrapListener(listener.handleEvent);
+                            }
+                        } catch (err) {
+                            // TODO: Log error?
+                        }
+
+                        return orig.call(this, type, wrapListener(listener), useCapture, wantsUntrusted);
+                    };
+                });
+
+                patch(prototype, 'removeEventListener', function (orig) {
+                    return function (type, listener, useCapture, wantsUntrusted) {
+                        orig.call(this, type, listener, useCapture, wantsUntrusted);
+                        return orig.call(this, type, wrapListener(listener), useCapture, wantsUntrusted);
+                    };
+                });
+            }
+        });
+    }
+
+    handleEvents();
+    patchAsync();
+    patchObjects();
+
+    return logException;
+})(logProccessedException);
 
 
 var Bugsee = function() {
@@ -146,9 +380,7 @@ Bugsee.prototype.setEmail = function(email) {
 };
 
 Bugsee.prototype.logException = function(exception, isHandled) {
-  exception = JSON.stringify(exception);
-
-  execWrap("logException", [exception, isHandled]);
+    processAndLogException(exception, isHandled);
 };
 
 Bugsee.prototype.LogLevel = {
@@ -215,232 +447,6 @@ Bugsee.prototype.Severity = {
 
 
 var bugseeInstance = new Bugsee();
-
-
-(function (loggerMethod) {
-  var ERROR_TYPES = [
-    'EvalError',
-    'InternalError',
-    'RangeError',
-    'ReferenceError',
-    'SyntaxError',
-    'TypeError',
-    'URIError'
-  ];
-
-  function getErrorName(exception) {
-    var errName = '';
-
-    for (var i = 0; i < ERROR_TYPES.length; ++i) {
-      errName = ERROR_TYPES[i];
-
-      if (window[errName] && (exception instanceof window[errName])) {
-        return errName;
-      }
-    }
-
-    return null;
-  }
-
-  function handleStackFrame(frame) {
-    SF_REGEX.lastIndex = 0;
-    var m = SF_REGEX.exec(frame);
-
-    if (m && m.length) {
-      var method = m[1] || m[5] || '<anonymous>';
-      var file = m[2] || m[6] || '';
-      var line = m[3] || m[7] || 0;
-
-      // Uncomment if we need columns (minified case?)
-      // var col = m[4] || m[8] || 0;
-
-      // 'file' is a full path to target resource. Take basename
-      var fileParts = file.split('/');
-      file = fileParts[fileParts.length - 1];
-
-      return method + ' () (' + file + ':' + line + ')';
-    }
-
-    return frame;
-  }
-
-  function logException(exception) {
-    if (loggerMethod && exception) {
-      var name = getErrorName(exception);
-      var reason = '';
-      var frames = [];
-
-      var stack = exception.stack;
-
-      if (stack) {
-        var lines = stack.split('\n');
-        var message = exception.message || '';
-
-        // Check whether stack contains message as first line
-        if (lines.length && !lines[0].match(SF_REGEX)) {
-          message = lines.shift() || message;
-        }
-
-        frames = lines.map(function (frame) {
-          return {
-            trace: handleStackFrame(frame),
-            user: true
-          };
-        });
-
-        if (name) {
-          reason = message.replace(name + ':', '').trim();
-        } else {
-          name = 'Error';
-          reason = message;
-        }
-      } else {
-        name = 'Error';
-        reason = exception.message || '';
-      }
-
-      // Log BugseeException
-      loggerMethod({
-        name: name,
-        reason: reason,
-        frames: frames
-      }, false);
-    }
-  }
-
-  function logRejection(e) {
-    if (e && e.reason) {
-      logException(e.reason);
-    }
-  }
-
-  function logError(evt, url, lineNumber, colNumber, error) {
-    if (loggerMethod) {
-      if (error && error.stack) {
-        return logException(error);
-      }
-
-      if (evt.error && evt.error.stack) {
-        return logException(evt.error);
-      }
-
-      var msg = evt.message || '';
-      var filename = url || evt.filename;
-      var lineno = lineNumber || evt.lineno;
-
-      var exception = {
-        name: '',
-        reason: msg,
-        frames: []
-      };
-
-      loggerMethod(exception, false);
-    }
-  }
-
-
-  function patch(obj, method, replace) {
-    var orig = obj[method];
-    obj[method] = replace(orig);
-  }
-
-  function wrapListener(listener) {
-    if (typeof listener !== 'function') {
-      return listener;
-    }
-
-    if (!listener.bugsee_wrp) {
-      listener.bugsee_wrp = function () {
-        try {
-          return listener.apply(this, arguments);
-        } catch (e) {
-          logException(e);
-
-          throw e;
-        }
-      };
-
-      listener.bugsee_wrp.bugsee_wrp = listener.bugsee_wrp;
-    }
-
-    return listener.bugsee_wrp;
-  };
-
-  function timerWrapper(listener) {
-    return function (func, timeout) {
-      if (typeof func === 'function') {
-        func = wrapListener(func);
-        var args = Array.prototype.slice.call(arguments, 2);
-        return listener(function () {
-          func.apply(this, args);
-        }, timeout);
-      } else {
-        return listener(func, timeout);
-      }
-    };
-  };
-
-
-  function handleEvents() {
-    // Error events
-    window.addEventListener('error', logError, true);
-
-    // Commented out for now. Need to think on adding option for it (enable/disable).
-    // window.addEventListener('unhandledrejection', logRejection, true);
-  }
-
-  function patchAsync() {
-    // Patch async methods
-    patch(window, 'setTimeout', timerWrapper);
-    patch(window, 'setInterval', timerWrapper);
-    patch(window, 'requestAnimationFrame', function (listener) {
-      return function (callback) {
-        return listener(wrapListener(callback));
-      };
-    });
-  }
-
-  function patchObjects() {
-    // Wrapping event handlers attaching/detaching
-    Object.getOwnPropertyNames(window).forEach(function (wKey) {
-      var item = window[wKey];
-
-      if (!item || !item.prototype) {
-        return;
-      }
-
-      var prototype = item.prototype;
-
-      if (prototype && prototype.hasOwnProperty && prototype['addEventListener']) {
-        patch(prototype, 'addEventListener', function (orig) {
-                // Don't use arrow function here to keep original contest and 'this'
-          return function (type, listener, useCapture, wantsUntrusted) {
-            try {
-              if (listener && listener.handleEvent) {
-                listener.handleEvent = wrapListener(listener.handleEvent);
-              }
-            } catch (err) {
-                  // TODO: Log error?
-                }
-
-                return orig.call(this, type, wrapListener(listener), useCapture, wantsUntrusted);
-              };
-            });
-
-        patch(prototype, 'removeEventListener', function (orig) {
-          return function (type, listener, useCapture, wantsUntrusted) {
-            orig.call(this, type, listener, useCapture, wantsUntrusted);
-            return orig.call(this, type, wrapListener(listener), useCapture, wantsUntrusted);
-          };
-        });
-      }
-    });
-  }
-
-  handleEvents();
-  patchAsync();
-  patchObjects();
-})(bugseeInstance.logException);
 
 
 module.exports = bugseeInstance;

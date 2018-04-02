@@ -14,7 +14,7 @@ var SN = 'Bugsee';
  * iOS:
  * method@/some/file/path.js:10
  */
-var SF_REGEX = /^(?:(?:(.*?)@)*(.*)(?:\:(\d+))(?:\:(\d+))|(?:(?:\s*at\s*)*([^ ]+)\s*\((.*):(\d+):(\d+)\)))$/ig;
+var SF_REGEX = /^(?:(?:(.*?)@)*(.*)(?::(\d+))(?::(\d+))|(?:(?:\s*at\s*)*([^ ]+)\s*\((.*?)(?::(\d+):(\d+))*\)))$/ig;
 var noop = function () {};
 var execWrap = function (method, params, callback) {
   exec(callback || noop, noop, SN, method, params);
@@ -441,5 +441,6 @@ var bugseeInstance = new Bugsee();
   patchAsync();
   patchObjects();
 })(bugseeInstance.logException);
+
 
 module.exports = bugseeInstance;

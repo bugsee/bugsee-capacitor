@@ -1,5 +1,6 @@
 package com.bugsee.cordova;
 
+import android.content.pm.PackageManager;
 import android.text.TextUtils;
 import com.bugsee.library.Bugsee;
 import com.bugsee.library.BugseeInternalAdapter;
@@ -83,9 +84,16 @@ public class BugseePlugin extends CordovaPlugin {
             return getEmail(args, ctx);
         } else if ("logException".equals(action)) {
             return logException(args, ctx);
+        } else if ("getAppVersion".equals(action)) {
+            return getAppVersion(args, ctx);
         }
 
         return true;
+    }
+
+    private boolean getAppVersion(final CallbackContext ctx) {
+        PackageManager packageManager = this.cordova.getActivity().getPackageManager();
+        ctx.success(packageManager.getPackageInfo(this.cordova.getActivity().getPackageName(), 0).versionName);
     }
 
     private boolean launch(JSONArray args, final CallbackContext ctx) {

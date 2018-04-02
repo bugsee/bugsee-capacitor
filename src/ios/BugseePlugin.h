@@ -26,4 +26,6 @@
 
 - (void)logException:(CDVInvokedUrlCommand*)command;
 
+- (void)getAppVersion:(CDVInvokedUrlCommand*)command;
+
 @end

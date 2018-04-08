@@ -470,7 +470,8 @@ Bugsee.prototype.AndroidOptions = {
     WifiOnlyUpload: "WifiOnlyUpload",
     ReportPrioritySelector: "BugseeReportPrioritySelector",
     DefaultCrashPriority: "BugseeDefaultCrashPriority",
-    DefaultBugPriority: "BugseeDefaultBugPriority"
+    DefaultBugPriority: "BugseeDefaultBugPriority",
+    VideoScale: "VideoScale"
 };
 
 Bugsee.prototype.FrameRate = {

@@ -85,7 +85,7 @@ public class BugseePlugin extends CordovaPlugin {
         } else if ("logException".equals(action)) {
             return logException(args, ctx);
         } else if ("getAppVersion".equals(action)) {
-            return getAppVersion(args, ctx);
+            return getAppVersion(ctx);
         }
 
         return true;
@@ -93,7 +93,15 @@ public class BugseePlugin extends CordovaPlugin {
 
     private boolean getAppVersion(final CallbackContext ctx) {
         PackageManager packageManager = this.cordova.getActivity().getPackageManager();
-        ctx.success(packageManager.getPackageInfo(this.cordova.getActivity().getPackageName(), 0).versionName);
+
+        try {
+            ctx.success(packageManager.getPackageInfo(this.cordova.getActivity().getPackageName(), 0).versionName);
+        } catch (PackageManager.NameNotFoundException e) {
+            this.error(e.getMessage());
+            return false;
+        }
+        
+        return true;
     }
 
     private boolean launch(JSONArray args, final CallbackContext ctx) {

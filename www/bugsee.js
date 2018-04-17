@@ -17,8 +17,14 @@ var SN = 'Bugsee';
 var SF_REGEX = /^(?:(?:(.*?)@)*(.*)(?::(\d+))(?::(\d+))|(?:(?:\s*at\s*)*([^ ]+)\s*\((.*?)(?::(\d+):(\d+))*\)))$/ig;
 var noop = function () {};
 
-function execWrap(method, params, callback) {
-    exec(callback || noop, noop, SN, method, params);
+function execWrap(method, params, callback, failCallback) {
+    exec(
+        callback || noop,
+        failCallback || noop,
+        SN,
+        method,
+        params
+    );
 }
 
 function logProccessedException(exception, isHandled) {
@@ -63,6 +69,8 @@ var processAndLogException = (function (loggerMethod) {
 
     execWrap("getAppVersion", [], function (result) {
         buildId = sha1(result);
+    }, function() {
+        buildId = sha1(Math.random().toString(36));
     });
 
     function calcSignature(name, frames) {

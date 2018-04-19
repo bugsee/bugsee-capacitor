@@ -97,7 +97,7 @@ public class BugseePlugin extends CordovaPlugin {
         try {
             ctx.success(packageManager.getPackageInfo(this.cordova.getActivity().getPackageName(), 0).versionName);
         } catch (PackageManager.NameNotFoundException e) {
-            this.error(e.getMessage());
+            this.error(ctx, e.getMessage());
             return false;
         }
         

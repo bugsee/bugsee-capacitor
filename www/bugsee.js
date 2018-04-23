@@ -429,8 +429,8 @@ Bugsee.prototype.setEmail = function(email) {
     execWrap("setEmail", [email]);
 };
 
-Bugsee.prototype.logException = function(exception, isHandled) {
-    processAndLogException(exception, isHandled);
+Bugsee.prototype.logException = function(exception) {
+    processAndLogException(exception, true);
 };
 
 Bugsee.prototype.LogLevel = {

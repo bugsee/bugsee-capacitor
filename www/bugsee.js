@@ -433,6 +433,43 @@ Bugsee.prototype.logException = function(exception) {
     processAndLogException(exception, true);
 };
 
+Bugsee.prototype.addSecureRect = function(x1, y1, x2, y2) {
+    execWrap('addSecureRect', [x1, y1, x2, y2]);
+};
+
+Bugsee.prototype.removeSecureRect = function(x1, y1, x2, y2) {
+    execWrap('removeSecureRect', [x1, y1, x2, y2]);
+};
+
+Bugsee.prototype.getAllSecureRects = function(callback) {
+    execWrap('getAllSecureRects', [], function (result) {
+        if (!callback || (typeof callback !== 'function')) {
+            return;
+        }
+
+        var rawRects = result || [];
+        var rects = [];
+        var rawRect;
+
+        for (var i = 0; i < rawRects.length; ++i) {
+            rawRect = rawRects[i];
+
+            rects.push({
+                x1: rawRect[0],
+                y1: rawRect[1],
+                x2: rawRect[2],
+                y2: rawRect[3]
+            });
+        }
+
+        callback(rects);
+    });
+};
+
+Bugsee.prototype.removeAllSecureRects = function() {
+    execWrap('removeAllSecureRects', []);
+};
+
 Bugsee.prototype.LogLevel = {
     None: 0,
     Error: 1,

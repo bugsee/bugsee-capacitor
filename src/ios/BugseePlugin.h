@@ -28,4 +28,9 @@
 
 - (void)getAppVersion:(CDVInvokedUrlCommand*)command;
 
+- (void)addSecureRect:(CDVInvokedUrlCommand*)command;
+- (void)removeSecureRect:(CDVInvokedUrlCommand*)command;
+- (void)getAllSecureRects:(CDVInvokedUrlCommand*)command;
+- (void)removeAllSecureRects:(CDVInvokedUrlCommand*)command;
+
 @end

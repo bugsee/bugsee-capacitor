@@ -298,7 +298,7 @@
     if ([arguments count] > 1) {
         NSString* exceptionJson = [arguments objectAtIndex:0];
         BOOL isHandled = [arguments objectAtIndex:1];
-        NSMutableArray *frames = [NSMutableArray array];
+        NSMutableArray* frames = [NSMutableArray array];
 
         [Bugsee logException:@"CordovaWebException" 
                 reason:exceptionJson
@@ -318,12 +318,81 @@
 - (void)getAppVersion:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     
-    NSString *version = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"];
-    NSString *build = [[[NSBundle mainBundle] infoDictionary] objectForKey:(NSString *)kCFBundleVersionKey];
-    NSString *verLine = [NSString stringWithFormat:@"%@/%@", version, build];
+    NSString* version = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"];
+    NSString* build = [[[NSBundle mainBundle] infoDictionary] objectForKey:(NSString *)kCFBundleVersionKey];
+    NSString* verLine = [NSString stringWithFormat:@"%@/%@", version, build];
 
     pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsString:verLine];
     
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)addSecureRect:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+
+    if ([arguments count] == 4) {
+        CGFloat x = (CGFloat)[[arguments objectAtIndex:0] integerValue];
+        CGFloat y = (CGFloat)[[arguments objectAtIndex:1] integerValue];
+        CGFloat width = (CGFloat)[[arguments objectAtIndex:2] integerValue];
+        CGFloat height = (CGFloat)[[arguments objectAtIndex:3] integerValue];
+
+        [Bugsee addSecureRect:CGRectMake(x, y, width, height)];
+
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"addSecureRect: invalid number of parameters!"];
+    }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)removeSecureRect:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+
+    if ([arguments count] == 4) {
+        CGFloat x = (CGFloat)[[arguments objectAtIndex:0] integerValue];
+        CGFloat y = (CGFloat)[[arguments objectAtIndex:1] integerValue];
+        CGFloat width = (CGFloat)[[arguments objectAtIndex:2] integerValue];
+        CGFloat height = (CGFloat)[[arguments objectAtIndex:3] integerValue];
+
+        [Bugsee removeSecureRect:CGRectMake(x, y, width, height)];
+
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    } else {
+        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                                         messageAsString:@"removeSecureRect: invalid number of parameters!"];
+    }
+    
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)getAllSecureRects:(CDVInvokedUrlCommand*)command {
+    NSArray* secureRects = [Bugsee getAllSecureRects];
+    NSMutableArray* rects = [[NSMutableArray alloc] init];
+
+    for (NSValue * rectValue in secureRects) {
+        CGRect rect = [rectValue CGRectValue];
+
+        NSMutableArray* points = [[NSMutableArray alloc] init];
+        [points addObject:[NSNumber numberWithInteger:rect.origin.x]];
+        [points addObject:[NSNumber numberWithInteger:rect.origin.y]];
+        [points addObject:[NSNumber numberWithInteger:rect.size.width]];
+        [points addObject:[NSNumber numberWithInteger:rect.size.height]];
+
+        [rects addObject:points];
+    }
+
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsArray:rects];
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)removeAllSecureRects:(CDVInvokedUrlCommand*)command {
+    [Bugsee removeAllSecureRects];
+
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 

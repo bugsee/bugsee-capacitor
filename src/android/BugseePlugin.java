@@ -2,6 +2,7 @@ package com.bugsee.cordova;
 
 import android.content.pm.PackageManager;
 import android.text.TextUtils;
+import android.graphics.Rect;
 import com.bugsee.library.Bugsee;
 import com.bugsee.library.BugseeInternalAdapter;
 import com.bugsee.library.data.IssueSeverity;
@@ -17,6 +18,7 @@ import org.json.JSONObject;
 
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.ArrayList;
 
 
 public class BugseePlugin extends CordovaPlugin {
@@ -86,6 +88,14 @@ public class BugseePlugin extends CordovaPlugin {
             return logException(args, ctx);
         } else if ("getAppVersion".equals(action)) {
             return getAppVersion(ctx);
+        } else if ("addSecureRect".equals(action)) {
+            return addSecureRect(args, ctx);
+        } else if ("removeSecureRect".equals(action)) {
+            return removeSecureRect(args, ctx);
+        } else if ("getAllSecureRects".equals(action)) {
+            return getAllSecureRects(ctx);
+        } else if ("removeAllSecureRects".equals(action)) {
+            return removeAllSecureRects(ctx);
         }
 
         return true;
@@ -425,6 +435,64 @@ public class BugseePlugin extends CordovaPlugin {
         } else {
             Bugsee.onUncaughtException(Thread.currentThread(), ex);
         }
+
+        ctx.success();
+
+        return true;
+    }
+
+    public boolean addSecureRect(JSONArray args, final CallbackContext ctx) {
+        Integer left = args.optInt(0);
+        Integer top = args.optInt(1);
+        Integer right = args.optInt(2);
+        Integer bottom = args.optInt(3);
+
+        // Android operates with { left, top, right, bottom }
+        Bugsee.addSecureRectangle(new Rect(left, top, right, bottom));
+
+        ctx.success();
+
+        return true;
+    }
+
+    public boolean removeSecureRect(JSONArray args, final CallbackContext ctx) {
+        Integer left = args.optInt(0);
+        Integer top = args.optInt(1);
+        Integer right = args.optInt(2);
+        Integer bottom = args.optInt(3);
+
+        // Android operates with { left, top, right, bottom }
+        Bugsee.removeSecureRectangle(new Rect(left, top, right, bottom));
+
+        ctx.success();
+
+        return true;
+    }
+
+    public boolean getAllSecureRects(final CallbackContext ctx) {
+        ArrayList<Rect> secureRects = Bugsee.getAllSecureRectangles();
+        int[][] rects = new int[secureRects.size()][];
+
+        int i = 0;
+        for (Rect rect : secureRects) {
+            rects[i++] = new int[] { rect.left, rect.top, rect.right, rect.bottom };
+        }
+
+        JSONArray resultJson;
+
+        try {
+            resultJson = new JSONArray(rects);
+        } catch (JSONException e) {
+            resultJson = new JSONArray();
+        }
+
+        ctx.sendPluginResult(new PluginResult(PluginResult.Status.OK, resultJson));
+
+        return true;
+    }
+
+    public boolean removeAllSecureRects(final CallbackContext ctx) {
+        Bugsee.removeAllSecureRectangles();
 
         ctx.success();
 

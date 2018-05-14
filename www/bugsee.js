@@ -429,6 +429,10 @@ Bugsee.prototype.setEmail = function(email) {
     execWrap("setEmail", [email]);
 };
 
+Bugsee.prototype.clearEmail = function() {
+    execWrap("clearEmail", []);
+};
+
 Bugsee.prototype.logException = function(exception) {
     processAndLogException(exception, true);
 };

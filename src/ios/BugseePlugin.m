@@ -291,6 +291,12 @@
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
+- (void)clearEmail:(CDVInvokedUrlCommand*)command {
+    [Bugsee clearEmail];
+
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
 - (void)logException:(CDVInvokedUrlCommand*)command {
     CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;

@@ -82,6 +82,8 @@ public class BugseePlugin extends CordovaPlugin {
             return clearAllAttributes(args, ctx);
         } else if ("setEmail".equals(action)) {
             return setEmail(args, ctx);
+        } else if ("clearEmail".equals(action)) {
+            return clearEmail(ctx);
         } else if ("getEmail".equals(action)) {
             return getEmail(args, ctx);
         } else if ("logException".equals(action)) {
@@ -420,6 +422,14 @@ public class BugseePlugin extends CordovaPlugin {
         String email = Bugsee.getEmail();
 
         ctx.success(email);
+
+        return true;
+    }
+
+    public boolean clearEmail(final CallbackContext ctx) {
+        Bugsee.setEmail(null);
+
+        ctx.success();
 
         return true;
     }

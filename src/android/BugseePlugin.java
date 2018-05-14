@@ -442,13 +442,13 @@ public class BugseePlugin extends CordovaPlugin {
     }
 
     public boolean addSecureRect(JSONArray args, final CallbackContext ctx) {
-        Integer left = args.optInt(0);
-        Integer top = args.optInt(1);
-        Integer right = args.optInt(2);
-        Integer bottom = args.optInt(3);
+        int left = args.optInt(0);
+        int top = args.optInt(1);
+        int width = args.optInt(2);
+        int height = args.optInt(3);
 
         // Android operates with { left, top, right, bottom }
-        Bugsee.addSecureRectangle(new Rect(left, top, right, bottom));
+        Bugsee.addSecureRectangle(new Rect(left, top, left + width, top + height));
 
         ctx.success();
 
@@ -456,13 +456,13 @@ public class BugseePlugin extends CordovaPlugin {
     }
 
     public boolean removeSecureRect(JSONArray args, final CallbackContext ctx) {
-        Integer left = args.optInt(0);
-        Integer top = args.optInt(1);
-        Integer right = args.optInt(2);
-        Integer bottom = args.optInt(3);
+        int left = args.optInt(0);
+        int top = args.optInt(1);
+        int width = args.optInt(2);
+        int height = args.optInt(3);
 
         // Android operates with { left, top, right, bottom }
-        Bugsee.removeSecureRectangle(new Rect(left, top, right, bottom));
+        Bugsee.removeSecureRectangle(new Rect(left, top, left + width, top + height));
 
         ctx.success();
 
@@ -475,7 +475,7 @@ public class BugseePlugin extends CordovaPlugin {
 
         int i = 0;
         for (Rect rect : secureRects) {
-            rects[i++] = new int[] { rect.left, rect.top, rect.right, rect.bottom };
+            rects[i++] = new int[] { rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top };
         }
 
         JSONArray resultJson;

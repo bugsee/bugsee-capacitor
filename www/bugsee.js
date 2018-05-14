@@ -433,12 +433,12 @@ Bugsee.prototype.logException = function(exception) {
     processAndLogException(exception, true);
 };
 
-Bugsee.prototype.addSecureRect = function(x1, y1, x2, y2) {
-    execWrap('addSecureRect', [x1, y1, x2, y2]);
+Bugsee.prototype.addSecureRect = function(x, y, width, height) {
+    execWrap('addSecureRect', [x, y, width, height]);
 };
 
-Bugsee.prototype.removeSecureRect = function(x1, y1, x2, y2) {
-    execWrap('removeSecureRect', [x1, y1, x2, y2]);
+Bugsee.prototype.removeSecureRect = function(x, y, width, height) {
+    execWrap('removeSecureRect', [x, y, width, height]);
 };
 
 Bugsee.prototype.getAllSecureRects = function(callback) {
@@ -455,10 +455,10 @@ Bugsee.prototype.getAllSecureRects = function(callback) {
             rawRect = rawRects[i];
 
             rects.push({
-                x1: rawRect[0],
-                y1: rawRect[1],
-                x2: rawRect[2],
-                y2: rawRect[3]
+                x: rawRect[0],
+                y: rawRect[1],
+                width: rawRect[2],
+                height: rawRect[3]
             });
         }
 

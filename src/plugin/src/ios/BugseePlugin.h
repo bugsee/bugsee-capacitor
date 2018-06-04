@@ -3,6 +3,8 @@
 @interface BugseePlugin : CDVPlugin
 
 - (void)launch:(CDVInvokedUrlCommand*)command;
+- (void)relaunch:(CDVInvokedUrlCommand*)command;
+- (void)stop:(CDVInvokedUrlCommand*)command;
 
 - (void)event:(CDVInvokedUrlCommand*)command;
 - (void)trace:(CDVInvokedUrlCommand*)command;
@@ -12,6 +14,9 @@
 
 - (void)pause:(CDVInvokedUrlCommand*)command;
 - (void)resume:(CDVInvokedUrlCommand*)command;
+
+- (void)log:(CDVInvokedUrlCommand*)command;
+- (void)logNetworkEvent:(CDVInvokedUrlCommand*)command;
 
 - (void)showFeedbackUI:(CDVInvokedUrlCommand*)command;
 - (void)setDefaultFeedbackGreeting:(CDVInvokedUrlCommand*)command;
@@ -33,5 +38,7 @@
 - (void)removeSecureRect:(CDVInvokedUrlCommand*)command;
 - (void)getAllSecureRects:(CDVInvokedUrlCommand*)command;
 - (void)removeAllSecureRects:(CDVInvokedUrlCommand*)command;
+
+- (void)hideKeyboard:(CDVInvokedUrlCommand*)command;
 
 @end

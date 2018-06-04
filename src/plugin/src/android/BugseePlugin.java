@@ -5,6 +5,7 @@ import android.text.TextUtils;
 import android.graphics.Rect;
 import com.bugsee.library.Bugsee;
 import com.bugsee.library.BugseeInternalAdapter;
+import com.bugsee.library.exchange.ExchangeNetworkEvent;
 import com.bugsee.library.data.IssueSeverity;
 import com.bugsee.library.events.BugseeLogLevel;
 
@@ -19,6 +20,10 @@ import org.json.JSONObject;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.ArrayList;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 
 public class BugseePlugin extends CordovaPlugin {
@@ -37,9 +42,13 @@ public class BugseePlugin extends CordovaPlugin {
 
     private static HashMap<String, Object> toMap(JSONObject object) {
         HashMap<String, Object> map = new HashMap();
-        if (object == null)
+
+        if (object == null) {
             return map;
+        }
+
         Iterator keys = object.keys();
+
         while (keys.hasNext()) {
             String key = (String) keys.next();
             try {
@@ -47,57 +56,67 @@ public class BugseePlugin extends CordovaPlugin {
             } catch (JSONException e) {
             }
         }
+
         return map;
     }
 
     @Override
     public boolean execute(String action, JSONArray args, final CallbackContext ctx) {
-        if ("launch".equals(action)) {
-            return launch(args, ctx);
-        } else if ("upload".equals(action)) {
-            return upload(args, ctx);
-        } else if ("showReportDialog".equals(action)) {
-            return showReportDialog(args, ctx);
-        } else if ("event".equals(action)) {
-            return event(args, ctx);
-        } else if ("trace".equals(action)) {
-            return trace(args, ctx);
-        } else if ("pause".equals(action)) {
-            return pause(args, ctx);
-        } else if ("resume".equals(action)) {
-            return resume(args, ctx);
-        } else if ("log".equals(action)) {
-            return log(args, ctx);
-        } else if ("showFeedbackUI".equals(action)) {
-            return showFeedbackUI(args, ctx);
-        } else if ("setDefaultFeedbackGreeting".equals(action)) {
-            return setDefaultFeedbackGreeting(args, ctx);
-        } else if ("setAttribute".equals(action)) {
-            return setAttribute(args, ctx);
-        } else if ("getAttribute".equals(action)) {
-            return getAttribute(args, ctx);
-        } else if ("clearAttribute".equals(action)) {
-            return clearAttribute(args, ctx);
-        } else if ("clearAllAttributes".equals(action)) {
-            return clearAllAttributes(args, ctx);
-        } else if ("setEmail".equals(action)) {
-            return setEmail(args, ctx);
-        } else if ("clearEmail".equals(action)) {
-            return clearEmail(ctx);
-        } else if ("getEmail".equals(action)) {
-            return getEmail(args, ctx);
-        } else if ("logException".equals(action)) {
-            return logException(args, ctx);
-        } else if ("getAppVersion".equals(action)) {
-            return getAppVersion(ctx);
-        } else if ("addSecureRect".equals(action)) {
-            return addSecureRect(args, ctx);
-        } else if ("removeSecureRect".equals(action)) {
-            return removeSecureRect(args, ctx);
-        } else if ("getAllSecureRects".equals(action)) {
-            return getAllSecureRects(ctx);
-        } else if ("removeAllSecureRects".equals(action)) {
-            return removeAllSecureRects(ctx);
+        switch (action) {
+            case "launch":
+                return launch(args, ctx);
+            case "relaunch":
+                return relaunch(args, ctx);
+            case "stop":
+                return stop(ctx);
+            case "upload":
+                return upload(args, ctx);
+            case "showReportDialog":
+                return showReportDialog(args, ctx);
+            case "event":
+                return event(args, ctx);
+            case "trace":
+                return trace(args, ctx);
+            case "pause":
+                return pause(args, ctx);
+            case "resume":
+                return resume(args, ctx);
+            case "log":
+                return log(args, ctx);
+            case "logNetworkEvent":
+                return logNetworkEvent(args, ctx);
+            case "showFeedbackUI":
+                return showFeedbackUI(args, ctx);
+            case "setDefaultFeedbackGreeting":
+                return setDefaultFeedbackGreeting(args, ctx);
+            case "setAttribute":
+                return setAttribute(args, ctx);
+            case "getAttribute":
+                return getAttribute(args, ctx);
+            case "clearAttribute":
+                return clearAttribute(args, ctx);
+            case "clearAllAttributes":
+                return clearAllAttributes(args, ctx);
+            case "setEmail":
+                return setEmail(args, ctx);
+            case "clearEmail":
+                return clearEmail(ctx);
+            case "getEmail":
+                return getEmail(args, ctx);
+            case "logException":
+                return logException(args, ctx);
+            case "getAppVersion":
+                return getAppVersion(ctx);
+            case "addSecureRect":
+                return addSecureRect(args, ctx);
+            case "removeSecureRect":
+                return removeSecureRect(args, ctx);
+            case "getAllSecureRects":
+                return getAllSecureRects(ctx);
+            case "removeAllSecureRects":
+                return removeAllSecureRects(ctx);
+            case "hideKeyboard":
+                return hideKeyboard(args, ctx);
         }
 
         return true;
@@ -134,7 +153,27 @@ public class BugseePlugin extends CordovaPlugin {
         BugseeInternalAdapter.launch(cordova.getActivity(), appToken, options);
 
         ctx.success();
+        return true;
+    }
 
+    private boolean relaunch(JSONArray args, final CallbackContext ctx) {
+        HashMap<String, Object> options = toMap(args.optJSONObject(0));
+        HashMap<String, Object> wrapperInfo = new HashMap();
+        wrapperInfo.put("type", "CORDOVA");
+        wrapperInfo.put("version", BugseePluginVersion.VERSION);
+        wrapperInfo.put("build", BugseePluginVersion.BUILD);
+        options.put("wrapper_info", wrapperInfo);
+
+        Bugsee.relaunch(options);
+
+        ctx.success();
+        return true;
+    }
+
+    private boolean stop(final CallbackContext ctx) {
+        Bugsee.stop();
+
+        ctx.success();
         return true;
     }
 
@@ -142,7 +181,6 @@ public class BugseePlugin extends CordovaPlugin {
         String summary = args.optString(0);
         String description = args.optString(1, "");
         int level = args.optInt(2, 2);
-
 
         if (TextUtils.isEmpty(summary)) {
             this.error(ctx, "Summary is missing!");
@@ -174,7 +212,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.upload(summary, description, severity);
 
         ctx.success();
-
         return true;
     }
 
@@ -206,7 +243,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.showReportDialog(summary, description, severity);
 
         ctx.success();
-
         return true;
     }
 
@@ -228,7 +264,6 @@ public class BugseePlugin extends CordovaPlugin {
         }
 
         ctx.success();
-
         return true;
     }
 
@@ -254,7 +289,6 @@ public class BugseePlugin extends CordovaPlugin {
             Bugsee.trace(name, obj);
 
         ctx.success();
-
         return true;
     }
 
@@ -263,7 +297,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.pause();
 
         ctx.success();
-
         return true;
     }
 
@@ -272,7 +305,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.resume();
 
         ctx.success();
-
         return true;
     }
 
@@ -310,7 +342,60 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.log(message, bugseeLogLevel);
 
         ctx.success();
+        return true;
+    }
 
+    private boolean logNetworkEvent(JSONArray args, final CallbackContext ctx) {
+        String networkJson = args.optString(0);
+
+        if (TextUtils.isEmpty(networkJson)) {
+            ctx.success();
+            return true;
+        }
+
+        JSONObject parsedEvent;
+
+        try {
+            parsedEvent = new JSONObject(networkJson);
+        } catch (JSONException e) {
+            ctx.success();
+            return true;
+        }
+
+        ExchangeNetworkEvent netEvent = new ExchangeNetworkEvent();
+        netEvent.timestamp = System.currentTimeMillis();
+        netEvent.id = parsedEvent.optString("id", "");
+        netEvent.type = parsedEvent.optString("type", "");
+        netEvent.method = parsedEvent.optString("method", "");
+        netEvent.url = parsedEvent.optString("url", "");
+        netEvent.size = parsedEvent.optLong("size", 0);
+        netEvent.status = parsedEvent.optInt("status", 0);
+        // netEvent.isFiltered = parsedEvent.optBoolean("isFiltered", false);
+        netEvent.isSupplement = parsedEvent.optBoolean("isSupplement", false);
+
+        netEvent.body = parsedEvent.isNull("body") ? null :
+                parsedEvent.optString("body", "");
+        netEvent.no_body_reason = parsedEvent.isNull("no_body_reason") ? null :
+                parsedEvent.optString("no_body_reason", "");
+        netEvent.error = parsedEvent.isNull("error") ? null :
+                parsedEvent.optString("error", "");
+
+        HashMap<String, String> headers = new HashMap<>();
+        JSONObject headersObj = parsedEvent.optJSONObject("headers");
+
+        if (headersObj != null) {
+            Iterator<String> keys = headersObj.keys();
+            while (keys.hasNext()) {
+                String hKey = keys.next();
+                headers.put(hKey, headersObj.optString(hKey, ""));
+            }
+        }
+
+        netEvent.headers = headers;
+
+        BugseeInternalAdapter.addNetworkEvent(netEvent);
+
+        ctx.success();
         return true;
     }
 
@@ -318,7 +403,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.showFeedbackActivity(this.cordova.getActivity());
 
         ctx.success();
-
         return true;
     }
 
@@ -333,7 +417,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.setDefaultFeedbackGreeting(message);
 
         ctx.success();
-
         return true;
     }
 
@@ -355,6 +438,7 @@ public class BugseePlugin extends CordovaPlugin {
             Bugsee.setAttribute(name, args.opt(1));
         }
 
+        ctx.success();
         return true;
     }
 
@@ -376,7 +460,6 @@ public class BugseePlugin extends CordovaPlugin {
         }
 
         ctx.sendPluginResult(result);
-
         return true;
     }
 
@@ -391,7 +474,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.clearAttribute(name);
 
         ctx.success();
-
         return true;
     }
 
@@ -399,7 +481,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.clearAllAttributes();
 
         ctx.success();
-
         return true;
     }
 
@@ -414,7 +495,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.setEmail(email);
 
         ctx.success();
-
         return true;
     }
 
@@ -422,7 +502,6 @@ public class BugseePlugin extends CordovaPlugin {
         String email = Bugsee.getEmail();
 
         ctx.success(email);
-
         return true;
     }
 
@@ -430,7 +509,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.setEmail(null);
 
         ctx.success();
-
         return true;
     }
 
@@ -447,7 +525,6 @@ public class BugseePlugin extends CordovaPlugin {
         }
 
         ctx.success();
-
         return true;
     }
 
@@ -461,7 +538,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.addSecureRectangle(new Rect(left, top, left + width, top + height));
 
         ctx.success();
-
         return true;
     }
 
@@ -475,7 +551,6 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.removeSecureRectangle(new Rect(left, top, left + width, top + height));
 
         ctx.success();
-
         return true;
     }
 
@@ -497,7 +572,6 @@ public class BugseePlugin extends CordovaPlugin {
         }
 
         ctx.sendPluginResult(new PluginResult(PluginResult.Status.OK, resultJson));
-
         return true;
     }
 
@@ -505,7 +579,13 @@ public class BugseePlugin extends CordovaPlugin {
         Bugsee.removeAllSecureRectangles();
 
         ctx.success();
+        return true;
+    }
 
+    private boolean hideKeyboard(JSONArray args, final CallbackContext ctx) {
+        // TBD
+
+        ctx.success();
         return true;
     }
 }

@@ -12,27 +12,31 @@
     return self;
 }
 
-- (void)launch:(CDVInvokedUrlCommand*)command {
-    CDVPluginResult* pluginResult = nil;
-    NSArray* arguments = command.arguments;
-    Bugsee *instance = nil;
-    NSMutableDictionary *options;
-    if ([arguments count] > 0) {
-        
-        NSString *appToken = [arguments objectAtIndex:0];
-        if ([arguments count] > 1) {
-            options = [NSMutableDictionary dictionaryWithDictionary:[arguments objectAtIndex:1]];;
-        } else {
-            options = [NSMutableDictionary new];
-        }
-        
-        [options setObject:@{
+- (NSMutableDictionary*)parseOptions:(NSDictionary* _Nullable)options {
+    NSMutableDictionary *result;
+
+    if (options) {
+        result = [NSMutableDictionary dictionaryWithDictionary:result];;
+    } else {
+        result = [NSMutableDictionary new];
+    }
+
+    [result setObject:@{
                              @"type": @"CORDOVA",
                              @"version": BUGSEE_PLUGIN_VERSION,
                              @"build": BUGSEE_PLUGIN_BUILD,
                              } forKey:@"wrapper_info"];
-        
-        
+    
+    return result;
+}
+
+- (void)launch:(CDVInvokedUrlCommand*)command {
+    CDVPluginResult* pluginResult = nil;
+    NSArray* arguments = command.arguments;
+    Bugsee *instance = nil;
+    NSString *appToken = [arguments objectAtIndex:0];
+    NSMutableDictionary *options = [self parseOptions:[arguments count] > 1 ? [arguments objectAtIndex:1] : nil];
+    if ([arguments count] > 0) {
         instance = [Bugsee launchWithToken:appToken
                                 andOptions:options];
         
@@ -49,6 +53,22 @@
     }
     
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)relaunch:(CDVInvokedUrlCommand*)command {
+    NSArray* arguments = command.arguments;
+    NSMutableDictionary *options = [self parseOptions:[arguments count] > 0 ? [arguments objectAtIndex:0] : nil];
+    
+    [Bugsee relaunchWithDictionaryOptions:options];
+
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+- (void)stop:(CDVInvokedUrlCommand*)command {
+    [Bugsee stop:^{
+        CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+        [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+    }];
 }
 
 - (void)showReportDialog:(CDVInvokedUrlCommand*)command {
@@ -174,6 +194,71 @@
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
+- (void)logNetworkEvent:(CDVInvokedUrlCommand*)command {
+    NSArray* arguments = command.arguments;
+    NSString* eventJson = [arguments objectAtIndex:0];
+
+    NSData *jsonData = [eventJson dataUsingEncoding:NSUTF8StringEncoding];
+    NSError *error = nil;
+    
+    NSDictionary *parsedJson = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:&error];
+    
+    if (error) {
+        // Invalid JSON?
+        return;
+    }
+    
+    NSTimeInterval timestamp;
+    BugseeNetworkType net_type;
+    // BOOL isFiltered = [parsedJson[@"isFiltered"] boolValue];
+
+    timestamp = [parsedJson[@"timestamp"] doubleValue];
+
+    if (!timestamp) {
+        timestamp = ((CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970) * 1000);
+    }
+    
+    net_type = [parsedJson[@"net_type"] integerValue];
+    
+    if (!net_type) {
+        net_type = BugseeNetwork;
+    }
+    
+    BugseeNetworkEvent *bugseeNetEvent = [BugseeNetworkEvent new];
+    bugseeNetEvent.timestamp = timestamp;
+    bugseeNetEvent.type = net_type;
+    bugseeNetEvent.ID = parsedJson[@"id"];
+    bugseeNetEvent.bugseeNetworkEventType = parsedJson[@"type"];
+    bugseeNetEvent.method = parsedJson[@"method"];
+    bugseeNetEvent.url = parsedJson[@"url"];
+    bugseeNetEvent.dataSize = [parsedJson[@"size"] longLongValue];
+    bugseeNetEvent.headers = parsedJson[@"headers"];
+    bugseeNetEvent.noBodyReason = parsedJson[@"no_body_reason"];
+    bugseeNetEvent.redirectedFromURL = parsedJson[@"redirected_from"];
+    bugseeNetEvent.responseCode = [parsedJson[@"status"] integerValue];
+    bugseeNetEvent.override = [parsedJson[@"override"] boolValue];
+
+    NSString *bodyStr = parsedJson[@"body"];
+    if (bodyStr) bugseeNetEvent.body = [bodyStr dataUsingEncoding:NSUTF8StringEncoding];
+    
+    id errObj = parsedJson[@"error"];
+
+    if (errObj) {
+        if ([errObj isKindOfClass:[NSDictionary class]]) {
+            bugseeNetEvent.error = errObj;
+        } else if ([errObj isKindOfClass:[NSString class]]) {
+            id keys[] = { @"error" };
+            id values[] = { errObj };
+            bugseeNetEvent.error = [NSDictionary dictionaryWithObjects:values forKeys:keys count:1];
+        }
+    }
+
+    [Bugsee registerNetworkEvent:bugseeNetEvent];
+
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
 - (void)showFeedbackUI:(CDVInvokedUrlCommand*)command {
     [Bugsee showFeedbackController];
     
@@ -287,7 +372,6 @@
     NSString* email = [Bugsee getEmail];
     
     CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsString:email];
-    
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
@@ -304,7 +388,7 @@
     
     if ([arguments count] > 1) {
         NSString* exceptionJson = [arguments objectAtIndex:0];
-        BOOL isHandled = [arguments objectAtIndex:1];
+        BOOL isHandled = [[arguments objectAtIndex:1] boolValue];
         NSMutableArray* frames = [NSMutableArray array];
 
         [Bugsee logException:@"CordovaWebException" 
@@ -398,6 +482,16 @@
 
 - (void)removeAllSecureRects:(CDVInvokedUrlCommand*)command {
     [Bugsee removeAllSecureRects];
+
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)hideKeyboard:(CDVInvokedUrlCommand*)command {
+    NSArray* arguments = command.arguments;
+    BOOL newState = [[arguments objectAtIndex:0] boolValue];
+
+    [Bugsee hideKeyboard:newState];
 
     CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];

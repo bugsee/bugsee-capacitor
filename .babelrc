@@ -1,0 +1,7 @@
+{
+  "exclude": "node_modules/**",
+  "presets": [ "es2015" ],
+  "plugins": [
+    "external-helpers"
+  ]
+}

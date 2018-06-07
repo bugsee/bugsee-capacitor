@@ -294,6 +294,7 @@
 - (void)clearEmail:(CDVInvokedUrlCommand*)command {
     [Bugsee clearEmail];
 
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 

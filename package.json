@@ -7,7 +7,7 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "clean": "rm -rf ./tmp && rm -rf src/plugin/www/*",
     "build": "npm run -s clean && ./node_modules/.bin/rollup -c ./rollup.config.js && npm run -s declarations",
-    "declarations": "./node_modules/.bin/dts-bundle-generator -o src/plugin/www/index.d.ts src/code/index.ts",
+    "declarations": "./node_modules/.bin/dts-bundle-generator -o dist/www/index.d.ts src/code/index.ts",
     "format": "prettier --config ./.prettierrc --write './src/code/**/*.ts'"
   },
   "author": "",
@@ -17,13 +17,13 @@
     "babel-plugin-external-helpers": "^6.22.0",
     "babel-preset-es2015": "^6.24.1",
     "babelrc-rollup": "^3.0.0",
-    "dts-bundle-generator": "^1.3.0",
+    "dts-bundle-generator": "^1.5.0",
     "dts-gen": "^0.5.7",
-    "prettier": "^1.13.4",
-    "rollup": "^0.59.4",
-    "rollup-plugin-babel": "^3.0.4",
+    "prettier": "^1.13.7",
+    "rollup": "^0.62.0",
+    "rollup-plugin-babel": "^3.0.5",
     "rollup-plugin-typescript": "^0.8.1",
     "rollup-plugin-uglify": "^4.0.0",
-    "typescript": "^2.9.1"
+    "typescript": "^2.9.2"
   }
 }

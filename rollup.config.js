@@ -17,7 +17,7 @@ const plugins = [
 export default {
     input: 'src/code/index.ts',
     output: {
-      file: 'src/plugin/www/bugsee.js',
+      file: 'dist/www/bugsee.js',
       format: 'cjs'
     },
     plugins

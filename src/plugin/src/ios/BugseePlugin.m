@@ -16,7 +16,7 @@
     NSMutableDictionary *result;
 
     if (options) {
-        result = [NSMutableDictionary dictionaryWithDictionary:result];;
+        result = [NSMutableDictionary dictionaryWithDictionary:options];
     } else {
         result = [NSMutableDictionary new];
     }
@@ -35,7 +35,7 @@
     NSArray* arguments = command.arguments;
     Bugsee *instance = nil;
     NSString *appToken = [arguments objectAtIndex:0];
-    NSMutableDictionary *options = [self parseOptions:[arguments count] > 1 ? [arguments objectAtIndex:1] : nil];
+    NSMutableDictionary *options = [arguments count] > 1 ? [self parseOptions:[arguments objectAtIndex:1]] : nil;
     if ([arguments count] > 0) {
         instance = [Bugsee launchWithToken:appToken
                                 andOptions:options];

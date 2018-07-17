@@ -363,9 +363,20 @@ public class BugseePlugin extends CordovaPlugin {
         }
 
         ExchangeNetworkEvent netEvent = new ExchangeNetworkEvent();
+
+        String netEventType = parsedEvent.optString("net_type", "web");
+        String eventType = "";
+
+        if (netEventType == "websocket") {
+            eventType = "websocket";
+            netEvent.webSocketEventType = parsedEvent.optString("type", "");
+        } else {
+            eventType = parsedEvent.optString("type", "");
+        }
+
         netEvent.timestamp = System.currentTimeMillis();
         netEvent.id = parsedEvent.optString("id", "");
-        netEvent.type = parsedEvent.optString("type", "");
+        netEvent.type = eventType;
         netEvent.method = parsedEvent.optString("method", "");
         netEvent.url = parsedEvent.optString("url", "");
         netEvent.size = parsedEvent.optLong("size", 0);

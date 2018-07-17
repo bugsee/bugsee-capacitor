@@ -2,7 +2,15 @@
 
 import { noop, isObject, isArray, isString, isFunction } from "./common/utils";
 import { SERVICE_NAME } from "./common/constants";
-import { Callback, SecureRect, Severity, LogLevel, FrameRate, ExceptionData } from "./common/types";
+import {
+    Callback,
+    SecureRect,
+    Severity,
+    LogLevel,
+    FrameRate,
+    ExceptionData,
+    GenericObjectMap
+} from "./common/types";
 import { AndroidLaunchOptions, IOSLaunchOptions, BugseeLaunchOptions } from "./options";
 import { execWrap } from "./common/communication";
 import { setupExceptionHandling, logException, removeExceptionHandler } from "./exceptions";
@@ -10,7 +18,7 @@ import {
     setupNetworkHandler,
     removeNetworkHandler,
     setFilterCallback as setNetworkFilterCallback
-} from "./network";
+} from "./network/index";
 import {
     setupConsoleHandler,
     removeConsoleHandler,
@@ -47,6 +55,17 @@ function removeHandlers(): void {
     removeExceptionHandler();
 }
 
+function preHandleOptions(options?: BugseeLaunchOptions): GenericObjectMap {
+    const serializedOptions = options ? options.$serialize() : <GenericObjectMap>{};
+
+    // We have capturing code in our platform SDKs,
+    // so we need to disable integrated WebView
+    // network events capture to prevent duplicates
+    serializedOptions.IgnoreWebViewNetwork = true;
+
+    return serializedOptions;
+}
+
 /**
  *
  */
@@ -70,11 +89,7 @@ export class BugseeImpl {
      */
     launch(token: string, options?: BugseeLaunchOptions): void {
         if (token) {
-            const params = [token];
-
-            if (options) {
-                params.push(options.$serialize());
-            }
+            const params: any[] = [token, preHandleOptions(options)];
 
             this.$options = <BugseeLaunchOptions>options;
 
@@ -109,10 +124,12 @@ export class BugseeImpl {
      * @param options
      */
     relaunch(options?: BugseeLaunchOptions): void {
+        removeHandlers();
+
         const params = [];
 
         if (options) {
-            params.push(options.$serialize());
+            params.push(preHandleOptions(options));
         }
 
         this.$options = <BugseeLaunchOptions>options;

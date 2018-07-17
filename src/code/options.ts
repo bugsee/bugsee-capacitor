@@ -51,7 +51,7 @@ export class BugseeLaunchOptions {
     /**
      * @inner
      */
-    $serialize(): any {
+    $serialize(): GenericObjectMap {
         const result = <GenericObjectMap>{};
 
         this.$options.forEach((v, k) => {
@@ -64,7 +64,7 @@ export class BugseeLaunchOptions {
     /**
      * @inner
      */
-    $serializeLocal() {
+    $serializeLocal(): GenericObjectMap {
         const result = <GenericObjectMap>{};
 
         this.$localOptions.forEach((v, k) => {

@@ -1,11 +1,10 @@
-import { execWrap } from "./common/communication";
 import {
     NetworkEvent,
     NetworkInit,
     NetworkEventCallback,
     Callback,
     GenericObjectMap
-} from "./common/types";
+} from "../common/types";
 import {
     guid,
     includes,
@@ -17,27 +16,16 @@ import {
     pick,
     clone,
     isObject
-} from "./common/utils";
+} from "../common/utils";
+import { checkContentType, sendNetworkEvent } from "./utils";
+import {
+    PRIMITIVES,
+    INTERNAL_NET_FIELDS,
+    READ_ONLY_NET_FIELDS,
+    DEFAULT_NETWORK_BODY_SIZE_LIMIT
+} from "./constants";
 
 /* eslint-disable prefer-rest-params */
-
-const DEFAULT_NETWORK_BODY_SIZE_LIMIT = 20 * 1024; // 20kb
-const PRIMITIVES = ["string", "number", "boolean"];
-const SUPPORTED_CONTENT_TYPES = [
-    "application/json",
-    "application/xml",
-    "application/javascript",
-    "application/x-javascript"
-];
-const INTERNAL_NET_FIELDS = [
-    "id",
-    "timestamp",
-    "net_type",
-    "isSupplement",
-    "isFiltered",
-    "override"
-];
-const READ_ONLY_NET_FIELDS = ["type", "method"];
 
 /**
  * @type {Boolean}
@@ -55,10 +43,6 @@ let isEnabled = false;
  * @type {*}
  */
 let lastOptions: any = {};
-
-function doSendEvent(netEvent: NetworkEvent): void {
-    execWrap("logNetworkEvent", [JSON.stringify(netEvent)]);
-}
 
 function filterNetworkEvent(rawNetEvent: NetworkEvent): NetworkEvent {
     if (filterCallback) {
@@ -94,25 +78,8 @@ function doLogEvent(netEvent: NetworkEvent): void {
     const finalEvent = filterNetworkEvent(netEvent);
 
     if (finalEvent) {
-        doSendEvent(finalEvent);
+        sendNetworkEvent(finalEvent);
     }
-}
-
-function checkContentType(contentType: string): boolean {
-    if (!contentType || typeof contentType !== "string") {
-        return false;
-    }
-
-    const cleanContentType = first<string>(contentType.match(/^[^,; ]+/));
-
-    if (cleanContentType) {
-        return (
-            /^text\/.*/i.test(cleanContentType) ||
-            includes(SUPPORTED_CONTENT_TYPES, cleanContentType)
-        );
-    }
-
-    return false;
 }
 
 function checkAndTransformBlob(blob: Blob, callback: NetworkEventCallback): void {
@@ -387,7 +354,7 @@ function patchXhr(): void {
 
             this.addEventListener("load", () => logXhrResponse(this, "complete"));
             this.addEventListener("error", () => logXhrResponse(this, "error"));
-            this.addEventListener("timeout", () => logXhrResponse(this, "timeout"));
+            this.addEventListener("timeout", () => logXhrResponse(this, "error"));
             this.addEventListener("abort", () => logXhrResponse(this, "cancel"));
         }
 
@@ -400,10 +367,7 @@ function patchFetch(): void {
     // fetch()
 }
 
-function patchWebSocket(): void {
-    // TODO: TBD
-    const originalWS = (<any>window).WebSocket;
-}
+function patchWebSocket(): void {}
 
 export function setFilterCallback(fltCallback: Callback<NetworkEvent, NetworkEvent> | null): void {
     if (isFunction(fltCallback) || !fltCallback) {

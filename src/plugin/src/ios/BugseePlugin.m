@@ -209,7 +209,7 @@
     }
     
     NSTimeInterval timestamp;
-    BugseeNetworkType net_type;
+    BugseeNetworkType net_type = BugseeNetwork;
     // BOOL isFiltered = [parsedJson[@"isFiltered"] boolValue];
 
     timestamp = [parsedJson[@"timestamp"] doubleValue];
@@ -218,10 +218,8 @@
         timestamp = ((CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970) * 1000);
     }
     
-    net_type = [parsedJson[@"net_type"] integerValue];
-    
-    if (!net_type) {
-        net_type = BugseeNetwork;
+    if (parsedJson[@"net_type"] == @"websocket") {
+        net_type = BugseeWebSocket;
     }
     
     BugseeNetworkEvent *bugseeNetEvent = [BugseeNetworkEvent new];

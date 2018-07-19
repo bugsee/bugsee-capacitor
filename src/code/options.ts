@@ -292,6 +292,21 @@ export class BugseeLaunchOptions {
     set frameRate(val: FrameRate) {
         this.$set("FrameRate", val);
     }
+
+    /**
+     * @type boolean
+     */
+    get captureDeviceAndNetworkNames(): boolean {
+        return this.$get("CaptureDeviceAndNetworkNames");
+    }
+
+    /**
+     * @type {boolean}
+     * @param val
+     */
+    set captureDeviceAndNetworkNames(val: boolean) {
+        this.$set("CaptureDeviceAndNetworkNames", val);
+    }
 }
 
 /**

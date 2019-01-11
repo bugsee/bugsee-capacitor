@@ -3,3 +3,6 @@ temp/
 dist/
 .DS_Store
 node_modules
+src/plugin/src/android/.gradle
+src/plugin/src/android/.settings
+src/plugin/src/android/.project

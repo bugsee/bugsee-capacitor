@@ -426,4 +426,19 @@ export class IOSLaunchOptions extends BugseeLaunchOptions {
     set videoScale(val: number) {
         this.$set("VideoScale", val);
     }
+
+    /**
+     * @type {boolean}
+     */
+    get monitorBluetoothStatus(): boolean {
+        return this.$get("MonitorBluetoothStatus");
+    }
+
+    /**
+     * @type {boolean}
+     * @param val
+     */
+    set monitorBluetoothStatus(val: boolean) {
+        this.$set("MonitorBluetoothStatus", val);
+    }
 }

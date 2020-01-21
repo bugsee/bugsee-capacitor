@@ -23,6 +23,7 @@
       </feature>
     </config-file>
     <header-file src='src/ios/BugseePlugin.h'/>
+    <header-file src='src/ios/BugseeExtendedReport.h'/>
     <header-file src='src/ios/BugseeConstants.h'/>
     <header-file src='src/ios/BugseeNetworkEvent.h'/>
     <header-file src='src/ios/BugseeAttachment.h'/>

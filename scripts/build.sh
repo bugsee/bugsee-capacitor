@@ -61,7 +61,7 @@ echo "- Android..."
 # ANDROID
 mkdir -p temp
 cd temp
-curl -s http://repo1.maven.org/maven2/com/bugsee/bugsee-android/${ANDROID_VERSION}/bugsee-android-${ANDROID_VERSION}.aar > bugsee.aar
+curl -s https://repo1.maven.org/maven2/com/bugsee/bugsee-android/${ANDROID_VERSION}/bugsee-android-${ANDROID_VERSION}.aar > bugsee.aar
 cp -R bugsee.aar ${WORKSPACE}/dist/src/android
 cd ..
 rm -rf temp

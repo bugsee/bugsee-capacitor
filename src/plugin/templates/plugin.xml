@@ -8,7 +8,7 @@
      Commercial
   </license>
   <engines>
-    <engine name="cordova" version=">=3.0.0" />
+    <engine name="cordova" version=">=6.4.0" />
   </engines>
   <js-module src='www/bugsee.js' name='Bugsee'>
     <clobbers target='Bugsee'/>
@@ -22,20 +22,6 @@
         <param name='ios-package' value='BugseePlugin'/>
       </feature>
     </config-file>
-    <header-file src='src/ios/BugseePlugin.h'/>
-    <header-file src='src/ios/BugseeExtendedReport.h'/>
-    <header-file src='src/ios/BugseeConstants.h'/>
-    <header-file src='src/ios/BugseeNetworkEvent.h'/>
-    <header-file src='src/ios/BugseeAttachment.h'/>
-    <header-file src='src/ios/BugseeReport.h'/>
-    <header-file src='src/ios/BugseeLogger.h'/>
-    <header-file src='src/ios/BugseePluginVersion.h'/>
-    <header-file src='src/ios/BugseeLogEvent.h'/>
-    <header-file src='src/ios/BugseeOptions.h'/>
-    <header-file src='src/ios/BugseeTheme.h'/>
-    <header-file src='src/ios/Bugsee.h'/>
-    <source-file src='src/ios/BugseePlugin.m'/>
-    <source-file framework='true' src='src/ios/Bugsee.a'/>
 
     <framework src='libc++.tbd'/>
     <framework src='AVFoundation.framework'/>
@@ -49,6 +35,17 @@
     <framework src='UIKit.framework'/>
     <framework src='Foundation.framework' autogen='true'/>
 
+    <!-- As of Cordova 9 this one is deprecated, but still supported in earlier versions -->
+    <framework src="Bugsee" type="podspec" spec="~> IOS_VERSION" />
+
+    <podspec>
+      <config>
+        <source url="https://github.com/CocoaPods/Specs.git"/>
+      </config>
+      <pods>
+        <pod name="Bugsee" spec="~> IOS_VERSION" />
+      </pods>
+    </podspec>
   </platform>
 
   <platform name="android">
@@ -62,10 +59,9 @@
 
     <!-- Plugin files -->
 
-    <framework src="src/android/build.gradle" custom="true" type="gradleReference" />
+    <framework src="com.bugsee:bugsee-android:ANDROID_VERSION" />
     <source-file src="src/android/BugseePlugin.java" target-dir="src/com/bugsee/cordova"/>
     <source-file src="src/android/BugseePluginVersion.java" target-dir="src/com/bugsee/cordova"/>
-    <resource-file src="src/android/bugsee.aar" target="libs/bugsee.aar"/>
 
     <!-- AndroidManifest.xml -->
 

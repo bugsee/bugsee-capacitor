@@ -23,6 +23,10 @@
       </feature>
     </config-file>
 
+    <header-file src='src/ios/BugseePluginVersion.h'/>
+    <header-file src='src/ios/BugseePlugin.h'/>
+    <source-file src='src/ios/BugseePlugin.m'/>
+
     <framework src='libc++.tbd'/>
     <framework src='AVFoundation.framework'/>
     <framework src='CoreGraphics.framework'/>

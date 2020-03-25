@@ -1,6 +1,6 @@
 #import "BugseePlugin.h"
 #import "BugseePluginVersion.h"
-#import "Bugsee.h"
+#import "Bugsee/Bugsee.h"
 
 
 @implementation BugseePlugin

@@ -18,11 +18,5 @@
   "homepage": "https://github.com/bugsee/cordova",
   "bugs": {
     "url": "https://github.com/bugsee/cordova/issues"
-  },
-  "engines": [
-    {
-      "name": "cordova",
-      "version": ">=3.0.0"
-    }
-  ]
+  }
 }

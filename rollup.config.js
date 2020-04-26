@@ -1,18 +1,19 @@
 import typescript from 'rollup-plugin-typescript';
 import babel from 'rollup-plugin-babel';
-import babelrc from 'babelrc-rollup';
 import { uglify } from 'rollup-plugin-uglify';
+// import { terser } from "rollup-plugin-terser";
 
 const plugins = [
     typescript({
         typescript: require('typescript'),
-        tsconfig: true
+        tsconfig: './tsconfig.json'
     }),
-    babel(babelrc())
+    babel({
+        // include: ['node_modules/**'],
+        extensions: ['.js', '.jsx', '.es6', '.es', '.mjs', '.ts'],
+    }),
+    uglify()
 ];
-
-// uncomment for production builds
-// plugins.push(uglify());
 
 export default {
     input: 'src/code/index.ts',

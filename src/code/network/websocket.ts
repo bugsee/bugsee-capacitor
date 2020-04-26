@@ -3,7 +3,7 @@ import {
     NetworkInit,
     NetworkEventCallback,
     Callback,
-    GenericObjectMap
+    GenericObjectMap,
 } from "../common/types";
 import {
     guid,
@@ -16,7 +16,7 @@ import {
     pick,
     clone,
     isObject,
-    isString
+    isString,
 } from "../common/utils";
 import { checkContentType, sendNetworkEvent } from "./utils";
 import {
@@ -24,7 +24,7 @@ import {
     WEB_SOCKET_EVENTS,
     INTERNAL_NET_FIELDS,
     READ_ONLY_NET_FIELDS,
-    DEFAULT_NETWORK_BODY_SIZE_LIMIT
+    DEFAULT_NETWORK_BODY_SIZE_LIMIT,
 } from "./constants";
 
 /**
@@ -128,7 +128,7 @@ function onSocketEvent(socket: WebSocket, eventType: string, ev: Event): void {
             net_type: "websocket",
             body,
             no_body_reason,
-            size
+            size,
         };
 
         doLogEvent(payload);
@@ -141,7 +141,7 @@ function patchWebSocket() {
     (<any>self).WebSocket = function WrappedWebSocket(url: string, protocols?: string | string[]) {
         const self = new OriginalWebSocket(url, protocols);
 
-        WEB_SOCKET_EVENTS.forEach(type =>
+        WEB_SOCKET_EVENTS.forEach((type) =>
             self.addEventListener(type, (ev: Event) => onSocketEvent(self, type, ev), true)
         );
 

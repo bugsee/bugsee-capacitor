@@ -2,12 +2,12 @@ import { NetworkEvent, NetworkInit, Callback } from "../common/types";
 import {
     setFilterCallback as setFilterCallbackXhr,
     setupNetworkHandler as setupNetworkHandlerXhr,
-    removeNetworkHandler as removeNetworkHandlerXhr
+    removeNetworkHandler as removeNetworkHandlerXhr,
 } from "./xhr";
 import {
     setFilterCallback as setFilterCallbackWs,
     setupNetworkHandler as setupNetworkHandlerWs,
-    removeNetworkHandler as removeNetworkHandlerWs
+    removeNetworkHandler as removeNetworkHandlerWs,
 } from "./websocket";
 
 export function setFilterCallback(fltCallback: Callback<NetworkEvent, NetworkEvent> | null): void {

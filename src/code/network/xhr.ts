@@ -3,7 +3,7 @@ import {
     NetworkInit,
     NetworkEventCallback,
     Callback,
-    GenericObjectMap
+    GenericObjectMap,
 } from "../common/types";
 import {
     guid,
@@ -15,14 +15,14 @@ import {
     omit,
     pick,
     clone,
-    isObject
+    isObject,
 } from "../common/utils";
 import { checkContentType, sendNetworkEvent } from "./utils";
 import {
     PRIMITIVES,
     INTERNAL_NET_FIELDS,
     READ_ONLY_NET_FIELDS,
-    DEFAULT_NETWORK_BODY_SIZE_LIMIT
+    DEFAULT_NETWORK_BODY_SIZE_LIMIT,
 } from "./constants";
 
 /* eslint-disable prefer-rest-params */
@@ -89,7 +89,7 @@ function checkAndTransformBlob(blob: Blob, callback: NetworkEventCallback): void
     }
 
     const result = <NetworkEvent>{
-        size: blob.size || 0
+        size: blob.size || 0,
     };
 
     if (blob.size > lastOptions.maxNetworkBodySize) {
@@ -113,7 +113,7 @@ function checkAndTransformBlob(blob: Blob, callback: NetworkEventCallback): void
                 if (!reader.result) {
                     result.no_body_reason = "cant_read_data";
                 } else {
-                    result.body = reader.result;
+                    (result as any).body = reader.result;
                 }
 
                 callback(result);
@@ -169,7 +169,7 @@ function extractResponseBody(xhr: XMLHttpRequest, callback: Callback<NetworkEven
     return callback({
         body,
         size,
-        no_body_reason: noBodyReason
+        no_body_reason: noBodyReason,
     });
 }
 
@@ -266,7 +266,7 @@ function logXhrRequest(xhr: XMLHttpRequest, data: any): void {
 
     const { headers } = custom;
 
-    checkAndTransformData(xhr, data, bodyCheckResult => {
+    checkAndTransformData(xhr, data, (bodyCheckResult) => {
         doLogEvent({
             id,
             url,
@@ -275,7 +275,7 @@ function logXhrRequest(xhr: XMLHttpRequest, data: any): void {
             size: bodyCheckResult.size || 0,
             no_body_reason: bodyCheckResult.no_body_reason,
             headers,
-            body: bodyCheckResult.body || ""
+            body: bodyCheckResult.body || "",
         });
     });
 }
@@ -290,7 +290,7 @@ function logXhrResponse(xhr: XMLHttpRequest, type: string): void {
     const { id, url, method } = bgs;
     const error = type === "error" ? xhr.statusText : undefined;
 
-    checkAndTransformData(xhr, null, bodyCheckResult => {
+    checkAndTransformData(xhr, null, (bodyCheckResult) => {
         const eventData = <NetworkEvent>{
             id,
             method,
@@ -301,7 +301,7 @@ function logXhrResponse(xhr: XMLHttpRequest, type: string): void {
             error,
             size: bodyCheckResult.size || 0,
             headers: getXhrResponseHeaders(xhr),
-            body: bodyCheckResult.body || ""
+            body: bodyCheckResult.body || "",
         };
 
         if (xhr.responseURL && url !== xhr.responseURL) {
@@ -319,7 +319,7 @@ function patchXhr(): void {
     const originalOpen = originalXhr.prototype.open;
     const originalSetH = originalXhr.prototype.setRequestHeader;
 
-    originalXhr.prototype.open = function(method: string, url: string): void {
+    originalXhr.prototype.open = function (method: string, url: string): void {
         if (isEnabled) {
             this.__bgs = {
                 // eslint-disable-line no-underscore-dangle
@@ -328,15 +328,15 @@ function patchXhr(): void {
                 method,
                 custom: {
                     headers: {},
-                    body: ""
-                }
+                    body: "",
+                },
             };
         }
 
         return originalOpen.apply(this, arguments);
     };
 
-    originalXhr.prototype.setRequestHeader = function(header: string, value: any): void {
+    originalXhr.prototype.setRequestHeader = function (header: string, value: any): void {
         if (isEnabled) {
             const bgs = this.__bgs; // eslint-disable-line no-underscore-dangle
 
@@ -348,7 +348,7 @@ function patchXhr(): void {
         return originalSetH.apply(this, arguments);
     };
 
-    originalXhr.prototype.send = function(data?: any) {
+    originalXhr.prototype.send = function (data?: any) {
         if (isEnabled) {
             logXhrRequest(this, data);
 

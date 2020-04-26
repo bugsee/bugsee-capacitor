@@ -12,7 +12,7 @@ const CONSOLE_LOG_LEVELS = Object.freeze({
     debug: 4,
     verbose: 5,
     time: 3,
-    timeEnd: 3
+    timeEnd: 3,
 });
 
 /**
@@ -82,7 +82,7 @@ function stringifyArg(arg: any): string {
 function logConsoleEvent(args: any[], method: string): void {
     hadleLogEvent({
         text: args.map(stringifyArg).join(" "),
-        level: <LogLevel>(<any>CONSOLE_LOG_LEVELS)[method]
+        level: <LogLevel>(<any>CONSOLE_LOG_LEVELS)[method],
     });
 }
 
@@ -95,7 +95,7 @@ function patchConsole(): void {
 
     CONSOLE_METHODS.forEach((method: string) => {
         const originalMethod = (<any>console)[method];
-        const newMethod = function() {
+        const newMethod = function () {
             if (isEnabled) {
                 logConsoleEvent(Array.from(arguments), method);
             }

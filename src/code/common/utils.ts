@@ -78,7 +78,7 @@ export function pick<T, TResult extends GenericObjectMap>(obj: T, fields: string
         const value = (<any>obj)[field];
 
         if (!isUndefined(value)) {
-            newObj[field] = value;
+            (newObj as any)[field] = value;
         }
     }
 
@@ -95,9 +95,9 @@ export function omit<T extends GenericObjectMap, TResult extends GenericObjectMa
         return newObj;
     }
 
-    Object.keys(obj).forEach(key => {
+    Object.keys(obj).forEach((key) => {
         if (!includes(fields, key)) {
-            newObj[key] = obj[key];
+            (newObj as any)[key] = obj[key];
         }
     });
 
@@ -148,7 +148,7 @@ function serializer(
     const keys = <string[]>[];
 
     if (cycleReplacer == null) {
-        cycleReplacer = function(key: string, value: any) {
+        cycleReplacer = function (key: string, value: any) {
             // eslint-disable-line no-param-reassign
             if (stack[0] === value) {
                 return "[Circular ~]";
@@ -158,7 +158,7 @@ function serializer(
         };
     }
 
-    return function(key: string, value: any): string | null {
+    return function (key: string, value: any): string | null {
         if (stack.length > 0) {
             const thisPos = stack.indexOf(this);
 

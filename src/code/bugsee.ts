@@ -9,20 +9,20 @@ import {
     LogLevel,
     FrameRate,
     ExceptionData,
-    GenericObjectMap
+    GenericObjectMap,
 } from "./common/types";
 import { AndroidLaunchOptions, IOSLaunchOptions, BugseeLaunchOptions } from "./options";
 import { execWrap } from "./common/communication";
-import { setupExceptionHandling, logException, removeExceptionHandler } from "./exceptions";
+import { setupExceptionHandling, logException, removeExceptionHandler } from "./exceptions/index";
 import {
     setupNetworkHandler,
     removeNetworkHandler,
-    setFilterCallback as setNetworkFilterCallback
+    setFilterCallback as setNetworkFilterCallback,
 } from "./network/index";
 import {
     setupConsoleHandler,
     removeConsoleHandler,
-    setFilterCallback as setConsoleFilterCallback
+    setFilterCallback as setConsoleFilterCallback,
 } from "./console";
 
 function logProccessedException(exception: ExceptionData, isHandled: boolean): void {
@@ -385,7 +385,7 @@ export class BugseeImpl {
                     x: rawRect[0],
                     y: rawRect[1],
                     width: rawRect[2],
-                    height: rawRect[3]
+                    height: rawRect[3],
                 });
             }
 

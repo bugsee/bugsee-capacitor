@@ -61,13 +61,13 @@ export enum LogLevel {
     Warning = 2,
     Info = 3,
     Debug = 4,
-    Verbose = 5
+    Verbose = 5,
 }
 
 export enum FrameRate {
     Low = 1,
     Medium = 2,
-    High = 3
+    High = 3,
 }
 
 export enum Severity {
@@ -75,5 +75,5 @@ export enum Severity {
     Medium = 2,
     High = 3,
     Critical = 4,
-    Blocker = 5
+    Blocker = 5,
 }

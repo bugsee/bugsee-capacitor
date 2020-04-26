@@ -1,12 +1,14 @@
-import { sha1, isFunction } from "./common/utils";
-import { execWrap } from "./common/communication";
+import { sha1, isFunction } from "../common/utils";
+import { execWrap } from "../common/communication";
 import {
     GenericObjectMap,
     ExceptionData,
     ExceptionFrameData,
-    ExceptionLoggingCallback
-} from "./common/types";
+    ExceptionLoggingCallback,
+} from "../common/types";
+import { applyPatches } from "./patches";
 
+const WRAPPED_LINK_NAME = "__bgs_original";
 const SF_REGEX = /^(?:(?:(.*?)@)*(.*)(?::(\d+))(?::(\d+))|(?:(?:\s*at\s*)*([^ ]+)\s*\((.*?)(?::(\d+):(\d+))*\)))$/gi;
 const ERROR_TYPES = [
     "EvalError",
@@ -15,7 +17,7 @@ const ERROR_TYPES = [
     "ReferenceError",
     "SyntaxError",
     "TypeError",
-    "URIError"
+    "URIError",
 ];
 let buildId = "";
 let loggerMethod: ExceptionLoggingCallback | null | undefined = null;
@@ -76,7 +78,19 @@ function handleStackFrame(frameTrace: string): string {
 
 export function logException(exception: any, isHandled?: boolean): void {
     if (isEnabled && loggerMethod && exception) {
-        const stack = exception.stack;
+        let stack = exception.stack;
+
+        if (!stack) {
+            // usually this means that non-Error instance was thrown
+            
+            try {
+                throw new Error(String(exception));
+            } catch (e) {
+                exception = e;
+            }
+
+            stack = exception.stack;
+        }
 
         let name = getErrorName(exception);
         let reason = "";
@@ -94,7 +108,7 @@ export function logException(exception: any, isHandled?: boolean): void {
             frames = lines.map((frame: string) => {
                 return {
                     trace: handleStackFrame(frame),
-                    user: true
+                    user: true,
                 };
             });
 
@@ -115,7 +129,7 @@ export function logException(exception: any, isHandled?: boolean): void {
                 name: name,
                 reason: reason,
                 frames: frames,
-                signature: calcSignature(name, frames)
+                signature: calcSignature(name, frames),
             },
             isHandled || false
         );
@@ -153,9 +167,9 @@ function logError(
             reason: msg,
             frames: [
                 {
-                    trace: "<unknown> (" + filename + ":" + lineno + ")"
-                }
-            ]
+                    trace: "<unknown> (" + filename + ":" + lineno + ")",
+                },
+            ],
         };
 
         exception.signature = calcSignature(exception.name, exception.frames);
@@ -164,121 +178,10 @@ function logError(
     }
 }
 
-function patch(obj: Object, methodName: string, replace: Function): void {
-    const originalMethod = (<any>obj)[methodName];
-    (<any>obj)[methodName] = replace(originalMethod);
-}
-
-function wrapListener(listener: Function) {
-    if (!isFunction(listener)) {
-        return listener;
-    }
-
-    if (!(<any>listener).bugsee_wrp) {
-        (<any>listener).bugsee_wrp = function() {
-            try {
-                return listener.apply(this, arguments);
-            } catch (e) {
-                logException(e);
-
-                throw e;
-            }
-        };
-
-        (<any>listener).bugsee_wrp.bugsee_wrp = (<any>listener).bugsee_wrp;
-    }
-
-    return (<any>listener).bugsee_wrp;
-}
-
-function timerWrapper(listener: Function) {
-    return function(func: Function, timeout: number) {
-        if (isFunction(func)) {
-            func = wrapListener(func);
-            var args = Array.prototype.slice.call(arguments, 2);
-            return listener(function() {
-                func.apply(this, args);
-            }, timeout);
-        } else {
-            return listener(func, timeout);
-        }
-    };
-}
-
 function handleEvents() {
     // Error events
     window.addEventListener("error", <any>logError, true);
     window.addEventListener("unhandledrejection", logRejection, true);
-}
-
-function patchAsync() {
-    // Patch async methods
-    patch(window, "setTimeout", timerWrapper);
-    patch(window, "setInterval", timerWrapper);
-    patch(window, "requestAnimationFrame", function(listener: Function) {
-        return function(callback: Function) {
-            return listener(wrapListener(callback));
-        };
-    });
-}
-
-function patchObjects() {
-    // Wrapping event handlers attaching/detaching
-    Object.getOwnPropertyNames(window).forEach(function(wKey: string) {
-        const item = <any>(<any>window)[wKey];
-
-        if (!item || !item.prototype) {
-            return;
-        }
-
-        const prototype = item.prototype;
-
-        if (prototype && prototype.hasOwnProperty && prototype["addEventListener"]) {
-            patch(prototype, "addEventListener", function(originalMethod: Function) {
-                // Don't use arrow function here to keep original contest and 'this'
-                return function(
-                    type: string,
-                    listener: EventListenerObject,
-                    useCapture?: boolean,
-                    wantsUntrusted?: boolean
-                ) {
-                    try {
-                        if (listener && listener.handleEvent) {
-                            listener.handleEvent = wrapListener(listener.handleEvent);
-                        }
-                    } catch (err) {
-                        // TODO: Log error?
-                    }
-
-                    return originalMethod.call(
-                        this,
-                        type,
-                        wrapListener(<any>listener),
-                        useCapture,
-                        wantsUntrusted
-                    );
-                };
-            });
-
-            patch(prototype, "removeEventListener", function(originalMethod: Function) {
-                return function(
-                    type: string,
-                    listener: EventListenerOrEventListenerObject,
-                    useCapture?: boolean,
-                    wantsUntrusted?: boolean
-                ) {
-                    originalMethod.call(this, type, listener, useCapture, wantsUntrusted);
-                    return originalMethod.call(
-                        this,
-                        type,
-                        wrapListener(<any>listener),
-                        useCapture,
-                        wantsUntrusted
-                    );
-                };
-            });
-        }
-    });
 }
 
 export function setupExceptionHandling(loggingCallback?: ExceptionLoggingCallback) {
@@ -288,8 +191,7 @@ export function setupExceptionHandling(loggingCallback?: ExceptionLoggingCallbac
         isPatched = true;
 
         handleEvents();
-        patchAsync();
-        patchObjects();
+        applyPatches(logException);
     }
 
     isEnabled = true;

@@ -5,12 +5,14 @@
   "cordova": {
     "id": "com.bugsee.cordova-plugin",
     "platforms": [
-      "ios"
+      "ios",
+      "android"
     ]
   },
   "keywords": [
     "cordova",
     "cordova-ios",
+    "cordova-android",
     "bugsee"
   ],
   "author": "Bugsee",

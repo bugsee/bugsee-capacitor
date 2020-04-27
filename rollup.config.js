@@ -12,7 +12,7 @@ const plugins = [
         // include: ['node_modules/**'],
         extensions: ['.js', '.jsx', '.es6', '.es', '.mjs', '.ts'],
     }),
-    uglify()
+    //uglify(),
 ];
 
 export default {

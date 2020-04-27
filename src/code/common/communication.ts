@@ -1,7 +1,19 @@
 import { noop } from "./utils";
 import { SERVICE_NAME } from "./constants";
 
-const exec = require("cordova/exec");
+declare let cordova: any;
+
+let exec: any;
+
+if (typeof require !== 'undefined') {
+    exec = require('cordova/exec');
+} else if (typeof cordova !== 'undefined') {
+    if (cordova.exec) {
+        exec = cordova.exec;
+    } else if (cordova.require) {
+        exec = cordova.require('cordova/exec');
+    }
+}
 
 export function execWrap(
     method: string,
@@ -9,5 +21,7 @@ export function execWrap(
     callback?: Function,
     failCallback?: Function
 ): void {
-    exec(callback || noop, failCallback || noop, SERVICE_NAME, method, params);
+    if (exec) {
+        exec(callback || noop, failCallback || noop, SERVICE_NAME, method, params);
+    }
 }

@@ -75,8 +75,10 @@ export function replaceMethod(obj: any, methodName: string, newMethod: Function)
 
     obj[methodName] = newMethod;
 
-    // this is required to make "toString()" return original value
-    linkOriginal(newMethod, originalMethod);
+    if (originalMethod) {
+        // this is required to make "toString()" return original value
+        linkOriginal(newMethod, originalMethod);
+    }
 
     return true;
 }
@@ -98,12 +100,14 @@ export function patchMethod(
     }
 
     const originalMethod = obj[methodName];
-    const patchedMethod = withCallback
-        ? wrapMethodCallback(originalMethod, exceptionCallback)
-        : wrapMethod(originalMethod, exceptionCallback);
+    if (originalMethod) {
+        const patchedMethod = withCallback
+            ? wrapMethodCallback(originalMethod, exceptionCallback)
+            : wrapMethod(originalMethod, exceptionCallback);
 
-    obj[methodName] = patchedMethod;
+        obj[methodName] = patchedMethod;
 
-    linkOriginal(patchedMethod, originalMethod);
-    linkPatched(originalMethod, patchedMethod);
+        linkOriginal(patchedMethod, originalMethod);
+        linkPatched(originalMethod, patchedMethod);
+    }
 }

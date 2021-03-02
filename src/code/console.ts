@@ -73,7 +73,14 @@ function stringifyArg(arg: any): string {
     }
 
     if (Array.isArray(arg) || argType === "object") {
-        return jsonStringify(arg);
+        try {
+            // in some cases, serialization of the passed value
+            // is impossible and the further call to
+            // JSON.stringify will fail. specifically for
+            // those cases we wrap the call with TRY.
+            const stringifiedValue = jsonStringify(arg);
+            return stringifiedValue;
+        } catch (e) {}
     }
 
     return String(argType);

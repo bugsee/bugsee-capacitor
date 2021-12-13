@@ -46,7 +46,7 @@
       <config>
         <source url="https://github.com/CocoaPods/Specs.git"/>
       </config>
-      <pods>
+      <pods use-frameworks="true">
         <pod name="Bugsee" spec="~> IOS_VERSION" />
       </pods>
     </podspec>

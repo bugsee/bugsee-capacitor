@@ -36,16 +36,17 @@ echo "Cleaning target directory..."
 # --------------------------------
 
 rm -rf ${WORKSPACE}/dist
-mkdir -p ${WORKSPACE}/dist
-mkdir -p ${WORKSPACE}/dist/src/ios
-mkdir -p ${WORKSPACE}/dist/src/android
-mkdir -p ${WORKSPACE}/dist/www
 
 if [[ "$GIT_RESET" == true ]]; then
     # clean all
     git reset --hard HEAD
     git clean -fdx
 fi
+
+mkdir -p ${WORKSPACE}/dist
+mkdir -p ${WORKSPACE}/dist/src/ios
+mkdir -p ${WORKSPACE}/dist/src/android
+mkdir -p ${WORKSPACE}/dist/www
 
 
 # --------------------------------

@@ -85,6 +85,10 @@ sed -e "s/IOS_VERSION/${IOS_VERSION}/g" -e "s/ANDROID_VERSION/${ANDROID_VERSION}
 echo "Building..."
 # --------------------------------
 
+if [[ "$FORCE_INSTALL" == true ]]; then
+    npm install
+fi
+
 npm run -s build
 
 

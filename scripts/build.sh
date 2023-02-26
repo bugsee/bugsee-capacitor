@@ -22,14 +22,6 @@ do
     esac
 done
 
-# tools info
-if [[ "$NVM_DIR" != "" && "$NODE_VERSION" != "" ]]; then
-    [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"  # This loads nvm
-    nvm use $NODE_VERSION
-    npm --version
-    node --version
-fi
-
 
 # --------------------------------
 echo "Cleaning target directory..."

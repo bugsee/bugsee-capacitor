@@ -7,9 +7,11 @@ import {
     ExceptionLoggingCallback,
 } from "../common/types";
 import { applyPatches } from "./patches";
+import { getBuildId } from "../version";
 
 const WRAPPED_LINK_NAME = "__bgs_original";
-const SF_REGEX = /^(?:(?:(.*?)@)*(.*)(?::(\d+))(?::(\d+))|(?:(?:\s*at\s*)*([^ ]+)\s*\((.*?)(?::(\d+):(\d+))*\)))$/gi;
+const SF_REGEX =
+    /^(?:(?:(.*?)@)*(.*)(?::(\d+))(?::(\d+))|(?:(?:\s*at\s*)*([^ ]+)\s*\((.*?)(?::(\d+):(\d+))*\)))$/gi;
 const ERROR_TYPES = [
     "EvalError",
     "InternalError",
@@ -19,26 +21,14 @@ const ERROR_TYPES = [
     "TypeError",
     "URIError",
 ];
-let buildId = "";
 let loggerMethod: ExceptionLoggingCallback | null | undefined = null;
 let isEnabled = false;
 let isPatched = false;
 
-execWrap(
-    "getAppVersion",
-    [],
-    (result: string) => {
-        buildId = sha1(result);
-    },
-    () => {
-        buildId = sha1(Math.random().toString(36));
-    }
-);
-
 function calcSignature(name: string, frames: ExceptionFrameData[]): string {
     const allFrames = frames.map((frame: ExceptionFrameData) => frame.trace).join("");
 
-    return sha1(name + allFrames + buildId);
+    return sha1(name + allFrames + getBuildId());
 }
 
 function getErrorName(exception: Error): string | null {
@@ -82,7 +72,7 @@ export function logException(exception: any, isHandled?: boolean): void {
 
         if (!stack) {
             // usually this means that non-Error instance was thrown
-            
+
             try {
                 throw new Error(String(exception));
             } catch (e) {

@@ -8,7 +8,7 @@
      Commercial
   </license>
   <engines>
-    <engine name="cordova" version=">=6.4.0" />
+    <engine name="cordova" version=">=9.0.0" />
   </engines>
   <js-module src='www/bugsee.js' name='Bugsee'>
     <clobbers target='Bugsee'/>
@@ -39,9 +39,6 @@
     <framework src='UIKit.framework'/>
     <framework src='Foundation.framework' autogen='true'/>
 
-    <!-- As of Cordova 9 this one is deprecated, but still supported in earlier versions -->
-    <framework src="Bugsee" type="podspec" spec="~> IOS_VERSION" />
-
     <podspec>
       <config>
         <source url="https://github.com/CocoaPods/Specs.git"/>
@@ -55,7 +52,7 @@
   <platform name="android">
 
     <!-- config.xml -->
-    <config-file target="res/xml/config.xml" parent="/*">
+    <config-file target="config.xml" parent="/*">
       <feature name="Bugsee">
         <param name="android-package" value="com.bugsee.cordova.BugseePlugin"/>
       </feature>

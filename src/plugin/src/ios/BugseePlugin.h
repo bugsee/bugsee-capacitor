@@ -32,7 +32,7 @@
 
 - (void)logException:(CDVInvokedUrlCommand*)command;
 
-- (void)getAppVersion:(CDVInvokedUrlCommand*)command;
+- (void)getVersions:(CDVInvokedUrlCommand*)command;
 
 - (void)addSecureRect:(CDVInvokedUrlCommand*)command;
 - (void)removeSecureRect:(CDVInvokedUrlCommand*)command;
@@ -40,5 +40,7 @@
 - (void)removeAllSecureRects:(CDVInvokedUrlCommand*)command;
 
 - (void)hideKeyboard:(CDVInvokedUrlCommand*)command;
+
+- (void)captureViewHierarchy:(CDVInvokedUrlCommand *)command;
 
 @end

@@ -218,7 +218,7 @@
         timestamp = ((CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970) * 1000);
     }
     
-    if (parsedJson[@"net_type"] == @"websocket") {
+    if ([@"websocket" isEqualToString:parsedJson[@"net_type"]]) {
         net_type = BugseeWebSocket;
     }
     
@@ -381,39 +381,47 @@
 }
 
 - (void)logException:(CDVInvokedUrlCommand*)command {
-    CDVPluginResult* pluginResult = nil;
     NSArray* arguments = command.arguments;
-    
     if ([arguments count] > 1) {
         NSString* exceptionJson = [arguments objectAtIndex:0];
         BOOL isHandled = [[arguments objectAtIndex:1] boolValue];
-        NSMutableArray* frames = [NSMutableArray array];
+        NSDictionary *options = [arguments objectAtIndex:1];
 
-        [Bugsee logException:@"CordovaWebException" 
-                reason:exceptionJson
-                frames:frames
-                type:@"cordova"
-                handled:isHandled];
-        
-        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+        if (isHandled) {
+            BugseeExceptionLoggingOptions * exOptions = nil;
+            if (options) {
+                exOptions = [[BugseeExceptionLoggingOptions alloc] init];
+                exOptions.includeVideo = options[@"includeVideo"] ? [options[@"includeVideo"] boolValue] : YES;
+                exOptions.labels = options[@"labels"];
+                exOptions.mergingRules = options[@"mergingRules"];
+            }
+            [Bugsee logException:@"ReactNativeWebException"
+                            reason:exceptionJson
+                        options:exOptions
+                        completion:^{
+                CDVPluginResult* pluginResult =
+                    [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+                [self.commandDelegate sendPluginResult:pluginResult
+                                            callbackId:command.callbackId];
+                        }];
+        } else {
+            [Bugsee logUnhandledException:@"ReactNativeWebException"
+                                    reason:exceptionJson
+                                completion:^{
+                CDVPluginResult* pluginResult =
+                    [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+                [self.commandDelegate sendPluginResult:pluginResult
+                                            callbackId:command.callbackId];
+                                }];
+        }
+        return;
     } else {
-        pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
-                                         messageAsString:@"logException: missing parameters!"];
+        CDVPluginResult* pluginResult =
+            [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR
+                              messageAsString:@"logException: missing parameters!"];
+        [self.commandDelegate sendPluginResult:pluginResult
+                                    callbackId:command.callbackId];
     }
-    
-    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
-}
-
-- (void)getAppVersion:(CDVInvokedUrlCommand*)command {
-    CDVPluginResult* pluginResult = nil;
-    
-    NSString* version = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"];
-    NSString* build = [[[NSBundle mainBundle] infoDictionary] objectForKey:(NSString *)kCFBundleVersionKey];
-    NSString* verLine = [NSString stringWithFormat:@"%@/%@", version, build];
-
-    pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsString:verLine];
-    
-    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 
 - (void)addSecureRect:(CDVInvokedUrlCommand*)command {
@@ -492,6 +500,33 @@
     [Bugsee hideKeyboard:newState];
 
     CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)captureViewHierarchy:(CDVInvokedUrlCommand*)command {
+    [Bugsee captureViewHierarchy];
+    
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK];
+    [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
+}
+
+- (void)getVersions:(CDVInvokedUrlCommand*)command {
+    NSBundle *bundle = [NSBundle mainBundle];
+    NSString *version = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    NSString *build = [bundle objectForInfoDictionaryKey:@"CFBundleVersion"];
+  
+    NSMutableDictionary *versions = [[NSMutableDictionary alloc] init];
+    [versions setObject:version forKey:@"version"];
+    [versions setObject:build forKey:@"build"];
+
+    NSString *jsonString = @"";
+
+    @try {
+        NSData *serializedData = [NSJSONSerialization dataWithJSONObject:versions options:0 error:nil];
+        jsonString = [[NSString alloc] initWithData:serializedData encoding:NSUTF8StringEncoding];
+    } @catch (NSException *ex) {}
+  
+    CDVPluginResult* pluginResult = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsString:jsonString];
     [self.commandDelegate sendPluginResult:pluginResult callbackId:command.callbackId];
 }
 

@@ -10,12 +10,16 @@ export function isFunction(val: any): boolean {
     return typeof val === "function";
 }
 
-export function isUndefined(val: any): boolean {
+export function isUndefined(val: any): val is undefined {
     return val === undefined;
 }
 
-export function isNull(val: any): boolean {
+export function isNull(val: any): val is null {
     return val === null;
+}
+
+export function isNil(val: any): val is null | undefined {
+    return val == null || val === undefined;
 }
 
 export function isEmpty(val: any): boolean {
@@ -30,7 +34,7 @@ export function isObject(val: any): boolean {
     return !isEmpty(val) && !isArray(val) && typeof val === "object";
 }
 
-export function isString(val: any): boolean {
+export function isString(val: any): val is string {
     return !isEmpty(val) && typeof val === "string";
 }
 
@@ -104,7 +108,7 @@ export function omit<T extends GenericObjectMap, TResult extends GenericObjectMa
     return newObj;
 }
 
-export function clone<T>(obj: T, isDeep?: boolean): T {
+export function clone<T extends {}>(obj: T, isDeep?: boolean): T {
     if (isEmpty(obj)) {
         return obj;
     }
@@ -118,7 +122,7 @@ export function clone<T>(obj: T, isDeep?: boolean): T {
 
     for (const key in obj) {
         const v = obj[key];
-        output[key] = isObject(v) || isArray(v) ? clone(v) : v;
+        output[key] = isObject(v) || isArray(v) ? clone(v as {}) : v;
     }
 
     return output;
@@ -235,3 +239,11 @@ export function sha1(message: string): string {
  * Method that does nothing. Can be used as a mock.
  */
 export function noop() {}
+
+declare var device: any;
+export function getRuntimeVersion(): string {
+    if (typeof device !== "undefined") {
+        return device.cordova || "";
+    }
+    return "";
+}

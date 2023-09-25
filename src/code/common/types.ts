@@ -2,7 +2,14 @@ export type GenericObjectMap = {
     [key: string]: any;
 };
 
+export type MaybeNil<T> = T | null | undefined;
+
 export type Callback<T, TResult> = (result: T) => TResult;
+
+export interface BugseeVersion extends Record<string, unknown> {
+    version: string;
+    build: string;
+}
 
 export interface NetworkEvent {
     id?: string;
@@ -76,4 +83,17 @@ export enum Severity {
     High = 3,
     Critical = 4,
     Blocker = 5,
+}
+
+export enum VideoMode {
+    None = 0,
+    V1 = 1,
+    V2 = 2,
+    V3 = 3,
+}
+
+export enum VideoQuality {
+    Default = 0,
+    Medium = 1,
+    High = 2,
 }

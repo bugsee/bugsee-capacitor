@@ -85,5 +85,18 @@ npm run -s build
 
 
 # --------------------------------
+echo "Patching..."
+# --------------------------------
+
+if [[ "$OSTYPE" == "darwin"* ]]; then
+    sed -E -i '' "s/@@VERSION/${BUGSEE_PLUGIN_VERSION}/" ./dist/www/bugsee.js
+    sed -E -i '' "s/@@BUILD/${BUGSEE_PLUGIN_BUILD}/" ./dist/www/bugsee.js
+else
+    sed -e "s/@@VERSION/${BUGSEE_PLUGIN_VERSION}/" -i ./dist/www/bugsee.js
+    sed -e "s/@@BUILD/${BUGSEE_PLUGIN_BUILD}/" -i ./dist/www/bugsee.js
+fi
+
+
+# --------------------------------
 echo "Build completed."
 # --------------------------------

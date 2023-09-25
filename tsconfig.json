@@ -1,15 +1,14 @@
 {
     "compilerOptions": {
-        "module": "CommonJS",
+        "module": "esnext",
         "noImplicitAny": true,
         "removeComments": true,
         "preserveConstEnums": true,
         "strictNullChecks": true,
-        "outDir": "tmp",
         "sourceMap": false,
         "target": "es2015",
         "moduleResolution": "node",
-        "declaration": true,
+        "declaration": false,
         "importHelpers": true,
         "noEmitHelpers": true
     },

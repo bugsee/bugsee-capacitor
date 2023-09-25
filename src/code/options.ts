@@ -1,16 +1,18 @@
-import { GenericObjectMap, FrameRate } from "./common/types";
+import { FrameRate, Severity, VideoMode, VideoQuality, MaybeNil } from "./common/types";
+import { getRuntimeVersion } from "./common/utils";
+import { DEFAULT_NETWORK_BODY_SIZE_LIMIT } from "./network/constants";
+import { getBuildId, getWrapperVersion } from "./version";
+
+declare var device: any;
 
 /**
  * Base launch options class that contains generic logic
  */
-export class BugseeLaunchOptions {
-    private $options: Map<string, any>;
-    private $localOptions: Map<string, any>;
+export abstract class BugseeLaunchOptions {
+    private $options = new Map<string, unknown>();
+    private $localOptions = new Map<string, unknown>();
 
     constructor() {
-        this.$options = new Map();
-        this.$localOptions = new Map();
-
         this.$setDefaults();
     }
 
@@ -23,12 +25,9 @@ export class BugseeLaunchOptions {
 
     /**
      * @protected
-     * @param key {String}
-     * @param val {*}
      */
-    protected $set(key: string, val: any): void {
+    protected $set(key: string, val: unknown): void {
         const opts = this.$options;
-
         if (val === undefined) {
             if (opts.has(key)) {
                 opts.delete(key);
@@ -39,39 +38,59 @@ export class BugseeLaunchOptions {
     }
 
     /**
-     *
      * @protected
-     * @param key
-     * @returns {*}
      */
-    protected $get(key: string): any {
+    protected $get(key: string): unknown {
         return this.$options.get(key);
     }
 
     /**
      * @inner
      */
-    $serialize(): GenericObjectMap {
-        const result = <GenericObjectMap>{};
-
+    private $serialize(includeLocal?: boolean): Record<string, unknown> {
+        const result = includeLocal ? this.$serializeLocal() : ({} as Record<string, unknown>);
         this.$options.forEach((v, k) => {
             result[k] = v;
         });
-
         return result;
     }
 
     /**
      * @inner
      */
-    $serializeLocal(): GenericObjectMap {
-        const result = <GenericObjectMap>{};
-
+    private $serializeLocal(): Record<string, unknown> {
+        const result = {} as Record<string, unknown>;
         this.$localOptions.forEach((v, k) => {
             result[k] = v;
         });
-
         return result;
+    }
+
+    public static seraializeLocal(options: BugseeLaunchOptions): Record<string, any> {
+        return options.$serializeLocal();
+    }
+
+    public static serialize(
+        launchOptions?: MaybeNil<BugseeLaunchOptions | Record<string, unknown>>,
+        includeLocal?: boolean
+    ): Record<string, unknown> {
+        const serializedOptions: Record<string, unknown> =
+            launchOptions instanceof BugseeLaunchOptions
+                ? launchOptions.$serialize(includeLocal)
+                : { ...(launchOptions || {}) };
+
+        const wrapperVersion = getWrapperVersion();
+
+        serializedOptions.wrapper_info = {
+            type: "cordova",
+            ...wrapperVersion,
+            runtime: {
+                version: getRuntimeVersion(),
+            },
+        };
+        serializedOptions.buildUUID = getBuildId();
+
+        return serializedOptions;
     }
 
     /**
@@ -80,232 +99,186 @@ export class BugseeLaunchOptions {
      * @param key {String}
      * @param val {*}
      */
-    setCustomOption(key: string, val: any): void {
+    setCustomOption(key: string, val: unknown): void {
         this.$options.set(key, val);
     }
 
     get handleRejections(): boolean {
-        return this.$localOptions.get("handleRejections");
+        return this.$localOptions.get("handleRejections") as boolean;
     }
+
     set handleRejections(val: boolean) {
         this.$localOptions.set("handleRejections", val);
     }
 
     get maxNetworkBodySize(): number {
-        return this.$localOptions.get("maxNetworkBodySize");
+        return this.$localOptions.get("maxNetworkBodySize") as number;
     }
+
     set maxNetworkBodySize(val: number) {
         this.$localOptions.set("maxNetworkBodySize", val);
     }
 
     /**
      * Use shake gesture to bring up the built-in the bug reporting UI
-     * @type {boolean}
      */
     get shakeToReport(): boolean {
-        return this.$get("ShakeToReport");
+        return this.$get("ShakeToReport") as boolean;
     }
+
     /**
      * Use shake gesture to bring up the built-in the bug reporting UI
-     * @type {boolean}
      */
     set shakeToReport(val: boolean) {
         this.$set("ShakeToReport", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get crashReport(): boolean {
-        return this.$get("CrashReport");
+        return this.$get("CrashReport") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set crashReport(val: boolean) {
         this.$set("CrashReport", val);
     }
 
-    /**
-     * @type {number}
-     */
-    get maxRecordingTime(): boolean {
-        return this.$get("MaxRecordingTime");
+    get maxRecordingTime(): number {
+        return this.$get("MaxRecordingTime") as number;
     }
 
-    /**
-     * @type {number}
-     * @param val
-     */
-    set maxRecordingTime(val: boolean) {
+    set maxRecordingTime(val: number) {
         this.$set("MaxRecordingTime", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get videoEnabled(): boolean {
-        return this.$get("VideoEnabled");
+        return this.$get("VideoEnabled") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set videoEnabled(val: boolean) {
         this.$set("VideoEnabled", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get screenshotEnabled(): boolean {
-        return this.$get("ScreenshotEnabled");
+        return this.$get("ScreenshotEnabled") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set screenshotEnabled(val: boolean) {
         this.$set("ScreenshotEnabled", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get captureLogs(): boolean {
-        return this.$get("CaptureLogs");
+        return this.$get("CaptureLogs") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set captureLogs(val: boolean) {
         this.$set("CaptureLogs", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get monitorNetwork(): boolean {
-        return this.$get("MonitorNetwork");
+        return this.$get("MonitorNetwork") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set monitorNetwork(val: boolean) {
         this.$set("MonitorNetwork", val);
+        // this is set to true as in iOS we store values
+        // in both variants (in BugseeOptions and as
+        // raw dictionary)
+        this.$set("monitorNetwork", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get wifiOnlyUpload(): boolean {
-        return this.$get("WifiOnlyUpload");
+        return this.$get("WifiOnlyUpload") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set wifiOnlyUpload(val: boolean) {
         this.$set("WifiOnlyUpload", val);
     }
 
-    /**
-     * @type {number}
-     */
     get maxDataSize(): number {
-        return this.$get("MaxDataSize");
+        return this.$get("MaxDataSize") as number;
     }
 
-    /**
-     * @type {number}
-     * @param val
-     */
     set maxDataSize(val: number) {
         this.$set("MaxDataSize", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get reportPrioritySelector(): boolean {
-        return this.$get("BugseeReportPrioritySelector");
+        return this.$get("BugseeReportPrioritySelector") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set reportPrioritySelector(val: boolean) {
         this.$set("BugseeReportPrioritySelector", val);
     }
 
-    /**
-     * @type {Bugsee.Severity}
-     */
-    get defaultCrashPriority() {
-        return this.$get("BugseeDefaultCrashPriority");
+    get defaultCrashPriority(): Severity {
+        return this.$get("BugseeDefaultCrashPriority") as Severity;
     }
 
-    /**
-     * @type {Bugsee.Severity}
-     * @param val
-     */
-    set defaultCrashPriority(val) {
+    set defaultCrashPriority(val: Severity) {
         this.$set("BugseeDefaultCrashPriority", val);
     }
 
-    /**
-     * @type {Bugsee.Severity}
-     */
-    get defaultBugPriority() {
-        return this.$get("BugseeDefaultBugPriority");
+    get defaultBugPriority(): Severity {
+        return this.$get("BugseeDefaultBugPriority") as Severity;
     }
 
-    /**
-     * @type {Bugsee.Severity}
-     * @param val
-     */
-    set defaultBugPriority(val) {
+    set defaultBugPriority(val: Severity) {
         this.$set("BugseeDefaultBugPriority", val);
     }
 
-    /**
-     * @type {Bugsee.FrameRate}
-     */
-    get frameRate(): FrameRate {
-        return this.$get("FrameRate");
+    get frameRate(): number {
+        return this.$get("FrameRate") as number;
     }
 
-    /**
-     * @type {Bugsee.FrameRate}
-     * @param val
-     */
-    set frameRate(val: FrameRate) {
+    set frameRate(val: number) {
         this.$set("FrameRate", val);
     }
 
-    /**
-     * @type boolean
-     */
-    get captureDeviceAndNetworkNames(): boolean {
-        return this.$get("CaptureDeviceAndNetworkNames");
+    get minFrameRate(): number {
+        return this.$get("MinFrameRate") as number;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
+    set minFrameRate(val: number) {
+        this.$set("MinFrameRate", val);
+    }
+
+    get maxFrameRate(): number {
+        return this.$get("MaxFrameRate") as number;
+    }
+
+    set maxFrameRate(val: number) {
+        this.$set("MaxFrameRate", val);
+    }
+
+    get captureDeviceAndNetworkNames(): boolean {
+        return this.$get("CaptureDeviceAndNetworkNames") as boolean;
+    }
+
     set captureDeviceAndNetworkNames(val: boolean) {
         this.$set("CaptureDeviceAndNetworkNames", val);
+    }
+
+    get reportSummaryRequired(): boolean {
+        return this.$get("ReportSummaryRequired") as boolean;
+    }
+
+    set reportSummaryRequired(val: boolean) {
+        this.$set("ReportSummaryRequired", val);
+    }
+
+    get reportDescriptionRequired(): boolean {
+        return this.$get("ReportDescriptionRequired") as boolean;
+    }
+
+    set reportDescriptionRequired(val: boolean) {
+        this.$set("ReportDescriptionRequired", val);
+    }
+
+    get reportEmailRequired(): boolean {
+        return this.$get("ReportEmailRequired") as boolean;
+    }
+
+    set reportEmailRequired(val: boolean) {
+        this.$set("ReportEmailRequired", val);
     }
 }
 
@@ -313,68 +286,80 @@ export class BugseeLaunchOptions {
  * Class that holds all the available options used to launch Bugsee with on Android device
  */
 export class AndroidLaunchOptions extends BugseeLaunchOptions {
-    /**
-     *
-     * @returns {boolean}
-     */
-    get useSdCard(): boolean {
-        return this.$get("UseSdCard");
+    protected override $setDefaults(): void {
+        super.$setDefaults();
+
+        this.captureDeviceAndNetworkNames = false;
+        this.captureLogs = true;
+        this.crashReport = true;
+        this.defaultBugPriority = Severity.Low;
+        this.defaultCrashPriority = Severity.Blocker;
+        this.maxRecordingTime = 60;
+        this.monitorNetwork = true;
+        this.reportPrioritySelector = false;
+        this.shakeToReport = false;
+        this.videoEnabled = true;
+        this.frameRate = FrameRate.High;
+        this.minFrameRate = 1;
+        this.maxFrameRate = 30;
+        this.screenshotEnabled = true;
+        this.wifiOnlyUpload = false;
+        this.maxDataSize = 50;
+        this.notificationBarTrigger = true;
+        this.serviceMode = false;
+        this.videoMode = VideoMode.V3;
+        this.videoQuality = VideoQuality.Default;
+        this.fallbackVideoMode = VideoMode.V1;
+        this.handleAnr = false;
+        this.maxNetworkBodySize = DEFAULT_NETWORK_BODY_SIZE_LIMIT;
     }
 
-    /**
-     *
-     * @param val {boolean}
-     */
-    set useSdCard(val: boolean) {
-        this.$set("UseSdCard", val);
-    }
-
-    /**
-     *
-     * @returns {boolean}
-     */
     get notificationBarTrigger(): boolean {
-        return this.$get("NotificationBarTrigger");
+        return this.$get("NotificationBarTrigger") as boolean;
     }
 
-    /**
-     *
-     * @param val {boolean}
-     */
     set notificationBarTrigger(val: boolean) {
         this.$set("NotificationBarTrigger", val);
     }
 
-    /**
-     *
-     * @returns {boolean}
-     */
-    get extendedVideoMode(): boolean {
-        return this.$get("ExtendedVideoMode");
-    }
-
-    /**
-     *
-     * @param val {boolean}
-     */
-    set extendedVideoMode(val: boolean) {
-        this.$set("ExtendedVideoMode", val);
-    }
-
-    /**
-     *
-     * @returns {boolean}
-     */
     get serviceMode(): boolean {
-        return this.$get("ServiceMode");
+        return this.$get("ServiceMode") as boolean;
     }
 
-    /**
-     *
-     * @param val {boolean}
-     */
     set serviceMode(val: boolean) {
         this.$set("ServiceMode", val);
+    }
+
+    get videoMode(): VideoMode {
+        return this.$get("VideoMode") as VideoMode;
+    }
+
+    set videoMode(val: VideoMode) {
+        this.$set("VideoMode", val);
+    }
+
+    get videoQuality(): VideoQuality {
+        return this.$get("VideoQuality") as VideoQuality;
+    }
+
+    set videoQuality(val: VideoQuality) {
+        this.$set("VideoQuality", val);
+    }
+
+    get fallbackVideoMode(): VideoMode {
+        return this.$get("FallbackVideoMode") as VideoMode;
+    }
+
+    set fallbackVideoMode(val: VideoMode) {
+        this.$set("FallbackVideoMode", val);
+    }
+
+    get handleAnr(): boolean {
+        return this.$get("HandleAnr") as boolean;
+    }
+
+    set handleAnr(val: boolean) {
+        this.$set("HandleAnr", val);
     }
 }
 
@@ -382,63 +367,95 @@ export class AndroidLaunchOptions extends BugseeLaunchOptions {
  * Class that holds all the available options used to launch Bugsee with on iOS device
  */
 export class IOSLaunchOptions extends BugseeLaunchOptions {
-    /**
-     * @type {boolean}
-     */
-    get screenshotToReport(): boolean {
-        return this.$get("ScreenshotToReport");
+    protected override $setDefaults(): void {
+        super.$setDefaults();
+
+        this.captureDeviceAndNetworkNames = false;
+        this.captureLogs = true;
+        this.crashReport = true;
+        this.defaultBugPriority = Severity.Low;
+        this.defaultCrashPriority = Severity.Blocker;
+        this.killDetection = false;
+        this.maxRecordingTime = 60;
+        this.monitorNetwork = true;
+        this.reportPrioritySelector = false;
+        this.screenshotToReport = true;
+        this.shakeToReport = false;
+        // this.style = ???
+        this.videoEnabled = true;
+        this.frameRate = FrameRate.High;
+        this.minFrameRate = 1;
+        this.maxFrameRate = 30;
+        this.screenshotEnabled = true;
+        this.wifiOnlyUpload = false;
+        this.maxDataSize = 50;
+        this.videoScale = 1.0;
+        this.monitorBluetoothStatus = false;
+        this.maxNetworkBodySize = DEFAULT_NETWORK_BODY_SIZE_LIMIT;
+        this.captureAVPlayer = false;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
+    get screenshotToReport(): boolean {
+        return this.$get("ScreenshotToReport") as boolean;
+    }
+
     set screenshotToReport(val: boolean) {
         this.$set("ScreenshotToReport", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get killDetection(): boolean {
-        return this.$get("BugseeKillDetectionKey");
+        return this.$get("BugseeKillDetectionKey") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set killDetection(val: boolean) {
         this.$set("BugseeKillDetectionKey", val);
     }
 
-    /**
-     * @type {number}
-     */
     get videoScale(): number {
-        return this.$get("VideoScale");
+        return this.$get("VideoScale") as number;
     }
 
-    /**
-     * @type {number}
-     * @param val
-     */
     set videoScale(val: number) {
         this.$set("VideoScale", val);
     }
 
-    /**
-     * @type {boolean}
-     */
     get monitorBluetoothStatus(): boolean {
-        return this.$get("MonitorBluetoothStatus");
+        return this.$get("MonitorBluetoothStatus") as boolean;
     }
 
-    /**
-     * @type {boolean}
-     * @param val
-     */
     set monitorBluetoothStatus(val: boolean) {
         this.$set("MonitorBluetoothStatus", val);
     }
+
+    /**
+     * When enabled, videos playing via AVPlayerLayer
+     * will be captured on video. May incur additional
+     * performance overhead
+     */
+    get captureAVPlayer(): boolean {
+        return this.$get("CaptureAVPlayer") as boolean;
+    }
+
+    /**
+     * When enabled, videos playing via AVPlayerLayer
+     * will be captured on video. May incur additional
+     * performance overhead
+     */
+    set captureAVPlayer(val: boolean) {
+        this.$set("CaptureAVPlayer", val);
+    }
+}
+
+class GenericLaunchOptions extends BugseeLaunchOptions {}
+
+export function createDefaultOptions(): BugseeLaunchOptions {
+    if (typeof device !== "undefined") {
+        if (device.platform === "Android") {
+            return new AndroidLaunchOptions();
+        } else if (device.platform === "iOS") {
+            return new IOSLaunchOptions();
+        }
+    }
+
+    return new GenericLaunchOptions();
 }

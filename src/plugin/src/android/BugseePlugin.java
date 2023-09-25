@@ -1,5 +1,6 @@
 package com.bugsee.cordova;
 
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.text.TextUtils;
 import android.graphics.Rect;
@@ -7,7 +8,10 @@ import com.bugsee.library.Bugsee;
 import com.bugsee.library.BugseeInternalAdapter;
 import com.bugsee.library.exchange.ExchangeNetworkEvent;
 import com.bugsee.library.data.IssueSeverity;
+import com.bugsee.library.data.VideoMode;
+import com.bugsee.library.data.VideoQuality;
 import com.bugsee.library.events.BugseeLogLevel;
+import com.bugsee.library.ExceptionLoggingOptions;
 
 import org.apache.cordova.CordovaPlugin;
 import org.apache.cordova.CallbackContext;
@@ -105,8 +109,8 @@ public class BugseePlugin extends CordovaPlugin {
                 return getEmail(args, ctx);
             case "logException":
                 return logException(args, ctx);
-            case "getAppVersion":
-                return getAppVersion(ctx);
+            case "getVersions":
+                return getVersions(ctx);
             case "addSecureRect":
                 return addSecureRect(args, ctx);
             case "removeSecureRect":
@@ -117,22 +121,50 @@ public class BugseePlugin extends CordovaPlugin {
                 return removeAllSecureRects(ctx);
             case "hideKeyboard":
                 return hideKeyboard(args, ctx);
+            case "captureViewHierarchy":
+                return captureViewHierarchy(ctx);
         }
 
         return true;
     }
 
-    private boolean getAppVersion(final CallbackContext ctx) {
-        PackageManager packageManager = this.cordova.getActivity().getPackageManager();
-
-        try {
-            ctx.success(packageManager.getPackageInfo(this.cordova.getActivity().getPackageName(), 0).versionName);
-        } catch (PackageManager.NameNotFoundException e) {
-            this.error(ctx, e.getMessage());
-            return false;
+    private void preprocessOptions(HashMap<String, Object> launchOptions) {
+        if (launchOptions == null) {
+            return;
         }
-        
-        return true;
+
+        if (launchOptions.containsKey("VideoQuality")) {
+            try {
+                Object rawVQ = launchOptions.get("VideoQuality");
+                if (rawVQ != null) {
+                    int index = (int) rawVQ;
+                    VideoQuality vq = VideoQuality.values()[index];
+                    launchOptions.put("VideoQuality", vq);
+                }
+            } catch (Throwable ignore) {}
+        }
+
+        if (launchOptions.containsKey("VideoMode")) {
+            try {
+                Object rawVM = launchOptions.get("VideoMode");
+                if (rawVM != null) {
+                    int index = (int) rawVM;
+                    VideoMode vq = VideoMode.values()[index];
+                    launchOptions.put("VideoMode", vq);
+                }
+            } catch (Throwable ignore) {}
+        }
+
+        if (launchOptions.containsKey("FallbackVideoMode")) {
+            try {
+                Object rawVM = launchOptions.get("FallbackVideoMode");
+                if (rawVM != null) {
+                    int index = (int) rawVM;
+                    VideoMode vq = VideoMode.values()[index];
+                    launchOptions.put("FallbackVideoMode", vq);
+                }
+            } catch (Throwable ignore) {}
+        }
     }
 
     private boolean launch(JSONArray args, final CallbackContext ctx) {
@@ -144,6 +176,7 @@ public class BugseePlugin extends CordovaPlugin {
         }
 
         HashMap<String, Object> options = toMap(args.optJSONObject(1));
+        preprocessOptions(options);
         HashMap<String, Object> wrapperInfo = new HashMap();
         wrapperInfo.put("type", "CORDOVA");
         wrapperInfo.put("version", BugseePluginVersion.VERSION);
@@ -178,14 +211,9 @@ public class BugseePlugin extends CordovaPlugin {
     }
 
     private boolean upload(JSONArray args, final CallbackContext ctx) {
-        String summary = args.optString(0);
+        String summary = args.optString(0, "");
         String description = args.optString(1, "");
         int level = args.optInt(2, 2);
-
-        if (TextUtils.isEmpty(summary)) {
-            this.error(ctx, "Summary is missing!");
-            return false;
-        }
 
         IssueSeverity severity;
 
@@ -526,11 +554,37 @@ public class BugseePlugin extends CordovaPlugin {
     private boolean logException(JSONArray args, final CallbackContext ctx) {
         String exceptionJson = args.optString(0);
         boolean isHandled = args.optBoolean(1);
+        JSONObject options = args.optJSONObject(2);
 
         CordovaWebException ex = new CordovaWebException(exceptionJson);
 
         if (isHandled) {
-            Bugsee.logException(ex);
+            if (options != null) {
+                ExceptionLoggingOptions exOptions = new ExceptionLoggingOptions();
+                exOptions.setIncludeVideo(!options.optBoolean("includeVideo", true));
+                exOptions.setExceptionDomain(options.optString("domain", ""));
+
+                JSONArray jsonLabels = options.optJSONArray("labels");
+                if (jsonLabels != null) {
+                    ArrayList<String> labels = new ArrayList<>(jsonLabels.length());
+                    for(int i = 0; i < jsonLabels.length(); i++) {
+                        labels.add(jsonLabels.optString(i, ""));
+                    }
+                    exOptions.setLabels(labels);
+                }
+
+                JSONObject jsonMergingRules = options.optJSONObject("mergingRules");
+                if (jsonMergingRules != null) {
+                    int skipFrames = jsonMergingRules.optInt("skipFrames", -999);
+                    if (skipFrames > 0) {
+                        exOptions.Rules.setSkipFrames(skipFrames);
+                    }
+                }
+
+                Bugsee.logException(ex, exOptions);
+            } else {
+                Bugsee.logException(ex);
+            }
         } else {
             Bugsee.onUncaughtException(Thread.currentThread(), ex);
         }
@@ -597,6 +651,34 @@ public class BugseePlugin extends CordovaPlugin {
         // TBD
 
         ctx.success();
+        return true;
+    }
+
+    public boolean captureViewHierarchy(final CallbackContext ctx) {
+        Bugsee.captureViewHierarchy();
+
+        ctx.success();
+        return true;
+    }
+
+    public boolean getVersions(final CallbackContext ctx) {
+        try {
+            PackageManager packageManager = this.cordova.getActivity().getPackageManager();
+            String packageName = this.cordova.getActivity().getPackageName();
+            PackageInfo info = packageManager.getPackageInfo(packageName, 0);
+
+            JSONObject jsonObject = new JSONObject();
+            jsonObject.put("version", info.versionName);
+            jsonObject.put("build", Integer.toString(info.versionCode));
+
+            String jsonString = jsonObject.toString();
+
+            ctx.success(jsonString);
+        } catch (Exception e) {
+            this.error(ctx, "Failed to get application version and build");
+            return false;
+        }
+
         return true;
     }
 }

@@ -6,8 +6,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "clean": "rm -rf ./tmp && rm -rf src/plugin/www/*",
-    "build": "npm run -s clean && ./node_modules/.bin/rollup -c ./rollup.config.js && npm run -s declarations",
-    "declarations": "./node_modules/.bin/dts-bundle-generator -o dist/www/index.d.ts src/code/index.ts",
+    "build": "npm run -s clean && rollup -c ./rollup.config.js && npm run -s declarations",
+    "declarations": "dts-bundle-generator -o dist/www/index.d.ts src/code/index.ts",
     "format": "prettier --config ./.prettierrc --write './src/code/**/*.ts'"
   },
   "author": "",
@@ -15,16 +15,15 @@
   "devDependencies": {
     "@babel/core": "^7.9.0",
     "@babel/preset-env": "^7.9.5",
+    "@rollup/plugin-babel": "^6.0.3",
+    "@rollup/plugin-terser": "^0.4.3",
+    "@rollup/plugin-typescript": "^11.1.3",
     "@types/node": "^13.13.2",
     "dts-bundle-generator": "^4.3.0",
     "dts-gen": "^0.6.0",
     "prettier": "^2.0.5",
-    "rollup": "^2.7.2",
-    "rollup-plugin-babel": "^4.4.0",
-    "rollup-plugin-terser": "^5.3.0",
-    "rollup-plugin-typescript": "^1.0.1",
-    "rollup-plugin-uglify": "^6.0.4",
+    "rollup": "^2.79.1",
     "tslib": "^1.11.1",
-    "typescript": "^3.8.3"
+    "typescript": "5.2.2"
   }
 }

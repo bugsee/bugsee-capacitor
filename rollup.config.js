@@ -12,7 +12,7 @@ const plugins = [
         extensions: ['.js', '.jsx', '.es6', '.es', '.mjs', '.ts'],
         babelHelpers: 'bundled'
     }),
-    // terser()
+    terser()
 ];
 
 export default {

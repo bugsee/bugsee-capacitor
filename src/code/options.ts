@@ -370,6 +370,7 @@ export class IOSLaunchOptions extends BugseeLaunchOptions {
     protected override $setDefaults(): void {
         super.$setDefaults();
 
+        this.monitorDiskSpace = false;
         this.captureDeviceAndNetworkNames = false;
         this.captureLogs = true;
         this.crashReport = true;
@@ -393,6 +394,14 @@ export class IOSLaunchOptions extends BugseeLaunchOptions {
         this.monitorBluetoothStatus = false;
         this.maxNetworkBodySize = DEFAULT_NETWORK_BODY_SIZE_LIMIT;
         this.captureAVPlayer = false;
+    }
+
+    get monitorDiskSpace(): boolean {
+        return this.$get("MonitorDiskSpace") as boolean;
+    }
+
+    set monitorDiskSpace(val: boolean) {
+        this.$set("MonitorDiskSpace", val);
     }
 
     get screenshotToReport(): boolean {

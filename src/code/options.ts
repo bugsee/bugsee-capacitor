@@ -116,7 +116,8 @@ export abstract class BugseeLaunchOptions {
     }
 
     set maxNetworkBodySize(val: number) {
-        this.$localOptions.set("maxNetworkBodySize", val);
+        this.$localOptions.set("maxNetworkBodySize", Math.max(val, 0));
+        this.$set("bodySizeLimit", Math.max(val, 0));
     }
 
     /**

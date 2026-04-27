@@ -1,8 +1,0 @@
-package.json.template
-plugin.xml.template
-version.txt
-scripts
-templates
-src/android/.gradle
-src/android/.settings
-src/android/.project

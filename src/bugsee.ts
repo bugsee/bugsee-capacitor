@@ -36,7 +36,7 @@ import { setAppVersion } from "./version";
 function logProccessedException(exception: ExceptionData, isHandled: boolean): void {
     const exceptionJson = JSON.stringify(exception);
 
-    execWrap("logException", [exceptionJson, isHandled]);
+    execWrap("logException", { exception: exceptionJson, isHandled });
 }
 
 function setupHandlers(options: BugseeLaunchOptions | null | undefined): void {
@@ -101,7 +101,7 @@ export class BugseeImpl {
      */
     async launch(token: string, options?: BugseeLaunchOptions): Promise<void> {
         if (token) {
-            const params: any[] = [token, preHandleOptions(options)];
+            const serializedOptions = preHandleOptions(options);
 
             if (typeof structuredClone !== "undefined") {
                 this.$options = structuredClone(<BugseeLaunchOptions>options);
@@ -113,7 +113,7 @@ export class BugseeImpl {
 
             await setAppVersion(null);
 
-            await execWrapAsync("launch", params);
+            await execWrapAsync("launch", { token, options: serializedOptions });
 
             this.$isLaunched = true;
         } else {
@@ -137,11 +137,7 @@ export class BugseeImpl {
     async relaunch(options?: BugseeLaunchOptions): Promise<void> {
         removeHandlers();
 
-        const params = [];
-
-        if (options) {
-            params.push(preHandleOptions(options));
-        }
+        const serializedOptions = options ? preHandleOptions(options) : undefined;
 
         if (typeof structuredClone !== "undefined") {
             this.$options = structuredClone(<BugseeLaunchOptions>options);
@@ -151,7 +147,7 @@ export class BugseeImpl {
 
         setupHandlers(options);
 
-        await execWrapAsync("relaunch", params);
+        await execWrapAsync("relaunch", { options: serializedOptions });
 
         this.$isLaunched = true;
     }
@@ -171,7 +167,7 @@ export class BugseeImpl {
         defaultPriority = isNil(defaultPriority) ? Severity.High : defaultPriority;
         severity = isNil(severity) ? defaultPriority : severity;
 
-        execWrap("showReportDialog", [summary, description, severity]);
+        execWrap("showReportDialog", { summary, description, severity });
     }
 
     /**
@@ -188,7 +184,7 @@ export class BugseeImpl {
         defaultPriority = isNil(defaultPriority) ? Severity.High : defaultPriority;
         severity = isNil(severity) ? defaultPriority : severity;
 
-        execWrap("upload", [summary, description, severity]);
+        execWrap("upload", { summary, description, severity });
     }
 
     /**
@@ -202,13 +198,7 @@ export class BugseeImpl {
             return;
         }
 
-        const $params = [name];
-
-        if (params) {
-            $params.push(params);
-        }
-
-        execWrap("event", $params);
+        execWrap("event", { name, params });
     }
 
     /**
@@ -222,7 +212,7 @@ export class BugseeImpl {
             return;
         }
 
-        execWrap("trace", [name, value]);
+        execWrap("trace", { name, value });
     }
 
     /**
@@ -250,13 +240,16 @@ export class BugseeImpl {
         message = message || "";
         level = level || LogLevel.Info;
 
-        const params = <any[]>[message, level];
+        const payload: { message: string; level: LogLevel; timestamp?: number } = {
+            message,
+            level,
+        };
 
         if (timestamp && timestamp instanceof Date) {
-            params.push(timestamp.getTime());
+            payload.timestamp = timestamp.getTime();
         }
 
-        execWrap("log", params);
+        execWrap("log", payload);
     }
 
     /**
@@ -264,7 +257,9 @@ export class BugseeImpl {
      * @param topViewName
      */
     registerTopView(topViewName: string): void {
-        execWrap("trace", ["___cordovaview", topViewName]);
+        // Magic trace name kept verbatim from Cordova plugin so existing
+        // Bugsee backend top-view symbolication continues to fire.
+        execWrap("trace", { name: "___cordovaview", value: topViewName });
     }
 
     /**
@@ -280,7 +275,7 @@ export class BugseeImpl {
      */
     setDefaultFeedbackGreeting(message: string): void {
         message = message || "";
-        execWrap("setDefaultFeedbackGreeting", [message]);
+        execWrap("setDefaultFeedbackGreeting", { message });
     }
 
     /**
@@ -302,7 +297,7 @@ export class BugseeImpl {
             rawValue = value;
         }
 
-        execWrap("setAttribute", [name, rawValue]);
+        execWrap("setAttribute", { name, value: rawValue });
     }
 
     /**
@@ -315,7 +310,8 @@ export class BugseeImpl {
             return Promise.resolve(null);
         }
 
-        const rawResult = await execWrapAsync<string>("getAttribute", [name]);
+        const result = await execWrapAsync<{ value: string | null }>("getAttribute", { name });
+        const rawResult = result?.value ?? null;
 
         if (isString(rawResult)) {
             try {
@@ -335,7 +331,7 @@ export class BugseeImpl {
             return;
         }
 
-        execWrap("clearAttribute", [name]);
+        execWrap("clearAttribute", { name });
     }
 
     /**
@@ -350,7 +346,8 @@ export class BugseeImpl {
      * @param callback
      */
     async getEmail(): Promise<MaybeNil<string>> {
-        return execWrapAsync<string>("getEmail");
+        const result = await execWrapAsync<{ email: string | null }>("getEmail");
+        return result?.email ?? null;
     }
 
     /**
@@ -358,7 +355,7 @@ export class BugseeImpl {
      * @param email
      */
     setEmail(email: string): void {
-        execWrap("setEmail", [email]);
+        execWrap("setEmail", { email });
     }
 
     /**
@@ -384,7 +381,7 @@ export class BugseeImpl {
      * @param height
      */
     addSecureRect(x: number, y: number, width: number, height: number): void {
-        execWrap("addSecureRect", [x, y, width, height]);
+        execWrap("addSecureRect", { x, y, width, height });
     }
 
     /**
@@ -395,7 +392,7 @@ export class BugseeImpl {
      * @param height
      */
     removeSecureRect(x: number, y: number, width: number, height: number): void {
-        execWrap("removeSecureRect", [x, y, width, height]);
+        execWrap("removeSecureRect", { x, y, width, height });
     }
 
     /**
@@ -403,8 +400,9 @@ export class BugseeImpl {
      * @param callback
      */
     async getAllSecureRects(): Promise<MaybeNil<SecureRect[]>> {
-        const rawRects = (await execWrapAsync<number[][]>("getAllSecureRects")) || [];
-        const rects = [];
+        const result = await execWrapAsync<{ rects: number[][] }>("getAllSecureRects");
+        const rawRects = result?.rects || [];
+        const rects: SecureRect[] = [];
 
         try {
             for (let i = 0; i < rawRects.length; ++i) {
@@ -414,6 +412,13 @@ export class BugseeImpl {
         } catch (e) {}
 
         return rects;
+    }
+
+    /**
+     * Removes every previously-registered secure rectangle.
+     */
+    async removeAllSecureRects(): Promise<void> {
+        await execWrapAsync("removeAllSecureRects");
     }
 
     /**
@@ -437,7 +442,7 @@ export class BugseeImpl {
      * @param isVisible {Boolean}
      */
     setKeyboardVisibility(isVisible: boolean): void {
-        execWrap("hideKeyboard", [!isVisible]);
+        execWrap("hideKeyboard", { hidden: !isVisible });
     }
 
     /**

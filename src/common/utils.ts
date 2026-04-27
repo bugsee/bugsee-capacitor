@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { hex_sha1 } from "./sha1";
 import { GenericObjectMap } from "./types";
 
@@ -240,10 +241,30 @@ export function sha1(message: string): string {
  */
 export function noop() {}
 
-declare var device: any;
+/**
+ * Returns the underlying runtime version string used in `wrapper_info.runtime.version`.
+ *
+ * Capacitor does not expose its own version at runtime, so this is
+ * intentionally empty — the wrapper-plugin version (in `wrapper_info.version`)
+ * already identifies the bridge build to the Bugsee backend.
+ */
 export function getRuntimeVersion(): string {
-    if (typeof device !== "undefined") {
-        return device.cordova || "";
-    }
     return "";
+}
+
+/**
+ * Normalises Capacitor.getPlatform() ("ios" / "android" / "web") into
+ * the legacy Cordova `device.platform` casing ("iOS" / "Android") so
+ * buildId hashes and platform branching stay byte-identical to the
+ * Cordova plugin output.
+ */
+export function getPlatformName(): "iOS" | "Android" | "" {
+    try {
+        const p = Capacitor.getPlatform();
+        if (p === "ios") return "iOS";
+        if (p === "android") return "Android";
+        return "";
+    } catch (e) {
+        return "";
+    }
 }

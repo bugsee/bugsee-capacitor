@@ -1,9 +1,7 @@
 import { FrameRate, Severity, VideoMode, VideoQuality, MaybeNil } from "./common/types";
-import { getRuntimeVersion } from "./common/utils";
+import { getRuntimeVersion, getPlatformName } from "./common/utils";
 import { DEFAULT_NETWORK_BODY_SIZE_LIMIT } from "./network/constants";
 import { getBuildId, getWrapperVersion } from "./version";
-
-declare var device: any;
 
 /**
  * Base launch options class that contains generic logic
@@ -82,7 +80,7 @@ export abstract class BugseeLaunchOptions {
         const wrapperVersion = getWrapperVersion();
 
         serializedOptions.wrapper_info = {
-            type: "cordova",
+            type: "capacitor",
             ...wrapperVersion,
             runtime: {
                 version: getRuntimeVersion(),
@@ -459,12 +457,11 @@ export class IOSLaunchOptions extends BugseeLaunchOptions {
 class GenericLaunchOptions extends BugseeLaunchOptions {}
 
 export function createDefaultOptions(): BugseeLaunchOptions {
-    if (typeof device !== "undefined") {
-        if (device.platform === "Android") {
-            return new AndroidLaunchOptions();
-        } else if (device.platform === "iOS") {
-            return new IOSLaunchOptions();
-        }
+    const platform = getPlatformName();
+    if (platform === "Android") {
+        return new AndroidLaunchOptions();
+    } else if (platform === "iOS") {
+        return new IOSLaunchOptions();
     }
 
     return new GenericLaunchOptions();

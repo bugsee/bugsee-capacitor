@@ -1,14 +1,12 @@
-import { sha1 } from "./common/utils";
+import { sha1, getPlatformName } from "./common/utils";
 import { BugseeVersion, MaybeNil } from "./common/types";
 import { execWrapAsync } from "./common/communication";
-
-declare var device: any;
 
 const CURRENT_VERSION = Object.freeze({
     version: "@@VERSION",
     build: "@@BUILD",
 });
-const CURRENT_OS = typeof device !== "undefined" ? device.platform : "";
+const CURRENT_OS = getPlatformName();
 
 let version = "";
 let build = "";
@@ -42,8 +40,9 @@ export async function setAppVersion(
         buildId = sha1(`${appVersion}-${configStr}-${CURRENT_OS}`);
     } else if (!buildId) {
         try {
-            const serializedVersions = await execWrapAsync<string>("getVersions");
-            const versions = JSON.parse(serializedVersions || "{}");
+            const versions = await execWrapAsync<{ version: string; build: string }>(
+                "getVersions"
+            );
             if (!buildId) {
                 version = versions?.version || "";
                 build = (versions?.build || "").toString();

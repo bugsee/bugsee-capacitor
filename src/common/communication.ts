@@ -1,61 +1,57 @@
-import { noop } from "./utils";
+import { registerPlugin } from "@capacitor/core";
+import type { BugseePluginDefinition } from "../definitions";
 import { SERVICE_NAME } from "./constants";
 import { MaybeNil } from "./types";
 
-declare let cordova: any;
+const BugseeNative = registerPlugin<BugseePluginDefinition>(SERVICE_NAME, {
+    web: () => import("../web").then((m) => new m.BugseeWeb()),
+});
 
-let exec: any;
+export { BugseeNative };
 
-try {
-    let execAvailable = true;
-    if (typeof cordova !== "undefined") {
-        execAvailable = cordova.platformId !== "browser";
-    }
-
-    if (execAvailable) {
-        if (typeof require !== "undefined") {
-            exec = require("cordova/exec");
-        } else if (typeof cordova !== "undefined") {
-            if (cordova.exec) {
-                exec = cordova.exec;
-            } else if (cordova.require) {
-                exec = cordova.require("cordova/exec");
-            }
+/**
+ * Fire-and-forget native call. Errors are swallowed so callers
+ * (which include patched console.log / fetch / XHR / window.onerror)
+ * do not bubble runtime failures back into user code paths.
+ */
+export function execWrap(method: string, params?: MaybeNil<Record<string, any>>): void {
+    try {
+        const fn = (BugseeNative as any)[method];
+        if (typeof fn !== "function") {
+            console.warn(`Bugsee: native method "${method}" is not available`);
+            return;
         }
-    }
-} catch (e) {}
 
-export function execWrap(
-    method: string,
-    params?: MaybeNil<any[]>,
-    callback?: Function,
-    failCallback?: Function
-): void {
-    if (exec) {
-        exec(callback || noop, failCallback || noop, SERVICE_NAME, method, params || []);
-    } else {
-        console.warn("Cordova exec not available");
+        const result = fn.call(BugseeNative, params || {});
+        if (result && typeof result.catch === "function") {
+            result.catch(() => {
+                /* swallow */
+            });
+        }
+    } catch (e) {
+        /* swallow */
     }
 }
 
+/**
+ * Awaitable native call. Returns null if the bridge is not available
+ * or the native side rejected — same contract as the legacy Cordova
+ * implementation.
+ */
 export async function execWrapAsync<T>(
     method: string,
-    params?: MaybeNil<any[]>
+    params?: MaybeNil<Record<string, any>>
 ): Promise<MaybeNil<T>> {
-    return new Promise((resolve, reject) => {
-        if (exec) {
-            exec(
-                (result: T) => {
-                    resolve(result);
-                },
-                reject,
-                SERVICE_NAME,
-                method,
-                params || []
-            );
-        } else {
-            console.warn("Cordova exec not available");
-            resolve(null);
+    try {
+        const fn = (BugseeNative as any)[method];
+        if (typeof fn !== "function") {
+            console.warn(`Bugsee: native method "${method}" is not available`);
+            return null;
         }
-    });
+
+        const result = await fn.call(BugseeNative, params || {});
+        return result as T;
+    } catch (e) {
+        return null;
+    }
 }

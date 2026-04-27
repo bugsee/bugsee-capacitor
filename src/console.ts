@@ -29,7 +29,7 @@ let isPatched = false;
 let isEnabled = false;
 
 function doSendEvent(logEvent: ConsoleEvent): void {
-    execWrap("log", [logEvent.text, logEvent.level]);
+    execWrap("log", { message: logEvent.text, level: logEvent.level });
 }
 
 function filterConsoleEvent(rawConsoleEvent: ConsoleEvent): ConsoleEvent {

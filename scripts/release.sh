@@ -1,31 +1,45 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
+CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 
-if [[ "$1" == "" ]]; then
+if [[ "${1:-}" == "" ]]; then
   echo "Usage: ./scripts/release.sh <version>"
   exit 1
 fi
 
-# Update version file
+NEW_VERSION="$1"
+
+
+# 1. Update version.txt
 if [[ "$OSTYPE" == "darwin"* ]]; then
-    sed -E -i '' "s/BUGSEE_PLUGIN_VERSION=\"[^\"]+\"/BUGSEE_PLUGIN_VERSION=\"$1\"/" ./version.txt
+    sed -E -i '' "s/BUGSEE_PLUGIN_VERSION=\"[^\"]+\"/BUGSEE_PLUGIN_VERSION=\"${NEW_VERSION}\"/" ./version.txt
 else
-    sed -e "s/BUGSEE_PLUGIN_VERSION=\"[^\"]+\"/BUGSEE_PLUGIN_VERSION=\"$1\"/" -i ./version.txt
+    sed -E -i "s/BUGSEE_PLUGIN_VERSION=\"[^\"]+\"/BUGSEE_PLUGIN_VERSION=\"${NEW_VERSION}\"/" ./version.txt
 fi
 
+# shellcheck disable=SC1091
 source ./version.txt
 
-if [[ "$1" != "$BUGSEE_PLUGIN_VERSION" ]]; then
+if [[ "${NEW_VERSION}" != "${BUGSEE_PLUGIN_VERSION}" ]]; then
   echo "Failed to update version file"
   exit 1
 fi
 
-# Create release commit
-git add ./version.txt
-git commit -m "Release: Bump version to $1"
-git push origin HEAD:refs/for/$CURRENT_BRANCH
 
-# Create release tag
-git tag v$1
-git push origin v$1
+# 2. Sync into package.json (npm publish reads version from here)
+node -e "
+const fs = require('fs');
+const p = require('./package.json');
+p.version = '${NEW_VERSION}';
+fs.writeFileSync('./package.json', JSON.stringify(p, null, 2) + '\n');
+"
+
+
+# 3. Create release commit + tag
+git add ./version.txt ./package.json
+git commit -m "Release: Bump version to ${NEW_VERSION}"
+git push origin "HEAD:refs/for/${CURRENT_BRANCH}"
+
+git tag "v${NEW_VERSION}"
+git push origin "v${NEW_VERSION}"

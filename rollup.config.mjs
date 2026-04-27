@@ -7,6 +7,7 @@ export default {
       file: 'dist/plugin.js',
       format: 'iife',
       name: 'capacitorBugsee',
+      exports: 'named',
       globals: {
         '@capacitor/core': 'capacitorExports',
       },
@@ -16,6 +17,7 @@ export default {
     {
       file: 'dist/plugin.cjs.js',
       format: 'cjs',
+      exports: 'named',
       sourcemap: true,
       inlineDynamicImports: true,
     },

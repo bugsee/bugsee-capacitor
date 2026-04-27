@@ -1,8 +1,25 @@
+node_modules/
+dist/
 tmp/
 temp/
-dist/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
 .DS_Store
-node_modules
-src/plugin/src/android/.gradle
-src/plugin/src/android/.settings
-src/plugin/src/android/.project
+
+# iOS
+ios/Pods/
+ios/Podfile.lock
+ios/.build/
+ios/Plugin/BugseePluginVersion.h
+
+# Android
+android/.gradle/
+android/build/
+android/local.properties
+android/captures/
+android/src/main/java/com/bugsee/capacitor/BugseePluginVersion.java

@@ -1,0 +1,72 @@
+{
+  "name": "bugsee-capacitor",
+  "version": "1.0.0",
+  "description": "Bugsee SDK plugin for Capacitor",
+  "main": "dist/plugin.cjs.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/esm/index.d.ts",
+  "unpkg": "dist/plugin.js",
+  "files": [
+    "android/src/main/",
+    "android/build.gradle",
+    "dist/",
+    "ios/Plugin/",
+    "BugseeCapacitor.podspec"
+  ],
+  "author": "Bugsee",
+  "license": "Commercial",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bugsee/bugsee-capacitor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/bugsee/bugsee-capacitor/issues"
+  },
+  "keywords": [
+    "capacitor",
+    "plugin",
+    "native",
+    "bugsee",
+    "crash",
+    "bug",
+    "report"
+  ],
+  "scripts": {
+    "verify": "npm run verify:ios && npm run verify:android && npm run verify:web",
+    "verify:ios": "cd ios && pod install && cd ..",
+    "verify:android": "cd android && ./gradlew clean build test && cd ..",
+    "verify:web": "npm run build",
+    "lint": "npm run prettier -- --check",
+    "fmt": "npm run prettier -- --write",
+    "prettier": "prettier \"**/*.{css,html,ts,js,java}\"",
+    "clean": "rimraf ./dist",
+    "build": "npm run clean && tsc && rollup -c rollup.config.mjs",
+    "watch": "tsc --watch"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/ios": "^6.0.0",
+    "@rollup/plugin-node-resolve": "^15.2.3",
+    "prettier": "^2.8.8",
+    "rimraf": "^5.0.5",
+    "rollup": "^4.9.0",
+    "typescript": "~5.2.2"
+  },
+  "peerDependencies": {
+    "@capacitor/core": "^6.0.0"
+  },
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    },
+    "android": {
+      "src": "android"
+    }
+  },
+  "prettier": "@ionic/prettier-config",
+  "swiftlint": "@ionic/swiftlint-config",
+  "eslintConfig": {
+    "extends": "@ionic/eslint-config/recommended"
+  }
+}

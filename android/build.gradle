@@ -1,6 +1,6 @@
 ext {
     capacitorVersion = project.hasProperty('capacitorVersion') ? rootProject.ext.capacitorVersion : '6.0.0'
-    bugseeAndroidVersion = '6.0.2'
+    bugseeAndroidVersion = '7.0.0-beta7'
 }
 
 buildscript {
@@ -9,7 +9,8 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.2.1'
+        // Bugsee Android SDK 6.0.0+ requires AGP 8.6.0 or newer.
+        classpath 'com.android.tools.build:gradle:8.6.0'
     }
 }
 
@@ -17,10 +18,11 @@ apply plugin: 'com.android.library'
 
 android {
     namespace "com.bugsee.capacitor"
-    compileSdk project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 34
+    // Bugsee Android SDK 6.0.0+ is built against compileSdk 35.
+    compileSdk project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
     defaultConfig {
         minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 22
-        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 34
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 35
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -37,5 +39,10 @@ repositories {
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "com.capacitorjs:core:$capacitorVersion"
+
+    // Core Bugsee SDK only — extension modules (bugsee-android-feedback,
+    // -okhttp, -ktor-2, -ktor-3, -cronet, -ndk) are intentionally NOT
+    // declared here. The host app must add the ones it needs (and apply
+    // the com.bugsee.android.gradle plugin); see README.md.
     implementation "com.bugsee:bugsee-android:$bugseeAndroidVersion"
 }

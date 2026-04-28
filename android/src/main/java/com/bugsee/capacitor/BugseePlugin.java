@@ -4,14 +4,15 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.text.TextUtils;
+import android.util.Log;
 
 import com.bugsee.library.Bugsee;
-import com.bugsee.library.BugseeInternalAdapter;
-import com.bugsee.library.data.IssueSeverity;
-import com.bugsee.library.data.VideoMode;
-import com.bugsee.library.data.VideoQuality;
-import com.bugsee.library.events.BugseeLogLevel;
-import com.bugsee.library.exchange.ExchangeNetworkEvent;
+import com.bugsee.library.contracts.extensions.Feedback;
+import com.bugsee.library.contracts.options.IssueSeverity;
+import com.bugsee.library.contracts.options.LogLevel;
+import com.bugsee.library.contracts.options.Options;
+import com.bugsee.library.contracts.options.VideoMode;
+import com.bugsee.library.contracts.options.VideoQuality;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -23,19 +24,24 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
+import java.io.Serializable;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 
 @CapacitorPlugin(name = "Bugsee")
 public class BugseePlugin extends Plugin {
 
+    private static final String TAG = "BugseeCapacitor";
+
     /**
      * Marker exception used by the JS exception handler to forward
      * stringified JS exceptions through the Bugsee SDK. The simple
-     * class name "CordovaWebException" is kept verbatim from the
-     * Cordova plugin so Bugsee backend deduplication and JS-frame
-     * symbolication remain compatible across the two wrappers.
+     * class name {@code CordovaWebException} is preserved verbatim
+     * from the Cordova plugin so the Bugsee backend's deduplication
+     * and JS-frame symbolication paths continue to recognise it
+     * across both wrappers.
      */
     private static class CordovaWebException extends Throwable {
         public CordovaWebException(String message) {
@@ -43,63 +49,157 @@ public class BugseePlugin extends Plugin {
         }
     }
 
+    /** Recursive JSONObject → HashMap, dropping JSON nulls. */
     private static HashMap<String, Object> toMap(JSONObject object) {
         HashMap<String, Object> map = new HashMap<>();
-
-        if (object == null) {
-            return map;
-        }
+        if (object == null) return map;
 
         Iterator<String> keys = object.keys();
         while (keys.hasNext()) {
             String key = keys.next();
             try {
-                map.put(key, object.get(key));
+                Object v = object.get(key);
+                if (v == JSONObject.NULL) {
+                    continue;
+                }
+                if (v instanceof JSONObject) {
+                    map.put(key, toMap((JSONObject) v));
+                } else {
+                    map.put(key, v);
+                }
             } catch (JSONException e) {
-                // ignore
+                // ignore individual key failure
             }
         }
-
         return map;
     }
 
-    private void preprocessOptions(HashMap<String, Object> launchOptions) {
-        if (launchOptions == null) {
-            return;
+    /**
+     * Translates the legacy 6.x option keys our cross-platform JS layer
+     * still emits (so the iOS bridge — pinned at Bugsee 6.x until iOS
+     * 7.x ships — keeps working unchanged) into the 7.x {@code Options.*}
+     * keys the Android SDK now requires. Keys removed in 7.x are dropped
+     * silently. Enum-typed values arrive as ints from JS and are mapped
+     * to their concrete enum constants.
+     */
+    private static HashMap<String, Serializable> rekeyAndConvert(HashMap<String, Object> in) {
+        HashMap<String, Serializable> out = new HashMap<>();
+        if (in == null) return out;
+
+        for (Map.Entry<String, Object> e : in.entrySet()) {
+            String key = e.getKey();
+            Object val = e.getValue();
+            if (val == null) continue;
+
+            String newKey;
+
+            switch (key) {
+                // unchanged keys
+                case "CaptureLogs":         newKey = Options.CaptureLogs;       break;
+                case "WifiOnlyUpload":      newKey = Options.WifiOnlyUpload;    break;
+
+                // straight renames
+                case "ShakeToReport":       newKey = Options.ReportingTriggerByShake;          break;
+                case "CrashReport":         newKey = Options.DetectAndReportCrash;             break;
+                case "MaxRecordingTime":    newKey = Options.Duration;                         break;
+                case "VideoEnabled":        newKey = Options.CaptureVideo;                     break;
+                case "ScreenshotEnabled":   newKey = Options.CaptureScreenshot;                break;
+                case "MonitorNetwork":
+                case "monitorNetwork":      newKey = Options.CaptureNetwork;                   break;
+                case "FrameRate":           newKey = Options.CaptureVideoFrameRate;            break;
+                case "BugseeReportPrioritySelector":
+                                            newKey = Options.ReportingUIPrioritySelectorEnabled; break;
+                case "BugseeDefaultBugPriority":
+                                            newKey = Options.ReportingDefaultBugPriority;      break;
+                case "BugseeDefaultCrashPriority":
+                                            newKey = Options.ReportingDefaultCrashPriority;    break;
+                case "ReportSummaryRequired":
+                                            newKey = Options.ReportingUISummaryRequired;       break;
+                case "ReportDescriptionRequired":
+                                            newKey = Options.ReportingUIDescriptionRequired;   break;
+                case "ReportEmailRequired": newKey = Options.ReportingUIEmailRequired;         break;
+                case "NotificationBarTrigger":
+                                            newKey = Options.ReportingTriggerByNotification;   break;
+                case "HandleAnr":           newKey = Options.DetectAndReportHang;              break;
+                case "bodySizeLimit":       newKey = Options.CaptureNetworkBodySizeLimit;      break;
+
+                // enum-typed renames
+                case "VideoMode":           newKey = Options.CaptureVideoMode;                 break;
+                case "VideoQuality":        newKey = Options.CaptureVideoQuality;              break;
+
+                // removed in 7.x → drop silently
+                case "MaxDataSize":
+                case "MinFrameRate":
+                case "MaxFrameRate":
+                case "CaptureDeviceAndNetworkNames":
+                case "ServiceMode":
+                case "FallbackVideoMode":
+                    continue;
+
+                // unknown / custom passthrough
+                default:
+                    newKey = key;
+                    break;
+            }
+
+            Serializable newVal;
+            if (Options.CaptureVideoMode.equals(newKey)) {
+                newVal = mapVideoMode(val);
+            } else if (Options.CaptureVideoQuality.equals(newKey)) {
+                newVal = mapVideoQuality(val);
+            } else if (Options.ReportingDefaultBugPriority.equals(newKey)
+                    || Options.ReportingDefaultCrashPriority.equals(newKey)
+                    || Options.ReportingDefaultErrorPriority.equals(newKey)) {
+                newVal = mapSeverity(val);
+            } else if (val instanceof Serializable) {
+                newVal = (Serializable) val;
+            } else {
+                continue; // can't ship through Bugsee.launch — skip
+            }
+
+            if (newVal != null) {
+                out.put(newKey, newVal);
+            }
         }
 
-        if (launchOptions.containsKey("VideoQuality")) {
-            try {
-                Object rawVQ = launchOptions.get("VideoQuality");
-                if (rawVQ != null) {
-                    int index = ((Number) rawVQ).intValue();
-                    VideoQuality vq = VideoQuality.values()[index];
-                    launchOptions.put("VideoQuality", vq);
-                }
-            } catch (Throwable ignore) {}
-        }
+        return out;
+    }
 
-        if (launchOptions.containsKey("VideoMode")) {
-            try {
-                Object rawVM = launchOptions.get("VideoMode");
-                if (rawVM != null) {
-                    int index = ((Number) rawVM).intValue();
-                    VideoMode vm = VideoMode.values()[index];
-                    launchOptions.put("VideoMode", vm);
-                }
-            } catch (Throwable ignore) {}
-        }
+    private static IssueSeverity mapSeverity(Object raw) {
+        try {
+            int level = ((Number) raw).intValue();
+            return severityFromInt(level, null);
+        } catch (Throwable ignore) { return null; }
+    }
 
-        if (launchOptions.containsKey("FallbackVideoMode")) {
-            try {
-                Object rawVM = launchOptions.get("FallbackVideoMode");
-                if (rawVM != null) {
-                    int index = ((Number) rawVM).intValue();
-                    VideoMode vm = VideoMode.values()[index];
-                    launchOptions.put("FallbackVideoMode", vm);
-                }
-            } catch (Throwable ignore) {}
-        }
+    /**
+     * Maps the legacy V1/V2/V3 numeric VideoMode values still emitted by
+     * the JS layer onto 7.x's {@code None / Fullscreen / DirectBuffers}.
+     * Pre-existing 6.x users (V1 = legacy fullscreen; V2/V3 =
+     * MediaProjection-based) get the closest 7.x equivalents.
+     */
+    private static VideoMode mapVideoMode(Object raw) {
+        try {
+            int idx = ((Number) raw).intValue();
+            switch (idx) {
+                case 0:  return VideoMode.None;
+                case 1:  return VideoMode.Fullscreen;       // legacy V1
+                case 2:                                     // legacy V2
+                case 3:  return VideoMode.DirectBuffers;    // legacy V3
+                case 20: return VideoMode.Fullscreen;       // explicit 7.x int
+                case 21: return VideoMode.DirectBuffers;    // explicit 7.x int
+                default: return null;
+            }
+        } catch (Throwable ignore) { return null; }
+    }
+
+    private static VideoQuality mapVideoQuality(Object raw) {
+        try {
+            int idx = ((Number) raw).intValue();
+            VideoQuality[] all = VideoQuality.values();
+            if (idx >= 0 && idx < all.length) return all[idx];
+        } catch (Throwable ignore) {}
+        return null;
     }
 
     private static IssueSeverity severityFromInt(int level, IssueSeverity fallback) {
@@ -113,46 +213,39 @@ public class BugseePlugin extends Plugin {
         }
     }
 
-    // -----------------------------------------------------------------
+    private void injectWrapperInfo(HashMap<String, Serializable> options) {
+        HashMap<String, Object> wrapperInfo = new HashMap<>();
+        wrapperInfo.put("type", "capacitor");
+        wrapperInfo.put("version", BugseePluginVersion.VERSION);
+        wrapperInfo.put("build", BugseePluginVersion.BUILD);
+        options.put("wrapper_info", wrapperInfo);
+    }
+
+    // ------------------------------------------------------------------
     // Lifecycle
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
 
     @PluginMethod
     public void launch(PluginCall call) {
         String appToken = call.getString("token", "");
-
         if (TextUtils.isEmpty(appToken)) {
             call.reject("Application token is missing!");
             return;
         }
 
-        HashMap<String, Object> options = toMap(call.getObject("options"));
-        preprocessOptions(options);
+        HashMap<String, Serializable> options = rekeyAndConvert(toMap(call.getObject("options")));
+        injectWrapperInfo(options);
 
-        HashMap<String, Object> wrapperInfo = new HashMap<>();
-        wrapperInfo.put("type", "capacitor");
-        wrapperInfo.put("version", BugseePluginVersion.VERSION);
-        wrapperInfo.put("build", BugseePluginVersion.BUILD);
-        options.put("wrapper_info", wrapperInfo);
-
-        BugseeInternalAdapter.launch(getActivity(), appToken, options);
-
+        Bugsee.launch(getActivity(), appToken, options);
         call.resolve();
     }
 
     @PluginMethod
     public void relaunch(PluginCall call) {
-        HashMap<String, Object> options = toMap(call.getObject("options"));
-        preprocessOptions(options);
-
-        HashMap<String, Object> wrapperInfo = new HashMap<>();
-        wrapperInfo.put("type", "capacitor");
-        wrapperInfo.put("version", BugseePluginVersion.VERSION);
-        wrapperInfo.put("build", BugseePluginVersion.BUILD);
-        options.put("wrapper_info", wrapperInfo);
+        HashMap<String, Serializable> options = rekeyAndConvert(toMap(call.getObject("options")));
+        injectWrapperInfo(options);
 
         Bugsee.relaunch(options);
-
         call.resolve();
     }
 
@@ -164,29 +257,27 @@ public class BugseePlugin extends Plugin {
 
     @PluginMethod
     public void pause(PluginCall call) {
-        Bugsee.pause();
+        Bugsee.startBlackout();
         call.resolve();
     }
 
     @PluginMethod
     public void resume(PluginCall call) {
-        Bugsee.resume();
+        Bugsee.endBlackout();
         call.resolve();
     }
 
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
     // Reporting
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
 
     @PluginMethod
     public void upload(PluginCall call) {
         String summary = call.getString("summary", "");
         String description = call.getString("description", "");
         int level = call.getInt("severity", 2);
-
         IssueSeverity severity = severityFromInt(level, IssueSeverity.Medium);
         Bugsee.upload(summary, description, severity);
-
         call.resolve();
     }
 
@@ -195,170 +286,126 @@ public class BugseePlugin extends Plugin {
         String summary = call.getString("summary", "");
         String description = call.getString("description", "");
         Integer level = call.getInt("severity");
-
-        IssueSeverity severity = (level != null)
-                ? severityFromInt(level.intValue(), null)
-                : null;
-
-        Bugsee.showReportDialog(summary, description, severity);
-
+        if (level != null) {
+            IssueSeverity severity = severityFromInt(level.intValue(), null);
+            Bugsee.showReportDialog(summary, description, severity);
+        } else {
+            Bugsee.showReportDialog(summary, description);
+        }
         call.resolve();
     }
 
     @PluginMethod
     public void showFeedbackUI(PluginCall call) {
-        Bugsee.showFeedbackActivity(getActivity());
+        Feedback feedback = Bugsee.ext(Feedback.class);
+        if (feedback != null) {
+            feedback.showFeedbackActivity();
+        } else {
+            Log.w(TAG, "Feedback extension absent — add com.bugsee:bugsee-android-feedback to enable showFeedbackUI()");
+        }
         call.resolve();
     }
 
     @PluginMethod
     public void setDefaultFeedbackGreeting(PluginCall call) {
         String message = call.getString("message");
-
         if (TextUtils.isEmpty(message)) {
             call.reject("Message is missing!");
             return;
         }
-
-        Bugsee.setDefaultFeedbackGreeting(message);
+        Feedback feedback = Bugsee.ext(Feedback.class);
+        if (feedback != null) {
+            feedback.setDefaultFeedbackGreeting(message);
+        } else {
+            Log.w(TAG, "Feedback extension absent — add com.bugsee:bugsee-android-feedback to enable setDefaultFeedbackGreeting()");
+        }
         call.resolve();
     }
 
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
     // Events / traces / logs
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
 
     @PluginMethod
     public void event(PluginCall call) {
         String name = call.getString("name");
-
         if (TextUtils.isEmpty(name)) {
             call.reject("Event name is missing!");
             return;
         }
-
-        JSObject jsonObject = call.getObject("params");
-
-        if (jsonObject != null) {
-            Bugsee.event(name, toMap(jsonObject));
+        JSObject jo = call.getObject("params");
+        if (jo != null) {
+            Bugsee.event(name, toMap(jo));
         } else {
             Bugsee.event(name);
         }
-
         call.resolve();
     }
 
     @PluginMethod
     public void trace(PluginCall call) {
         String name = call.getString("name");
-
         if (TextUtils.isEmpty(name)) {
             call.reject("Trace name is missing!");
             return;
         }
-
         Object value = call.getData().opt("value");
-
         if (value == null || value == JSONObject.NULL) {
             call.reject("Value is missing!");
             return;
         }
-
         if (value instanceof JSONObject) {
             Bugsee.trace(name, toMap((JSONObject) value));
         } else {
             Bugsee.trace(name, value);
         }
-
         call.resolve();
     }
 
     @PluginMethod
     public void log(PluginCall call) {
         String message = call.getString("message");
-
         if (TextUtils.isEmpty(message)) {
             call.reject("Message is missing!");
             return;
         }
-
         int level = call.getInt("level", 0);
-
-        BugseeLogLevel bugseeLogLevel;
+        LogLevel logLevel;
         switch (level) {
-            case 5: bugseeLogLevel = BugseeLogLevel.Verbose; break;
-            case 4: bugseeLogLevel = BugseeLogLevel.Debug;   break;
-            case 3: bugseeLogLevel = BugseeLogLevel.Info;    break;
-            case 2: bugseeLogLevel = BugseeLogLevel.Warning; break;
-            case 1: bugseeLogLevel = BugseeLogLevel.Error;   break;
-            default: bugseeLogLevel = BugseeLogLevel.Info;   break;
+            case 5: logLevel = LogLevel.Verbose; break;
+            case 4: logLevel = LogLevel.Debug;   break;
+            case 3: logLevel = LogLevel.Info;    break;
+            case 2: logLevel = LogLevel.Warning; break;
+            case 1: logLevel = LogLevel.Error;   break;
+            default: logLevel = LogLevel.Info;   break;
         }
-
-        Bugsee.log(message, bugseeLogLevel);
+        Bugsee.log(message, logLevel);
         call.resolve();
     }
 
     @PluginMethod
     public void logNetworkEvent(PluginCall call) {
         String networkJson = call.getString("event");
-
         if (TextUtils.isEmpty(networkJson)) {
             call.resolve();
             return;
         }
 
-        JSONObject parsedEvent;
+        JSONObject parsed;
         try {
-            parsedEvent = new JSONObject(networkJson);
+            parsed = new JSONObject(networkJson);
         } catch (JSONException e) {
             call.resolve();
             return;
         }
 
-        ExchangeNetworkEvent netEvent = new ExchangeNetworkEvent();
-
-        String netEventType = parsedEvent.optString("net_type", "web");
-        String eventType;
-
-        if ("websocket".equals(netEventType)) {
-            eventType = "websocket";
-            netEvent.webSocketEventType = parsedEvent.optString("type", "");
-        } else {
-            eventType = parsedEvent.optString("type", "");
+        BugseeNetworkEventImpl event = BugseeNetworkEventImpl.fromJson(parsed);
+        if (event != null) {
+            // requiresFiltering = true so any setNetworkFilter callbacks
+            // configured on the SDK still apply to JS-bridged events,
+            // matching how natively-captured events flow.
+            Bugsee.addNetworkEvent(event, true);
         }
-
-        netEvent.timestamp = System.currentTimeMillis();
-        netEvent.id = parsedEvent.optString("id", "");
-        netEvent.type = eventType;
-        netEvent.method = parsedEvent.optString("method", "");
-        netEvent.url = parsedEvent.optString("url", "");
-        netEvent.size = parsedEvent.optLong("size", 0);
-        netEvent.status = parsedEvent.optInt("status", 0);
-        netEvent.isSupplement = parsedEvent.optBoolean("isSupplement", false);
-
-        netEvent.body = parsedEvent.isNull("body")
-                ? null
-                : parsedEvent.optString("body", "");
-        netEvent.no_body_reason = parsedEvent.isNull("no_body_reason")
-                ? null
-                : parsedEvent.optString("no_body_reason", "");
-        netEvent.error = parsedEvent.isNull("error")
-                ? null
-                : parsedEvent.optString("error", "");
-
-        HashMap<String, String> headers = new HashMap<>();
-        JSONObject headersObj = parsedEvent.optJSONObject("headers");
-        if (headersObj != null) {
-            Iterator<String> keys = headersObj.keys();
-            while (keys.hasNext()) {
-                String hKey = keys.next();
-                headers.put(hKey, headersObj.optString(hKey, ""));
-            }
-        }
-        netEvent.headers = headers;
-
-        BugseeInternalAdapter.addNetworkEvent(netEvent);
-
         call.resolve();
     }
 
@@ -368,56 +415,54 @@ public class BugseePlugin extends Plugin {
         boolean isHandled = call.getBoolean("isHandled", false);
 
         CordovaWebException ex = new CordovaWebException(exceptionJson);
-
         if (isHandled) {
             Bugsee.logException(ex);
         } else {
             Bugsee.onUncaughtException(Thread.currentThread(), ex);
         }
-
         call.resolve();
     }
 
-    // -----------------------------------------------------------------
-    // Attributes
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
+    // Attributes (signature tightened in 7.x: setAttribute now takes Serializable)
+    // ------------------------------------------------------------------
 
     @PluginMethod
     public void setAttribute(PluginCall call) {
         String name = call.getString("name");
-
         if (TextUtils.isEmpty(name)) {
             call.reject("Attribute name is missing!");
             return;
         }
 
-        // Mirror the legacy semantics: forward primitives as-is; if a JSON
-        // object slipped through (caller bypasses the Bugsee TS class),
-        // convert it to a HashMap so the SDK can ingest it.
-        Object rawValue = call.getData().opt("value");
-
-        if (rawValue instanceof JSONObject) {
-            Bugsee.setAttribute(name, toMap((JSONObject) rawValue));
-        } else if (rawValue == null || rawValue == JSONObject.NULL) {
-            Bugsee.setAttribute(name, null);
-        } else {
-            Bugsee.setAttribute(name, rawValue);
+        Object raw = call.getData().opt("value");
+        if (raw == null || raw == JSONObject.NULL) {
+            // Match legacy "set null = clear" behaviour.
+            Bugsee.clearAttribute(name);
+            call.resolve();
+            return;
         }
 
+        Serializable value;
+        if (raw instanceof JSONObject) {
+            value = toMap((JSONObject) raw);
+        } else if (raw instanceof Serializable) {
+            value = (Serializable) raw;
+        } else {
+            value = raw.toString();
+        }
+        Bugsee.setAttribute(name, value);
         call.resolve();
     }
 
     @PluginMethod
     public void getAttribute(PluginCall call) {
         String name = call.getString("name");
-
         if (TextUtils.isEmpty(name)) {
             call.reject("Attribute name is missing!");
             return;
         }
-
         Object value = Bugsee.getAttribute(name);
-
         JSObject ret = new JSObject();
         if (value != null) {
             ret.put("value", value.toString());
@@ -430,12 +475,10 @@ public class BugseePlugin extends Plugin {
     @PluginMethod
     public void clearAttribute(PluginCall call) {
         String name = call.getString("name");
-
         if (TextUtils.isEmpty(name)) {
             call.reject("Attribute name is missing!");
             return;
         }
-
         Bugsee.clearAttribute(name);
         call.resolve();
     }
@@ -446,30 +489,32 @@ public class BugseePlugin extends Plugin {
         call.resolve();
     }
 
-    // -----------------------------------------------------------------
-    // Email
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
+    // Email — mapped onto the new generic UserIdentifier API in 7.x.
+    // The 7.x SDK no longer has a dedicated email field; UserIdentifier
+    // is "any string identifying the current user" per the SDK javadoc.
+    // The JS API surface ({set,get,clear}Email) is preserved unchanged
+    // so callers migrating from the Cordova wrapper don't have to touch
+    // their code.
+    // ------------------------------------------------------------------
 
     @PluginMethod
     public void setEmail(PluginCall call) {
         String email = call.getString("email");
-
         if (TextUtils.isEmpty(email)) {
             call.reject("Email is missing!");
             return;
         }
-
-        Bugsee.setEmail(email);
+        Bugsee.setUserIdentifier(email);
         call.resolve();
     }
 
     @PluginMethod
     public void getEmail(PluginCall call) {
-        String email = Bugsee.getEmail();
-
+        String value = Bugsee.getUserIdentifier();
         JSObject ret = new JSObject();
-        if (email != null) {
-            ret.put("email", email);
+        if (value != null) {
+            ret.put("email", value);
         } else {
             ret.put("email", JSONObject.NULL);
         }
@@ -478,13 +523,13 @@ public class BugseePlugin extends Plugin {
 
     @PluginMethod
     public void clearEmail(PluginCall call) {
-        Bugsee.setEmail(null);
+        Bugsee.clearUserIdentifier();
         call.resolve();
     }
 
-    // -----------------------------------------------------------------
-    // Secure rectangles
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
+    // Secure rectangles (unchanged across 6.x and 7.x)
+    // ------------------------------------------------------------------
 
     @PluginMethod
     public void addSecureRect(PluginCall call) {
@@ -492,10 +537,8 @@ public class BugseePlugin extends Plugin {
         int top = call.getInt("y", 0);
         int width = call.getInt("width", 0);
         int height = call.getInt("height", 0);
-
         // Android operates with { left, top, right, bottom }
         Bugsee.addSecureRectangle(new Rect(left, top, left + width, top + height));
-
         call.resolve();
     }
 
@@ -505,29 +548,24 @@ public class BugseePlugin extends Plugin {
         int top = call.getInt("y", 0);
         int width = call.getInt("width", 0);
         int height = call.getInt("height", 0);
-
-        // Android operates with { left, top, right, bottom }
         Bugsee.removeSecureRectangle(new Rect(left, top, left + width, top + height));
-
         call.resolve();
     }
 
     @PluginMethod
     public void getAllSecureRects(PluginCall call) {
-        ArrayList<Rect> secureRects = Bugsee.getAllSecureRectangles();
-        JSArray rectsArray = new JSArray();
-
-        for (Rect rect : secureRects) {
-            JSArray points = new JSArray();
-            points.put(rect.left);
-            points.put(rect.top);
-            points.put(rect.right - rect.left);
-            points.put(rect.bottom - rect.top);
-            rectsArray.put(points);
+        List<Rect> rects = Bugsee.getAllSecureRectangles();
+        JSArray arr = new JSArray();
+        for (Rect r : rects) {
+            JSArray pts = new JSArray();
+            pts.put(r.left);
+            pts.put(r.top);
+            pts.put(r.right - r.left);
+            pts.put(r.bottom - r.top);
+            arr.put(pts);
         }
-
         JSObject ret = new JSObject();
-        ret.put("rects", rectsArray);
+        ret.put("rects", arr);
         call.resolve(ret);
     }
 
@@ -537,15 +575,14 @@ public class BugseePlugin extends Plugin {
         call.resolve();
     }
 
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
     // Misc
-    // -----------------------------------------------------------------
+    // ------------------------------------------------------------------
 
     @PluginMethod
     public void hideKeyboard(PluginCall call) {
-        // No equivalent on Android in the underlying Bugsee SDK; the
-        // Cordova plugin had this stubbed too. Resolve quietly so the
-        // JS API stays uniform across platforms.
+        // No equivalent on Android in the underlying Bugsee SDK;
+        // resolve quietly so the JS API stays uniform across platforms.
         call.resolve();
     }
 
@@ -558,10 +595,9 @@ public class BugseePlugin extends Plugin {
     @PluginMethod
     public void getVersions(PluginCall call) {
         try {
-            PackageManager packageManager = getActivity().getPackageManager();
-            String packageName = getActivity().getPackageName();
-            PackageInfo info = packageManager.getPackageInfo(packageName, 0);
-
+            PackageManager pm = getActivity().getPackageManager();
+            String pkg = getActivity().getPackageName();
+            PackageInfo info = pm.getPackageInfo(pkg, 0);
             JSObject ret = new JSObject();
             ret.put("version", info.versionName);
             ret.put("build", Integer.toString(info.versionCode));

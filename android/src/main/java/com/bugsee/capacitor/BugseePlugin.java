@@ -8,6 +8,11 @@ import android.util.Log;
 
 import com.bugsee.library.Bugsee;
 import com.bugsee.library.capture.BugseeCaptureCoordinator;
+import com.bugsee.library.contracts.exchange.BugseeExchangeFactory;
+import com.bugsee.library.contracts.exchange.NetworkEvent;
+import com.bugsee.library.contracts.exchange.NetworkEvent.NetworkBodyAbsenceReason;
+import com.bugsee.library.contracts.exchange.NetworkEvent.NetworkEventStage;
+import com.bugsee.library.contracts.exchange.NetworkEvent.WebSocketEventType;
 import com.bugsee.library.contracts.extensions.Feedback;
 import com.bugsee.library.contracts.internal.BugseeWrapper;
 import com.bugsee.library.contracts.options.IssueSeverity;
@@ -425,14 +430,114 @@ public class BugseePlugin extends Plugin {
             return;
         }
 
-        BugseeNetworkEventImpl event = BugseeNetworkEventImpl.fromJson(parsed);
-        if (event != null) {
-            // requiresFiltering = true so any setNetworkFilter callbacks
-            // configured on the SDK still apply to JS-bridged events,
-            // matching how natively-captured events flow.
-            Bugsee.addNetworkEvent(event, true);
+        // SDK 7.0.0-beta8+: NetworkEvent instances must come from the
+        // pooled BugseeExchangeFactory rather than be hand-rolled by the
+        // wrapper. The factory may return null before launch / after stop;
+        // in that window we silently drop the event (matching the SDK's
+        // own behaviour).
+        BugseeExchangeFactory factory = Bugsee.getExchangeFactory();
+
+        long ts = parsed.optLong("timestamp", 0L);
+        if (ts <= 0L) ts = System.currentTimeMillis();
+
+        String netType = parsed.optString("net_type", "web");
+        String typeStr = parsed.optString("type", "");
+        boolean isWebSocket = "websocket".equalsIgnoreCase(netType);
+
+        NetworkEventStage stage = isWebSocket
+                ? NetworkEventStage.WebSocket
+                : parseStage(typeStr);
+
+        String id = nullIfEmpty(parsed.optString("id", ""));
+        String httpMethod = nullIfEmpty(parsed.optString("method", ""));
+
+        NetworkEvent ev = factory.createNetworkEvent(ts, stage, id, "capacitor", httpMethod);
+        if (ev == null) {
+            // SDK not ready — drop quietly.
+            call.resolve();
+            return;
         }
+
+        ev.setUrl(nullIfEmpty(parsed.optString("url", "")));
+        ev.setBody(parsed.isNull("body") ? null : parsed.optString("body", ""));
+        ev.setSize(parsed.optLong("size", 0L));
+        ev.setResponseCode(parsed.optInt("status", 0));
+        ev.setBodyAbsenceReason(parseAbsenceReason(parsed.optString("no_body_reason", null)));
+
+        Object errObj = parsed.opt("error");
+        if (errObj instanceof String) {
+            ev.setErrorShortMessage((String) errObj);
+        } else if (errObj instanceof JSONObject) {
+            JSONObject errJson = (JSONObject) errObj;
+            ev.setErrorShortMessage(errJson.optString("error", null));
+            String desc = errJson.optString("description", null);
+            if (desc != null && !desc.isEmpty()) {
+                ev.setErrorDescription(desc);
+            }
+        }
+
+        JSONObject hdrObj = parsed.optJSONObject("headers");
+        if (hdrObj != null) {
+            HashMap<String, String> hdr = new HashMap<>();
+            Iterator<String> it = hdrObj.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                hdr.put(k, hdrObj.optString(k, ""));
+            }
+            ev.setHeaders(hdr);
+        }
+
+        // requiresFiltering = true so any setNetworkFilter callbacks
+        // configured on the SDK still apply to JS-bridged events,
+        // matching how natively-captured events flow.
+        Bugsee.addNetworkEvent(ev, true);
         call.resolve();
+    }
+
+    private static String nullIfEmpty(String s) {
+        return (s == null || s.isEmpty() || "null".equals(s)) ? null : s;
+    }
+
+    private static NetworkEventStage parseStage(String s) {
+        if (s == null) return NetworkEventStage.RequestCompleted;
+        switch (s) {
+            case "before":   return NetworkEventStage.RequestStarted;
+            case "complete": return NetworkEventStage.RequestCompleted;
+            case "redirect": return NetworkEventStage.Redirect;
+            case "error":    return NetworkEventStage.RequestErrored;
+            case "cancel":   // legacy JS value
+            case "abort":    return NetworkEventStage.RequestAborted;
+            case "timing":   return NetworkEventStage.RequestTimingsReceived;
+            default:         return NetworkEventStage.RequestCompleted;
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static WebSocketEventType parseWsType(String s) {
+        if (s == null) return null;
+        switch (s) {
+            case "create":  return WebSocketEventType.Create;
+            case "open":    return WebSocketEventType.Open;
+            case "send":    return WebSocketEventType.Send;
+            case "message": return WebSocketEventType.Message;
+            case "close":   return WebSocketEventType.Close;
+            case "error":   return WebSocketEventType.Error;
+            default:        return null;
+        }
+    }
+
+    private static NetworkBodyAbsenceReason parseAbsenceReason(String s) {
+        if (s == null || s.isEmpty() || "null".equals(s)) return null;
+        switch (s) {
+            case "no_data":                  return NetworkBodyAbsenceReason.NoData;
+            case "size_too_large":           return NetworkBodyAbsenceReason.SizeTooLarge;
+            case "unsupported_content_type": return NetworkBodyAbsenceReason.UnsupportedContentType;
+            case "no_content_type":          return NetworkBodyAbsenceReason.NoContentType;
+            case "cant_read_data":           return NetworkBodyAbsenceReason.CantReadData;
+            case "unsupported_charset":      return NetworkBodyAbsenceReason.UnsupportedCharset;
+            case "encoded_content":          return NetworkBodyAbsenceReason.EncodedContent;
+            default:                         return NetworkBodyAbsenceReason.None;
+        }
     }
 
     @PluginMethod

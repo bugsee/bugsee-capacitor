@@ -109,14 +109,16 @@ public class BugseePlugin extends Plugin {
     }
 
     /**
-     * Translates the legacy 6.x option keys our cross-platform JS layer
-     * still emits (so the iOS bridge — pinned at Bugsee 6.x until iOS
-     * 7.x ships — keeps working unchanged) into the 7.x {@code Options.*}
-     * keys the Android SDK now requires. Keys removed in 7.x are dropped
-     * silently. Enum-typed values arrive as ints from JS and are mapped
-     * to their concrete enum constants.
+     * Walks the option map JS sent us, drops any non-Serializable
+     * entries, and converts ints into the SDK's typed enum constants
+     * for keys that the SDK consumes as enums (CaptureVideoMode,
+     * CaptureVideoQuality, ReportingDefault*Priority).
+     *
+     * Key strings are preserved verbatim — JS already emits the 7.x
+     * canonical {@code com.bugsee.option.*} forms, so the Android
+     * side is now a passthrough for keys.
      */
-    private static HashMap<String, Serializable> rekeyAndConvert(HashMap<String, Object> in) {
+    private static HashMap<String, Serializable> convertEnumValues(HashMap<String, Object> in) {
         HashMap<String, Serializable> out = new HashMap<>();
         if (in == null) return out;
 
@@ -125,74 +127,23 @@ public class BugseePlugin extends Plugin {
             Object val = e.getValue();
             if (val == null) continue;
 
-            String newKey;
-
-            switch (key) {
-                // unchanged keys
-                case "CaptureLogs":         newKey = Options.CaptureLogs;       break;
-                case "WifiOnlyUpload":      newKey = Options.WifiOnlyUpload;    break;
-
-                // straight renames
-                case "ShakeToReport":       newKey = Options.ReportingTriggerByShake;          break;
-                case "CrashReport":         newKey = Options.DetectAndReportCrash;             break;
-                case "MaxRecordingTime":    newKey = Options.Duration;                         break;
-                case "VideoEnabled":        newKey = Options.CaptureVideo;                     break;
-                case "ScreenshotEnabled":   newKey = Options.CaptureScreenshot;                break;
-                case "MonitorNetwork":
-                case "monitorNetwork":      newKey = Options.CaptureNetwork;                   break;
-                case "FrameRate":           newKey = Options.CaptureVideoFrameRate;            break;
-                case "BugseeReportPrioritySelector":
-                                            newKey = Options.ReportingUIPrioritySelectorEnabled; break;
-                case "BugseeDefaultBugPriority":
-                                            newKey = Options.ReportingDefaultBugPriority;      break;
-                case "BugseeDefaultCrashPriority":
-                                            newKey = Options.ReportingDefaultCrashPriority;    break;
-                case "ReportSummaryRequired":
-                                            newKey = Options.ReportingUISummaryRequired;       break;
-                case "ReportDescriptionRequired":
-                                            newKey = Options.ReportingUIDescriptionRequired;   break;
-                case "ReportEmailRequired": newKey = Options.ReportingUIEmailRequired;         break;
-                case "NotificationBarTrigger":
-                                            newKey = Options.ReportingTriggerByNotification;   break;
-                case "HandleAnr":           newKey = Options.DetectAndReportHang;              break;
-                case "bodySizeLimit":       newKey = Options.CaptureNetworkBodySizeLimit;      break;
-
-                // enum-typed renames
-                case "VideoMode":           newKey = Options.CaptureVideoMode;                 break;
-                case "VideoQuality":        newKey = Options.CaptureVideoQuality;              break;
-
-                // removed in 7.x → drop silently
-                case "MaxDataSize":
-                case "MinFrameRate":
-                case "MaxFrameRate":
-                case "CaptureDeviceAndNetworkNames":
-                case "ServiceMode":
-                case "FallbackVideoMode":
-                    continue;
-
-                // unknown / custom passthrough
-                default:
-                    newKey = key;
-                    break;
-            }
-
-            Serializable newVal;
-            if (Options.CaptureVideoMode.equals(newKey)) {
-                newVal = mapVideoMode(val);
-            } else if (Options.CaptureVideoQuality.equals(newKey)) {
-                newVal = mapVideoQuality(val);
-            } else if (Options.ReportingDefaultBugPriority.equals(newKey)
-                    || Options.ReportingDefaultCrashPriority.equals(newKey)
-                    || Options.ReportingDefaultErrorPriority.equals(newKey)) {
-                newVal = mapSeverity(val);
+            Serializable converted;
+            if (Options.CaptureVideoMode.equals(key)) {
+                converted = mapVideoMode(val);
+            } else if (Options.CaptureVideoQuality.equals(key)) {
+                converted = mapVideoQuality(val);
+            } else if (Options.ReportingDefaultBugPriority.equals(key)
+                    || Options.ReportingDefaultCrashPriority.equals(key)
+                    || Options.ReportingDefaultErrorPriority.equals(key)) {
+                converted = mapSeverity(val);
             } else if (val instanceof Serializable) {
-                newVal = (Serializable) val;
+                converted = (Serializable) val;
             } else {
-                continue; // can't ship through Bugsee.launch — skip
+                continue; // can't ship a non-Serializable value to Bugsee.launch
             }
 
-            if (newVal != null) {
-                out.put(newKey, newVal);
+            if (converted != null) {
+                out.put(key, converted);
             }
         }
 
@@ -206,22 +157,16 @@ public class BugseePlugin extends Plugin {
         } catch (Throwable ignore) { return null; }
     }
 
-    /**
-     * Maps the legacy V1/V2/V3 numeric VideoMode values still emitted by
-     * the JS layer onto 7.x's {@code None / Fullscreen / DirectBuffers}.
-     * Pre-existing 6.x users (V1 = legacy fullscreen; V2/V3 =
-     * MediaProjection-based) get the closest 7.x equivalents.
-     */
     private static VideoMode mapVideoMode(Object raw) {
         try {
             int idx = ((Number) raw).intValue();
+            for (VideoMode m : VideoMode.values()) {
+                if (m.ordinal() == idx) return m; // never matches in 7.x; keep for safety
+            }
             switch (idx) {
                 case 0:  return VideoMode.None;
-                case 1:  return VideoMode.Fullscreen;       // legacy V1
-                case 2:                                     // legacy V2
-                case 3:  return VideoMode.DirectBuffers;    // legacy V3
-                case 20: return VideoMode.Fullscreen;       // explicit 7.x int
-                case 21: return VideoMode.DirectBuffers;    // explicit 7.x int
+                case 20: return VideoMode.Fullscreen;
+                case 21: return VideoMode.DirectBuffers;
                 default: return null;
             }
         } catch (Throwable ignore) { return null; }
@@ -264,7 +209,7 @@ public class BugseePlugin extends Plugin {
         // wrapper type/version from their first init.
         ensureWrapperRegistered();
 
-        HashMap<String, Serializable> options = rekeyAndConvert(toMap(call.getObject("options")));
+        HashMap<String, Serializable> options = convertEnumValues(toMap(call.getObject("options")));
 
         Bugsee.launch(getActivity(), appToken, options);
         call.resolve();
@@ -274,7 +219,7 @@ public class BugseePlugin extends Plugin {
     public void relaunch(PluginCall call) {
         ensureWrapperRegistered();
 
-        HashMap<String, Serializable> options = rekeyAndConvert(toMap(call.getObject("options")));
+        HashMap<String, Serializable> options = convertEnumValues(toMap(call.getObject("options")));
 
         Bugsee.relaunch(options);
         call.resolve();
@@ -287,13 +232,13 @@ public class BugseePlugin extends Plugin {
     }
 
     @PluginMethod
-    public void pause(PluginCall call) {
+    public void startBlackout(PluginCall call) {
         Bugsee.startBlackout();
         call.resolve();
     }
 
     @PluginMethod
-    public void resume(PluginCall call) {
+    public void endBlackout(PluginCall call) {
         Bugsee.endBlackout();
         call.resolve();
     }
@@ -630,30 +575,30 @@ public class BugseePlugin extends Plugin {
     // ------------------------------------------------------------------
 
     @PluginMethod
-    public void setEmail(PluginCall call) {
-        String email = call.getString("email");
-        if (TextUtils.isEmpty(email)) {
-            call.reject("Email is missing!");
+    public void setUserIdentifier(PluginCall call) {
+        String userIdentifier = call.getString("userIdentifier");
+        if (TextUtils.isEmpty(userIdentifier)) {
+            call.reject("User identifier is missing!");
             return;
         }
-        Bugsee.setUserIdentifier(email);
+        Bugsee.setUserIdentifier(userIdentifier);
         call.resolve();
     }
 
     @PluginMethod
-    public void getEmail(PluginCall call) {
+    public void getUserIdentifier(PluginCall call) {
         String value = Bugsee.getUserIdentifier();
         JSObject ret = new JSObject();
         if (value != null) {
-            ret.put("email", value);
+            ret.put("userIdentifier", value);
         } else {
-            ret.put("email", JSONObject.NULL);
+            ret.put("userIdentifier", JSONObject.NULL);
         }
         call.resolve(ret);
     }
 
     @PluginMethod
-    public void clearEmail(PluginCall call) {
+    public void clearUserIdentifier(PluginCall call) {
         Bugsee.clearUserIdentifier();
         call.resolve();
     }

@@ -7,8 +7,8 @@
 - (void)launch:(CAPPluginCall*)call;
 - (void)relaunch:(CAPPluginCall*)call;
 - (void)stop:(CAPPluginCall*)call;
-- (void)pause:(CAPPluginCall*)call;
-- (void)resume:(CAPPluginCall*)call;
+- (void)startBlackout:(CAPPluginCall*)call;
+- (void)endBlackout:(CAPPluginCall*)call;
 
 // --- reporting ---
 - (void)upload:(CAPPluginCall*)call;
@@ -29,10 +29,10 @@
 - (void)clearAttribute:(CAPPluginCall*)call;
 - (void)clearAllAttributes:(CAPPluginCall*)call;
 
-// --- email ---
-- (void)setEmail:(CAPPluginCall*)call;
-- (void)getEmail:(CAPPluginCall*)call;
-- (void)clearEmail:(CAPPluginCall*)call;
+// --- user identifier (replaces 6.x setEmail/getEmail/clearEmail) ---
+- (void)setUserIdentifier:(CAPPluginCall*)call;
+- (void)getUserIdentifier:(CAPPluginCall*)call;
+- (void)clearUserIdentifier:(CAPPluginCall*)call;
 
 // --- secure rectangles ---
 - (void)addSecureRect:(CAPPluginCall*)call;

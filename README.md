@@ -5,8 +5,9 @@ Sign up at [https://www.bugsee.com](https://www.bugsee.com).
 
 ## SDK versions
 
-- iOS: 6.1.2
-- Android: **7.0.0-beta7** (paired with `com.bugsee.android.gradle` plugin **4.0.0-beta5**)
+- iOS: 6.1.2 (a temporary 7.x→6.x option-key shim lives in
+  `ios/Plugin/BugseePlugin.m` — to be removed when iOS Bugsee 7.x ships)
+- Android: **7.0.0-beta8** (paired with `com.bugsee.android.gradle` plugin **4.0.0-beta5**)
 
 ## Install
 
@@ -83,9 +84,9 @@ The 7.x SDK is modular. This Capacitor plugin declares only `bugsee-android`
 
 | Capability | Extension to add to `app/build.gradle` |
 |---|---|
-| Feedback UI (`Bugsee.showFeedbackUI`, `setDefaultFeedbackGreeting`) | `implementation 'com.bugsee:bugsee-android-feedback:7.0.0-beta7'` |
-| Native (NDK) crash capture | `implementation 'com.bugsee:bugsee-android-ndk:7.0.0-beta7'` |
-| OkHttp 3 / 4 capture | `implementation 'com.bugsee:bugsee-android-okhttp:7.0.0-beta7'` *(or let the Gradle plugin auto-add it)* |
+| Feedback UI (`Bugsee.showFeedbackUI`, `setDefaultFeedbackGreeting`) | `implementation 'com.bugsee:bugsee-android-feedback:7.0.0-beta8'` |
+| Native (NDK) crash capture | `implementation 'com.bugsee:bugsee-android-ndk:7.0.0-beta8'` |
+| OkHttp 3 / 4 capture | `implementation 'com.bugsee:bugsee-android-okhttp:7.0.0-beta8'` *(or let the Gradle plugin auto-add it)* |
 | Ktor 2.x / 3.x capture | `bugsee-android-ktor-2` / `-ktor-3` *(auto-added when the Gradle plugin sees Ktor)* |
 | Cronet capture | `bugsee-android-cronet` *(auto-added when the Gradle plugin sees Cronet)* |
 
@@ -104,22 +105,80 @@ side own the launch lifecycle to avoid double-launch.
 ## Initialization
 
 ```ts
-import { Bugsee, IOSLaunchOptions, AndroidLaunchOptions } from 'bugsee-capacitor';
+import { Bugsee, BugseeLaunchOptions, Severity } from 'bugsee-capacitor';
 
-const options = new IOSLaunchOptions(); // or AndroidLaunchOptions / GenericLaunchOptions
-options.shakeToReport = true;
+const options = new BugseeLaunchOptions();
+options.reportingTriggerByShake = true;
+options.detectAndReportCrash = true;
+options.reportingDefaultBugPriority = Severity.Medium;
 
 await Bugsee.launch('YOUR_APP_TOKEN', options);
 ```
 
-The TypeScript public API and option-setter shapes are unchanged across the
-6.x → 7.x Android upgrade. Internally, the Android bridge translates 6.x-style
-option keys (`MaxRecordingTime`, `MonitorNetwork`, `ShakeToReport`, …) into
-their 7.x `Options.*` equivalents (`Duration`, `CaptureNetwork`,
-`ReportingTriggerByShake`, …). A handful of options that no longer exist in
-7.x — `MaxDataSize`, `MinFrameRate`, `MaxFrameRate`,
-`CaptureDeviceAndNetworkNames`, `ServiceMode`, `FallbackVideoMode` — are
-silently dropped on Android only.
+A single `BugseeLaunchOptions` class works on both platforms — every
+setter writes one canonical key, shared verbatim across iOS and
+Android. Setters whose option only exists on one platform are silent
+no-ops on the other.
 
-See `MIGRATION_PLAN.md` for the full Cordova → Capacitor migration notes and
-the public API reference (mirrors the Cordova plugin 1:1).
+## Public API at a glance
+
+```ts
+// Lifecycle
+Bugsee.launch(token, options?)
+Bugsee.relaunch(options?)
+Bugsee.stop()
+Bugsee.startBlackout()    // blank video + drop touches
+Bugsee.endBlackout()
+
+// Reporting
+Bugsee.upload(summary?, description?, severity?)
+Bugsee.showReportDialog(summary?, description?, severity?)
+Bugsee.showFeedbackUI()                         // requires bugsee-android-feedback on Android
+Bugsee.setDefaultFeedbackGreeting(message)      // ditto
+
+// Events / traces / logs
+Bugsee.event(name, params?)
+Bugsee.trace(name, value)
+Bugsee.log(message, level?, timestamp?)
+Bugsee.logException(throwable)
+
+// Attributes
+Bugsee.setAttribute(name, value)
+Bugsee.getAttribute(name): Promise<any>
+Bugsee.clearAttribute(name)
+Bugsee.clearAllAttributes()
+
+// User identifier (replaces 6.x setEmail/getEmail/clearEmail)
+Bugsee.setUserIdentifier(userIdentifier)
+Bugsee.getUserIdentifier(): Promise<string | null>
+Bugsee.clearUserIdentifier()
+
+// Privacy
+Bugsee.addSecureRect(x, y, w, h)
+Bugsee.removeSecureRect(x, y, w, h)
+Bugsee.removeAllSecureRects()
+Bugsee.captureViewHierarchy()
+
+// Filters
+Bugsee.setNetworkFilter(callback)
+Bugsee.setLogFilter(callback)
+```
+
+## Notes for cross-platform consumers
+
+The TypeScript layer emits the canonical Bugsee Android 7.x option keys
+(`com.bugsee.option.*`). Android passes them through unchanged. iOS — still
+on Bugsee SDK 6.1.2 until iOS 7.x ships — translates them to its 6.x option
+names inside `ios/Plugin/BugseePlugin.m`; that translator is invisible to
+JS consumers and will be deleted in a single commit when iOS 7.x lands.
+
+**Android-only options** (silently ignored on iOS):
+`captureVideoMode`, `captureVideoQuality`, `captureViewHierarchy`,
+`detectAndReportHang`, `reportingTriggerByNotification`.
+
+**iOS-only options** (silently ignored on Android):
+`killDetection`, `monitorBluetoothStatus`, `monitorDiskSpace`,
+`captureAVPlayer`.
+
+See `MIGRATION_PLAN.md` for the original Cordova → Capacitor migration
+notes and `src/options.ts` for the full setter reference.

@@ -38,21 +38,29 @@ public class BugseePlugin extends Plugin {
     private static final String TAG = "BugseeCapacitor";
 
     /**
-     * Singleton {@link BugseeWrapper} registered with the SDK before the
-     * first call to {@link Bugsee#launch}. The 7.x SDK uses this contract
-     * (replacing the 6.x {@code wrapper_info} map) to identify the
-     * wrapping layer and to call back into us when it needs platform-
-     * specific data.
+     * {@link BugseeWrapper} we hand to the SDK before the first call to
+     * {@link Bugsee#launch}. The 7.x SDK uses this contract (replacing
+     * the 6.x {@code wrapper_info} map) to identify the wrapping layer
+     * and to call back into us when it needs platform-specific data —
+     * notably the {@code "vh"} request that asks for the WebView's
+     * DOM-based view hierarchy.
+     *
+     * <p>The wrapper holds a reference to this plugin instance so it
+     * can resolve the live {@code WebView} on each {@code requestData}
+     * call.
      */
-    private static final BugseeWrapper sWrapper = new BugseeCapacitorWrapper();
-    private static volatile boolean sWrapperRegistered = false;
+    private BugseeWrapper wrapper;
+    private volatile boolean wrapperRegistered = false;
 
-    private static void ensureWrapperRegistered() {
-        if (sWrapperRegistered) return;
-        synchronized (BugseePlugin.class) {
-            if (sWrapperRegistered) return;
-            BugseeCaptureCoordinator.getInstance().setWrapper(sWrapper);
-            sWrapperRegistered = true;
+    private void ensureWrapperRegistered() {
+        if (wrapperRegistered) return;
+        synchronized (this) {
+            if (wrapperRegistered) return;
+            if (wrapper == null) {
+                wrapper = new BugseeCapacitorWrapper(this);
+            }
+            BugseeCaptureCoordinator.getInstance().setWrapper(wrapper);
+            wrapperRegistered = true;
         }
     }
 

@@ -31,11 +31,19 @@ final class BugseeCapacitorWrapper implements BugseeWrapper {
     private static final String VH_DATA_TYPE = "vh";
 
     /**
-     * Walks the entire document and emits a JSON tree carrying the
-     * structural data Bugsee renders for hybrid apps (tag, id, classes,
-     * computed bounding rect, scroll offsets, current input value,
-     * computed-style bits worth showing, plus children). {@code outerHTML}
-     * alone wouldn't capture form input values or scroll positions.
+     * Walks the entire document and emits a JSON tree carrying only
+     * structural data — tag, id, classes, computed bounding rect,
+     * scroll offsets, visibility, display, z-index, and recursive
+     * children.
+     *
+     * <p>Input/textarea/contenteditable values are deliberately NOT
+     * captured. They can hold sensitive data (passwords, credit-card
+     * numbers, CVCs, free-form PII) that even a per-input-type
+     * sanitiser would not catch generically, and free-form text can
+     * trivially balloon the view-hierarchy payload past anything
+     * useful for a bug report. If you need a specific value in
+     * reports, attach it explicitly via {@code Bugsee.setAttribute}
+     * or {@code Bugsee.event} after redacting.
      */
     private static final String VH_CAPTURE_SCRIPT =
         "(function(){"
@@ -53,11 +61,6 @@ final class BugseeCapacitorWrapper implements BugseeWrapper {
         +     "vis:cs.visibility,disp:cs.display,"
         +     "z:cs.zIndex==='auto'?null:parseInt(cs.zIndex,10)"
         +   "};"
-        +   "if(n.tagName==='INPUT'||n.tagName==='TEXTAREA'||n.tagName==='SELECT'){"
-        +     "var t=(n.type||'').toLowerCase();"
-        +     "if(t==='password')o.value='********';"
-        +     "else if(n.value!=null)o.value=String(n.value).slice(0,256);"
-        +   "}"
         +   "var ch=[];"
         +   "for(var i=0;i<n.children.length;i++){"
         +     "var c=s(n.children[i]);"

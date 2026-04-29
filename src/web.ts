@@ -35,12 +35,12 @@ export class BugseeWeb extends WebPlugin implements BugseePluginDefinition {
         this.notImplemented("stop");
     }
 
-    async pause(): Promise<void> {
-        this.notImplemented("pause");
+    async startBlackout(): Promise<void> {
+        this.notImplemented("startBlackout");
     }
 
-    async resume(): Promise<void> {
-        this.notImplemented("resume");
+    async endBlackout(): Promise<void> {
+        this.notImplemented("endBlackout");
     }
 
     async upload(_: {
@@ -104,17 +104,17 @@ export class BugseeWeb extends WebPlugin implements BugseePluginDefinition {
         this.notImplemented("clearAllAttributes");
     }
 
-    async setEmail(_: { email: string }): Promise<void> {
-        this.notImplemented("setEmail");
+    async setUserIdentifier(_: { userIdentifier: string }): Promise<void> {
+        this.notImplemented("setUserIdentifier");
     }
 
-    async getEmail(): Promise<{ email: string | null }> {
-        this.notImplemented("getEmail");
-        return { email: null };
+    async getUserIdentifier(): Promise<{ userIdentifier: string | null }> {
+        this.notImplemented("getUserIdentifier");
+        return { userIdentifier: null };
     }
 
-    async clearEmail(): Promise<void> {
-        this.notImplemented("clearEmail");
+    async clearUserIdentifier(): Promise<void> {
+        this.notImplemented("clearUserIdentifier");
     }
 
     async addSecureRect(_: {

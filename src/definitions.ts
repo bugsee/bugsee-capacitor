@@ -1,17 +1,23 @@
 /**
  * TypeScript contract for the native Bugsee Capacitor plugin.
  *
- * Each method maps 1:1 to a Cordova action in the legacy plugin.
- * Argument shape is the single source of truth — iOS `BugseePlugin.m`
+ * Action names mirror the Bugsee Android 7.x public API. Argument
+ * shape is the single source of truth — both iOS `BugseePlugin.m`
  * and Android `BugseePlugin.java` must read the exact same keys.
+ *
+ * Note on iOS: until iOS Bugsee 7.x ships, the iOS bridge maps each
+ * 7.x-named action and option key onto the corresponding 6.x SDK
+ * call. That translation layer is invisible to JS consumers.
  */
 export interface BugseePluginDefinition {
     // --- lifecycle ---
     launch(options: { token: string; options?: Record<string, any> }): Promise<void>;
     relaunch(options: { options?: Record<string, any> }): Promise<void>;
     stop(): Promise<void>;
-    pause(): Promise<void>;
-    resume(): Promise<void>;
+    /** Begin a video/touch blackout window. */
+    startBlackout(): Promise<void>;
+    /** End a previously-started blackout window. */
+    endBlackout(): Promise<void>;
 
     // --- reporting ---
     upload(options: { summary?: string; description?: string; severity?: number }): Promise<void>;
@@ -36,10 +42,10 @@ export interface BugseePluginDefinition {
     clearAttribute(options: { name: string }): Promise<void>;
     clearAllAttributes(): Promise<void>;
 
-    // --- email ---
-    setEmail(options: { email: string }): Promise<void>;
-    getEmail(): Promise<{ email: string | null }>;
-    clearEmail(): Promise<void>;
+    // --- user identifier (replaces 6.x setEmail/getEmail/clearEmail) ---
+    setUserIdentifier(options: { userIdentifier: string }): Promise<void>;
+    getUserIdentifier(): Promise<{ userIdentifier: string | null }>;
+    clearUserIdentifier(): Promise<void>;
 
     // --- secure rectangles ---
     addSecureRect(options: { x: number; y: number; width: number; height: number }): Promise<void>;

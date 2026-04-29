@@ -13,12 +13,7 @@ import {
     VideoMode,
     VideoQuality,
 } from "./common/types";
-import {
-    AndroidLaunchOptions,
-    IOSLaunchOptions,
-    BugseeLaunchOptions,
-    createDefaultOptions,
-} from "./options";
+import { BugseeLaunchOptions, createDefaultOptions } from "./options";
 import { execWrap, execWrapAsync } from "./common/communication";
 import { setupExceptionHandling, logException, removeExceptionHandler } from "./exceptions/index";
 import {
@@ -44,11 +39,11 @@ function setupHandlers(options: BugseeLaunchOptions | null | undefined): void {
 
     const localOptions = BugseeLaunchOptions.seraializeLocal(options);
 
-    if (options.monitorNetwork !== false) {
+    if (options.captureNetwork !== false) {
         setupNetworkHandler(localOptions);
     }
 
-    if (options.crashReport !== false) {
+    if (options.detectAndReportCrash !== false) {
         setupExceptionHandling(logProccessedException);
     }
 
@@ -68,10 +63,10 @@ function preHandleOptions(options?: BugseeLaunchOptions): GenericObjectMap {
         ? BugseeLaunchOptions.serialize(options)
         : <GenericObjectMap>{};
 
-    // We have capturing code in our platform SDKs,
-    // so we need to disable integrated WebView
-    // network events capture to prevent duplicates
-    serializedOptions.IgnoreWebViewNetwork = true;
+    // We have JS-side network capture, so disable the SDK's built-in
+    // WebView network interception layer to avoid double-counting the
+    // same XHR/fetch event.
+    serializedOptions["com.bugsee.option.capture.network.ignore-webview"] = true;
 
     return serializedOptions;
 }
@@ -80,8 +75,7 @@ function preHandleOptions(options?: BugseeLaunchOptions): GenericObjectMap {
  *
  */
 export class BugseeImpl {
-    readonly AndroidLaunchOptions = AndroidLaunchOptions;
-    readonly IOSLaunchOptions = IOSLaunchOptions;
+    readonly LaunchOptions = BugseeLaunchOptions;
     readonly LogLevel = LogLevel;
     readonly VideoMode = VideoMode;
     readonly VideoQuality = VideoQuality;
@@ -163,7 +157,7 @@ export class BugseeImpl {
         summary = summary || "";
         description = description || "";
 
-        let defaultPriority = this.$options?.defaultBugPriority;
+        let defaultPriority = this.$options?.reportingDefaultBugPriority;
         defaultPriority = isNil(defaultPriority) ? Severity.High : defaultPriority;
         severity = isNil(severity) ? defaultPriority : severity;
 
@@ -180,7 +174,7 @@ export class BugseeImpl {
         summary = summary || "";
         description = description || "";
 
-        let defaultPriority = this.$options?.defaultBugPriority;
+        let defaultPriority = this.$options?.reportingDefaultBugPriority;
         defaultPriority = isNil(defaultPriority) ? Severity.High : defaultPriority;
         severity = isNil(severity) ? defaultPriority : severity;
 
@@ -216,17 +210,17 @@ export class BugseeImpl {
     }
 
     /**
-     *
+     * Brackets a window where video capture and touch event recording
+     * are blanked. Logs, events, and other non-visual data continue to
+     * be captured. Pair with {@link endBlackout}.
      */
-    pause(): void {
-        execWrap("pause");
+    startBlackout(): void {
+        execWrap("startBlackout");
     }
 
-    /**
-     *
-     */
-    resume(): void {
-        execWrap("resume");
+    /** Ends a previously-started blackout window. */
+    endBlackout(): void {
+        execWrap("endBlackout");
     }
 
     /**
@@ -342,27 +336,24 @@ export class BugseeImpl {
     }
 
     /**
-     *
-     * @param callback
+     * Returns the current user identifier (any string identifying the
+     * end user — typically their email or internal user id).
      */
-    async getEmail(): Promise<MaybeNil<string>> {
-        const result = await execWrapAsync<{ email: string | null }>("getEmail");
-        return result?.email ?? null;
+    async getUserIdentifier(): Promise<MaybeNil<string>> {
+        const result = await execWrapAsync<{ userIdentifier: string | null }>(
+            "getUserIdentifier"
+        );
+        return result?.userIdentifier ?? null;
     }
 
-    /**
-     *
-     * @param email
-     */
-    setEmail(email: string): void {
-        execWrap("setEmail", { email });
+    /** Sets the current user identifier. */
+    setUserIdentifier(userIdentifier: string): void {
+        execWrap("setUserIdentifier", { userIdentifier });
     }
 
-    /**
-     *
-     */
-    clearEmail(): void {
-        execWrap("clearEmail");
+    /** Clears the current user identifier. */
+    clearUserIdentifier(): void {
+        execWrap("clearUserIdentifier");
     }
 
     /**

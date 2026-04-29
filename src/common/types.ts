@@ -71,10 +71,15 @@ export enum LogLevel {
     Verbose = 5,
 }
 
+/**
+ * Convenience preset for common video frame rates. The underlying
+ * Bugsee 7.x option (`captureVideoFrameRate`) accepts any positive
+ * integer, so callers can also pass a raw fps number.
+ */
 export enum FrameRate {
-    Low = 1,
-    Medium = 2,
-    High = 3,
+    Low = 5,
+    Medium = 15,
+    High = 30,
 }
 
 export enum Severity {
@@ -85,11 +90,16 @@ export enum Severity {
     Blocker = 5,
 }
 
+/**
+ * Video capture mode. Mirrors the Bugsee Android 7.x
+ * `com.bugsee.library.contracts.options.VideoMode` enum.
+ *
+ * Android-only; iOS ignores this option until iOS Bugsee 7.x ships.
+ */
 export enum VideoMode {
     None = 0,
-    V1 = 1,
-    V2 = 2,
-    V3 = 3,
+    Fullscreen = 20,
+    DirectBuffers = 21,
 }
 
 export enum VideoQuality {

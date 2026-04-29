@@ -1,12 +1,30 @@
-import { FrameRate, Severity, VideoMode, VideoQuality, MaybeNil } from "./common/types";
-import { getRuntimeVersion, getPlatformName } from "./common/utils";
+import { Severity, VideoMode, VideoQuality, MaybeNil } from "./common/types";
+import { getRuntimeVersion } from "./common/utils";
 import { DEFAULT_NETWORK_BODY_SIZE_LIMIT } from "./network/constants";
 import { getBuildId, getWrapperVersion } from "./version";
 
 /**
- * Base launch options class that contains generic logic
+ * Unified launch options for the Bugsee Capacitor plugin — one class,
+ * one set of setters, one canonical key per option, shared verbatim
+ * across iOS and Android.
+ *
+ * Each setter writes a single key into the option map. The native
+ * side per-platform decides what to do with that key:
+ *
+ * - **Android (Bugsee SDK 7.x)** consumes the 7.x manifest keys
+ *   (`com.bugsee.option.*`) directly — they map 1:1 to `Options.*`
+ *   constants in the SDK.
+ *
+ * - **iOS (Bugsee SDK 6.x, until 7.x ships)** translates the 7.x
+ *   keys into their iOS 6.x equivalents inside `BugseePlugin.m`.
+ *   When iOS 7.x lands, that translator can be deleted in one stroke.
+ *
+ * Setters whose option only exists on one platform are simply
+ * ignored on the other — no error, no warning. The pattern lets
+ * cross-platform Capacitor apps share a single options instance and
+ * still pick up everything each native SDK offers.
  */
-export abstract class BugseeLaunchOptions {
+export class BugseeLaunchOptions {
     private $options = new Map<string, unknown>();
     private $localOptions = new Map<string, unknown>();
 
@@ -14,37 +32,36 @@ export abstract class BugseeLaunchOptions {
         this.$setDefaults();
     }
 
-    /**
-     * @protected
-     */
     protected $setDefaults(): void {
         this.$options.clear();
+
+        this.captureLogs = true;
+        this.captureNetwork = true;
+        this.captureScreenshot = true;
+        this.captureVideo = true;
+        this.detectAndReportCrash = true;
+        this.duration = 60;
+        this.reportingDefaultBugPriority = Severity.Low;
+        this.reportingDefaultCrashPriority = Severity.Blocker;
+        this.reportingTriggerByShake = false;
+        this.reportingUIPrioritySelectorEnabled = false;
+        this.wifiOnlyUpload = false;
+
+        this.maxNetworkBodySize = DEFAULT_NETWORK_BODY_SIZE_LIMIT;
     }
 
-    /**
-     * @protected
-     */
     protected $set(key: string, val: unknown): void {
-        const opts = this.$options;
         if (val === undefined) {
-            if (opts.has(key)) {
-                opts.delete(key);
-            }
+            this.$options.delete(key);
         } else {
-            opts.set(key, val);
+            this.$options.set(key, val);
         }
     }
 
-    /**
-     * @protected
-     */
     protected $get(key: string): unknown {
         return this.$options.get(key);
     }
 
-    /**
-     * @inner
-     */
     private $serialize(includeLocal?: boolean): Record<string, unknown> {
         const result = includeLocal ? this.$serializeLocal() : ({} as Record<string, unknown>);
         this.$options.forEach((v, k) => {
@@ -53,9 +70,6 @@ export abstract class BugseeLaunchOptions {
         return result;
     }
 
-    /**
-     * @inner
-     */
     private $serializeLocal(): Record<string, unknown> {
         const result = {} as Record<string, unknown>;
         this.$localOptions.forEach((v, k) => {
@@ -79,6 +93,9 @@ export abstract class BugseeLaunchOptions {
 
         const wrapperVersion = getWrapperVersion();
 
+        // wrapper_info is the 6.x mechanism still used by iOS Bugsee
+        // 6.x. Android 7.x ignores it (the BugseeWrapper contract
+        // provides equivalent metadata natively).
         serializedOptions.wrapper_info = {
             type: "capacitor",
             ...wrapperVersion,
@@ -92,377 +109,175 @@ export abstract class BugseeLaunchOptions {
     }
 
     /**
-     * Adds custom option to the set
-     * @public
-     * @param key {String}
-     * @param val {*}
+     * Adds a custom option to the set. Useful for forwarding 7.x
+     * keys that this class does not yet expose as a typed setter.
      */
     setCustomOption(key: string, val: unknown): void {
         this.$options.set(key, val);
     }
 
+    // ------------------------------------------------------------------
+    // JS-only options (never sent to native)
+    // ------------------------------------------------------------------
+
+    /** When true, wraps unhandled promise rejections as Bugsee exceptions. */
     get handleRejections(): boolean {
         return this.$localOptions.get("handleRejections") as boolean;
     }
-
     set handleRejections(val: boolean) {
         this.$localOptions.set("handleRejections", val);
     }
 
+    /**
+     * Maximum body size (in bytes) the JS network handler retains for
+     * each XHR/fetch event. Also propagated natively as
+     * `com.bugsee.option.capture.network.body-size-limit`.
+     */
     get maxNetworkBodySize(): number {
         return this.$localOptions.get("maxNetworkBodySize") as number;
     }
-
     set maxNetworkBodySize(val: number) {
-        this.$localOptions.set("maxNetworkBodySize", Math.max(val, 0));
-        this.$set("bodySizeLimit", Math.max(val, 0));
+        const clamped = Math.max(val, 0);
+        this.$localOptions.set("maxNetworkBodySize", clamped);
+        this.$set("com.bugsee.option.capture.network.body-size-limit", clamped);
     }
 
-    /**
-     * Use shake gesture to bring up the built-in the bug reporting UI
-     */
-    get shakeToReport(): boolean {
-        return this.$get("ShakeToReport") as boolean;
-    }
+    // ------------------------------------------------------------------
+    // Capture
+    // ------------------------------------------------------------------
 
-    /**
-     * Use shake gesture to bring up the built-in the bug reporting UI
-     */
-    set shakeToReport(val: boolean) {
-        this.$set("ShakeToReport", val);
-    }
+    /** Capture Logcat / `console.log` output. */
+    get captureLogs(): boolean { return this.$get("com.bugsee.option.capture.logs") as boolean; }
+    set captureLogs(v: boolean) { this.$set("com.bugsee.option.capture.logs", v); }
 
-    get crashReport(): boolean {
-        return this.$get("CrashReport") as boolean;
-    }
+    /** Capture HTTP / WebSocket events. */
+    get captureNetwork(): boolean { return this.$get("com.bugsee.option.capture.network") as boolean; }
+    set captureNetwork(v: boolean) { this.$set("com.bugsee.option.capture.network", v); }
 
-    set crashReport(val: boolean) {
-        this.$set("CrashReport", val);
-    }
+    /** Attach a screenshot to each report. */
+    get captureScreenshot(): boolean { return this.$get("com.bugsee.option.capture.screenshot") as boolean; }
+    set captureScreenshot(v: boolean) { this.$set("com.bugsee.option.capture.screenshot", v); }
 
-    get maxRecordingTime(): number {
-        return this.$get("MaxRecordingTime") as number;
-    }
+    /** Capture a video recording for each report. */
+    get captureVideo(): boolean { return this.$get("com.bugsee.option.capture.video") as boolean; }
+    set captureVideo(v: boolean) { this.$set("com.bugsee.option.capture.video", v); }
 
-    set maxRecordingTime(val: number) {
-        this.$set("MaxRecordingTime", val);
-    }
+    /** Target frame rate for the captured video. */
+    get captureVideoFrameRate(): number { return this.$get("com.bugsee.option.capture.video.frame-rate") as number; }
+    set captureVideoFrameRate(v: number) { this.$set("com.bugsee.option.capture.video.frame-rate", v); }
 
-    get videoEnabled(): boolean {
-        return this.$get("VideoEnabled") as boolean;
-    }
+    /** Video capture mode (Android-only in 7.x). */
+    get captureVideoMode(): VideoMode { return this.$get("com.bugsee.option.capture.video.mode") as VideoMode; }
+    set captureVideoMode(v: VideoMode) { this.$set("com.bugsee.option.capture.video.mode", v); }
 
-    set videoEnabled(val: boolean) {
-        this.$set("VideoEnabled", val);
-    }
+    /** Video quality preset (Android-only in 7.x). */
+    get captureVideoQuality(): VideoQuality { return this.$get("com.bugsee.option.capture.video.quality") as VideoQuality; }
+    set captureVideoQuality(v: VideoQuality) { this.$set("com.bugsee.option.capture.video.quality", v); }
 
-    get screenshotEnabled(): boolean {
-        return this.$get("ScreenshotEnabled") as boolean;
-    }
+    /** Multiplier applied to recorded video resolution. */
+    get captureVideoScale(): number { return this.$get("com.bugsee.option.capture.video.scale") as number; }
+    set captureVideoScale(v: number) { this.$set("com.bugsee.option.capture.video.scale", v); }
 
-    set screenshotEnabled(val: boolean) {
-        this.$set("ScreenshotEnabled", val);
-    }
+    /** Capture the view hierarchy alongside each report. */
+    get captureViewHierarchy(): boolean { return this.$get("com.bugsee.option.capture.view-hierarchy") as boolean; }
+    set captureViewHierarchy(v: boolean) { this.$set("com.bugsee.option.capture.view-hierarchy", v); }
 
-    get captureLogs(): boolean {
-        return this.$get("CaptureLogs") as boolean;
-    }
+    // ------------------------------------------------------------------
+    // Config
+    // ------------------------------------------------------------------
 
-    set captureLogs(val: boolean) {
-        this.$set("CaptureLogs", val);
-    }
+    /** Maximum capture duration kept in the video ring buffer (seconds). */
+    get duration(): number { return this.$get("com.bugsee.option.config.duration") as number; }
+    set duration(v: number) { this.$set("com.bugsee.option.config.duration", v); }
 
-    get monitorNetwork(): boolean {
-        return this.$get("MonitorNetwork") as boolean;
-    }
+    /** Restrict report uploads to Wi-Fi networks. */
+    get wifiOnlyUpload(): boolean { return this.$get("com.bugsee.option.config.wifi-only-upload") as boolean; }
+    set wifiOnlyUpload(v: boolean) { this.$set("com.bugsee.option.config.wifi-only-upload", v); }
 
-    set monitorNetwork(val: boolean) {
-        this.$set("MonitorNetwork", val);
-        // this is set to true as in iOS we store values
-        // in both variants (in BugseeOptions and as
-        // raw dictionary)
-        this.$set("monitorNetwork", val);
-    }
+    // ------------------------------------------------------------------
+    // Detection
+    // ------------------------------------------------------------------
 
-    get wifiOnlyUpload(): boolean {
-        return this.$get("WifiOnlyUpload") as boolean;
-    }
+    /** Detect and report Java/Kotlin (Android) and Obj-C (iOS) crashes. */
+    get detectAndReportCrash(): boolean { return this.$get("com.bugsee.option.detect.crash") as boolean; }
+    set detectAndReportCrash(v: boolean) { this.$set("com.bugsee.option.detect.crash", v); }
 
-    set wifiOnlyUpload(val: boolean) {
-        this.$set("WifiOnlyUpload", val);
-    }
+    /** Detect and report ANR / hang. (Android-only in 7.x.) */
+    get detectAndReportHang(): boolean { return this.$get("com.bugsee.option.detect.hang") as boolean; }
+    set detectAndReportHang(v: boolean) { this.$set("com.bugsee.option.detect.hang", v); }
 
-    get maxDataSize(): number {
-        return this.$get("MaxDataSize") as number;
-    }
+    // ------------------------------------------------------------------
+    // Reporting defaults
+    // ------------------------------------------------------------------
 
-    set maxDataSize(val: number) {
-        this.$set("MaxDataSize", val);
-    }
+    /** Default severity for manual ("bug") reports. */
+    get reportingDefaultBugPriority(): Severity { return this.$get("com.bugsee.option.reporting.defaults.bug-priority") as Severity; }
+    set reportingDefaultBugPriority(v: Severity) { this.$set("com.bugsee.option.reporting.defaults.bug-priority", v); }
 
-    get reportPrioritySelector(): boolean {
-        return this.$get("BugseeReportPrioritySelector") as boolean;
-    }
+    /** Default severity for crash reports. */
+    get reportingDefaultCrashPriority(): Severity { return this.$get("com.bugsee.option.reporting.defaults.crash-priority") as Severity; }
+    set reportingDefaultCrashPriority(v: Severity) { this.$set("com.bugsee.option.reporting.defaults.crash-priority", v); }
 
-    set reportPrioritySelector(val: boolean) {
-        this.$set("BugseeReportPrioritySelector", val);
-    }
+    // ------------------------------------------------------------------
+    // Reporting triggers
+    // ------------------------------------------------------------------
 
-    get defaultCrashPriority(): Severity {
-        return this.$get("BugseeDefaultCrashPriority") as Severity;
-    }
+    /** Use the shake gesture to bring up the bug-report UI. */
+    get reportingTriggerByShake(): boolean { return this.$get("com.bugsee.option.reporting.triggers.shake") as boolean; }
+    set reportingTriggerByShake(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.shake", v); }
 
-    set defaultCrashPriority(val: Severity) {
-        this.$set("BugseeDefaultCrashPriority", val);
-    }
+    /** Use a screenshot key/gesture to bring up the bug-report UI. */
+    get reportingTriggerByScreenshot(): boolean { return this.$get("com.bugsee.option.reporting.triggers.screenshot") as boolean; }
+    set reportingTriggerByScreenshot(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.screenshot", v); }
 
-    get defaultBugPriority(): Severity {
-        return this.$get("BugseeDefaultBugPriority") as Severity;
-    }
+    /** Show a notification-bar trigger to open the bug-report UI. (Android-only in 7.x.) */
+    get reportingTriggerByNotification(): boolean { return this.$get("com.bugsee.option.reporting.triggers.notification-bar") as boolean; }
+    set reportingTriggerByNotification(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.notification-bar", v); }
 
-    set defaultBugPriority(val: Severity) {
-        this.$set("BugseeDefaultBugPriority", val);
-    }
+    // ------------------------------------------------------------------
+    // Reporting UI
+    // ------------------------------------------------------------------
 
-    get frameRate(): number {
-        return this.$get("FrameRate") as number;
-    }
+    /** Require the user to fill in the description field before submitting. */
+    get reportingUIDescriptionRequired(): boolean { return this.$get("com.bugsee.option.reporting.ui.description-required") as boolean; }
+    set reportingUIDescriptionRequired(v: boolean) { this.$set("com.bugsee.option.reporting.ui.description-required", v); }
 
-    set frameRate(val: number) {
-        this.$set("FrameRate", val);
-    }
+    /** Require the user to fill in the email field before submitting. */
+    get reportingUIEmailRequired(): boolean { return this.$get("com.bugsee.option.reporting.ui.email-required") as boolean; }
+    set reportingUIEmailRequired(v: boolean) { this.$set("com.bugsee.option.reporting.ui.email-required", v); }
 
-    get minFrameRate(): number {
-        return this.$get("MinFrameRate") as number;
-    }
+    /** Show the priority selector in the report UI. */
+    get reportingUIPrioritySelectorEnabled(): boolean { return this.$get("com.bugsee.option.reporting.ui.priority-selector-enabled") as boolean; }
+    set reportingUIPrioritySelectorEnabled(v: boolean) { this.$set("com.bugsee.option.reporting.ui.priority-selector-enabled", v); }
 
-    set minFrameRate(val: number) {
-        this.$set("MinFrameRate", val);
-    }
+    /** Require the user to fill in the summary field before submitting. */
+    get reportingUISummaryRequired(): boolean { return this.$get("com.bugsee.option.reporting.ui.summary-required") as boolean; }
+    set reportingUISummaryRequired(v: boolean) { this.$set("com.bugsee.option.reporting.ui.summary-required", v); }
 
-    get maxFrameRate(): number {
-        return this.$get("MaxFrameRate") as number;
-    }
+    // ------------------------------------------------------------------
+    // iOS-only options that have no canonical 7.x key yet. Kept under
+    // their legacy 6.x names so the iOS bridge can pass them through
+    // unchanged. Android silently drops these keys (they are not in
+    // `com.bugsee.library.contracts.options.Options`).
+    // ------------------------------------------------------------------
 
-    set maxFrameRate(val: number) {
-        this.$set("MaxFrameRate", val);
-    }
+    /** iOS-only: enable kill detection (experimental). */
+    get killDetection(): boolean { return this.$get("BugseeKillDetectionKey") as boolean; }
+    set killDetection(v: boolean) { this.$set("BugseeKillDetectionKey", v); }
 
-    get captureDeviceAndNetworkNames(): boolean {
-        return this.$get("CaptureDeviceAndNetworkNames") as boolean;
-    }
+    /** iOS-only: monitor Bluetooth status. */
+    get monitorBluetoothStatus(): boolean { return this.$get("MonitorBluetoothStatus") as boolean; }
+    set monitorBluetoothStatus(v: boolean) { this.$set("MonitorBluetoothStatus", v); }
 
-    set captureDeviceAndNetworkNames(val: boolean) {
-        this.$set("CaptureDeviceAndNetworkNames", val);
-    }
+    /** iOS-only: monitor available disk space. */
+    get monitorDiskSpace(): boolean { return this.$get("MonitorDiskSpace") as boolean; }
+    set monitorDiskSpace(v: boolean) { this.$set("MonitorDiskSpace", v); }
 
-    get reportSummaryRequired(): boolean {
-        return this.$get("ReportSummaryRequired") as boolean;
-    }
-
-    set reportSummaryRequired(val: boolean) {
-        this.$set("ReportSummaryRequired", val);
-    }
-
-    get reportDescriptionRequired(): boolean {
-        return this.$get("ReportDescriptionRequired") as boolean;
-    }
-
-    set reportDescriptionRequired(val: boolean) {
-        this.$set("ReportDescriptionRequired", val);
-    }
-
-    get reportEmailRequired(): boolean {
-        return this.$get("ReportEmailRequired") as boolean;
-    }
-
-    set reportEmailRequired(val: boolean) {
-        this.$set("ReportEmailRequired", val);
-    }
+    /** iOS-only: capture videos played via AVPlayerLayer. */
+    get captureAVPlayer(): boolean { return this.$get("CaptureAVPlayer") as boolean; }
+    set captureAVPlayer(v: boolean) { this.$set("CaptureAVPlayer", v); }
 }
-
-/**
- * Class that holds all the available options used to launch Bugsee with on Android device
- */
-export class AndroidLaunchOptions extends BugseeLaunchOptions {
-    protected override $setDefaults(): void {
-        super.$setDefaults();
-
-        this.captureDeviceAndNetworkNames = false;
-        this.captureLogs = true;
-        this.crashReport = true;
-        this.defaultBugPriority = Severity.Low;
-        this.defaultCrashPriority = Severity.Blocker;
-        this.maxRecordingTime = 60;
-        this.monitorNetwork = true;
-        this.reportPrioritySelector = false;
-        this.shakeToReport = false;
-        this.videoEnabled = true;
-        this.frameRate = FrameRate.High;
-        this.minFrameRate = 1;
-        this.maxFrameRate = 30;
-        this.screenshotEnabled = true;
-        this.wifiOnlyUpload = false;
-        this.maxDataSize = 50;
-        this.notificationBarTrigger = true;
-        this.serviceMode = false;
-        this.videoMode = VideoMode.V3;
-        this.videoQuality = VideoQuality.Default;
-        this.fallbackVideoMode = VideoMode.V1;
-        this.handleAnr = false;
-        this.maxNetworkBodySize = DEFAULT_NETWORK_BODY_SIZE_LIMIT;
-    }
-
-    get notificationBarTrigger(): boolean {
-        return this.$get("NotificationBarTrigger") as boolean;
-    }
-
-    set notificationBarTrigger(val: boolean) {
-        this.$set("NotificationBarTrigger", val);
-    }
-
-    get serviceMode(): boolean {
-        return this.$get("ServiceMode") as boolean;
-    }
-
-    set serviceMode(val: boolean) {
-        this.$set("ServiceMode", val);
-    }
-
-    get videoMode(): VideoMode {
-        return this.$get("VideoMode") as VideoMode;
-    }
-
-    set videoMode(val: VideoMode) {
-        this.$set("VideoMode", val);
-    }
-
-    get videoQuality(): VideoQuality {
-        return this.$get("VideoQuality") as VideoQuality;
-    }
-
-    set videoQuality(val: VideoQuality) {
-        this.$set("VideoQuality", val);
-    }
-
-    get fallbackVideoMode(): VideoMode {
-        return this.$get("FallbackVideoMode") as VideoMode;
-    }
-
-    set fallbackVideoMode(val: VideoMode) {
-        this.$set("FallbackVideoMode", val);
-    }
-
-    get handleAnr(): boolean {
-        return this.$get("HandleAnr") as boolean;
-    }
-
-    set handleAnr(val: boolean) {
-        this.$set("HandleAnr", val);
-    }
-}
-
-/**
- * Class that holds all the available options used to launch Bugsee with on iOS device
- */
-export class IOSLaunchOptions extends BugseeLaunchOptions {
-    protected override $setDefaults(): void {
-        super.$setDefaults();
-
-        this.monitorDiskSpace = false;
-        this.captureDeviceAndNetworkNames = false;
-        this.captureLogs = true;
-        this.crashReport = true;
-        this.defaultBugPriority = Severity.Low;
-        this.defaultCrashPriority = Severity.Blocker;
-        this.killDetection = false;
-        this.maxRecordingTime = 60;
-        this.monitorNetwork = true;
-        this.reportPrioritySelector = false;
-        this.screenshotToReport = true;
-        this.shakeToReport = false;
-        // this.style = ???
-        this.videoEnabled = true;
-        this.frameRate = FrameRate.High;
-        this.minFrameRate = 1;
-        this.maxFrameRate = 30;
-        this.screenshotEnabled = true;
-        this.wifiOnlyUpload = false;
-        this.maxDataSize = 50;
-        this.videoScale = 1.0;
-        this.monitorBluetoothStatus = false;
-        this.maxNetworkBodySize = DEFAULT_NETWORK_BODY_SIZE_LIMIT;
-        this.captureAVPlayer = false;
-    }
-
-    get monitorDiskSpace(): boolean {
-        return this.$get("MonitorDiskSpace") as boolean;
-    }
-
-    set monitorDiskSpace(val: boolean) {
-        this.$set("MonitorDiskSpace", val);
-    }
-
-    get screenshotToReport(): boolean {
-        return this.$get("ScreenshotToReport") as boolean;
-    }
-
-    set screenshotToReport(val: boolean) {
-        this.$set("ScreenshotToReport", val);
-    }
-
-    get killDetection(): boolean {
-        return this.$get("BugseeKillDetectionKey") as boolean;
-    }
-
-    set killDetection(val: boolean) {
-        this.$set("BugseeKillDetectionKey", val);
-    }
-
-    get videoScale(): number {
-        return this.$get("VideoScale") as number;
-    }
-
-    set videoScale(val: number) {
-        this.$set("VideoScale", val);
-    }
-
-    get monitorBluetoothStatus(): boolean {
-        return this.$get("MonitorBluetoothStatus") as boolean;
-    }
-
-    set monitorBluetoothStatus(val: boolean) {
-        this.$set("MonitorBluetoothStatus", val);
-    }
-
-    /**
-     * When enabled, videos playing via AVPlayerLayer
-     * will be captured on video. May incur additional
-     * performance overhead
-     */
-    get captureAVPlayer(): boolean {
-        return this.$get("CaptureAVPlayer") as boolean;
-    }
-
-    /**
-     * When enabled, videos playing via AVPlayerLayer
-     * will be captured on video. May incur additional
-     * performance overhead
-     */
-    set captureAVPlayer(val: boolean) {
-        this.$set("CaptureAVPlayer", val);
-    }
-}
-
-class GenericLaunchOptions extends BugseeLaunchOptions {}
 
 export function createDefaultOptions(): BugseeLaunchOptions {
-    const platform = getPlatformName();
-    if (platform === "Android") {
-        return new AndroidLaunchOptions();
-    } else if (platform === "iOS") {
-        return new IOSLaunchOptions();
-    }
-
-    return new GenericLaunchOptions();
+    return new BugseeLaunchOptions();
 }

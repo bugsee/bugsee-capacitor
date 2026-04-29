@@ -1,6 +1,18 @@
 import type { Action, ActionGroup, ActionContext } from "./actions";
 
 // ---------------------------------------------------------------------------
+// Status (header subtitle)
+// ---------------------------------------------------------------------------
+
+export function setStatus(text: string, variant?: "ok" | "warn" | "err"): void {
+    const el = document.getElementById("status");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove("ok", "warn", "err");
+    if (variant) el.classList.add(variant);
+}
+
+// ---------------------------------------------------------------------------
 // Result panel
 // ---------------------------------------------------------------------------
 

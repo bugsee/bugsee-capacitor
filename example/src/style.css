@@ -40,18 +40,18 @@ body {
     letter-spacing: .3px;
 }
 
-.token-row { display: flex; gap: 8px; }
-
-.token-row input {
-    flex: 1;
-    border: 1px solid rgba(255,255,255,.3);
-    background: rgba(255,255,255,.12);
-    color: white;
-    padding: 8px 10px;
+.status {
+    font-size: 12px;
+    color: rgba(255,255,255,.85);
+    background: rgba(255,255,255,.08);
+    padding: 6px 10px;
     border-radius: 6px;
-    font-size: 14px;
+    border-left: 3px solid rgba(255,255,255,.3);
+    word-break: break-word;
 }
-.token-row input::placeholder { color: rgba(255,255,255,.55); }
+.status.ok   { border-left-color: #2ecc71; }
+.status.warn { border-left-color: #f1c40f; }
+.status.err  { border-left-color: #e74c3c; }
 
 button {
     border: 1px solid var(--border);

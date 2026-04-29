@@ -33,7 +33,10 @@ npm run build
 cd example
 npm install
 
-# 3. Add the native projects (one-time per host machine).
+# 3. Open example/src/config.ts and paste your iOS / Android Bugsee tokens.
+#    The app picks the right one at startup based on Capacitor.getPlatform().
+
+# 4. Add the native projects (one-time per host machine).
 npx cap add ios
 npx cap add android
 ```
@@ -56,9 +59,11 @@ npx cap run ios
 npx cap run android
 ```
 
-After the app starts, paste your Bugsee app token into the header and tap
-**Launch** (or scroll to *Lifecycle → Launch*). All other actions assume the
-SDK has been launched.
+**Bugsee launches automatically** during JS startup (`example/src/main.ts`),
+before any UI renders. The header's status line reflects the launch state —
+`Bugsee launched ✓` (green), `token missing` (yellow), or the failure message
+(red). All other actions assume the SDK is already up; *Lifecycle → Re-launch
+(full options)* re-runs `Bugsee.launch` if you want to test it explicitly.
 
 ## Configuration notes
 

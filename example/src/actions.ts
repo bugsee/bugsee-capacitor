@@ -7,6 +7,7 @@ import {
     VideoQuality,
 } from "bugsee-capacitor";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
+import { Capacitor } from "@capacitor/core";
 import {
     hidePaymentForm,
     showMap,
@@ -14,27 +15,13 @@ import {
     showPhoto,
     secureRectFor,
 } from "./ui";
+import { TOKENS } from "./config";
 
-const TOKEN_KEY = "bugsee.example.token";
-
-function readToken(): string {
-    const el = document.getElementById("token-input") as HTMLInputElement | null;
-    return el?.value.trim() ?? "";
-}
-
-function persistToken(token: string): void {
-    try { localStorage.setItem(TOKEN_KEY, token); } catch {}
-}
-
-export function loadStoredToken(): string {
-    try { return localStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; }
-}
-
-function require<T>(v: T | null | undefined, msg: string): T {
-    if (v === null || v === undefined || v === "") {
-        throw new Error(msg);
-    }
-    return v;
+function platformToken(): string {
+    const platform = Capacitor.getPlatform();
+    if (platform === "ios") return TOKENS.ios;
+    if (platform === "android") return TOKENS.android;
+    return "";
 }
 
 export interface ActionContext {
@@ -58,11 +45,15 @@ export interface ActionGroup {
 
 const lifecycle: Action[] = [
     {
-        label: "Launch",
-        hint: "Uses the token entered in the header.",
+        label: "Re-launch (full options)",
+        hint: "Re-runs Bugsee.launch with the same hardcoded token + every option set.",
         run: async () => {
-            const token = require(readToken(), "Enter a Bugsee app token first");
-            persistToken(token);
+            const token = platformToken();
+            if (!token || token.startsWith("<<")) {
+                throw new Error(
+                    "No platform token configured. Edit example/src/config.ts."
+                );
+            }
             const opts = new BugseeLaunchOptions();
             opts.reportingTriggerByShake = true;
             opts.reportingTriggerByScreenshot = true;

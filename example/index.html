@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#0a3d62" />
+    <title>Bugsee Capacitor Example</title>
+
+    <!-- Leaflet (CDN) — used by the "Show Map" action to exercise view
+         hierarchy capture against a non-trivial DOM. No Capacitor plugin
+         required. -->
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""
+    />
+
+    <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+    <header class="header">
+        <h1>Bugsee Capacitor</h1>
+        <div class="token-row">
+            <input
+                id="token-input"
+                type="text"
+                placeholder="Bugsee app token"
+                autocomplete="off"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck="false"
+            />
+            <button id="launch-btn" class="primary">Launch</button>
+        </div>
+    </header>
+
+    <main id="actions" class="actions"><!-- populated by JS --></main>
+
+    <section id="result" class="result-panel" aria-live="polite">
+        <div class="result-header">
+            <span id="result-title">Result</span>
+            <button id="result-clear" class="ghost">Clear</button>
+        </div>
+        <pre id="result-body">Tap any action to begin.</pre>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

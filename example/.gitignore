@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vite/
+*.log
+
+# Capacitor-generated native projects (created by `npx cap add ios|android`).
+# Keep them out of the repo by default — devs run `npx cap add` locally.
+ios/
+android/

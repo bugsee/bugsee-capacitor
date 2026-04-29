@@ -6,8 +6,27 @@ Sign up at [https://www.bugsee.com](https://www.bugsee.com).
 ## SDK versions
 
 - iOS: 6.1.2 (a temporary 7.x→6.x option-key shim lives in
-  `ios/Plugin/BugseePlugin.m` — to be removed when iOS Bugsee 7.x ships)
+  `ios/Sources/BugseePlugin/BugseePlugin.m` — to be removed when iOS
+  Bugsee 7.x ships)
 - Android: **7.0.0-beta8** (paired with `com.bugsee.android.gradle` plugin **4.0.0-beta5**)
+
+## iOS dependency manager — SPM or CocoaPods
+
+The plugin ships both `Package.swift` (Swift Package Manager) and
+`BugseeCapacitor.podspec`. CocoaPods is sunsetting in late 2026, so SPM
+is the long-term path.
+
+- **SPM** (recommended): nothing to do beyond `npx cap add ios` on a
+  Capacitor V6+ host that uses SPM (the default for fresh apps from
+  late 2025 onward). The Bugsee iOS SDK is pulled in transitively via
+  https://github.com/bugsee/spm — same XCFramework as the pod, just
+  delivered through SwiftPM.
+- **CocoaPods**: still works against `BugseeCapacitor.podspec` for
+  legacy host apps; the pod pulls `Bugsee` directly from CocoaPods
+  trunk.
+
+Both build systems compile from the same Obj-C sources at
+`ios/Sources/BugseePlugin/`.
 
 ## Install
 

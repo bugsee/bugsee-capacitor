@@ -16,7 +16,9 @@ temp/
 ios/Pods/
 ios/Podfile.lock
 ios/.build/
-ios/Plugin/BugseePluginVersion.h
+.build/
+.swiftpm/
+ios/Sources/BugseePlugin/BugseePluginVersion.h
 
 # Android
 android/.gradle/

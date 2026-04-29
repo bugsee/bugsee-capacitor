@@ -7,7 +7,9 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.bugsee.library.Bugsee;
+import com.bugsee.library.capture.BugseeCaptureCoordinator;
 import com.bugsee.library.contracts.extensions.Feedback;
+import com.bugsee.library.contracts.internal.BugseeWrapper;
 import com.bugsee.library.contracts.options.IssueSeverity;
 import com.bugsee.library.contracts.options.LogLevel;
 import com.bugsee.library.contracts.options.Options;
@@ -34,6 +36,25 @@ import java.util.Map;
 public class BugseePlugin extends Plugin {
 
     private static final String TAG = "BugseeCapacitor";
+
+    /**
+     * Singleton {@link BugseeWrapper} registered with the SDK before the
+     * first call to {@link Bugsee#launch}. The 7.x SDK uses this contract
+     * (replacing the 6.x {@code wrapper_info} map) to identify the
+     * wrapping layer and to call back into us when it needs platform-
+     * specific data.
+     */
+    private static final BugseeWrapper sWrapper = new BugseeCapacitorWrapper();
+    private static volatile boolean sWrapperRegistered = false;
+
+    private static void ensureWrapperRegistered() {
+        if (sWrapperRegistered) return;
+        synchronized (BugseePlugin.class) {
+            if (sWrapperRegistered) return;
+            BugseeCaptureCoordinator.getInstance().setWrapper(sWrapper);
+            sWrapperRegistered = true;
+        }
+    }
 
     /**
      * Marker exception used by the JS exception handler to forward
@@ -213,14 +234,6 @@ public class BugseePlugin extends Plugin {
         }
     }
 
-    private void injectWrapperInfo(HashMap<String, Serializable> options) {
-        HashMap<String, Object> wrapperInfo = new HashMap<>();
-        wrapperInfo.put("type", "capacitor");
-        wrapperInfo.put("version", BugseePluginVersion.VERSION);
-        wrapperInfo.put("build", BugseePluginVersion.BUILD);
-        options.put("wrapper_info", wrapperInfo);
-    }
-
     // ------------------------------------------------------------------
     // Lifecycle
     // ------------------------------------------------------------------
@@ -233,8 +246,12 @@ public class BugseePlugin extends Plugin {
             return;
         }
 
+        // The BugseeWrapper must be in place before the SDK starts
+        // capturing, so the underlying capture providers see the
+        // wrapper type/version from their first init.
+        ensureWrapperRegistered();
+
         HashMap<String, Serializable> options = rekeyAndConvert(toMap(call.getObject("options")));
-        injectWrapperInfo(options);
 
         Bugsee.launch(getActivity(), appToken, options);
         call.resolve();
@@ -242,8 +259,9 @@ public class BugseePlugin extends Plugin {
 
     @PluginMethod
     public void relaunch(PluginCall call) {
+        ensureWrapperRegistered();
+
         HashMap<String, Serializable> options = rekeyAndConvert(toMap(call.getObject("options")));
-        injectWrapperInfo(options);
 
         Bugsee.relaunch(options);
         call.resolve();

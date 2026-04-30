@@ -61,9 +61,25 @@ npx cap run android
 
 **Bugsee launches automatically** during JS startup (`example/src/main.ts`),
 before any UI renders. The header's status line reflects the launch state —
-`Bugsee launched ✓` (green), `token missing` (yellow), or the failure message
-(red). All other actions assume the SDK is already up; *Lifecycle → Re-launch
-(full options)* re-runs `Bugsee.launch` if you want to test it explicitly.
+`Bugsee launched ✓` (green), `placeholder token still bundled` (yellow), or
+the failure message (red). All other actions assume the SDK is already up;
+*Lifecycle → Re-launch (full options)* re-runs `Bugsee.launch` if you want to
+test it explicitly.
+
+> ⚠️ **After editing `example/src/config.ts`** (where the per-platform tokens
+> live), you **must rebuild and re-sync** before the native app picks up the
+> change. `npx cap run android` / `npx cap run ios` do **not** rebuild the JS
+> bundle on their own; they just launch whatever is currently in
+> `android/app/src/main/assets/public/` or `ios/App/App/public/`. Use one of:
+>
+> ```bash
+> npm run sync      # rebuild JS + cap sync (no native open)
+> npm run android   # rebuild JS + cap sync + open Android Studio
+> npm run ios       # rebuild JS + cap sync + open Xcode
+> ```
+>
+> The status line shows a truncated preview of the token actually bundled
+> (e.g. `ecb066…6f1f`) so you can spot a stale bundle at a glance.
 
 ## Configuration notes
 

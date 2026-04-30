@@ -41,9 +41,16 @@ function buildLaunchOptions(): BugseeLaunchOptions {
     return opts;
 }
 
+/** Truncate a token for display so we can dump it in status messages safely. */
+function preview(token: string): string {
+    if (!token) return "(empty)";
+    if (token.length <= 12) return JSON.stringify(token);
+    return JSON.stringify(token.slice(0, 6) + "…" + token.slice(-4));
+}
+
 async function autoLaunch(): Promise<void> {
     if (platform === "web") {
-        setStatus(`platform: web (Bugsee SDK is native-only — skipping launch)`);
+        setStatus(`platform: web — Bugsee SDK is native-only, skipping launch`);
         return;
     }
 
@@ -52,19 +59,36 @@ async function autoLaunch(): Promise<void> {
         platform === "android" ? TOKENS.android :
         "";
 
-    if (!token || token.startsWith("<<")) {
+    // Always log to the console so the value shows up in `adb logcat`
+    // (or Xcode's Console / Safari Web Inspector) — useful when the
+    // bundle is stale and the user doesn't realise their token edit
+    // didn't make it into the build.
+    console.info(
+        `[bugsee-example] platform=${platform} token=${preview(token)}`
+    );
+
+    if (!token) {
         setStatus(
-            `platform: ${platform} — token missing. ` +
-            `Edit example/src/config.ts and rebuild.`,
+            `platform: ${platform} — TOKENS.${platform} is empty in config.ts.`,
             "warn"
         );
         return;
     }
 
-    setStatus(`platform: ${platform} — launching Bugsee…`);
+    if (token.startsWith("<<")) {
+        setStatus(
+            `platform: ${platform} — placeholder token still bundled (${preview(token)}). ` +
+            `Edit example/src/config.ts, then run \`npm run sync\` (or \`npm run ${platform}\`) ` +
+            `to rebuild the JS bundle and copy it into the native app.`,
+            "warn"
+        );
+        return;
+    }
+
+    setStatus(`platform: ${platform} — launching Bugsee with ${preview(token)}…`);
     try {
         await Bugsee.launch(token, buildLaunchOptions());
-        setStatus(`platform: ${platform} — Bugsee launched ✓`, "ok");
+        setStatus(`platform: ${platform} — Bugsee launched ✓ (${preview(token)})`, "ok");
     } catch (e) {
         setStatus(
             `platform: ${platform} — launch failed: ${(e as Error).message}`,

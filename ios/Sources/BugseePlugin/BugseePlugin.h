@@ -9,6 +9,7 @@
 - (void)stop:(CAPPluginCall*)call;
 - (void)startBlackout:(CAPPluginCall*)call;
 - (void)endBlackout:(CAPPluginCall*)call;
+- (void)getLaunched:(CAPPluginCall*)call;
 
 // --- reporting ---
 - (void)upload:(CAPPluginCall*)call;

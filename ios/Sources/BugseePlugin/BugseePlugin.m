@@ -153,6 +153,13 @@
     [call resolve];
 }
 
+- (void)getLaunched:(CAPPluginCall*)call {
+    // iOS Bugsee 6.x exposes the launched state as `+[Bugsee launched]`.
+    // Replace with `[Bugsee getLaunched]` when iOS 7.x ships.
+    BOOL launched = [Bugsee launched];
+    [call resolve:@{ @"launched": @(launched) }];
+}
+
 #pragma mark - Reporting
 
 - (void)upload:(CAPPluginCall*)call {
@@ -533,6 +540,7 @@ CAP_PLUGIN(BugseePlugin, "Bugsee",
     CAP_PLUGIN_METHOD(stop, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(startBlackout, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(endBlackout, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(getLaunched, CAPPluginReturnPromise);
 
     CAP_PLUGIN_METHOD(upload, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(showReportDialog, CAPPluginReturnPromise);

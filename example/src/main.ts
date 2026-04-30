@@ -38,6 +38,20 @@ function buildLaunchOptions(): BugseeLaunchOptions {
     opts.captureVideoQuality = VideoQuality.High;
     opts.reportingDefaultBugPriority = Severity.Medium;
     opts.reportingDefaultCrashPriority = Severity.Blocker;
+
+    // Bugsee SDK has an undocumented internal "$$DEBUG" key that
+    // enables verbose runtime logging. Useful while wiring the
+    // wrapper up; remove for production.
+    //
+    // The SDK logs under per-class tags (BugseeOptionsFactory,
+    // ReportUploadExecutor, BugseeCaptureSourceLogSystem, …) — there
+    // is no single "Bugsee" tag. Filter with
+    //
+    //     adb logcat | grep -iE 'bugsee'
+    //
+    // (case-insensitive line match, NOT a `-s Bugsee` filter).
+    opts.setCustomOption("$$DEBUG", true);
+
     return opts;
 }
 
@@ -56,16 +70,33 @@ async function autoLaunch(): Promise<void> {
 
     const token =
         platform === "ios" ? TOKENS.ios :
-        platform === "android" ? TOKENS.android :
-        "";
+            platform === "android" ? TOKENS.android :
+                "";
 
     // Always log to the console so the value shows up in `adb logcat`
     // (or Xcode's Console / Safari Web Inspector) — useful when the
     // bundle is stale and the user doesn't realise their token edit
     // didn't make it into the build.
+    //
+    // `isPluginAvailable("Bugsee")` returning false means the native
+    // side never registered our plugin — usually a stale `cap sync`
+    // or a missing `npx cap add ios|android`. Returning true means
+    // the JS↔native bridge will deliver our calls.
+    const pluginAvailable = Capacitor.isPluginAvailable("Bugsee");
     console.info(
-        `[bugsee-example] platform=${platform} token=${preview(token)}`
+        `[bugsee-example] platform=${platform} ` +
+        `pluginAvailable=${pluginAvailable} ` +
+        `token=${preview(token)}`
     );
+
+    if (!pluginAvailable) {
+        setStatus(
+            `platform: ${platform} — Bugsee plugin not registered with Capacitor. ` +
+            `Run \`npx cap sync ${platform}\` after the npm build.`,
+            "err"
+        );
+        return;
+    }
 
     if (!token) {
         setStatus(
@@ -87,8 +118,26 @@ async function autoLaunch(): Promise<void> {
 
     setStatus(`platform: ${platform} — launching Bugsee with ${preview(token)}…`);
     try {
+        console.info("[bugsee-example] calling Bugsee.launch …");
         await Bugsee.launch(token, buildLaunchOptions());
-        setStatus(`platform: ${platform} — Bugsee launched ✓ (${preview(token)})`, "ok");
+        console.info("[bugsee-example] Bugsee.launch resolved");
+
+        // Probe the native SDK's view of "launched". A false here when
+        // the launch promise resolved cleanly means the native call
+        // was a silent no-op (most often: host app missing the
+        // `com.bugsee.android.gradle` plugin block).
+        const launched = await Bugsee.isLaunched();
+        console.info(`[bugsee-example] Bugsee.isLaunched()=${launched}`);
+
+        if (launched) {
+            setStatus(`platform: ${platform} — Bugsee launched ✓ (${preview(token)})`, "ok");
+        } else {
+            setStatus(
+                `platform: ${platform} — launch resolved but native SDK reports launched=false. ` +
+                `Verify the gradle plugin block + token validity.`,
+                "warn"
+            );
+        }
     } catch (e) {
         setStatus(
             `platform: ${platform} — launch failed: ${(e as Error).message}`,

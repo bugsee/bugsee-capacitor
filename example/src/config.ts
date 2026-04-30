@@ -11,5 +11,5 @@
 
 export const TOKENS = {
     ios: "<<PUT_YOUR_IOS_BUGSEE_TOKEN_HERE>>",
-    android: "<<PUT_YOUR_ANDROID_BUGSEE_TOKEN_HERE>>",
+    android: "ecb0665a-f2ab-4b19-b485-e55651546f1f",
 };

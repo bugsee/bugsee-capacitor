@@ -224,6 +224,18 @@ export class BugseeImpl {
     }
 
     /**
+     * Returns whether the underlying native Bugsee SDK considers itself
+     * launched. Useful as a probe when the JS-side launch promise
+     * resolved but you suspect the native side is silently no-op-ing —
+     * e.g. when the host app skipped the
+     * `com.bugsee.android.gradle` plugin.
+     */
+    async isLaunched(): Promise<boolean> {
+        const result = await execWrapAsync<{ launched: boolean }>("getLaunched");
+        return result?.launched === true;
+    }
+
+    /**
      *
      * @param message
      * @param level

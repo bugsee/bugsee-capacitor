@@ -43,6 +43,10 @@ export class BugseeWeb extends WebPlugin implements BugseePluginDefinition {
         this.notImplemented("endBlackout");
     }
 
+    async getLaunched(): Promise<{ launched: boolean }> {
+        return { launched: false };
+    }
+
     async upload(_: {
         summary?: string;
         description?: string;

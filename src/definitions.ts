@@ -18,6 +18,8 @@ export interface BugseePluginDefinition {
     startBlackout(): Promise<void>;
     /** End a previously-started blackout window. */
     endBlackout(): Promise<void>;
+    /** Whether the underlying native SDK considers itself launched. */
+    getLaunched(): Promise<{ launched: boolean }>;
 
     // --- reporting ---
     upload(options: { summary?: string; description?: string; severity?: number }): Promise<void>;

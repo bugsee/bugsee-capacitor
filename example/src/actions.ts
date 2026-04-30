@@ -89,6 +89,11 @@ const lifecycle: Action[] = [
         label: "End blackout",
         run: () => Bugsee.endBlackout(),
     },
+    {
+        label: "Is Bugsee launched? (probe)",
+        hint: "Asks the native SDK for its current launch state.",
+        run: () => Bugsee.isLaunched(),
+    },
 ];
 
 // ----------------------------------------------------------------------------

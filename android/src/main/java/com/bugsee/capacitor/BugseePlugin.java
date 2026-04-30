@@ -243,6 +243,13 @@ public class BugseePlugin extends Plugin {
         call.resolve();
     }
 
+    @PluginMethod
+    public void getLaunched(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("launched", Bugsee.getLaunched());
+        call.resolve(ret);
+    }
+
     // ------------------------------------------------------------------
     // Reporting
     // ------------------------------------------------------------------

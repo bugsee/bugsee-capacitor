@@ -38,11 +38,22 @@ repositories {
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+
+    // AndroidX baseline. Capacitor exposes appcompat/annotation
+    // transitively, but pinning explicitly here protects the
+    // wrapper module's compile classpath against host-side dep
+    // surgery (e.g. an embedder excluding appcompat).
+    implementation "androidx.appcompat:appcompat:1.7.0"
+    implementation "androidx.annotation:annotation:1.8.2"
+
     implementation "com.capacitorjs:core:$capacitorVersion"
 
-    // Core Bugsee SDK only — extension modules (bugsee-android-feedback,
-    // -okhttp, -ktor-2, -ktor-3, -cronet, -ndk) are intentionally NOT
-    // declared here. The host app must add the ones it needs (and apply
-    // the com.bugsee.android.gradle plugin); see README.md.
+    // Core Bugsee SDK only. The wrapper has ZERO compile-time and ZERO
+    // runtime references to any extension module — feedback, okhttp,
+    // ktor-2, ktor-3, cronet, ndk. Feedback in particular is reached
+    // through reflection (Class.forName("…Feedback") +
+    // Bugsee.ext(cls)) so the wrapper builds and ships without that
+    // module on the classpath. Host apps add only the extensions they
+    // need; see README.md.
     implementation "com.bugsee:bugsee-android:$bugseeAndroidVersion"
 }

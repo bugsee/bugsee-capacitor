@@ -13,7 +13,7 @@ import com.bugsee.library.contracts.exchange.NetworkEvent;
 import com.bugsee.library.contracts.exchange.NetworkEvent.NetworkBodyAbsenceReason;
 import com.bugsee.library.contracts.exchange.NetworkEvent.NetworkEventStage;
 import com.bugsee.library.contracts.exchange.NetworkEvent.WebSocketEventType;
-import com.bugsee.library.contracts.extensions.Feedback;
+import com.bugsee.library.contracts.extensions.Extension;
 import com.bugsee.library.contracts.internal.BugseeWrapper;
 import com.bugsee.library.contracts.options.IssueSeverity;
 import com.bugsee.library.contracts.options.LogLevel;
@@ -271,13 +271,45 @@ public class BugseePlugin extends Plugin {
         call.resolve();
     }
 
+    /**
+     * Fully-qualified name of the optional feedback extension contract.
+     * The wrapper has zero compile-time references to the
+     * bugsee-android-feedback module; access is reflective so the
+     * wrapper builds and ships without that artifact on the classpath.
+     */
+    private static final String FEEDBACK_FQN =
+            "com.bugsee.library.contracts.extensions.Feedback";
+    private static final String FEEDBACK_MISSING_HINT =
+            "Feedback extension absent — add com.bugsee:bugsee-android-feedback "
+                    + "to your app/build.gradle to enable feedback UI.";
+
+    /**
+     * Resolves and returns the optional feedback extension instance via
+     * the Bugsee SDK's {@code ext()} lookup, or {@code null} when the
+     * extension is not on the classpath / not registered.
+     */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    private static Object resolveFeedback() {
+        try {
+            Class<?> cls = Class.forName(FEEDBACK_FQN);
+            return Bugsee.ext((Class<? extends Extension>) (Class) cls);
+        } catch (ClassNotFoundException | LinkageError e) {
+            return null;
+        }
+    }
+
     @PluginMethod
     public void showFeedbackUI(PluginCall call) {
-        Feedback feedback = Bugsee.ext(Feedback.class);
-        if (feedback != null) {
-            feedback.showFeedbackActivity();
-        } else {
-            Log.w(TAG, "Feedback extension absent — add com.bugsee:bugsee-android-feedback to enable showFeedbackUI()");
+        Object feedback = resolveFeedback();
+        if (feedback == null) {
+            Log.w(TAG, FEEDBACK_MISSING_HINT);
+            call.resolve();
+            return;
+        }
+        try {
+            feedback.getClass().getMethod("showFeedbackActivity").invoke(feedback);
+        } catch (Throwable t) {
+            Log.w(TAG, "showFeedbackUI: invocation failed: " + t);
         }
         call.resolve();
     }
@@ -289,11 +321,18 @@ public class BugseePlugin extends Plugin {
             call.reject("Message is missing!");
             return;
         }
-        Feedback feedback = Bugsee.ext(Feedback.class);
-        if (feedback != null) {
-            feedback.setDefaultFeedbackGreeting(message);
-        } else {
-            Log.w(TAG, "Feedback extension absent — add com.bugsee:bugsee-android-feedback to enable setDefaultFeedbackGreeting()");
+        Object feedback = resolveFeedback();
+        if (feedback == null) {
+            Log.w(TAG, FEEDBACK_MISSING_HINT);
+            call.resolve();
+            return;
+        }
+        try {
+            feedback.getClass()
+                    .getMethod("setDefaultFeedbackGreeting", String.class)
+                    .invoke(feedback, message);
+        } catch (Throwable t) {
+            Log.w(TAG, "setDefaultFeedbackGreeting: invocation failed: " + t);
         }
         call.resolve();
     }

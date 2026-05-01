@@ -3,4 +3,19 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.GET_TASKS" />
+
+    <!--
+         Bugsee Android SDK 7.x declares a foreground service of type
+         "mediaProjection" (for video capture), but its own library
+         manifest currently does NOT declare the matching uses-permission
+         entries. Without these, PermissionUtils.isForegroundServiceAllowed()
+         returns false on Android 9+ / 14+ and the MediaProjection capture
+         engine bails before showing the consent dialog.
+
+         Declared here so the wrapper compensates regardless of host-app
+         manifest hygiene. Remove once the SDK adds these to its own
+         AndroidManifest.xml.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 </manifest>

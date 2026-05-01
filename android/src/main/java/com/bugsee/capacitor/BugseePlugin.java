@@ -394,7 +394,7 @@ public class BugseePlugin extends Plugin {
             call.reject("Message is missing!");
             return;
         }
-        int level = call.getInt("level", LogLevel.Info.getValue());
+        int level = call.getInt("level", (int)LogLevel.Info.getValue());
         LogLevel logLevel = LogLevel.fromRawValue((byte) level, LogLevel.Info);
         Bugsee.log(message, logLevel);
         call.resolve();

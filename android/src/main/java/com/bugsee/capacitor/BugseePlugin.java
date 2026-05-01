@@ -15,6 +15,7 @@ import com.bugsee.library.contracts.exchange.NetworkEvent.NetworkEventStage;
 import com.bugsee.library.contracts.exchange.NetworkEvent.WebSocketEventType;
 import com.bugsee.library.contracts.extensions.Extension;
 import com.bugsee.library.contracts.internal.BugseeWrapper;
+import com.bugsee.library.contracts.options.FrameRate;
 import com.bugsee.library.contracts.options.IssueSeverity;
 import com.bugsee.library.contracts.options.LogLevel;
 import com.bugsee.library.contracts.options.Options;
@@ -110,13 +111,18 @@ public class BugseePlugin extends Plugin {
 
     /**
      * Walks the option map JS sent us, drops any non-Serializable
-     * entries, and converts ints into the SDK's typed enum constants
-     * for keys that the SDK consumes as enums (CaptureVideoMode,
-     * CaptureVideoQuality, ReportingDefault*Priority).
+     * entries, and routes ints through the SDK's own
+     * {@code fromIntValue(...)} helpers for keys the SDK consumes as
+     * typed enums (CaptureVideoMode, CaptureVideoQuality,
+     * CaptureVideoFrameRate, ReportingDefault*Priority).
      *
      * Key strings are preserved verbatim — JS already emits the 7.x
-     * canonical {@code com.bugsee.option.*} forms, so the Android
-     * side is now a passthrough for keys.
+     * canonical {@code com.bugsee.option.*} forms, so the Android side
+     * is a key-passthrough.
+     *
+     * Using the SDK helpers (rather than hand-rolled switches) means
+     * the wrapper auto-corrects when the SDK adds, removes, or
+     * renumbers enum constants — no further wrapper changes needed.
      */
     private static HashMap<String, Serializable> convertEnumValues(HashMap<String, Object> in) {
         HashMap<String, Serializable> out = new HashMap<>();
@@ -132,6 +138,10 @@ public class BugseePlugin extends Plugin {
                 converted = mapVideoMode(val);
             } else if (Options.CaptureVideoQuality.equals(key)) {
                 converted = mapVideoQuality(val);
+            } else if (Options.CaptureVideoFrameRate.equals(key)) {
+                converted = mapFrameRate(val);
+            } else if (Options.CaptureLogsLevel.equals(key)) {
+                converted = mapLogLevel(val);
             } else if (Options.ReportingDefaultBugPriority.equals(key)
                     || Options.ReportingDefaultCrashPriority.equals(key)
                     || Options.ReportingDefaultErrorPriority.equals(key)) {
@@ -152,44 +162,32 @@ public class BugseePlugin extends Plugin {
 
     private static IssueSeverity mapSeverity(Object raw) {
         try {
-            int level = ((Number) raw).intValue();
-            return severityFromInt(level, null);
+            return IssueSeverity.fromIntValue(((Number) raw).intValue());
         } catch (Throwable ignore) { return null; }
     }
 
     private static VideoMode mapVideoMode(Object raw) {
         try {
-            int idx = ((Number) raw).intValue();
-            for (VideoMode m : VideoMode.values()) {
-                if (m.ordinal() == idx) return m; // never matches in 7.x; keep for safety
-            }
-            switch (idx) {
-                case 0:  return VideoMode.None;
-                case 20: return VideoMode.Fullscreen;
-                case 21: return VideoMode.DirectBuffers;
-                default: return null;
-            }
+            return VideoMode.fromIntValue(((Number) raw).intValue());
         } catch (Throwable ignore) { return null; }
     }
 
     private static VideoQuality mapVideoQuality(Object raw) {
         try {
-            int idx = ((Number) raw).intValue();
-            VideoQuality[] all = VideoQuality.values();
-            if (idx >= 0 && idx < all.length) return all[idx];
-        } catch (Throwable ignore) {}
-        return null;
+            return VideoQuality.fromIntValue(((Number) raw).intValue());
+        } catch (Throwable ignore) { return null; }
     }
 
-    private static IssueSeverity severityFromInt(int level, IssueSeverity fallback) {
-        switch (level) {
-            case 1: return IssueSeverity.VeryLow;
-            case 2: return IssueSeverity.Medium;
-            case 3: return IssueSeverity.High;
-            case 4: return IssueSeverity.Critical;
-            case 5: return IssueSeverity.Blocker;
-            default: return fallback;
-        }
+    private static FrameRate mapFrameRate(Object raw) {
+        try {
+            return FrameRate.fromIntValue(((Number) raw).intValue());
+        } catch (Throwable ignore) { return null; }
+    }
+
+    private static LogLevel mapLogLevel(Object raw) {
+        try {
+            return LogLevel.fromRawValue((byte) ((Number) raw).intValue());
+        } catch (Throwable ignore) { return null; }
     }
 
     // ------------------------------------------------------------------
@@ -211,8 +209,13 @@ public class BugseePlugin extends Plugin {
 
         HashMap<String, Serializable> options = convertEnumValues(toMap(call.getObject("options")));
 
-        Bugsee.launch(getActivity(), appToken, options);
-        call.resolve();
+        Bugsee.launch(getActivity(), appToken, options, (success) -> {
+            if (success) {
+                call.resolve();
+            } else {
+                call.reject("Failed to launch Bugsee");
+            }
+        });
     }
 
     @PluginMethod
@@ -258,8 +261,8 @@ public class BugseePlugin extends Plugin {
     public void upload(PluginCall call) {
         String summary = call.getString("summary", "");
         String description = call.getString("description", "");
-        int level = call.getInt("severity", 2);
-        IssueSeverity severity = severityFromInt(level, IssueSeverity.Medium);
+        int level = call.getInt("severity", IssueSeverity.Medium.getValue());
+        IssueSeverity severity = IssueSeverity.fromIntValue(level, IssueSeverity.Medium);
         Bugsee.upload(summary, description, severity);
         call.resolve();
     }
@@ -270,7 +273,7 @@ public class BugseePlugin extends Plugin {
         String description = call.getString("description", "");
         Integer level = call.getInt("severity");
         if (level != null) {
-            IssueSeverity severity = severityFromInt(level.intValue(), null);
+            IssueSeverity severity = IssueSeverity.fromIntValue(level.intValue());
             Bugsee.showReportDialog(summary, description, severity);
         } else {
             Bugsee.showReportDialog(summary, description);
@@ -391,16 +394,8 @@ public class BugseePlugin extends Plugin {
             call.reject("Message is missing!");
             return;
         }
-        int level = call.getInt("level", 0);
-        LogLevel logLevel;
-        switch (level) {
-            case 5: logLevel = LogLevel.Verbose; break;
-            case 4: logLevel = LogLevel.Debug;   break;
-            case 3: logLevel = LogLevel.Info;    break;
-            case 2: logLevel = LogLevel.Warning; break;
-            case 1: logLevel = LogLevel.Error;   break;
-            default: logLevel = LogLevel.Info;   break;
-        }
+        int level = call.getInt("level", LogLevel.Info.getValue());
+        LogLevel logLevel = LogLevel.fromRawValue((byte) level, LogLevel.Info);
         Bugsee.log(message, logLevel);
         call.resolve();
     }

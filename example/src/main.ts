@@ -2,6 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import {
     Bugsee,
     BugseeLaunchOptions,
+    FrameRate,
     Severity,
     VideoMode,
     VideoQuality,
@@ -33,8 +34,11 @@ function buildLaunchOptions(): BugseeLaunchOptions {
     opts.captureLogs = true;
     opts.detectAndReportCrash = true;
     opts.duration = 60;
-    opts.captureVideoFrameRate = 30;
-    opts.captureVideoMode = VideoMode.Fullscreen;
+    // FrameRate is an SDK enum (Low=1, Medium=2, High=3); raw fps
+    // numbers are NOT accepted — the wrapper coerces unknown values
+    // to null and the SDK falls back to its default.
+    opts.captureVideoFrameRate = FrameRate.High;
+    opts.captureVideoMode = VideoMode.V2;
     opts.captureVideoQuality = VideoQuality.High;
     opts.reportingDefaultBugPriority = Severity.Medium;
     opts.reportingDefaultCrashPriority = Severity.Blocker;
@@ -50,7 +54,8 @@ function buildLaunchOptions(): BugseeLaunchOptions {
     //     adb logcat | grep -iE 'bugsee'
     //
     // (case-insensitive line match, NOT a `-s Bugsee` filter).
-    opts.setCustomOption("$$DEBUG", true);
+    opts.setCustomOption("com.bugsee.option.$$DEBUG", true);
+    opts.setCustomOption("com.bugsee.option.$$ENDPOINT", "https://apidev.bugsee.com");
 
     return opts;
 }

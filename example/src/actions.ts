@@ -1,6 +1,7 @@
 import {
     Bugsee,
     BugseeLaunchOptions,
+    FrameRate,
     LogLevel,
     Severity,
     VideoMode,
@@ -62,7 +63,7 @@ const lifecycle: Action[] = [
             opts.captureLogs = true;
             opts.detectAndReportCrash = true;
             opts.duration = 60;
-            opts.captureVideoFrameRate = 30;
+            opts.captureVideoFrameRate = FrameRate.High;
             opts.captureVideoMode = VideoMode.Fullscreen;
             opts.captureVideoQuality = VideoQuality.High;
             opts.reportingDefaultBugPriority = Severity.Medium;

@@ -1,4 +1,4 @@
-import { Severity, VideoMode, VideoQuality, MaybeNil } from "./common/types";
+import { LogLevel, Severity, VideoMode, VideoQuality, MaybeNil } from "./common/types";
 import { getRuntimeVersion } from "./common/utils";
 import { DEFAULT_NETWORK_BODY_SIZE_LIMIT } from "./network/constants";
 import { getBuildId, getWrapperVersion } from "./version";
@@ -41,7 +41,7 @@ export class BugseeLaunchOptions {
         this.captureVideo = true;
         this.detectAndReportCrash = true;
         this.duration = 60;
-        this.reportingDefaultBugPriority = Severity.Low;
+        this.reportingDefaultBugPriority = Severity.VeryLow;
         this.reportingDefaultCrashPriority = Severity.Blocker;
         this.reportingTriggerByShake = false;
         this.reportingUIPrioritySelectorEnabled = false;
@@ -144,15 +144,47 @@ export class BugseeLaunchOptions {
 
     // ------------------------------------------------------------------
     // Capture
+    //
+    // Every key, type, and (where the SDK exposes one) default value
+    // here is verified against the authoritative
+    // `library/src/main/java/com/bugsee/library/contracts/options/Options.java`.
     // ------------------------------------------------------------------
+
+    /** Capture breadcrumbs (auto-recorded contextual events). */
+    get captureBreadcrumbs(): boolean { return this.$get("com.bugsee.option.capture.breadcrumbs") as boolean; }
+    set captureBreadcrumbs(v: boolean) { this.$set("com.bugsee.option.capture.breadcrumbs", v); }
+
+    /** Capture additional `extras` map alongside each breadcrumb. */
+    get captureBreadcrumbsExtras(): boolean { return this.$get("com.bugsee.option.capture.breadcrumbs.extras") as boolean; }
+    set captureBreadcrumbsExtras(v: boolean) { this.$set("com.bugsee.option.capture.breadcrumbs.extras", v); }
 
     /** Capture Logcat / `console.log` output. */
     get captureLogs(): boolean { return this.$get("com.bugsee.option.capture.logs") as boolean; }
     set captureLogs(v: boolean) { this.$set("com.bugsee.option.capture.logs", v); }
 
+    /** Minimum log level captured by the log subsystem. */
+    get captureLogsLevel(): LogLevel { return this.$get("com.bugsee.option.capture.logs.level") as LogLevel; }
+    set captureLogsLevel(v: LogLevel) { this.$set("com.bugsee.option.capture.logs.level", v); }
+
+    /** Capture logs from every available source (Logcat, system, …) instead of just the app's. */
+    get captureLogsUseAllSources(): boolean { return this.$get("com.bugsee.option.capture.logs.allsources") as boolean; }
+    set captureLogsUseAllSources(v: boolean) { this.$set("com.bugsee.option.capture.logs.allsources", v); }
+
     /** Capture HTTP / WebSocket events. */
     get captureNetwork(): boolean { return this.$get("com.bugsee.option.capture.network") as boolean; }
     set captureNetwork(v: boolean) { this.$set("com.bugsee.option.capture.network", v); }
+
+    /** Per-event request/response body byte budget. */
+    get captureNetworkBodySizeLimit(): number { return this.$get("com.bugsee.option.capture.network.body-size-limit") as number; }
+    set captureNetworkBodySizeLimit(v: number) { this.$set("com.bugsee.option.capture.network.body-size-limit", v); }
+
+    /** Capture body even when no Content-Type header is present. */
+    get captureNetworkBodyWithoutType(): boolean { return this.$get("com.bugsee.option.capture.network.body-without-type") as boolean; }
+    set captureNetworkBodyWithoutType(v: boolean) { this.$set("com.bugsee.option.capture.network.body-without-type", v); }
+
+    /** Run the SDK's built-in URL/header/body sanitiser before storage. */
+    get captureNetworkUseDefaultSanitizer(): boolean { return this.$get("com.bugsee.option.capture.network.default-sanitizer") as boolean; }
+    set captureNetworkUseDefaultSanitizer(v: boolean) { this.$set("com.bugsee.option.capture.network.default-sanitizer", v); }
 
     /** Attach a screenshot to each report. */
     get captureScreenshot(): boolean { return this.$get("com.bugsee.option.capture.screenshot") as boolean; }
@@ -162,7 +194,10 @@ export class BugseeLaunchOptions {
     get captureVideo(): boolean { return this.$get("com.bugsee.option.capture.video") as boolean; }
     set captureVideo(v: boolean) { this.$set("com.bugsee.option.capture.video", v); }
 
-    /** Target frame rate for the captured video. */
+    /**
+     * Target video frame rate. Accepts either a {@link FrameRate} ordinal
+     * or a raw fps value — the SDK option parser handles both.
+     */
     get captureVideoFrameRate(): number { return this.$get("com.bugsee.option.capture.video.frame-rate") as number; }
     set captureVideoFrameRate(v: number) { this.$set("com.bugsee.option.capture.video.frame-rate", v); }
 
@@ -178,6 +213,14 @@ export class BugseeLaunchOptions {
     get captureVideoScale(): number { return this.$get("com.bugsee.option.capture.video.scale") as number; }
     set captureVideoScale(v: number) { this.$set("com.bugsee.option.capture.video.scale", v); }
 
+    /** Special-case scrolling capture for VideoMode.V1 only. */
+    get captureVideoSecureScrolling(): boolean { return this.$get("com.bugsee.option.capture.video.secure-scrolling") as boolean; }
+    set captureVideoSecureScrolling(v: boolean) { this.$set("com.bugsee.option.capture.video.secure-scrolling", v); }
+
+    /** Use the SDK's built-in muxer instead of the platform `MediaMuxer`. */
+    get captureVideoUsingCustomMuxer(): boolean { return this.$get("com.bugsee.option.capture.video.custom-muxer") as boolean; }
+    set captureVideoUsingCustomMuxer(v: boolean) { this.$set("com.bugsee.option.capture.video.custom-muxer", v); }
+
     /** Capture the view hierarchy alongside each report. */
     get captureViewHierarchy(): boolean { return this.$get("com.bugsee.option.capture.view-hierarchy") as boolean; }
     set captureViewHierarchy(v: boolean) { this.$set("com.bugsee.option.capture.view-hierarchy", v); }
@@ -190,6 +233,14 @@ export class BugseeLaunchOptions {
     get duration(): number { return this.$get("com.bugsee.option.config.duration") as number; }
     set duration(v: number) { this.$set("com.bugsee.option.config.duration", v); }
 
+    /** ReportHandler callback timeout (milliseconds). */
+    get reportHandlerCallbackTimeout(): number { return this.$get("com.bugsee.option.config.report-handler-callback-timeout") as number; }
+    set reportHandlerCallbackTimeout(v: number) { this.$set("com.bugsee.option.config.report-handler-callback-timeout", v); }
+
+    /** Process reports in-process instead of via JobScheduler. */
+    get reportProcessingInProcess(): boolean { return this.$get("com.bugsee.option.config.report-processing-in-process") as boolean; }
+    set reportProcessingInProcess(v: boolean) { this.$set("com.bugsee.option.config.report-processing-in-process", v); }
+
     /** Restrict report uploads to Wi-Fi networks. */
     get wifiOnlyUpload(): boolean { return this.$get("com.bugsee.option.config.wifi-only-upload") as boolean; }
     set wifiOnlyUpload(v: boolean) { this.$set("com.bugsee.option.config.wifi-only-upload", v); }
@@ -198,13 +249,98 @@ export class BugseeLaunchOptions {
     // Detection
     // ------------------------------------------------------------------
 
+    /** Detect and report APM transaction anomalies (z-score outliers). */
+    get detectAndReportAnomaly(): boolean { return this.$get("com.bugsee.option.detect.anomaly") as boolean; }
+    set detectAndReportAnomaly(v: boolean) { this.$set("com.bugsee.option.detect.anomaly", v); }
+
     /** Detect and report Java/Kotlin (Android) and Obj-C (iOS) crashes. */
     get detectAndReportCrash(): boolean { return this.$get("com.bugsee.option.detect.crash") as boolean; }
     set detectAndReportCrash(v: boolean) { this.$set("com.bugsee.option.detect.crash", v); }
 
+    /** Detect crashes that happen before {@code launch()} completes. */
+    get detectAndReportEarlyCrash(): boolean { return this.$get("com.bugsee.option.detect.early-crash") as boolean; }
+    set detectAndReportEarlyCrash(v: boolean) { this.$set("com.bugsee.option.detect.early-crash", v); }
+
+    /** Detect and report abnormal exits (master toggle for the family below). */
+    get detectAndReportExit(): boolean { return this.$get("com.bugsee.option.detect.exit") as boolean; }
+    set detectAndReportExit(v: boolean) { this.$set("com.bugsee.option.detect.exit", v); }
+
+    get detectAndReportExitDependencyDied(): boolean { return this.$get("com.bugsee.option.detect.exit.dependency_died") as boolean; }
+    set detectAndReportExitDependencyDied(v: boolean) { this.$set("com.bugsee.option.detect.exit.dependency_died", v); }
+
+    get detectAndReportExitExcessiveResourceUsage(): boolean { return this.$get("com.bugsee.option.detect.exit.excessive_resource_usage") as boolean; }
+    set detectAndReportExitExcessiveResourceUsage(v: boolean) { this.$set("com.bugsee.option.detect.exit.excessive_resource_usage", v); }
+
+    get detectAndReportExitLowMemory(): boolean { return this.$get("com.bugsee.option.detect.exit.low_memory") as boolean; }
+    set detectAndReportExitLowMemory(v: boolean) { this.$set("com.bugsee.option.detect.exit.low_memory", v); }
+
+    get detectAndReportExitNotResponding(): boolean { return this.$get("com.bugsee.option.detect.exit.not_responding") as boolean; }
+    set detectAndReportExitNotResponding(v: boolean) { this.$set("com.bugsee.option.detect.exit.not_responding", v); }
+
+    get detectAndReportExitOther(): boolean { return this.$get("com.bugsee.option.detect.exit.other") as boolean; }
+    set detectAndReportExitOther(v: boolean) { this.$set("com.bugsee.option.detect.exit.other", v); }
+
+    get detectAndReportExitPackageStateChanged(): boolean { return this.$get("com.bugsee.option.detect.exit.package_state_changed") as boolean; }
+    set detectAndReportExitPackageStateChanged(v: boolean) { this.$set("com.bugsee.option.detect.exit.package_state_changed", v); }
+
+    get detectAndReportExitPackageUpdated(): boolean { return this.$get("com.bugsee.option.detect.exit.package_updated") as boolean; }
+    set detectAndReportExitPackageUpdated(v: boolean) { this.$set("com.bugsee.option.detect.exit.package_updated", v); }
+
+    get detectAndReportExitPermissionChanged(): boolean { return this.$get("com.bugsee.option.detect.exit.permission_changed") as boolean; }
+    set detectAndReportExitPermissionChanged(v: boolean) { this.$set("com.bugsee.option.detect.exit.permission_changed", v); }
+
+    get detectAndReportExitUnknown(): boolean { return this.$get("com.bugsee.option.detect.exit.unknown") as boolean; }
+    set detectAndReportExitUnknown(v: boolean) { this.$set("com.bugsee.option.detect.exit.unknown", v); }
+
+    get detectAndReportExitUserRequested(): boolean { return this.$get("com.bugsee.option.detect.exit.user_requested") as boolean; }
+    set detectAndReportExitUserRequested(v: boolean) { this.$set("com.bugsee.option.detect.exit.user_requested", v); }
+
+    get detectAndReportExitUserWasStopped(): boolean { return this.$get("com.bugsee.option.detect.exit.user_was_stopped") as boolean; }
+    set detectAndReportExitUserWasStopped(v: boolean) { this.$set("com.bugsee.option.detect.exit.user_was_stopped", v); }
+
     /** Detect and report ANR / hang. (Android-only in 7.x.) */
     get detectAndReportHang(): boolean { return this.$get("com.bugsee.option.detect.hang") as boolean; }
     set detectAndReportHang(v: boolean) { this.$set("com.bugsee.option.detect.hang", v); }
+
+    /** Hang threshold (ms) for the "fair" severity bucket. */
+    get detectAndReportHangFairLevel(): number { return this.$get("com.bugsee.option.detect.hang.level.fair") as number; }
+    set detectAndReportHangFairLevel(v: number) { this.$set("com.bugsee.option.detect.hang.level.fair", v); }
+
+    /** Hang threshold (ms) for the "medium" severity bucket. */
+    get detectAndReportHangMediumLevel(): number { return this.$get("com.bugsee.option.detect.hang.level.medium") as number; }
+    set detectAndReportHangMediumLevel(v: number) { this.$set("com.bugsee.option.detect.hang.level.medium", v); }
+
+    /** Hang threshold (ms) for the "severe" severity bucket. */
+    get detectAndReportHangSevereLevel(): number { return this.$get("com.bugsee.option.detect.hang.level.severe") as number; }
+    set detectAndReportHangSevereLevel(v: number) { this.$set("com.bugsee.option.detect.hang.level.severe", v); }
+
+    /** Detect and report HTTP-error responses (4xx/5xx) as standalone issues. */
+    get detectAndReportHttpErrors(): boolean { return this.$get("com.bugsee.option.detect.http-errors") as boolean; }
+    set detectAndReportHttpErrors(v: boolean) { this.$set("com.bugsee.option.detect.http-errors", v); }
+
+    /** Detect and report main-thread misuse (DB / I/O / network on UI thread). */
+    get detectAndReportMainThreadMisuse(): boolean { return this.$get("com.bugsee.option.detect.main_thread_misuse") as boolean; }
+    set detectAndReportMainThreadMisuse(v: boolean) { this.$set("com.bugsee.option.detect.main_thread_misuse", v); }
+
+    // ------------------------------------------------------------------
+    // Performance monitoring
+    // ------------------------------------------------------------------
+
+    /** Adaptively tune APM transaction sampling based on observed traffic. */
+    get performanceAdaptiveSampling(): boolean { return this.$get("com.bugsee.option.performance.adaptive-sampling") as boolean; }
+    set performanceAdaptiveSampling(v: boolean) { this.$set("com.bugsee.option.performance.adaptive-sampling", v); }
+
+    /** Master toggle for the Performance / APM subsystem. */
+    get performanceMonitoring(): boolean { return this.$get("com.bugsee.option.performance.enabled") as boolean; }
+    set performanceMonitoring(v: boolean) { this.$set("com.bugsee.option.performance.enabled", v); }
+
+    /** Probability (0.0..1.0) that a given transaction will be sampled. */
+    get performanceSampleRate(): number { return this.$get("com.bugsee.option.performance.sample-rate") as number; }
+    set performanceSampleRate(v: number) { this.$set("com.bugsee.option.performance.sample-rate", v); }
+
+    /** Performance-data upload-mode key (SDK-defined string). */
+    get performanceUploadMode(): string { return this.$get("com.bugsee.option.performance.upload-mode") as string; }
+    set performanceUploadMode(v: string) { this.$set("com.bugsee.option.performance.upload-mode", v); }
 
     // ------------------------------------------------------------------
     // Reporting defaults
@@ -218,21 +354,29 @@ export class BugseeLaunchOptions {
     get reportingDefaultCrashPriority(): Severity { return this.$get("com.bugsee.option.reporting.defaults.crash-priority") as Severity; }
     set reportingDefaultCrashPriority(v: Severity) { this.$set("com.bugsee.option.reporting.defaults.crash-priority", v); }
 
+    /** Default severity for non-crash error reports. */
+    get reportingDefaultErrorPriority(): Severity { return this.$get("com.bugsee.option.reporting.defaults.error-priority") as Severity; }
+    set reportingDefaultErrorPriority(v: Severity) { this.$set("com.bugsee.option.reporting.defaults.error-priority", v); }
+
     // ------------------------------------------------------------------
     // Reporting triggers
     // ------------------------------------------------------------------
 
-    /** Use the shake gesture to bring up the bug-report UI. */
-    get reportingTriggerByShake(): boolean { return this.$get("com.bugsee.option.reporting.triggers.shake") as boolean; }
-    set reportingTriggerByShake(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.shake", v); }
+    /** Allow opening the bug-report UI from a custom Intent broadcast. */
+    get reportingTriggerByBroadcast(): boolean { return this.$get("com.bugsee.option.reporting.triggers.broadcast") as boolean; }
+    set reportingTriggerByBroadcast(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.broadcast", v); }
+
+    /** Show a notification-bar trigger to open the bug-report UI. (Android-only in 7.x.) */
+    get reportingTriggerByNotification(): boolean { return this.$get("com.bugsee.option.reporting.triggers.notification-bar") as boolean; }
+    set reportingTriggerByNotification(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.notification-bar", v); }
 
     /** Use a screenshot key/gesture to bring up the bug-report UI. */
     get reportingTriggerByScreenshot(): boolean { return this.$get("com.bugsee.option.reporting.triggers.screenshot") as boolean; }
     set reportingTriggerByScreenshot(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.screenshot", v); }
 
-    /** Show a notification-bar trigger to open the bug-report UI. (Android-only in 7.x.) */
-    get reportingTriggerByNotification(): boolean { return this.$get("com.bugsee.option.reporting.triggers.notification-bar") as boolean; }
-    set reportingTriggerByNotification(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.notification-bar", v); }
+    /** Use the shake gesture to bring up the bug-report UI. */
+    get reportingTriggerByShake(): boolean { return this.$get("com.bugsee.option.reporting.triggers.shake") as boolean; }
+    set reportingTriggerByShake(v: boolean) { this.$set("com.bugsee.option.reporting.triggers.shake", v); }
 
     // ------------------------------------------------------------------
     // Reporting UI
@@ -245,6 +389,14 @@ export class BugseeLaunchOptions {
     /** Require the user to fill in the email field before submitting. */
     get reportingUIEmailRequired(): boolean { return this.$get("com.bugsee.option.reporting.ui.email-required") as boolean; }
     set reportingUIEmailRequired(v: boolean) { this.$set("com.bugsee.option.reporting.ui.email-required", v); }
+
+    /** Show a labels picker in the report UI. */
+    get reportingUILabelsEnabled(): boolean { return this.$get("com.bugsee.option.reporting.ui.labels-enabled") as boolean; }
+    set reportingUILabelsEnabled(v: boolean) { this.$set("com.bugsee.option.reporting.ui.labels-enabled", v); }
+
+    /** Require the user to pick at least one label. */
+    get reportingUILabelsRequired(): boolean { return this.$get("com.bugsee.option.reporting.ui.labels-required") as boolean; }
+    set reportingUILabelsRequired(v: boolean) { this.$set("com.bugsee.option.reporting.ui.labels-required", v); }
 
     /** Show the priority selector in the report UI. */
     get reportingUIPrioritySelectorEnabled(): boolean { return this.$get("com.bugsee.option.reporting.ui.priority-selector-enabled") as boolean; }

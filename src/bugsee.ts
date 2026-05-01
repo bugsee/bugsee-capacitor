@@ -63,9 +63,18 @@ function preHandleOptions(options?: BugseeLaunchOptions): GenericObjectMap {
         ? BugseeLaunchOptions.serialize(options)
         : <GenericObjectMap>{};
 
-    // We have JS-side network capture, so disable the SDK's built-in
-    // WebView network interception layer to avoid double-counting the
-    // same XHR/fetch event.
+    // We have JS-side network capture (XHR/fetch/WebSocket patches in
+    // src/network/), so disable the iOS Bugsee 6.x WebView interception
+    // layer to avoid double-counting the same event. The iOS bridge's
+    // legacy translator maps this key onto the SDK's
+    // `IgnoreWebViewNetwork` option.
+    //
+    // This key is intentionally NOT in Bugsee Android 7.x's
+    // `Options.java` — 7.x removed the legacy WebView capture provider
+    // entirely (see 7.0.0-beta6 release notes), so the Android side is
+    // already not double-capturing and silently ignores this key.
+    // Removable once iOS Bugsee 7.x ships and we drop the legacy
+    // translator.
     serializedOptions["com.bugsee.option.capture.network.ignore-webview"] = true;
 
     return serializedOptions;

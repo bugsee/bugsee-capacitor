@@ -8,7 +8,7 @@ Sign up at [https://www.bugsee.com](https://www.bugsee.com).
 - iOS: 6.1.2 (a temporary 7.x→6.x option-key shim lives in
   `ios/Sources/BugseePlugin/BugseePlugin.m` — to be removed when iOS
   Bugsee 7.x ships)
-- Android: **7.0.0-beta8** (paired with `com.bugsee.android.gradle` plugin **4.0.0-beta5**)
+- Android: **7.0.0-beta9** (paired with `com.bugsee.android.gradle` plugin **4.0.0-beta5**)
 
 ## iOS dependency manager — SPM or CocoaPods
 
@@ -103,9 +103,9 @@ The 7.x SDK is modular. This Capacitor plugin declares only `bugsee-android`
 
 | Capability | Extension to add to `app/build.gradle` |
 |---|---|
-| Feedback UI (`Bugsee.showFeedbackUI`, `setDefaultFeedbackGreeting`) | `implementation 'com.bugsee:bugsee-android-feedback:7.0.0-beta8'` |
-| Native (NDK) crash capture | `implementation 'com.bugsee:bugsee-android-ndk:7.0.0-beta8'` |
-| OkHttp 3 / 4 capture | `implementation 'com.bugsee:bugsee-android-okhttp:7.0.0-beta8'` *(or let the Gradle plugin auto-add it)* |
+| Feedback UI (`Bugsee.showFeedbackUI`, `setDefaultFeedbackGreeting`) | `implementation 'com.bugsee:bugsee-android-feedback:7.0.0-beta9'` |
+| Native (NDK) crash capture | `implementation 'com.bugsee:bugsee-android-ndk:7.0.0-beta9'` |
+| OkHttp 3 / 4 capture | `implementation 'com.bugsee:bugsee-android-okhttp:7.0.0-beta9'` *(or let the Gradle plugin auto-add it)* |
 | Ktor 2.x / 3.x capture | `bugsee-android-ktor-2` / `-ktor-3` *(auto-added when the Gradle plugin sees Ktor)* |
 | Cronet capture | `bugsee-android-cronet` *(auto-added when the Gradle plugin sees Cronet)* |
 

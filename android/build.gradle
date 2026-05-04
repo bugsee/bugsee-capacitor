@@ -1,6 +1,6 @@
 ext {
     capacitorVersion = project.hasProperty('capacitorVersion') ? rootProject.ext.capacitorVersion : '6.0.0'
-    bugseeAndroidVersion = '7.0.0-beta8'
+    bugseeAndroidVersion = '7.0.0-beta9'
 }
 
 buildscript {

@@ -5,17 +5,16 @@
     <uses-permission android:name="android.permission.GET_TASKS" />
 
     <!--
-         Bugsee Android SDK 7.x declares a foreground service of type
-         "mediaProjection" (for video capture), but its own library
-         manifest currently does NOT declare the matching uses-permission
-         entries. Without these, PermissionUtils.isForegroundServiceAllowed()
-         returns false on Android 9+ / 14+ and the MediaProjection capture
-         engine bails before showing the consent dialog.
+         FOREGROUND_SERVICE / FOREGROUND_SERVICE_MEDIA_PROJECTION are
+         intentionally NOT declared here. They are required only when
+         the host app opts into VideoMode.Fullscreen — the only video
+         capture mode that uses MediaProjection. V1 (ManualDraw),
+         V2 (PixelCopy, default), and DirectBuffers don't need them.
 
-         Declared here so the wrapper compensates regardless of host-app
-         manifest hygiene. Remove once the SDK adds these to its own
-         AndroidManifest.xml.
+         Forcing both perms onto every host app would tax Play Store
+         pre-launch reports and runtime audits for apps that never
+         use Fullscreen capture. Host apps that opt in declare them
+         in their own AndroidManifest.xml — see the README
+         "Android — Fullscreen video capture (opt-in)" section.
     -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 </manifest>

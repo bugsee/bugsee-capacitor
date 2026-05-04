@@ -121,6 +121,27 @@ Bugsee 7.x can auto-launch via `BugseeInitProvider` if a `com.bugsee.app-token`
 entry** if you are calling `Bugsee.launch(...)` from JavaScript — let the JS
 side own the launch lifecycle to avoid double-launch.
 
+## Android — Fullscreen video capture (opt-in)
+
+The default `VideoMode.V2` (PixelCopy) needs no extra permissions and works
+out of the box. So do `VideoMode.V1` (legacy ManualDraw) and
+`VideoMode.DirectBuffers`.
+
+`VideoMode.Fullscreen` is the only mode that uses MediaProjection. If your
+host app opts into it, declare the foreground-service permissions in your
+**host app's** `AndroidManifest.xml`:
+
+```xml
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+```
+
+Without these, `PermissionUtils.isForegroundServiceAllowed()` returns false on
+Android 9+ / 14+ and the SDK silently disables Fullscreen capture (the system
+consent dialog never appears). The wrapper does **not** declare these on
+your behalf — apps that don't use Fullscreen capture should not be forced
+to ship the permissions.
+
 ## Initialization
 
 ```ts

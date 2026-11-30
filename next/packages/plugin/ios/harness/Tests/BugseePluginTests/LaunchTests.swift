@@ -1,0 +1,169 @@
+@testable import BugseePlugin
+import XCTest
+
+final class LaunchTests: XCTestCase {
+    private let sig = WrapperConstants.crashSignalsOption
+
+    private func launch(_ rig: Rig, token: String? = "placeholder-token", options: [String: Any]?) -> BridgeResult {
+        let exp = expectation(description: "launch")
+        var result: BridgeResult = .success([:])
+        rig.core.launch(token: token, optionsJson: options.map(json)) { r in result = r; exp.fulfill() }
+        wait(for: [exp], timeout: 20)
+        return result
+    }
+
+    func testRejectsWhenCrashSignalsAreMissingAndInventsNoDefault() {
+        let rig = Rig()
+        XCTAssertFailure(launch(rig, options: [:]), "bugsee.launch.invalid")
+        XCTAssertFailure(launch(rig, options: ["com.bugsee.option.config.duration": 30]), "bugsee.launch.invalid")
+        XCTAssertFailure(launch(rig, options: [sig: NSNull()]), "bugsee.launch.invalid")
+        XCTAssertFailure(launch(rig, options: [sig: "63"]), "bugsee.launch.invalid")
+        XCTAssertFailure(launch(rig, options: [sig: true]), "bugsee.launch.invalid")
+        XCTAssertTrue(rig.driver.launches.isEmpty)
+    }
+
+    // internal and non-namespaced keys must never come from customer input
+    func testInternalAndNonNamespacedKeysAreNeverForwarded() {
+        let rig = Rig()
+        for key in ["$$internal-example", "com.bugsee.option.$$internal-example", "not-a-prefix-key", "wrapper_info"] {
+            XCTAssertFailure(launch(rig, options: [sig: 63, key: "value"]), "bugsee.launch.invalid", file: #filePath, line: #line)
+        }
+        XCTAssertTrue(rig.driver.launches.isEmpty)
+    }
+
+    func testRejectsMalformedInput() {
+        let rig = Rig()
+        for text in [nil, "", "{", "[1]"] as [String?] {
+            let exp = expectation(description: "x")
+            var r: BridgeResult = .success([:])
+            rig.core.launch(token: "t", optionsJson: text) { r = $0; exp.fulfill() }
+            wait(for: [exp], timeout: 20)
+            XCTAssertFailure(r, "bugsee.launch.invalid")
+        }
+        XCTAssertFailure(launch(rig, token: nil, options: [sig: 63]), "bugsee.launch.invalid")
+        XCTAssertFailure(launch(rig, token: "", options: [sig: 63]), "bugsee.launch.invalid")
+        XCTAssertFailure(launch(rig, options: [sig: 63, "not.an.option": 1]), "bugsee.launch.invalid")
+        XCTAssertTrue(rig.driver.launches.isEmpty)
+    }
+
+    // the SDK's synchronous refusal is a failure; accepted (including deferred) resolves
+    func testASynchronousSdkRefusalIsLaunchFailed() {
+        let rig = Rig(); rig.driver.accept = false
+        XCTAssertFailure(launch(rig, options: [sig: 63]), "bugsee.launch.failed")
+        XCTAssertEqual(rig.driver.launches.count, 1)
+        rig.driver.accept = true
+        XCTAssertSuccess(launch(rig, options: [sig: 63]))
+    }
+
+    func testLaunchBoxOnlyCountsARefusalReportedWhileLaunchIsStillRunning() {
+        let a = LaunchBox(); a.report(false); XCTAssertTrue(a.finishSynchronousPhase())
+        let b = LaunchBox(); b.report(true); XCTAssertFalse(b.finishSynchronousPhase())
+        let c = LaunchBox(); XCTAssertFalse(c.finishSynchronousPhase()); c.report(false)   // a later failure: not reportable
+        XCTAssertFalse(c.finishSynchronousPhase())
+    }
+
+    /// The real SDK refuses an EMPTY token synchronously, before starting anything.
+    func testTheRealDriverMapsTheSdksSynchronousRefusalToFalseWithoutStartingAnything() {
+        XCTAssertFalse(RealDriver().launch(token: "", options: [:]))
+    }
+
+    /// The options object the real driver launches with, built by the public `BugseeOptions(from:)`
+    /// and inspected WITHOUT launching: wrapper_info must reach the built options, and every
+    /// com.bugsee.option.* key must survive.
+    func testTheOptionsObjectKeepsWrapperInfoAndEveryOptionKey() throws {
+        let rig = Rig()
+        XCTAssertSuccess(launch(rig, options: [sig: 63, "com.bugsee.option.config.duration": 30, "com.bugsee.option.detect.hang": true]))
+        let sent = try XCTUnwrap(rig.driver.launches.first?.options)
+        let built = try XCTUnwrap(RealDriver.makeOptions(sent))
+        let user = try XCTUnwrap(built.userOptions())
+        let info = try XCTUnwrap(user["wrapper_info"] as? [String: Any], "wrapper_info must reach the SDK's options")
+        XCTAssertEqual(info["type"] as? String, WrapperConstants.wrapperType)
+        XCTAssertEqual(info["version"] as? String, WrapperConstants.wrapperVersion)
+        XCTAssertEqual(user[sig] as? Int, 63, "crash-signals")
+        XCTAssertEqual(user["com.bugsee.option.config.duration"] as? Int, 30)
+        XCTAssertEqual(user["com.bugsee.option.detect.hang"] as? Bool, true, "a key with no typed property is kept as a direct option")
+        XCTAssertEqual(built.crashSignals.rawValue, 63)
+    }
+
+    func testForwardsOptionsAndSetsWrapperInfoType() throws {
+        let rig = Rig()
+        XCTAssertSuccess(launch(rig, options: [sig: 63, "com.bugsee.option.config.duration": 30, "com.bugsee.option.x": NSNull()]))
+        let call = try XCTUnwrap(rig.driver.launches.first)
+        XCTAssertEqual(call.token, "placeholder-token")
+        XCTAssertEqual(call.options[sig] as? Int, 63)
+        XCTAssertEqual(call.options["com.bugsee.option.config.duration"] as? Int, 30)
+        XCTAssertNil(call.options["com.bugsee.option.x"], "NSNull dropped")
+        let info = try XCTUnwrap(call.options["wrapper_info"] as? [String: String])
+        XCTAssertEqual(info["type"], WrapperConstants.wrapperType)
+        XCTAssertEqual(info["version"], WrapperConstants.wrapperVersion)
+    }
+
+    func testWrapperInfoTypeIsTheConstantEvenAfterIdentityIsRefined() throws {
+        let rig = Rig()
+        _ = rig.core.setWrapperInfo(json: json(["type": "other", "version": "5", "build": "9"]))
+        XCTAssertSuccess(launch(rig, options: [sig: 63]))
+        XCTAssertFailure(launch(rig, options: [sig: 63, "wrapper_info": ["type": "EXAMPLE"]]), "bugsee.launch.invalid")
+        let info = try XCTUnwrap(rig.driver.launches.first?.options["wrapper_info"] as? [String: String])
+        XCTAssertEqual(info["type"], WrapperConstants.wrapperType)
+        XCTAssertEqual(info["version"], WrapperConstants.wrapperVersion)
+        XCTAssertEqual(info["build"], "9")
+    }
+
+    // off main -> ASYNC hop, resolved from inside it.
+    func testLaunchFromABackgroundQueueHopsToMainAndResolvesInsideTheHop() {
+        let rig = Rig()
+        let exp = expectation(description: "resolved")
+        var resolvedOnMain = false
+        DispatchQueue.global().async {
+            rig.core.launch(token: "t", optionsJson: json([self.sig: 63])) { _ in
+                resolvedOnMain = Thread.isMainThread
+                exp.fulfill()
+            }
+        }
+        wait(for: [exp], timeout: 20)
+        XCTAssertTrue(resolvedOnMain)
+        XCTAssertEqual(rig.driver.launches.first?.onMain, true)
+    }
+
+    func testLaunchOnMainRunsInline() {
+        let rig = Rig()
+        var done = false
+        rig.core.launch(token: "t", optionsJson: json([sig: 63])) { _ in done = true }
+        XCTAssertTrue(done, "already on main: no hop at all")
+        XCTAssertEqual(rig.driver.launches.count, 1)
+    }
+
+    // The deadlock the contract forbids: the bridge queue must never wait on main. This test body
+    // IS the main thread and stays blocked (no run loop) while the bridge call is made from a
+    // background thread: a dispatch_sync onto main would never return.
+    func testLaunchFromBackgroundDoesNotWaitWhileMainIsBusy() {
+        let rig = Rig()
+        let returned = DispatchSemaphore(value: 0)
+        let resolved = expectation(description: "resolved once main is free")
+        DispatchQueue.global().async {
+            rig.core.launch(token: "t", optionsJson: json([self.sig: 63])) { _ in resolved.fulfill() }
+            returned.signal()
+        }
+        // main blocked right here, not spinning its run loop
+        XCTAssertEqual(returned.wait(timeout: .now() + 3), .success, "the bridge call must return while main is blocked")
+        XCTAssertTrue(rig.driver.launches.isEmpty, "nothing ran on main yet")
+        wait(for: [resolved], timeout: 20)   // now main spins and runs the hop
+        XCTAssertEqual(rig.driver.launches.first?.onMain, true)
+    }
+
+    func testStopHopsAndResolvesOnCompletion() {
+        let rig = Rig()
+        let exp = expectation(description: "stop")
+        DispatchQueue.global().async { rig.core.stop { r in XCTAssertSuccess(r); exp.fulfill() } }
+        wait(for: [exp], timeout: 20)
+        XCTAssertEqual(rig.driver.stops, 1)
+    }
+
+    func testStopThatNeverCompletesRejectsAfterTheSafetyDeadline() {
+        let rig = Rig(stopDeadline: 0.2)
+        rig.driver.completeStop = false
+        let exp = expectation(description: "stop")
+        rig.core.stop { r in XCTAssertFailure(r, "bugsee.stop.failed"); exp.fulfill() }
+        wait(for: [exp], timeout: 20)
+    }
+}

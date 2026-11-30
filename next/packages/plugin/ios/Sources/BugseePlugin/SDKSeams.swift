@@ -1,0 +1,86 @@
+// The three things the plugin asks of the SDK that a unit test must be able to replace, so no
+// test launches the real SDK. The real implementations are one-liners over the public API
+// (launch/stop) and the SPI (setWrapper). Everything else goes through the wrapper channel.
+import Foundation
+import Bugsee
+import Bugsee.SPI
+
+protocol WrapperRegistrar {
+    func setWrapper(_ wrapper: BugseeWrapper?)
+}
+
+protocol SDKDriver {
+    /// Called on the main thread. false = the SDK REFUSED the launch synchronously.
+    func launch(token: String, options: [String: Any]) -> Bool
+    /// Called on the main thread; `completion` once the SDK has stopped.
+    func stop(completion: @escaping () -> Void)
+}
+
+protocol BreadcrumbFactory {
+    func make(timestamp: Double?, category: String, level: Int, message: String, type: String,
+              data: [String: Any]?) -> BGSBreadcrumb?
+}
+
+struct RealRegistrar: WrapperRegistrar {
+    func setWrapper(_ wrapper: BugseeWrapper?) { Bugsee.setWrapper(wrapper) }
+}
+
+/// A launch refused before `launch` returns reports NO through `started:` and maps to failed; any
+/// later outcome is observable only through lifecycle events.
+///
+/// Options are built with the public `BugseeOptions(from:)` and launched with `options:started:`;
+/// a test checks the built object keeps every key (`makeOptions` is that seam).
+struct RealDriver: SDKDriver {
+    static func makeOptions(_ options: [String: Any]) -> BugseeOptions? {
+        BugseeOptions(from: options)
+    }
+
+    func launch(token: String, options: [String: Any]) -> Bool {
+        let box = LaunchBox()
+        let started: BugseeStartedBlock = { success in box.report(success) }
+        let result = Bugsee.launch(token: token, options: Self.makeOptions(options), started: started)
+        let refusedSynchronously = box.finishSynchronousPhase()
+        return result != nil && !refusedSynchronously
+    }
+
+    func stop(completion: @escaping () -> Void) {
+        Bugsee.stop { completion() }
+    }
+}
+
+/// Mints breadcrumbs with the SDK's public exchange factory.
+struct RealBreadcrumbFactory: BreadcrumbFactory {
+    func make(timestamp: Double?, category: String, level: Int, message: String, type: String,
+              data: [String: Any]?) -> BGSBreadcrumb? {
+        let factory = Bugsee.getExchangeFactory()
+        guard let ts = timestamp else {
+            // The SDK stamps now: the no-argument factory method uses its own clock.
+            let crumb = factory.createBreadcrumb()
+            crumb.category = category
+            crumb.level = level
+            crumb.message = message
+            crumb.type = type
+            crumb.data = data
+            return crumb
+        }
+        return factory.createBreadcrumb(withTimestamp: ts, category: category, level: level,
+                                        message: message, type: type, data: data)
+    }
+}
+
+/// Collects the `started:` result only while `launch` is still running; only the result
+/// delivered before `launch` returns is used.
+final class LaunchBox {
+    private let lock = NSLock()
+    private var inSyncPhase = true
+    private var refused = false
+    func report(_ success: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        if inSyncPhase && !success { refused = true }
+    }
+    func finishSynchronousPhase() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        inSyncPhase = false
+        return refused
+    }
+}

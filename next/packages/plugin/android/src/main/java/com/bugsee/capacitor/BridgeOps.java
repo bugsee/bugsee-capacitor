@@ -160,6 +160,10 @@ final class BridgeOps {
             final Long page = PayloadJson.integral(o.opt("page"));
             if (surface != null && !surface.isEmpty() && page != null) {
                 runtime.secure.failClosedAfterInvalid(page, surface);
+                // An old page's malformed publish leaves main masked, and the current page has no reason to republish: tell it (A26).
+                if (SecureRectangleStore.MAIN_SURFACE.equals(surface) && page != (long) runtime.secure.page()) {
+                    return Outcome.invalidFromOldMainPage();
+                }
             }
         }
         return outcome;

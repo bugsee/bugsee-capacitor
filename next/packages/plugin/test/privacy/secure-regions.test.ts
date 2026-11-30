@@ -1888,6 +1888,26 @@ describe('R4 minors: handlePageChanged, adoptScheduler hygiene', () => {
     await reg.handlePageChanged();
     expect(calls).toBe(2); // not swallowed forever by the hung refresh
   });
+  it('abandoning a hung page-change refresh re-asserts the lanes with no further page change', async () => {
+    const pub = new FakePublisher();
+    let calls = 0;
+    const pages: PageTokenSource = { page: () => 1, refreshPage: () => { calls++; return new Promise<number | undefined>(() => undefined); } };
+    const reg = mkReg(pub, {}, pages);
+    reg.set('main', 0, 'o', [R(0, 0, 1, 1)]);
+    await flush();
+    const before = pub.publishes.length;
+    void reg.handlePageChanged(); // the one event: its getStatus never answers
+    for (let i = 0; i <= UNSETTLED_TICKS + 1; i++) { reg.retry(); await flush(); }
+    expect(calls).toBe(1);
+    expect(pub.publishes.length).toBeGreaterThan(before); // re-published by the abandon itself, not left masked forever
+  });
+  it('dispose() releases a handlePageChanged() awaiter whose refresh never settled', async () => {
+    const pages: PageTokenSource = { page: () => 1, refreshPage: () => new Promise<number | undefined>(() => undefined) };
+    const reg = mkReg(new FakePublisher(), {}, pages);
+    const waiter = reg.handlePageChanged();
+    reg.dispose();
+    await expect(waiter).resolves.toBeUndefined();
+  });
   it('adoptScheduler does not write into the caller\'s options object (the REAL class, the caller\'s own object)', () => {
     const frozen = Object.freeze({}) as { scheduler?: unknown };
     const reg = new SecureRegionRegistry({ publishSecureRectangles: () => undefined, releaseSecureSurface: () => undefined }, new FixedPages(1), frozen);

@@ -41,6 +41,11 @@ final class Outcome {
         return new Outcome(Reason.STALE, 0L, true);
     }
 
+    /** An invalid publish for {@code main} that came from an OLD page: still rejected invalid, but the current page must be told. */
+    static Outcome invalidFromOldMainPage() {
+        return new Outcome(Reason.INVALID, 0L, true);
+    }
+
     static Outcome ok() {
         return OK;
     }

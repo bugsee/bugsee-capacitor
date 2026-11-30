@@ -3,7 +3,8 @@
 // in a throwaway copy, with BUGSEE_IOS_SDK_ZIP set so NO network is used.
 import { describe, expect, it } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -121,6 +122,40 @@ describe('podspec failure handling', () => {
     expect(r.out).not.toMatch(/EACCES|Permission denied|Errno/);
     expect(r.out).not.toContain(f.dir);
     expect(r.out).not.toContain('Bugsee.sha256');
+  });
+
+  // A fake tool on PATH that prints its own diagnostic (stdout AND stderr, with a URL) and fails.
+  function noisyTool(dir: string, name: string): string {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const tool = join(bin, name);
+    writeFileSync(tool, `#!/bin/sh\necho "NOISY-${name}-STDOUT https://download.bugsee.com/secret-url"\necho "NOISY-${name}-STDERR https://download.bugsee.com/secret-url" >&2\nexit 22\n`);
+    chmodSync(tool, 0o755);
+    return bin;
+  }
+
+  it('a failing download prints only the fixed message, never the tool diagnostic or the URL', () => {
+    const f = fixture();
+    const bin = noisyTool(f.dir, 'curl');
+    const r = run(f, { BUGSEE_IOS_SDK_ZIP: '', PATH: `${bin}:${process.env.PATH}` });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('could not download the Bugsee iOS SDK');
+    expect(r.out).not.toContain('NOISY');
+    expect(r.out).not.toContain('download.bugsee.com');
+  });
+
+  it('a failing extraction prints only the fixed message, never the tool diagnostic', () => {
+    const f = fixture();
+    const zip = join(f.dir, 'fake.zip');
+    writeFileSync(zip, 'not really a zip');
+    // pin the fixture copy to this archive so the checksum passes and extraction is reached
+    const pinnedCopy = readFileSync(podspec, 'utf8').replace(/:sha256 => '[0-9a-f]{64}'/, `:sha256 => '${createHash('sha256').update('not really a zip').digest('hex')}'`);
+    writeFileSync(f.spec, pinnedCopy);
+    const bin = noisyTool(f.dir, 'unzip');
+    const r = run(f, { BUGSEE_IOS_SDK_ZIP: zip, PATH: `${bin}:${process.env.PATH}` });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('could not extract the Bugsee iOS SDK archive');
+    expect(r.out).not.toContain('NOISY');
   });
 
   it('concurrent installs serialise on the lock file', async () => {

@@ -69,7 +69,7 @@ Pod::Spec.new do |s|
               end
             else
               ok = system('curl', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--tlsv1.2',
-                          '--connect-timeout', '20', '--max-time', '900', '--retry', '3', '--output', zip, s.source[:http])
+                          '--connect-timeout', '20', '--max-time', '900', '--retry', '3', '--output', zip, s.source[:http], out: File::NULL, err: File::NULL)   # tool output (it names the URL) is never shown
               fail_with.call('could not download the Bugsee iOS SDK (set BUGSEE_IOS_SDK_ZIP to a local copy to install offline)') unless ok
             end
             unless File.file?(zip) && Digest::SHA256.file(zip).hexdigest == pinned
@@ -77,7 +77,7 @@ Pod::Spec.new do |s|
             end
             extract = File.join(tmp, 'x')
             FileUtils.mkdir_p(extract)
-            ok = system('unzip', '-q', zip, 'Bugsee.xcframework/*', '-d', extract)
+            ok = system('unzip', '-q', zip, 'Bugsee.xcframework/*', '-d', extract, out: File::NULL, err: File::NULL)
             fail_with.call('could not extract the Bugsee iOS SDK archive') unless ok && File.directory?(File.join(extract, 'Bugsee.xcframework'))
             begin
               stage = "#{vendor}.tmp#{Process.pid}"

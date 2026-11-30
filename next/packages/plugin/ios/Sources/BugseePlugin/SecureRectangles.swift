@@ -156,9 +156,15 @@ final class SecureRectangleStore {
         updateActivityLocked()
     }
 
-    /// Removes the lane (and its overflow mark). No epoch semantics: staleness is the page token's.
+    /// Removes the lane (and its overflow mark). A release carries no page token, so for `main` (which hosts the app) a late release
+    /// from a previous page must not leave the current page uncovered: main becomes unknown until its next accepted publish.
     func release(surface: String) {
         lock.lock(); defer { lock.unlock() }
+        if surface == Self.mainSurface {
+            markMainUnknownLocked()
+            updateActivityLocked()
+            return
+        }
         lanes[surface] = nil
         overflow.remove(surface)
         updateActivityLocked()

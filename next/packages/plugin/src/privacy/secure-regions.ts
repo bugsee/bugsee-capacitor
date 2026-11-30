@@ -152,6 +152,8 @@ interface Lane {
 
 interface ReleaseState {
   readonly token: number;
+  /** The page token the release was first issued under (re-sent as is on retry); undefined while unknown. */
+  readonly page: number | undefined;
   /** 'inflight' = sent, outcome unknown (retry must not re-send); 'failed' = rejected or threw (retry re-sends). */
   state: 'inflight' | 'failed';
   sentAt: number;
@@ -311,7 +313,7 @@ export class SecureRegionRegistry {
     for (const [surface, r] of [...this.pendingReleases]) {
       if (r.state === 'inflight' && elapsed(this.now(), r.sentAt) > UNSETTLED_MS) r.state = 'failed'; // native never answered
       // A release still in flight is NOT re-sent (its outcome is unknown); a failed one waits for its back-off.
-      if (r.state === 'failed' && isDue(this.now(), r.retrySet, r.retryAt)) this.sendRelease(surface, r.failures);
+      if (r.state === 'failed' && isDue(this.now(), r.retrySet, r.retryAt)) this.sendRelease(surface, r.failures, r.page);
     }
     // A token refresh that never answers is abandoned (fail closed: nothing is published; back off and ask again).
     if (this.pageRefreshing && elapsed(this.now(), this.pageRefreshSince) > UNSETTLED_MS) {
@@ -773,8 +775,9 @@ export class SecureRegionRegistry {
     this.cancelOwnTimer = undefined;
   }
 
-  private sendRelease(surface: string, failuresSoFar = 0): void {
-    const rel: ReleaseState = { token: ++this.releaseSeq, state: 'inflight', sentAt: this.now(), failures: failuresSoFar, retryAt: 0, retrySet: 0 };
+  private sendRelease(surface: string, failuresSoFar = 0, issuedPage?: number): void {
+    const page = issuedPage ?? this.currentPage();
+    const rel: ReleaseState = { token: ++this.releaseSeq, page, state: 'inflight', sentAt: this.now(), failures: failuresSoFar, retryAt: 0, retrySet: 0 };
     this.pendingReleases.set(surface, rel);
     const current = (): boolean => this.pendingReleases.get(surface) === rel;
     const failed = (thrown: unknown): void => {
@@ -792,7 +795,6 @@ export class SecureRegionRegistry {
     };
     try {
       // The page token the release was issued under (omitted while unknown): native ignores a non-main release from an older page.
-      const page = this.currentPage();
       const result = this.publisher.releaseSecureSurface(page === undefined ? { surface } : { surface, page });
       if (result !== null && typeof result === 'object' && typeof (result as { then?: unknown }).then === 'function') {
         (result as PromiseLike<unknown>).then(done, failed);

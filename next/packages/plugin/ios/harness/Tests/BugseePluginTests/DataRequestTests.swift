@@ -72,11 +72,12 @@ final class DataRequestTests: XCTestCase {
         var id = ""
         rig.state.dataRequests.setEmitter({ i, _ in id = i; got.fulfill() }, hasListener: { true })
         let cb = FakeCallback()
-        let start = Date()
+        let start = DispatchTime.now().uptimeNanoseconds
         wrapper(rig).requestData(withType: "vh", callback: cb)
         wait(for: [got], timeout: 2)
-        XCTAssertEqual(cb.answered.wait(timeout: .now() + 2), .success)
-        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertEqual(cb.answered.wait(timeout: .now() + 2), .success, "the callback must be delivered at all")   // missing-callback check only
+        let deliveredAt = try XCTUnwrap(cb.deliveredAtUptime())
+        let elapsed = Double(deliveredAt - start) / 1_000_000_000   // callback delivery time, not test-thread resume time
         XCTAssertGreaterThan(elapsed, 0.40)
         XCTAssertLessThan(elapsed, 0.49, "must answer inside the SDK's 500 ms budget")
         XCTAssertNil(cb.results.first ?? nil)

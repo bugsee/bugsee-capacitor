@@ -392,14 +392,23 @@ public class SecureRectangleStoreTest {
     }
 
     @Test
-    public void releaseForgetsTheSurfaceAndMovesTheVersion() {
+    public void releaseForgetsANonMainSurfaceAndMovesTheVersion() {
         pub("main", 1, 1, 0, 0, 10, 10);
+        pub("modal", 1, 1, 0, 0, 20, 20);
         final int before = store.serve(0)[0];
-        store.release("main");
+        store.release("modal");
         final int[] after = store.serve(0);
         assertEquals(before + 1, after[0]);
-        assertEquals(0, after[1]);
+        assertArrayEquals(new int[] {1, 0, 0, 10, 10}, body(after));
         store.release("never-existed");
+    }
+
+    @Test
+    public void releasingMainMakesItUnknownNeverUncovered() {
+        pub("main", 1, 1, 0, 0, 10, 10);
+        store.release("main");
+        // the main surface hosts the app: a late release must not leave it uncovered until the next publish
+        assertArrayEquals(new int[] {1, 0, 0, 1000, 2000}, body(store.serve(0)));
     }
 
     @Test

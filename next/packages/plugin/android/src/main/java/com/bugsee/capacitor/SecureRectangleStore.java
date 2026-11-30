@@ -199,9 +199,16 @@ final class SecureRectangleStore {
         return n;
     }
 
-    /** Forgets the surface's lane. */
+    /**
+     * Forgets the surface's lane. The {@code main} surface hosts the app and a release carries no page token, so a late release from a
+     * previous page must not leave the current page uncovered: main becomes UNKNOWN (display bounds) until its next accepted publish.
+     */
     void release(final String surface) {
         synchronized (writeLock) {
+            if (MAIN_SURFACE.equals(surface)) {
+                markUnknownLocked(surface);
+                return;
+            }
             overflow.remove(surface);
             overflowing = !overflow.isEmpty();
             if (lanes.containsKey(surface)) {

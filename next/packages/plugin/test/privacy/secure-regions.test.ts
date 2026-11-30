@@ -1876,6 +1876,18 @@ describe('R4 minors: handlePageChanged, adoptScheduler hygiene', () => {
     await expect(mkReg(p, {}, { page: () => 1, refreshPage: () => { throw new Error('x'); } }).handlePageChanged()).resolves.toBeUndefined();
     await expect(mkReg(p, {}, { page: () => 1, refreshPage: () => Promise.reject(new Error('x')) }).handlePageChanged()).resolves.toBeUndefined();
   });
+  it('a page-change refresh that never answers is abandoned after the unsettled window: the next page change refreshes again', async () => {
+    let calls = 0;
+    const pages: PageTokenSource = { page: () => 1, refreshPage: () => { calls++; return calls === 1 ? new Promise<number | undefined>(() => undefined) : Promise.resolve(1); } };
+    const reg = mkReg(new FakePublisher(), {}, pages);
+    void reg.handlePageChanged(); // hangs: getStatus never settles
+    await flush();
+    void reg.handlePageChanged(); // coalesced into the hung one while inside the window
+    expect(calls).toBe(1);
+    for (let i = 0; i <= UNSETTLED_TICKS; i++) reg.retry(); // past the unsettled window
+    await reg.handlePageChanged();
+    expect(calls).toBe(2); // not swallowed forever by the hung refresh
+  });
   it('adoptScheduler does not write into the caller\'s options object (the REAL class, the caller\'s own object)', () => {
     const frozen = Object.freeze({}) as { scheduler?: unknown };
     const reg = new SecureRegionRegistry({ publishSecureRectangles: () => undefined, releaseSecureSurface: () => undefined }, new FixedPages(1), frozen);

@@ -220,7 +220,9 @@ public class BridgeGlueTest {
         final FakeCall release = new FakeCall().with("surface", "main");
         glue.releaseSecureSurface(release);
         assertEquals(1, release.resolves);
-        assertEquals(0, runtime.secure.serve(0)[1]);
+        final int[] served = runtime.secure.serve(0);
+        assertEquals(1, served[1]);
+        assertTrue("main is unknown after release: a display-bounds rectangle, not the published 5x5 set", served[4] > 5 || served[5] > 5);
         final FakeCall ready = new FakeCall();
         glue.wrapperReady(ready);
         assertEquals(1, ready.resolves);

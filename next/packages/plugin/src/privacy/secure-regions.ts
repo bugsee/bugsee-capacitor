@@ -229,6 +229,9 @@ export class SecureRegionRegistry {
   private reassertAt = 0;
   private staleRefreshing = false;
   private pageChangedInFlight: Promise<void> | undefined;
+  private pageChangedSince = 0;
+  private pageChangedGen = 0;
+  private pageChangedAbandon: (() => void) | undefined;
 
   constructor(
     private readonly publisher: SecurePublisher,
@@ -318,6 +321,7 @@ export class SecureRegionRegistry {
       this.pageRetrySet = this.now();
       this.pageRetryAt = this.pageRetrySet + backoff(this.pageFailures);
     }
+    this.abandonStalePageChange();
     if (this.staleRefreshing && elapsed(this.now(), this.staleRefreshSince) > UNSETTLED_MS) {
       this.staleRefreshGen++;
       this.staleRefreshing = false;
@@ -548,25 +552,44 @@ export class SecureRegionRegistry {
    */
   handlePageChanged(): Promise<void> {
     if (this.disposed) return Promise.resolve(); // no refresh, no invalidate
+    // A refresh that never answers is abandoned (fail closed: the late answer is ignored) so it cannot swallow later page changes.
+    this.abandonStalePageChange();
     // Calls that arrive while a refresh is in flight share it (one getStatus, one invalidateAll), however many events there were.
     if (this.pageChangedInFlight) return this.pageChangedInFlight;
+    const gen = ++this.pageChangedGen;
+    this.pageChangedSince = this.now();
+    let release: () => void = () => undefined;
+    const p = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const done = (): void => {
+      if (gen !== this.pageChangedGen) return; // abandoned: a late answer is ignored
       this.pageChangedInFlight = undefined;
+      this.pageChangedAbandon = undefined;
       try {
         this.invalidateAll();
       } catch {
         // a throwing publisher is contained inside send()
       }
+      release();
     };
-    let p: Promise<void>;
+    this.pageChangedInFlight = p;
+    this.pageChangedAbandon = release;
     try {
-      p = Promise.resolve(this.pages.refreshPage()).then(done, done);
+      Promise.resolve(this.pages.refreshPage()).then(done, done);
     } catch {
       done();
-      return Promise.resolve();
     }
-    this.pageChangedInFlight = p;
     return p;
+  }
+
+  private abandonStalePageChange(): void {
+    if (this.pageChangedInFlight && elapsed(this.now(), this.pageChangedSince) > UNSETTLED_MS) {
+      this.pageChangedGen++;
+      this.pageChangedInFlight = undefined;
+      this.pageChangedAbandon?.();
+      this.pageChangedAbandon = undefined;
+    }
   }
 
   private flush(): void {

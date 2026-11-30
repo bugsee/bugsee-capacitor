@@ -199,6 +199,13 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(Array(buf(good).dropFirst(2)), [1, 1, 2, 2])
     }
 
+    func testAViewportScaleThatIsNotExactlyOneFailsClosedEvenWhenItIsNearOne() {
+        for bad in [1.0005, 0.9995, 1.0000001] {
+            let r = rig(); ok(r, [[1, 1, 2, 2]], viewportScale: bad)
+            XCTAssertEqual(Array(buf(r).dropFirst()), full, "viewportScale \(bad)")
+        }
+    }
+
     func testAGoodPublishRecoversFromAFailClosedOne() {
         let r = rig(); ok(r, [[1, 1, 2, 2]], dpr: nil)
         XCTAssertEqual(Array(buf(r).dropFirst()), full)
@@ -318,14 +325,27 @@ final class RectangleTests: XCTestCase {
 
     func testAnOverCapPublishFailsClosedAndTheCapIs4096() {
         XCTAssertEqual(WrapperConstants.maxRectanglesPerPublish, 4096)
-        let r = rig(); ok(r, [[1, 1, 5, 5]])
+        // a screen wide enough that all 4096 one-point strips survive the clamp to the screen
+        let r = rig(geo(w: 10_000, h: 844)); r.geometry.fallback = CGSize(width: 10_000, height: 844); ok(r, [[1, 1, 5, 5]])
         let many = (0...WrapperConstants.maxRectanglesPerPublish).map { [Double($0), 0, Double($0) + 1, 1] }
         XCTAssertFailure(publish(r, many), "bugsee.publishSecureRectangles.invalid")
-        XCTAssertEqual(Array(buf(r).dropFirst()), full)
+        XCTAssertEqual(Array(buf(r).dropFirst()), [1, 0, 0, 10_000, 844], "an invalid publish fails closed to the whole screen")
         let atCap = Array(many.dropLast())
         ok(r, atCap)
-        XCTAssertEqual(buf(r)[1], 4096 > 4095 ? Int32(buf(r)[1]) : 0)   // served (or collapsed to the screen by the served-set cap)
+        let served = buf(r)
+        XCTAssertEqual(served[1], 4096, "exactly the 4096 strips are served, none collapsed")
+        XCTAssertEqual(Array(served[2..<6]), [0, 0, 1, 1])
+        XCTAssertEqual(Array(served[(served.count - 4)...]), [4095, 0, 4096, 1])
         XCTAssertSuccess(publish(r, [[1, 1, 5, 5]]))
+    }
+
+    func testTwoAcceptedSurfacesWhoseServedOutputExceedsTheCapAreServedAsOneScreenRectangle() {
+        let r = rig(geo(w: 10_000, h: 844)); r.geometry.fallback = CGSize(width: 10_000, height: 844)
+        let atCap = (0..<WrapperConstants.maxRectanglesPerPublish).map { [Double($0), 0, Double($0) + 1, 1] }
+        ok(r, atCap)                                  // main: 4096 strips, accepted (not over the publish cap)
+        XCTAssertEqual(buf(r)[1], 4096)
+        ok(r, [[1, 1, 5, 5]], surface: "modal")       // a second surface, also accepted: its unknown origin adds the screen rectangle
+        XCTAssertEqual(buf(r).dropFirst().map { $0 }, [1, 0, 0, 10_000, 844], "4097 served rectangles exceed the output cap: one screen rectangle")
     }
 
     func testAnInvalidPublishForANonMainSurfaceMarksOnlyMainAndNeverCreatesALaneOrOverflow() {
@@ -351,11 +371,17 @@ final class RectangleTests: XCTestCase {
     func testAPageStartRacingAPublishNeverLeavesAnOldPagesRectanglesWithTheUnknownMarkCleared() {
         let src = FakeGeometry(); src.geometries["main"] = geo()
         let store = SecureRectangleStore(source: src)
-        let reached = DispatchSemaphore(value: 0)
+        let reached = DispatchSemaphore(value: 0)       // the publish is between its check and its write
+        let aboutToBump = DispatchSemaphore(value: 0)   // the page-start thread is running and is about to take the lock
         let bumped = DispatchSemaphore(value: 0)
+        var handshake: DispatchTimeoutResult = .timedOut
+        var bumpedInsideTheStep: DispatchTimeoutResult = .success
         store.betweenCheckAndWriteForTesting = {
             reached.signal()
-            _ = bumped.wait(timeout: .now() + 0.4)   // atomic: the bump blocks on the lock and this times out
+            // bounded handshake: the page-start thread must really be racing us, or the test proves nothing
+            handshake = aboutToBump.wait(timeout: .now() + 5)
+            // atomic: the bump blocks on the lock, so this must time out
+            bumpedInsideTheStep = bumped.wait(timeout: .now() + 0.4)
         }
         let done = DispatchGroup(); done.enter(); done.enter()
         DispatchQueue.global().async {
@@ -363,12 +389,16 @@ final class RectangleTests: XCTestCase {
             done.leave()
         }
         DispatchQueue.global().async {
-            reached.wait()
-            store.pageStarted()          // a commit lands between the check and the write
-            bumped.signal()
+            if reached.wait(timeout: .now() + 5) == .success {
+                aboutToBump.signal()
+                store.pageStarted()          // a commit lands between the check and the write
+                bumped.signal()
+            }
             done.leave()
         }
-        done.wait()
+        XCTAssertEqual(done.wait(timeout: .now() + 10), .success, "a missed signal must fail, not hang")
+        XCTAssertEqual(handshake, .success, "the page-start thread did start racing the publish")
+        XCTAssertEqual(bumpedInsideTheStep, .timedOut, "the bump must wait for the publish's lock, not slip between its check and write")
         // the new page has not published: main must be unknown, never the old page's rectangle
         XCTAssertEqual(Array(ints(store.buffer(forDisplay: 0)).dropFirst()), full)
     }
@@ -484,6 +514,23 @@ final class RectangleTests: XCTestCase {
         XCTAssertGreaterThan(v1, 0)
     }
 
+    func testVersionMovesOnAnOriginOrScaleChangeEvenWhenTheRoundedRectanglesAreTheSame() {
+        let r = rig(geo(0.1, 0.1)); ok(r, [[1, 1, 5, 5]])
+        let v1 = buf(r)
+        XCTAssertEqual(Array(v1.dropFirst(2)), [1, 1, 6, 6])
+        r.geometry.geometries["main"] = geo(0.2, 0.2)
+        let v2 = buf(r)
+        XCTAssertEqual(Array(v2.dropFirst(2)), Array(v1.dropFirst(2)), "same rounded rectangles")
+        XCTAssertNotEqual(v2[0], v1[0], "origin changed: the version must move")
+        XCTAssertEqual(buf(r)[0], v2[0], "a true no-op does not move it")
+        let s = rig(); ok(s, [[10.5, 10.5, 50.5, 50.5]])
+        let w1 = buf(s)
+        ok(s, [[10.5, 10.5, 50.5, 50.5]], dpr: 1.001)
+        let w2 = buf(s)
+        XCTAssertEqual(Array(w2.dropFirst(2)), Array(w1.dropFirst(2)), "same rounded rectangles")
+        XCTAssertNotEqual(w2[0], w1[0], "scale changed: the version must move")
+    }
+
     func testIosServesDisplayZeroOnlyAndIgnoresTheDisplayField() {
         let r = rig()
         XCTAssertSuccess(publish(r, [[1, 1, 5, 5]], extra: ["display": 3]))
@@ -525,6 +572,17 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(Array(buf(r).dropFirst()), full, "y is still overflowed")
         XCTAssertSuccess(r.core.releaseSecureSurface(surface: "y"))
         XCTAssertEqual(r.state.rectangles.overflowCount, 0)
+    }
+
+    func testReleasingTrackedOverflowNamesKeepsFailClosedWhileAnUntrackedSurfaceExists() {
+        let r = rig()
+        for i in 0..<SecureRectangleStore.maxLanes { ok(r, [], surface: "s\(i)") }
+        for i in 0..<SecureRectangleStore.maxOverflowNames { ok(r, [[1, 1, 2, 2]], surface: "extra\(i)") }
+        ok(r, [[1, 1, 2, 2]], surface: "untracked")   // accepted at the cap; its name cannot be stored
+        for i in 0..<SecureRectangleStore.maxOverflowNames { XCTAssertSuccess(r.core.releaseSecureSurface(surface: "extra\(i)")) }
+        XCTAssertEqual(Array(buf(r).dropFirst()), full, "the untracked surface is still unprotected: stay fail closed")
+        r.state.rectangles.pageStarted()
+        XCTAssertEqual(buf(r), [2, 0], "a new page clears the saturation")
     }
 
     func testMainIsNeverAffectedByTheLaneCap() {
@@ -684,6 +742,31 @@ final class RectangleTests: XCTestCase {
         XCTAssertGreaterThan(s.fallbackDisplaySize(forDisplay: 0).width, 0, "a screen size is known even with no geometry")
     }
 
+    /// A mapping that keeps a rectangle's size (so a size check passes) but flips axes: rotation by 180 degrees or a mirror.
+    private func flippingMapper(flipX: Bool, flipY: Bool) -> ScreenMapper {
+        { _ in
+            ScreenMapping(bounds: self.screen, scale: 2) { rect, v in
+                let w = v.convert(rect, to: nil)
+                let x = flipX ? self.screen.width - w.maxX : w.minX
+                let y = flipY ? self.screen.height - w.maxY : w.minY
+                return CGRect(x: x, y: y, width: w.width, height: w.height)
+            }
+        }
+    }
+
+    func testAFlippedOrMirroredMappingKeepsTheSizeButIsAnUnknownOrigin() throws {
+        for (fx, fy, name) in [(true, true, "180 degrees"), (true, false, "mirrored x"), (false, true, "mirrored y")] {
+            let (_, wv) = makeWebView()
+            let s = WebViewSampler(webView: { wv }, mapper: flippingMapper(flipX: fx, flipY: fy), onPageStart: {})
+            s.sample()
+            XCTAssertNil(s.geometry(forSurface: "main"), "\(name): CSS offsets would be added in the wrong direction")
+        }
+        let (_, wv) = makeWebView()
+        let s = WebViewSampler(webView: { wv }, mapper: flippingMapper(flipX: false, flipY: false), onPageStart: {})
+        s.sample()
+        XCTAssertNotNil(s.geometry(forSurface: "main"), "a pure translation is still accepted")
+    }
+
     func testAPersistentAnimationFailsClosedAndTheRetryTimerIsBounded() throws {
         let (window, wv) = makeWebView()
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), retryBase: 0.002, onPageStart: {})
@@ -748,9 +831,11 @@ final class RectangleTests: XCTestCase {
         s.sample()
         loaded(wv, "<html><body>one</body></html>")
         XCTAssertEqual(starts, 1)
-        let js = expectation(description: "js")
-        wv.evaluateJavaScript("history.pushState({}, '', '#route'); location.hash = '#other'; 1") { _, _ in js.fulfill() }
+        let js = expectation(description: "js"); var result: Any?; var jsError: Error?
+        wv.evaluateJavaScript("history.pushState({}, '', '#route'); location.hash = '#other'; 'navigated'") { v, e in result = v; jsError = e; js.fulfill() }
         wait(for: [js], timeout: 20)
+        XCTAssertNil(jsError, "the navigation script must run, or the generation check below proves nothing")
+        XCTAssertEqual(result as? String, "navigated", "success sentinel: the same-document navigation really happened")
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(starts, 1, "pushState and hash changes keep the JS runtime")
     }
@@ -831,10 +916,11 @@ final class RectangleTests: XCTestCase {
         s.sample()
         loaded(wv, "<html><body>one</body></html>")
         XCTAssertEqual(starts, 1)
-        let js = expectation(description: "js"); var typeName: Any?
-        wv.evaluateJavaScript("typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(WebViewSampler.commitHandlerName))") { v, _ in typeName = v; js.fulfill() }
+        let js = expectation(description: "js"); var typeName: Any?; var jsError: Error?
+        wv.evaluateJavaScript("typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(WebViewSampler.commitHandlerName))") { v, e in typeName = v; jsError = e; js.fulfill() }
         wait(for: [js], timeout: 20)
-        XCTAssertTrue(typeName == nil || typeName as? String == "undefined", "the handler lives in a private content world")
+        XCTAssertNil(jsError, "the probe script must have been evaluated")
+        XCTAssertEqual(typeName as? String, "undefined", "the handler lives in a private content world: the page world sees nothing")
         XCTAssertEqual(starts, 1)
     }
 

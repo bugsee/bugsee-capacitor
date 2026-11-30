@@ -434,6 +434,33 @@ public class BridgeGlueTest {
     }
 
     @Test
+    public void anInvalidMainPublishFromAnOldPageNotifiesTheCurrentPage() {
+        glue.setCommitHook(true);
+        glue.onDocumentCommitted();
+        glue.onDocumentCommitted(); // current generation 3
+        host.listeners.add("pageChanged");
+        host.events.clear();
+        // the old document (token 1) sends a malformed publish: main is unknown and the current page must be told to republish
+        final FakeCall bad = new FakeCall().with("json", "{\"surface\":\"main\",\"page\":1,\"unknownField\":1,\"rects\":[]}");
+        glue.publishSecureRectangles(bad);
+        assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.invalid"), bad.rejects);
+        assertEquals(java.util.Collections.singletonList("pageChanged"), host.events);
+        assertEquals(3, host.payloads.get(0).get("page"));
+    }
+
+    @Test
+    public void anInvalidMainPublishForTheCurrentPageEmitsNothing() {
+        glue.setCommitHook(true);
+        glue.onDocumentCommitted();
+        host.listeners.add("pageChanged");
+        host.events.clear();
+        final FakeCall bad = new FakeCall().with("json", "{\"surface\":\"main\",\"page\":2,\"unknownField\":1,\"rects\":[]}");
+        glue.publishSecureRectangles(bad);
+        assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.invalid"), bad.rejects);
+        assertTrue(host.events.isEmpty()); // JS gets the invalid reject for its own page
+    }
+
+    @Test
     public void aStaleNonMainPublishStoresAndEmitsNothing() {
         glue.setCommitHook(true);
         glue.onDocumentCommitted();

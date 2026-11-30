@@ -9,5 +9,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 src="${CAP_ANDROID_SRC:?set CAP_ANDROID_SRC to .../node_modules/@capacitor/android/capacitor}"
 rm -rf "$here/.cap" && mkdir -p "$here/.cap"
 cp -R "$src" "$here/.cap/capacitor"
-echo "sdk.dir=${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}" > "$here/local.properties"
+# local.properties is a Java properties file: a backslash must be doubled (Windows-style SDK paths).
+sdk_dir="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}"
+printf 'sdk.dir=%s\n' "${sdk_dir//\\/\\\\}" > "$here/local.properties"
 echo "harness ready. Run: JAVA_HOME=\$(/usr/libexec/java_home -v 17) ./gradlew test :app:processDebugMainManifest"

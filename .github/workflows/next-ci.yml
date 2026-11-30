@@ -71,7 +71,13 @@ jobs:
         run: |
           set -euo pipefail
           ./setup.sh
-          ./gradlew --no-daemon --stacktrace harnessCheck
+          # The wrapper downloads the pinned distribution (checksum-verified) through a redirect that sometimes answers 403 on hosted
+          # runners. Retry the whole invocation a bounded number of times; a real test failure fails every attempt the same way.
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace harnessCheck; then exit 0; fi
+            echo "gradle attempt $attempt failed"; sleep $((attempt * 20))
+          done
+          exit 1
 
   ios:
     runs-on: macos-15

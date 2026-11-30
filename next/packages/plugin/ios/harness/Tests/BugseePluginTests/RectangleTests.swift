@@ -362,11 +362,17 @@ final class RectangleTests: XCTestCase {
     func testAPageStartRacingAPublishNeverLeavesAnOldPagesRectanglesWithTheUnknownMarkCleared() {
         let src = FakeGeometry(); src.geometries["main"] = geo()
         let store = SecureRectangleStore(source: src)
-        let reached = DispatchSemaphore(value: 0)
+        let reached = DispatchSemaphore(value: 0)       // the publish is between its check and its write
+        let aboutToBump = DispatchSemaphore(value: 0)   // the page-start thread is running and is about to take the lock
         let bumped = DispatchSemaphore(value: 0)
+        var handshake: DispatchTimeoutResult = .timedOut
+        var bumpedInsideTheStep: DispatchTimeoutResult = .success
         store.betweenCheckAndWriteForTesting = {
             reached.signal()
-            _ = bumped.wait(timeout: .now() + 0.4)   // atomic: the bump blocks on the lock and this times out
+            // bounded handshake: the page-start thread must really be racing us, or the test proves nothing
+            handshake = aboutToBump.wait(timeout: .now() + 5)
+            // atomic: the bump blocks on the lock, so this must time out
+            bumpedInsideTheStep = bumped.wait(timeout: .now() + 0.4)
         }
         let done = DispatchGroup(); done.enter(); done.enter()
         DispatchQueue.global().async {
@@ -374,12 +380,16 @@ final class RectangleTests: XCTestCase {
             done.leave()
         }
         DispatchQueue.global().async {
-            reached.wait()
-            store.pageStarted()          // a commit lands between the check and the write
-            bumped.signal()
+            if reached.wait(timeout: .now() + 5) == .success {
+                aboutToBump.signal()
+                store.pageStarted()          // a commit lands between the check and the write
+                bumped.signal()
+            }
             done.leave()
         }
-        done.wait()
+        XCTAssertEqual(done.wait(timeout: .now() + 10), .success, "a missed signal must fail, not hang")
+        XCTAssertEqual(handshake, .success, "the page-start thread did start racing the publish")
+        XCTAssertEqual(bumpedInsideTheStep, .timedOut, "the bump must wait for the publish's lock, not slip between its check and write")
         // the new page has not published: main must be unknown, never the old page's rectangle
         XCTAssertEqual(Array(ints(store.buffer(forDisplay: 0)).dropFirst()), full)
     }

@@ -26,6 +26,8 @@ final class WrapperRegistry {
     private final Factory factory;
     private volatile BugseeWrapperChannel channel;
     private volatile CapacitorWrapper current;
+    /** JS said it is ready: every channel, already delivered or arriving later, gets its startup hold released. */
+    private volatile boolean readyRequested;
 
     WrapperRegistry(final Sink sink, final Factory factory) {
         this.sink = sink;
@@ -49,10 +51,35 @@ final class WrapperRegistry {
         }
     }
 
-    /** Called by the wrapper during registration. Store and return; do no work here. */
+    /** Called by the wrapper during registration. Stores the channel; releases its hold once if JS already said ready. */
     void onChannel(final CapacitorWrapper from, final BugseeWrapperChannel next) {
         if (from == current && next != null) {
             channel = next;
+            if (readyRequested) {
+                releaseHold(next);
+            }
+        }
+    }
+
+    /**
+     * JS is ready. Remembered (so a channel that has not arrived yet is released on arrival) and applied to
+     * the latest channel now, if there is one. Repeating it is harmless.
+     *
+     * @return false when releasing the hold on the existing latest channel threw
+     */
+    boolean requestReady() {
+        readyRequested = true;
+        final BugseeWrapperChannel latest = channel;
+        return latest == null || releaseHold(latest);
+    }
+
+    private static boolean releaseHold(final BugseeWrapperChannel target) {
+        try {
+            target.onWrapperReady();
+            return true;
+        } catch (final Throwable t) {
+            Diag.failure("wrapperReady", t.getClass());
+            return false;
         }
     }
 

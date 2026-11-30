@@ -1,0 +1,150 @@
+// Composition root of the wrapper layer (layer 2 of design.md): wires the JS core to the privacy package.
+// Everything the wrapper itself exchanges with the SDK goes through the bridge-contract methods held here.
+// The customer-facing API (launch, user, attributes, user filters, ...) is a later phase and sits on top of this.
+import {
+  BugseeError,
+  DataRequests,
+  JsFilters,
+  LifecycleHub,
+  WrapperChannel,
+  nativeBridge,
+  refineIdentity,
+} from './core/index.js';
+import type { BugseeWrapperBridge, DiagnosticSink, IdentityFacts, Safety } from './core/index.js';
+import { SecureRegionRegistry, browserViewport, toJsonText } from './privacy/index.js';
+import type { RegistryOptions, ViewportWindowLike } from './privacy/index.js';
+
+export interface RuntimeOptions {
+  /** The native bridge. Default: the Capacitor plugin (`nativeBridge()`); tests pass a mock. */
+  readonly bridge?: BugseeWrapperBridge;
+  /** Diagnostic lines: an operation name or an error CLASS only. Default: silent. */
+  readonly sink?: DiagnosticSink;
+  /**
+   * The window the page scale is read from (A8: `devicePixelRatio`, `visualViewport.scale`). Without one the registry
+   * sends no scale, and native serves the whole display masked (fail closed): never guess 1.
+   */
+  readonly window?: ViewportWindowLike;
+  readonly registry?: Omit<RegistryOptions, 'log' | 'viewport'>;
+}
+
+export interface Runtime {
+  readonly bridge: BugseeWrapperBridge;
+  readonly hub: LifecycleHub;
+  readonly filters: JsFilters;
+  readonly channel: WrapperChannel;
+  readonly dataRequests: DataRequests;
+  readonly registry: SecureRegionRegistry;
+  /**
+   * Refines the native identity, subscribes to native events and seeds status and page token (A1, A21), and wires the page-change
+   * path (A22). A runtime is SINGLE-USE: `start()` is idempotent while it runs, and a `start()` after `stop()` rejects
+   * `bugsee.runtime.invalid` (create a new runtime instead): `stop()` disposes the secure-region registry for good.
+   * A `start()` that REJECTED (for example the plugin was not registered yet at early boot) leaves nothing behind and may be
+   * called again: a retry re-runs the layers, which are idempotent.
+   */
+  start(facts?: IdentityFacts): Promise<void>;
+  /**
+   * Android startup hold (A-contract "wrapperReady"): resolves after the main surface's current secure set was ACCEPTED by native,
+   * then tells native the initial set is published. Until this is called Android records nothing readable (fail closed), so the
+   * customer-facing layer must call it once the page's secure components have registered. Idempotent; iOS has no hold.
+   * Rejects `bugsee.runtime.invalid` and NEVER calls `wrapperReady` if the runtime is stopped before or while it waits.
+   */
+  releaseStartupHold(): Promise<void>;
+  /** Unsubscribes, disposes the registry (timer, pending publishes, waiters) and the channel, stops the listeners. Idempotent. */
+  stop(): Promise<void>;
+}
+
+const safety: Safety = { toJsonText };
+
+/**
+ * The registry's OWN retry timer. Without one the re-assert queued after a stale rejection (A21) and the retry of a failed publish never
+ * run, because only a tracker's timer would drive them. The runtime therefore always provides one (read from globalThis at call time so
+ * fake timers work in tests).
+ */
+const defaultScheduler = {
+  setInterval(fn: () => void, ms: number): () => void {
+    const handle = globalThis.setInterval(fn, ms);
+    return () => globalThis.clearInterval(handle);
+  },
+};
+
+export function createRuntime(options: RuntimeOptions = {}): Runtime {
+  const bridge = options.bridge ?? nativeBridge();
+  const sink = options.sink;
+  const hub = new LifecycleHub(bridge, sink);
+  const filters = new JsFilters();
+  const channel = new WrapperChannel(bridge, hub, filters, safety);
+  const dataRequests = new DataRequests(bridge, safety);
+  const registry = new SecureRegionRegistry(bridge, hub, {
+    scheduler: defaultScheduler,
+    ...options.registry,
+    ...(sink ? { log: sink } : {}),
+    ...(options.window ? { viewport: browserViewport(options.window) } : {}),
+  });
+  type State = 'new' | 'running' | 'stopped';
+  let state: State = 'new';
+  let starting: Promise<void> | undefined;
+  let offPageChanged: (() => void) | undefined;
+  const stopped = (): boolean => state === 'stopped';
+  const invalid = (): BugseeError => new BugseeError('bugsee.runtime.invalid');
+
+  return {
+    bridge,
+    hub,
+    filters,
+    channel,
+    dataRequests,
+    registry,
+    start(facts) {
+      if (stopped()) return Promise.reject(invalid());
+      if (starting) return starting;
+      state = 'running';
+      starting = (async () => {
+        try {
+          // A22: a page change invalidates what native holds for the surface; refresh the token FIRST, then republish.
+          offPageChanged = hub.onPageChanged(() => {
+            void registry.handlePageChanged();
+          });
+          await refineIdentity(bridge, safety, facts, sink);
+          if (stopped()) throw invalid();
+          await hub.start();
+          if (stopped()) throw invalid();
+          await dataRequests.start();
+          if (stopped()) throw invalid();
+        } catch (failure) {
+          // A failed start must be retryable (the hub and the data requests clear their own state on failure, so must we):
+          // forget the rejected promise and the page-change subscription of this attempt. A stop() keeps its own terminal state.
+          offPageChanged?.();
+          offPageChanged = undefined;
+          if (!stopped()) {
+            state = 'new';
+            starting = undefined;
+          }
+          throw failure;
+        }
+      })();
+      return starting;
+    },
+    async releaseStartupHold() {
+      if (stopped()) throw invalid();
+      registry.declare('main');
+      try {
+        await registry.confirmed('main');
+      } catch {
+        // the registry was disposed while we waited (stop()): the hold is not released from a stopped runtime
+        throw invalid();
+      }
+      if (stopped()) throw invalid();
+      await bridge.wrapperReady({});
+    },
+    async stop() {
+      if (stopped()) return;
+      state = 'stopped';
+      offPageChanged?.();
+      offPageChanged = undefined;
+      registry.dispose();
+      channel.dispose();
+      await dataRequests.stop();
+      await hub.stop();
+    },
+  };
+}

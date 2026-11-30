@@ -79,6 +79,8 @@ final class SecureRectangleStore {
 
     private struct Served {
         var rects: [IntRect]
+        /// The sampled origin and the dpr/screen scale the rectangles were derived with (empty when none was used).
+        var basis: [Double] = []
         var version: Int32
     }
 
@@ -220,6 +222,7 @@ final class SecureRectangleStore {
 
         var out: [IntRect] = []
         var seen = Set<IntRect>()
+        var basis: [Double] = []
         func add(_ r: IntRect) { if seen.insert(r).inserted { out.append(r) } }
 
         if display == 0 {
@@ -237,6 +240,7 @@ final class SecureRectangleStore {
                     continue
                 }
                 let scale = dpr / g.screenScale
+                basis = [Double(g.origin.x), Double(g.origin.y), scale]
                 let maxW = Self.clampInt(ceil(Double(g.screenSize.width)))
                 let maxH = Self.clampInt(ceil(Double(g.screenSize.height)))
                 for css in lane.rects {
@@ -255,9 +259,10 @@ final class SecureRectangleStore {
         }
 
         var entry = served[display] ?? Served(rects: [], version: 0)
-        if entry.version == 0 || entry.rects != out {
+        if entry.version == 0 || entry.rects != out || entry.basis != basis {
             entry.version = entry.version == Int32.max ? 1 : entry.version + 1
             entry.rects = out
+            entry.basis = basis
             served[display] = entry
         }
 

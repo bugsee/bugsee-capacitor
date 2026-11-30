@@ -491,6 +491,23 @@ final class RectangleTests: XCTestCase {
         XCTAssertGreaterThan(v1, 0)
     }
 
+    func testVersionMovesOnAnOriginOrScaleChangeEvenWhenTheRoundedRectanglesAreTheSame() {
+        let r = rig(geo(0.1, 0.1)); ok(r, [[1, 1, 5, 5]])
+        let v1 = buf(r)
+        XCTAssertEqual(Array(v1.dropFirst(2)), [1, 1, 6, 6])
+        r.geometry.geometries["main"] = geo(0.2, 0.2)
+        let v2 = buf(r)
+        XCTAssertEqual(Array(v2.dropFirst(2)), Array(v1.dropFirst(2)), "same rounded rectangles")
+        XCTAssertNotEqual(v2[0], v1[0], "origin changed: the version must move")
+        XCTAssertEqual(buf(r)[0], v2[0], "a true no-op does not move it")
+        let s = rig(); ok(s, [[10.5, 10.5, 50.5, 50.5]])
+        let w1 = buf(s)
+        ok(s, [[10.5, 10.5, 50.5, 50.5]], dpr: 1.001)
+        let w2 = buf(s)
+        XCTAssertEqual(Array(w2.dropFirst(2)), Array(w1.dropFirst(2)), "same rounded rectangles")
+        XCTAssertNotEqual(w2[0], w1[0], "scale changed: the version must move")
+    }
+
     func testIosServesDisplayZeroOnlyAndIgnoresTheDisplayField() {
         let r = rig()
         XCTAssertSuccess(publish(r, [[1, 1, 5, 5]], extra: ["display": 3]))

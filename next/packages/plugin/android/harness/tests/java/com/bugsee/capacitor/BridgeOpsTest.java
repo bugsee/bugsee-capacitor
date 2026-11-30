@@ -66,7 +66,7 @@ public class BridgeOpsTest {
 
     private Outcome launch(final Object token, final Object optionsJson) {
         final List<Outcome> out = new ArrayList<>();
-        ops.launch(null, token, optionsJson, out::add);
+        ops.launch(org.mockito.Mockito.mock(Context.class), token, optionsJson, out::add);
         assertEquals("launch answers exactly once", 1, out.size());
         return out.get(0);
     }
@@ -105,6 +105,16 @@ public class BridgeOpsTest {
         assertFalse(lifecycle.options.containsKey("com.bugsee.option.$$internal-example"));
         assertFalse(lifecycle.options.containsKey("com.bugsee.option.not.a.key"));
         assertEquals(2, lifecycle.options.size());
+    }
+
+    @Test
+    public void launchWithoutAContextFailsCodeOnlyAndNeverReachesTheSdk() {
+        final List<Outcome> out = new ArrayList<>();
+        ops.launch(null, "T", "{\"" + CRASH + "\":128}", out::add); // getContext() is null before the plugin is attached
+        assertEquals(1, out.size());
+        assertEquals(Outcome.Reason.FAILED, out.get(0).reason);
+        assertEquals("bugsee.launch.failed", Outcome.code("launch", out.get(0).reason));
+        assertEquals(0, lifecycle.launches);
     }
 
     @Test
@@ -247,14 +257,36 @@ public class BridgeOpsTest {
     }
 
     @Test
-    public void aMalformedPayloadThatCannotBeAttributedMarksNothing() {
-        // No readable surface or page: nothing to mark. Documented in BridgeOps; the JS side republishes.
+    public void aMalformedPayloadThatCannotBeAttributedToASurfaceMarksNothing() {
+        // No readable surface: nothing to mark. Documented in BridgeOps; the JS side republishes.
         assertTrue(ops.publishSecureRectangles(pubJsonOnPage("main", 1)).isOk());
-        for (final String bad : new String[] {"garbage", "[1]", "{\"page\":1,\"rects\":[]}", "{\"surface\":\"main\",\"rects\":[]}",
-                "{\"surface\":\"main\",\"page\":\"x\",\"rects\":[]}"}) {
+        for (final String bad : new String[] {"garbage", "[1]", "{\"page\":1,\"rects\":[]}"}) {
             assertEquals(Outcome.Reason.INVALID, ops.publishSecureRectangles(bad).reason);
         }
         assertEquals(java.util.Arrays.asList(1, 1, 1, 2, 2), servedBody());
+    }
+
+    @Test
+    public void anInvalidMainPublishFailsMainClosedEvenWhenItsPageIsMissingOrNotAnInteger() {
+        for (final String bad : new String[] {"{\"surface\":\"main\",\"rects\":[]}",
+                "{\"surface\":\"main\",\"page\":\"x\",\"rects\":[]}",
+                "{\"surface\":\"main\",\"page\":1.5,\"rects\":[]}"}) {
+            assertTrue(ops.publishSecureRectangles(pubJsonOnPage("main", 1)).isOk());
+            final Outcome outcome = ops.publishSecureRectangles(bad);
+            assertEquals(bad, Outcome.Reason.INVALID, outcome.reason);
+            assertFalse("no page, so no old-page pageChanged request: " + bad, outcome.staleMain);
+            assertEquals(bad, java.util.Arrays.asList(1, 0, 0, 1000, 2000), servedBody());
+        }
+    }
+
+    @Test
+    public void anInvalidNonMainPublishWithoutAReadablePageStillCreatesAndMarksNothing() {
+        assertTrue(ops.publishSecureRectangles(pubJsonOnPage("modal", 1)).isOk());
+        final List<Integer> before = servedBody();
+        assertEquals(Outcome.Reason.INVALID, ops.publishSecureRectangles("{\"surface\":\"modal\",\"rects\":[]}").reason);
+        assertEquals(Outcome.Reason.INVALID, ops.publishSecureRectangles("{\"surface\":\"junk\",\"page\":\"x\",\"rects\":[]}").reason);
+        assertEquals(1, runtime.secure.laneCount());
+        assertEquals("nothing was marked", before, servedBody());
     }
 
     @Test
@@ -317,13 +349,30 @@ public class BridgeOpsTest {
 
     @Test
     public void wrapperReadyReleasesTheHoldOnTheLatestChannelOnlyAndIsIdempotent() {
-        assertEquals(Outcome.Reason.UNAVAILABLE, ops.wrapperReady().reason);
         runtime.registry.register(WrapperIdentity.initial());
         runtime.registry.register(new WrapperIdentity("capacitor", "1", "1", null));
         assertTrue(ops.wrapperReady().isOk());
         assertTrue(ops.wrapperReady().isOk());
         verify(sdk.channels.get(0), never()).onWrapperReady();
         verify(sdk.channels.get(1), org.mockito.Mockito.times(2)).onWrapperReady();
+    }
+
+    @Test
+    public void wrapperReadyBeforeAnyChannelIsRememberedAndReleasesTheHoldOnceWhenTheChannelArrives() {
+        assertTrue("not an error: the request is remembered", ops.wrapperReady().isOk());
+        assertTrue(ops.wrapperReady().isOk());
+        runtime.registry.register(WrapperIdentity.initial());
+        verify(sdk.channels.get(0), org.mockito.Mockito.times(1)).onWrapperReady();
+    }
+
+    @Test
+    public void aRememberedReadyAlsoReleasesAReplacementChannelExactlyOnce() {
+        runtime.registry.register(WrapperIdentity.initial());
+        assertTrue(ops.wrapperReady().isOk());
+        verify(sdk.channels.get(0), org.mockito.Mockito.times(1)).onWrapperReady();
+        runtime.registry.register(new WrapperIdentity("capacitor", "1", "1", null)); // new wrapper, new channel
+        verify(sdk.channels.get(0), org.mockito.Mockito.times(1)).onWrapperReady();
+        verify(sdk.channels.get(1), org.mockito.Mockito.times(1)).onWrapperReady();
     }
 
     @Test

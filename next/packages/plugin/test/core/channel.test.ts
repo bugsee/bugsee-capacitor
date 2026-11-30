@@ -524,6 +524,17 @@ describe('breadcrumbs: level by name', () => {
     expect(m.named('channelNow')).toHaveLength(0);
   });
 
+  it('forwards only the known breadcrumb fields: a filter cannot inject a timestamp or an unknown key', async () => {
+    const f = new JsFilters();
+    f.set('breadcrumb', ((e: Record<string, unknown>) => ({ drop: false, event: { ...e, timestamp: 'x', injected: 1 } })) as never);
+    const { m, channel, status } = await setup({ filters: f });
+    await status('Launched');
+    expect(await channel.breadcrumb({ message: 'm', level: 'info' })).toBe('submitted');
+    const body = crumbs(m)[0]!.body;
+    expect(body).not.toHaveProperty('injected');
+    expect(body).not.toHaveProperty('timestamp'); // a direct crumb with no supplied time sends none
+  });
+
   it('has no requiresFiltering parameter any more (A3): the call is exactly {json}', async () => {
     const { m, channel, status } = await setup();
     await status('Launched');

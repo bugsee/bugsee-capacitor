@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# One-time local setup for the Gradle harness. Treats the Capacitor copy as untrusted data:
+# it is only copied, never modified, and never executed except as a Gradle library module.
+#
+#   CAP_ANDROID_SRC   directory holding the `capacitor` module of @capacitor/android 6.2.4
+#   ANDROID_SDK_ROOT  Android SDK (default ~/Library/Android/sdk)
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+src="${CAP_ANDROID_SRC:?set CAP_ANDROID_SRC to .../node_modules/@capacitor/android/capacitor}"
+rm -rf "$here/.cap" && mkdir -p "$here/.cap"
+cp -R "$src" "$here/.cap/capacitor"
+echo "sdk.dir=${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}" > "$here/local.properties"
+echo "harness ready. Run: JAVA_HOME=\$(/usr/libexec/java_home -v 17) ./gradlew test :app:processDebugMainManifest"

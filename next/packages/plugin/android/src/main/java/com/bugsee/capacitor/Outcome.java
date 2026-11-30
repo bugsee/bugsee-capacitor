@@ -1,0 +1,63 @@
+package com.bugsee.capacitor;
+
+/**
+ * Result of a bridge operation. A reject carries a stable code only: {@code bugsee.<op>.<reason>}
+ * (bridge contract). Nothing from a native exception or a user value is stored here.
+ */
+final class Outcome {
+    enum Reason {
+        INVALID("invalid"),
+        UNAVAILABLE("unavailable"),
+        FAILED("failed"),
+        /** A publish carrying a page token that is not the current page (A21). */
+        STALE("stale");
+
+        final String code;
+
+        Reason(final String code) {
+            this.code = code;
+        }
+    }
+
+    static final Outcome OK = new Outcome(null, 0L);
+
+    final Reason reason;
+    /** Only meaningful for channelNow. */
+    final long ms;
+    /** A26: a stale publish for the main surface; the glue then tells the current page via pageChanged. */
+    final boolean staleMain;
+
+    private Outcome(final Reason reason, final long ms) {
+        this(reason, ms, false);
+    }
+
+    private Outcome(final Reason reason, final long ms, final boolean staleMain) {
+        this.reason = reason;
+        this.ms = ms;
+        this.staleMain = staleMain;
+    }
+
+    static Outcome staleMainPublish() {
+        return new Outcome(Reason.STALE, 0L, true);
+    }
+
+    static Outcome ok() {
+        return OK;
+    }
+
+    static Outcome ms(final long value) {
+        return new Outcome(null, value);
+    }
+
+    static Outcome fail(final Reason reason) {
+        return new Outcome(reason, 0L);
+    }
+
+    boolean isOk() {
+        return reason == null;
+    }
+
+    static String code(final String operation, final Reason reason) {
+        return "bugsee." + operation + "." + reason.code;
+    }
+}

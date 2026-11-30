@@ -1,0 +1,350 @@
+package com.bugsee.capacitor;
+
+import com.bugsee.library.contracts.internal.BugseeWrapper;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Secure-rectangle state and provider (amendments A5, A8, A9, A10, A19, A21).
+ * Lives outside the wrapper object.
+ *
+ * <ul>
+ *   <li>JS publishes, per surface, rectangles in CSS pixels relative to that surface's viewport
+ *       origin (right and bottom exclusive) together with {@code dpr} and {@code viewportScale}.
+ *       Each publish replaces that surface's lane as an immutable value. Which publishes are
+ *       acceptable (page token) is decided by the caller, {@link BridgeOps}; this class has no
+ *       notion of claims or epochs. The JS display number is ignored: the display comes from the
+ *       bound view's sample.</li>
+ *   <li>{@link #serve(int)} may be called from any thread. It reads the latest UI-thread
+ *       SAMPLE of the surface (origin, display, display size, density), converts each rectangle
+ *       with {@code px = css x dpr + origin} BEFORE rounding outward (floor l/t, ceil r/b), and
+ *       clamps to the display. Every pull also asks the environment for a throttled re-sample.</li>
+ *   <li>FAIL CLOSED (one display-bounds rectangle, or {@link #FALLBACK_EXTENT} square when the
+ *       display size is unknown, zero or negative): a lane marked unknown (page start, renderer
+ *       loss, stale publish), without a sample (unbound, detached, never sampled), with a missing
+ *       or non-positive dpr, a dpr that differs from the sampled density by more than
+ *       {@link #DENSITY_TOLERANCE}, or a viewportScale other than 1. A lane with no rectangles
+ *       and no unknown mark contributes nothing. A lane with an unknown display is served on
+ *       every display.</li>
+ *   <li>The version is per display, derived from what is SERVED, and never 0.</li>
+ *   <li>Served buffers are fresh copies of an immutable snapshot.</li>
+ *   <li>INTEGRATORS: a non-main surface is never bound to a view in this package (only "main" is),
+ *       so it has no origin sample and ALWAYS serves the {@link #FALLBACK_EXTENT} square:
+ *       publishing a secure region on a second web view or a modal
+ *       blacks out the whole display. Binding such a surface needs an {@code AndroidDisplayEnvironment.bindSurface}
+ *       call by its owner.</li>
+ *   <li>Non-main surfaces beyond {@link #MAX_LANES} are served as one fail-closed rectangle
+ *       (overflow), never as nothing; the main surface is exempt from the cap.</li>
+ * </ul>
+ */
+final class SecureRectangleStore {
+    /** Display-bounds fallback when the display itself cannot be measured. */
+    static final int FALLBACK_EXTENT = 1 << 24;
+    static final int MAX_RECTS_PER_PUBLISH = 4096;
+    static final int MAX_LANES = 16;
+    /** The Capacitor WebView that hosts the app (A5). Never affected by the lane cap. */
+    static final String MAIN_SURFACE = "main";
+
+    enum PublishResult { ACCEPTED, STALE }
+    static final int MAX_OVERFLOW_TRACKED = 64;
+    /**
+     * dpr may differ from the sampled display density by at most this fraction (A21). Both normally
+     * come from the same source, so nothing is padded. A customer who overrides the density (for
+     * example a per-app display-size setting that the WebView does not follow) makes the main
+     * surface fail closed: that is deliberate and must be documented for customers.
+     */
+    static final double DENSITY_TOLERANCE = 0.005;
+    /** Tolerance for "viewportScale == 1" (a float from visualViewport.scale). */
+    static final double SCALE_EPSILON = 1e-3;
+
+    /** One surface. Immutable. {@code css} is flat [l, t, r, b, ...]. */
+    static final class Lane {
+        final String surface;
+        final double[] css;
+        final double dpr;
+        final double viewportScale;
+        final boolean unknown;
+
+        Lane(final String surface, final double[] css, final double dpr, final double viewportScale, final boolean unknown) {
+            this.surface = surface;
+            this.css = css;
+            this.dpr = dpr;
+            this.viewportScale = viewportScale;
+            this.unknown = unknown;
+        }
+    }
+
+    private static final class Served {
+        final int version;
+        final int[] body;
+
+        Served(final int version, final int[] body) {
+            this.version = version;
+            this.body = body;
+        }
+    }
+
+    private final DisplayEnvironment environment;
+    private final Object writeLock = new Object();
+    /** Page generation (A21, A24): starts at 1; guarded by {@link #writeLock} together with every lane write. */
+    private int page = 1;
+    /** Test seam: runs inside the lock right after the page check and before the write. Null in production. */
+    volatile Runnable afterPageCheckHook;
+    private volatile Map<String, Lane> lanes = Collections.emptyMap();
+    /** Surfaces that did not fit under the lane cap: served as one fail-closed rectangle, never as nothing. */
+    private final java.util.Set<String> overflow = new java.util.LinkedHashSet<>();
+    private volatile boolean overflowing;
+    private final Object serveLock = new Object();
+    private final Map<Integer, Served> served = new HashMap<>();
+
+    SecureRectangleStore(final DisplayEnvironment environment) {
+        this.environment = environment;
+    }
+
+    /**
+     * Replaces the surface's lane. {@code css} is a flat, finite [l,t,r,b,...] array (copied);
+     * {@code dpr} and {@code viewportScale} may be NaN when JS did not send them (then the lane
+     * fails closed). A new non-main surface beyond {@link #MAX_LANES} is remembered as overflow and
+     * served as ONE fail-closed rectangle; the main surface is never counted against the cap.
+     */
+    PublishResult publish(final long publishPage, final String surface, final double dpr,
+                          final double viewportScale, final double[] css) {
+        synchronized (writeLock) {
+            if (publishPage != page) {
+                // A24: a stale publish stores nothing and never creates a lane or an overflow entry;
+                // it only leaves the main surface unknown.
+                if (MAIN_SURFACE.equals(surface)) {
+                    markUnknownLocked(surface);
+                }
+                return PublishResult.STALE;
+            }
+            final Runnable hook = afterPageCheckHook;
+            if (hook != null) {
+                hook.run();
+            }
+            if (!MAIN_SURFACE.equals(surface) && !lanes.containsKey(surface) && otherLanes() >= MAX_LANES) {
+                if (overflow.size() < MAX_OVERFLOW_TRACKED) {
+                    overflow.add(surface);
+                }
+                // At the bound the set is non-empty already, so the overflow rectangle is being served.
+                overflowing = true;
+                return PublishResult.ACCEPTED;
+            }
+            overflow.remove(surface);
+            overflowing = !overflow.isEmpty();
+            final Map<String, Lane> next = new TreeMap<>(lanes);
+            next.put(surface, new Lane(surface, css.clone(), dpr, viewportScale, false));
+            lanes = Collections.unmodifiableMap(next);
+            return PublishResult.ACCEPTED;
+        }
+    }
+
+    /**
+     * An INVALID publish whose surface and page could be read (the caller's fail-closed duty): the
+     * rectangles of the surface's previous lane must not stay in force as if current. The main
+     * surface becomes unknown (one display-bounds rectangle until a valid publish arrives); an
+     * existing non-main lane is marked unknown too. Nothing is created for a non-main surface that
+     * has no lane (A24: junk names must not exhaust the cap), and the page number is not required
+     * to be current: an old page's malformed publish can only make things MORE closed.
+     */
+    void failClosedAfterInvalid(final long publishPage, final String surface) {
+        synchronized (writeLock) {
+            if (MAIN_SURFACE.equals(surface) || lanes.containsKey(surface)) {
+                markUnknownLocked(surface);
+            }
+        }
+    }
+
+    /** The current page generation. */
+    int page() {
+        synchronized (writeLock) {
+            return page;
+        }
+    }
+
+    /**
+     * A page start or renderer loss (A21, A22, A24), ONE atomic step under the same lock as
+     * {@link #publish}: bump the generation, drop every non-main lane and the overflow set, and mark
+     * main unknown. A publish therefore either completes before this (and is wiped by it) or sees
+     * the new generation and is stale; an old page's rectangles can never be stored with the
+     * unknown mark cleared.
+     *
+     * @return the new generation
+     */
+    int startNewPage() {
+        synchronized (writeLock) {
+            page++;
+            final Map<String, Lane> next = new TreeMap<>();
+            next.put(MAIN_SURFACE, new Lane(MAIN_SURFACE, new double[0], Double.NaN, Double.NaN, true));
+            lanes = Collections.unmodifiableMap(next);
+            overflow.clear();
+            overflowing = false;
+            return page;
+        }
+    }
+
+    private int otherLanes() {
+        int n = 0;
+        for (final String key : lanes.keySet()) {
+            if (!MAIN_SURFACE.equals(key)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** Forgets the surface's lane. */
+    void release(final String surface) {
+        synchronized (writeLock) {
+            overflow.remove(surface);
+            overflowing = !overflow.isEmpty();
+            if (lanes.containsKey(surface)) {
+                final Map<String, Lane> next = new TreeMap<>(lanes);
+                next.remove(surface);
+                lanes = Collections.unmodifiableMap(next);
+            }
+        }
+    }
+
+    /**
+     * Page navigation, renderer loss or a stale publish (A10, A21): the surface is UNKNOWN (served as
+     * a display-bounds rectangle) until its next accepted publish. Creates the lane when there is
+     * none yet, so a page that has not published anything is also covered.
+     */
+    void markUnknown(final String surface) {
+        synchronized (writeLock) {
+            markUnknownLocked(surface);
+        }
+    }
+
+    private void markUnknownLocked(final String surface) {
+        final Map<String, Lane> next = new TreeMap<>(lanes);
+        next.put(surface, new Lane(surface, new double[0], Double.NaN, Double.NaN, true));
+        lanes = Collections.unmodifiableMap(next);
+    }
+
+    int laneCount() {
+        return lanes.size();
+    }
+
+    /**
+     * The SDK pull. Returns {@code [version, count, l, t, r, b, ...]}. Never throws: anything that
+     * goes wrong while measuring makes the affected lane fail closed.
+     */
+    int[] serve(final int display) {
+        try {
+            environment.requestResample();
+        } catch (final Throwable t) {
+            Diag.failure("secureRectangles.resample", t.getClass());
+        }
+        final int[] body = computeBody(display);
+        synchronized (serveLock) {
+            final Served last = served.get(display);
+            if (last != null && Arrays.equals(last.body, body)) {
+                return withVersion(last.version, last.body);
+            }
+            final int version = nextVersion(last == null ? BugseeWrapper.SECURE_RECTANGLES_VERSION_UNKNOWN : last.version);
+            served.put(display, new Served(version, body));
+            return withVersion(version, body);
+        }
+    }
+
+    /** The next version after {@code previous}: always >= 1, so it never lands on "unknown" (0) even after wrap-around. */
+    static int nextVersion(final int previous) {
+        final int next = previous + 1;
+        return next <= BugseeWrapper.SECURE_RECTANGLES_VERSION_UNKNOWN ? 1 : next;
+    }
+
+    // body = [count, l, t, r, b, ...]
+    private int[] computeBody(final int display) {
+        final List<int[]> out = new ArrayList<>();
+        for (final Lane lane : lanes.values()) {
+            if (lane.css.length == 0 && !lane.unknown) {
+                continue;
+            }
+            try {
+                final DisplayEnvironment.SurfaceSample sample = environment.surfaceSample(lane.surface);
+                if (sample != null && sample.display != display) {
+                    continue; // this lane lives on another display
+                }
+                appendLane(lane, sample, out);
+            } catch (final Throwable t) {
+                Diag.failure("secureRectangles.lane", t.getClass());
+                out.add(failClosed(null));
+            }
+        }
+        if (overflowing) {
+            out.add(failClosed(null)); // surfaces beyond the cap: one fail-closed rectangle
+        }
+        final int[] body = new int[1 + out.size() * 4];
+        body[0] = out.size();
+        for (int i = 0; i < out.size(); i++) {
+            System.arraycopy(out.get(i), 0, body, 1 + i * 4, 4);
+        }
+        return body;
+    }
+
+    private static void appendLane(final Lane lane, final DisplayEnvironment.SurfaceSample sample, final List<int[]> out) {
+        if (lane.unknown || sample == null) {
+            out.add(failClosed(sample));
+            return;
+        }
+        final double dpr = lane.dpr;
+        final boolean scaleOk = !Double.isNaN(dpr) && !Double.isInfinite(dpr) && dpr > 0.0
+                && !Double.isNaN(lane.viewportScale) && Math.abs(lane.viewportScale - 1.0) <= SCALE_EPSILON
+                && sample.density > 0.0 && !Double.isNaN(sample.density)
+                && Math.abs(dpr - sample.density) <= DENSITY_TOLERANCE * sample.density;
+        if (!scaleOk || sample.width <= 0 || sample.height <= 0) {
+            out.add(failClosed(sample));
+            return;
+        }
+        for (int i = 0; i + 3 < lane.css.length; i += 4) {
+            final int[] rect = convert(lane.css[i], lane.css[i + 1], lane.css[i + 2], lane.css[i + 3],
+                    dpr, sample.x, sample.y, sample.width, sample.height);
+            if (rect != null) {
+                out.add(rect);
+            }
+        }
+    }
+
+    /**
+     * CSS pixels to display pixels: scale, add the origin, THEN round outward (floor l/t, ceil
+     * r/b), then clamp to [0, width] x [0, height]. Null when empty after clamping.
+     */
+    static int[] convert(final double l, final double t, final double r, final double b,
+                         final double scale, final int originX, final int originY,
+                         final int width, final int height) {
+        final double left = Math.floor(l * scale + originX);
+        final double top = Math.floor(t * scale + originY);
+        final double right = Math.ceil(r * scale + originX);
+        final double bottom = Math.ceil(b * scale + originY);
+        final double cl = Math.max(0.0, Math.min(left, width));
+        final double ct = Math.max(0.0, Math.min(top, height));
+        final double cr = Math.max(0.0, Math.min(right, width));
+        final double cb = Math.max(0.0, Math.min(bottom, height));
+        if (!(cr > cl) || !(cb > ct)) {
+            return null;
+        }
+        return new int[] {(int) cl, (int) ct, (int) cr, (int) cb};
+    }
+
+    /** One display-bounds rectangle; the fallback extent when the display size is unknown or not positive. */
+    private static int[] failClosed(final DisplayEnvironment.SurfaceSample sample) {
+        return sample == null || sample.width <= 0 || sample.height <= 0
+                ? new int[] {0, 0, FALLBACK_EXTENT, FALLBACK_EXTENT}
+                : new int[] {0, 0, sample.width, sample.height};
+    }
+
+    private static int[] withVersion(final int version, final int[] body) {
+        final int[] buffer = new int[1 + body.length];
+        buffer[0] = version;
+        System.arraycopy(body, 0, buffer, 1, body.length);
+        return buffer;
+    }
+}

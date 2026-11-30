@@ -1,0 +1,513 @@
+package com.bugsee.capacitor;
+
+import com.bugsee.capacitor.TestSupport.FakeEnv;
+import com.bugsee.capacitor.TestSupport.FakeSdk;
+import com.bugsee.library.contracts.exchange.Breadcrumb;
+import com.bugsee.library.contracts.exchange.BugseeExchangeFactory;
+
+import com.getcapacitor.BridgeWebViewClient;
+
+import org.junit.Before;
+import org.junit.Test;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** The Capacitor glue, driven without Capacitor: field names, event names, codes, page hooks. */
+public class BridgeGlueTest {
+    private static final class FakeCall implements BridgeGlue.Call {
+        final Map<String, Object> data = new HashMap<>();
+        final List<String> rejects = new ArrayList<>();
+        final Map<String, Object> resolved = new HashMap<>();
+        int resolves;
+
+        FakeCall with(final String key, final Object value) {
+            data.put(key, value);
+            return this;
+        }
+
+        @Override
+        public Object opt(final String key) {
+            return data.get(key);
+        }
+
+        @Override
+        public void resolve() {
+            resolves++;
+        }
+
+        @Override
+        public void resolveWith(final Map<String, Object> result) {
+            resolved.putAll(result);
+        }
+
+        @Override
+        public void rejectCode(final String code) {
+            rejects.add(code);
+        }
+    }
+
+    private static final class FakeHost implements BridgeGlue.Host {
+        final List<String> events = new ArrayList<>();
+        final List<Map<String, Object>> payloads = new ArrayList<>();
+        final java.util.Set<String> listeners = new java.util.HashSet<>();
+
+        @Override
+        public void notifyListeners(final String event, final Map<String, Object> payload) {
+            events.add(event);
+            payloads.add(payload);
+        }
+
+        @Override
+        public boolean hasListeners(final String event) {
+            return listeners.contains(event);
+        }
+
+    }
+
+    private FakeSdk sdk;
+    private FakeEnv env;
+    private WrapperRuntime runtime;
+    private FakeHost host;
+    private BridgeGlue glue;
+    private BugseeExchangeFactory factory;
+    private final List<String> launched = new ArrayList<>();
+
+    @Before
+    public void setUp() {
+        sdk = new FakeSdk();
+        env = new FakeEnv();
+        runtime = TestSupport.runtime(env, sdk);
+        factory = mock(BugseeExchangeFactory.class);
+        when(factory.currentTimestamp()).thenReturn(900L);
+        host = new FakeHost();
+        final BridgeOps ops = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> factory), new BridgeOps.SdkPort() {
+            @Override
+            public void launch(final android.content.Context c, final String token, final Map<String, Serializable> o,
+                               final com.bugsee.library.contracts.common.Callback1<Boolean> done) {
+                launched.add(token + "|" + o.keySet());
+                done.run(true);
+            }
+
+            @Override
+            public void stop(final Runnable done) {
+                done.run();
+            }
+        });
+        glue = new BridgeGlue(runtime, ops, host);
+        glue.onLoad();
+        runtime.registry.register(WrapperIdentity.initial());
+    }
+
+    @Test
+    public void emitsOnTheContractEventNamesWithTheContractFields() {
+        glue.emitLifecycle("Launched", "{\"a\":1}");
+        glue.emitDataRequest("d1", "vh");
+        assertEquals(java.util.Arrays.asList("lifecycle", "dataRequest"), host.events);
+        assertEquals("Launched", host.payloads.get(0).get("name"));
+        assertEquals("{\"a\":1}", host.payloads.get(0).get("data"));
+        assertEquals(2, host.payloads.get(0).size());
+        assertEquals("d1", host.payloads.get(1).get("id"));
+        assertEquals("vh", host.payloads.get(1).get("type"));
+        assertEquals(2, host.payloads.get(1).size());
+    }
+
+    @Test
+    public void aDataRequestReachesJsOnlyWhenADataRequestListenerExists() {
+        final List<String> answers = new ArrayList<>();
+        sdk.wrappers.get(0).requestData("vh", answers::add);
+        assertEquals("no listener: answered null at once", java.util.Collections.singletonList(null), answers);
+        assertTrue(host.events.isEmpty());
+
+        host.listeners.add("dataRequest");
+        sdk.wrappers.get(0).requestData("vh", answers::add);
+        assertEquals(java.util.Collections.singletonList("dataRequest"), host.events);
+        assertEquals(1, answers.size());
+        final String id = (String) host.payloads.get(0).get("id");
+
+        final FakeCall reply = new FakeCall().with("id", id).with("hasPayload", true).with("payload", "{\"t\":1}");
+        glue.dataReply(reply);
+        assertEquals(1, reply.resolves);
+        assertEquals(2, answers.size());
+        assertEquals("{\"t\":1}", answers.get(1));
+    }
+
+    @Test
+    public void dataReplyReadsTheHasPayloadField() {
+        host.listeners.add("dataRequest");
+        final List<String> answers = new ArrayList<>();
+        sdk.wrappers.get(0).requestData("vh", answers::add);
+        final String id = (String) host.payloads.get(0).get("id");
+        glue.dataReply(new FakeCall().with("id", id).with("hasPayload", false).with("payload", "ignored"));
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+    }
+
+    @Test
+    public void rejectsCarryOnlyTheCode() {
+        final FakeCall call = new FakeCall().with("id", "x"); // hasPayload missing
+        glue.dataReply(call);
+        assertEquals(java.util.Collections.singletonList("bugsee.dataReply.invalid"), call.rejects);
+        assertEquals(0, call.resolves);
+        final FakeCall launch = new FakeCall();
+        glue.launch(null, launch);
+        assertEquals(java.util.Collections.singletonList("bugsee.launch.invalid"), launch.rejects);
+    }
+
+    @Test
+    public void launchReadsTokenAndOptionsJson() {
+        final FakeCall call = new FakeCall().with("token", "TOK")
+                .with("optionsJson", "{\"com.bugsee.option.capture.crash-signals\":3}");
+        glue.launch(null, call);
+        assertEquals(1, call.resolves);
+        assertEquals(java.util.Collections.singletonList("TOK|[com.bugsee.option.capture.crash-signals]"), launched);
+        final FakeCall stop = new FakeCall();
+        glue.stop(stop);
+        assertEquals(1, stop.resolves);
+    }
+
+    @Test
+    public void channelBreadcrumbIgnoresTheRequiresFilteringField() {
+        final Breadcrumb crumb = mock(Breadcrumb.class);
+        when(factory.createBreadcrumb(anyLong(), any(), any(), any(), any(), any())).thenReturn(crumb);
+        final FakeCall call = new FakeCall()
+                .with("json", "{\"category\":\"c\",\"message\":\"m\",\"type\":\"t\",\"level\":\"error\"}")
+                .with("requiresFiltering", false);
+        glue.channelBreadcrumb(call);
+        assertEquals(1, call.resolves);
+        verify(sdk.lastChannel()).addBreadcrumb(crumb, true);
+    }
+
+    @Test
+    public void channelFieldNames() {
+        final FakeCall log = new FakeCall().with("tag", "t").with("message", "hello").with("level", 3).with("source", 98)
+                .with("timestamp", -1);
+        glue.channelLog(log);
+        assertEquals(1, log.resolves);
+        verify(sdk.lastChannel()).log(eq("t"), eq("hello"), any(), any(), anyLong());
+        when(sdk.lastChannel().currentTimeMillis()).thenReturn(55L);
+        final FakeCall now = new FakeCall();
+        glue.channelNow(now);
+        assertEquals(55L, now.resolved.get("ms"));
+        final FakeCall net = new FakeCall().with("json", "{\"stage\":\"before\"}");
+        glue.channelNetworkEvent(net);
+        assertEquals("the factory returned null for the event", java.util.Collections.singletonList("bugsee.channelNetworkEvent.unavailable"), net.rejects);
+    }
+
+    private static <T> T eq(final T v) {
+        return org.mockito.ArgumentMatchers.eq(v);
+    }
+
+    @Test
+    public void publishAndReleaseReadTheContractFields() {
+        final FakeCall publish = new FakeCall().with("json", "{\"surface\":\"main\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[[0,0,5,5]]}");
+        glue.publishSecureRectangles(publish);
+        assertEquals(1, publish.resolves);
+        assertEquals(1, runtime.secure.serve(0)[1]);
+        final FakeCall release = new FakeCall().with("surface", "main");
+        glue.releaseSecureSurface(release);
+        assertEquals(1, release.resolves);
+        assertEquals(0, runtime.secure.serve(0)[1]);
+        final FakeCall ready = new FakeCall();
+        glue.wrapperReady(ready);
+        assertEquals(1, ready.resolves);
+        verify(sdk.lastChannel()).onWrapperReady();
+        final FakeCall info = new FakeCall().with("json", "{\"build\":\"7\"}");
+        glue.setWrapperInfo(info);
+        assertEquals(1, info.resolves);
+        assertEquals("7", sdk.wrappers.get(1).getWrapperBuild());
+    }
+
+    @Test
+    public void getStatusReturnsTheNativeTransition() {
+        final FakeCall before = new FakeCall();
+        glue.getStatus(before);
+        assertEquals("unknown", before.resolved.get("status"));
+        sdk.wrappers.get(0).onLifecycleEvent("com.bugsee.lifecycle.Launched", null);
+        final FakeCall after = new FakeCall();
+        glue.getStatus(after);
+        assertEquals("launched", after.resolved.get("status"));
+    }
+
+    @Test
+    public void onlyALifecycleListenerDrainsTheBuffer() {
+        sdk.wrappers.get(0).onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
+        glue.onListenerAdded("dataRequest");
+        assertTrue(host.events.isEmpty());
+        glue.onListenerAdded("lifecycle");
+        assertEquals(java.util.Collections.singletonList("lifecycle"), host.events);
+        assertEquals("Launching", host.payloads.get(0).get("name"));
+    }
+
+    @Test
+    public void pageStartAndRendererLossFailTheMainSurfaceClosedAndRebufferLifecycle() {
+        glue.onListenerAdded("lifecycle");
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(1)));
+        assertEquals(1, runtime.secure.serve(0)[1]);
+        glue.onPageStarted();
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+        sdk.wrappers.get(0).onLifecycleEvent("com.bugsee.lifecycle.Launched", null);
+        assertEquals("no re-buffering (A22): the live listener keeps receiving", java.util.Collections.singletonList("lifecycle"), host.events);
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(2)));
+        assertEquals(java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
+        glue.onRendererGone();
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+    }
+
+    @Test
+    public void pageStartDoesNotPurgeListenersSoTheNewPagesOwnListenersSurvive() {
+        host.listeners.add("dataRequest");
+        glue.onPageStarted();
+        glue.onRendererGone();
+        final List<String> answers = new ArrayList<>();
+        sdk.wrappers.get(0).requestData("vh", answers::add);
+        assertEquals("gated by hasListeners only", java.util.Collections.singletonList("dataRequest"), host.events);
+        assertTrue(answers.isEmpty());
+    }
+
+    private static String pub(final int page) {
+        return "{\"surface\":\"main\",\"page\":" + page + ",\"dpr\":1,\"viewportScale\":1,\"rects\":[[1,1,5,5]]}";
+    }
+
+    @Test
+    public void pageStartAndRendererLossEmitPageChangedOnlyWithAListener() {
+        glue.onPageStarted();
+        assertTrue("no listener, no event", host.events.isEmpty());
+        host.listeners.add("pageChanged");
+        glue.onPageStarted();
+        glue.onRendererGone();
+        assertEquals(java.util.Arrays.asList("pageChanged", "pageChanged"), host.events);
+        assertEquals(3, host.payloads.get(0).get("page"));
+        assertEquals(4, host.payloads.get(1).get("page"));
+        assertEquals(1, host.payloads.get(0).size());
+    }
+
+    @Test
+    public void pageStartDropsNonMainLanesAndTheOverflowSet() {
+        // regression probe: a non-main lane must not survive a reload
+        glue.publishSecureRectangles(new FakeCall().with("json",
+                "{\"surface\":\"modal\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[[1,1,5,5]]}"));
+        for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
+            glue.publishSecureRectangles(new FakeCall().with("json",
+                    "{\"surface\":\"s" + i + "\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[[1,1,5,5]]}"));
+        }
+        glue.publishSecureRectangles(new FakeCall().with("json",
+                "{\"surface\":\"overflowing\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[[1,1,5,5]]}"));
+        glue.onPageStarted();
+        // only main (unknown, full display) remains: no modal, no s*, no overflow rectangle
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+        assertEquals(1, runtime.secure.laneCount());
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(2)));
+        assertEquals(java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
+        glue.publishSecureRectangles(new FakeCall().with("json",
+                "{\"surface\":\"modal\",\"page\":2,\"dpr\":1,\"viewportScale\":1,\"rects\":[]}"));
+        glue.onRendererGone();
+        assertEquals("renderer loss drops them too", 1, runtime.secure.laneCount());
+    }
+
+    // ---- A25: the generation bumps at document commit ----------------------------------------------
+
+    @Test
+    public void navigationStartAloneChangesNothingWhenTheCommitHookIsInstalled() {
+        glue.setCommitHook(true);
+        host.listeners.add("pageChanged");
+        final FakeCall first = new FakeCall().with("json", pub(1));
+        glue.publishSecureRectangles(first);
+        assertEquals(1, first.resolves);
+        glue.onPageStarted(); // the old document is still displayed
+        assertEquals("no bump", 1, runtime.secure.page());
+        assertEquals("main is not marked unknown: the old rectangles are still correct", java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
+        assertTrue("and nothing is emitted", host.events.isEmpty());
+        final FakeCall stillOld = new FakeCall().with("json", pub(1));
+        glue.publishSecureRectangles(stillOld);
+        assertEquals("the old document's publishes stay accepted", 1, stillOld.resolves);
+    }
+
+    @Test
+    public void aCommitBumpsMarksMainUnknownEmitsAndMakesTheOldDocumentsPublishStale() {
+        glue.setCommitHook(true);
+        host.listeners.add("pageChanged");
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(1)));
+        glue.onPageStarted();
+        glue.onDocumentCommitted();
+        assertEquals(2, runtime.secure.page());
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+        assertEquals(java.util.Collections.singletonList("pageChanged"), host.events);
+        assertEquals(2, host.payloads.get(0).get("page"));
+        final FakeCall inFlight = new FakeCall().with("json", pub(1));
+        glue.publishSecureRectangles(inFlight);
+        assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.stale"), inFlight.rejects);
+        final FakeCall fresh = new FakeCall().with("json", pub(2));
+        glue.publishSecureRectangles(fresh);
+        assertEquals(1, fresh.resolves);
+    }
+
+    @Test
+    public void rendererLossStillBumpsInCommitMode() {
+        glue.setCommitHook(true);
+        glue.onRendererGone();
+        assertEquals(2, runtime.secure.page());
+    }
+
+    @Test
+    public void api22FallbackBumpsAtPageStartAndIgnoresCommit() {
+        glue.setCommitHook(false); // API 22: no onPageCommitVisible
+        glue.onPageStarted();
+        assertEquals(2, runtime.secure.page());
+        glue.onDocumentCommitted();
+        assertEquals("a commit never double-bumps in the fallback mode", 2, runtime.secure.page());
+    }
+
+    @Test
+    public void aClientReplacedAfterLoadMakesNavigationStartBumpAgainAndAReinstalledOneStopsIt() {
+        final boolean[] ours = {true};
+        glue.setCommitProbe(() -> ours[0]);
+        glue.onPageStarted();
+        assertEquals("our client is current: navigation start is a no-op", 1, runtime.secure.page());
+        ours[0] = false; // another plugin called bridge.setWebViewClient(...)
+        glue.onPageStarted();
+        assertEquals("no commit callback can arrive any more: fall back to the page start", 2, runtime.secure.page());
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+        ours[0] = true; // re-installed
+        glue.onPageStarted();
+        assertEquals(2, runtime.secure.page());
+        glue.onDocumentCommitted();
+        assertEquals("a commit-capable client bumps exactly once, at commit", 3, runtime.secure.page());
+    }
+
+    @Test
+    public void aProbeThatThrowsFallsBackToTheStricterPageStartBump() {
+        glue.setCommitProbe(() -> {
+            throw new IllegalStateException("x");
+        });
+        glue.onPageStarted();
+        assertEquals(2, runtime.secure.page());
+    }
+
+    @Test
+    public void theCommitProbeIsActiveOnlyOnApi23WithOurClient() {
+        final BridgeWebViewClient stock = new BridgeWebViewClient(null);
+        final CommitAwareWebViewClient ours = new CommitAwareWebViewClient(null, glue);
+        assertTrue(CommitAwareWebViewClient.isActive(ours, 23));
+        assertTrue(CommitAwareWebViewClient.isActive(ours, 34));
+        assertFalse("API 22 has no onPageCommitVisible", CommitAwareWebViewClient.isActive(ours, 22));
+        assertFalse(CommitAwareWebViewClient.isActive(stock, 34));
+        assertFalse(CommitAwareWebViewClient.isActive(null, 34));
+    }
+
+    @Test
+    public void theCommitClientCallsTheGlue() {
+        glue.setCommitHook(true);
+        new CommitAwareWebViewClient(null, glue).onPageCommitVisible(null, null);
+        assertEquals(2, runtime.secure.page());
+    }
+
+    // ---- A26: a stale main publish notifies the current page ------------------------------------------
+
+    @Test
+    public void aStaleMainPublishEmitsPageChangedWithTheCurrentGeneration() {
+        glue.setCommitHook(true);
+        glue.onDocumentCommitted();
+        glue.onDocumentCommitted();
+        host.listeners.add("pageChanged");
+        final FakeCall stale = new FakeCall().with("json", pub(1));
+        glue.publishSecureRectangles(stale);
+        assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.stale"), stale.rejects);
+        assertEquals(java.util.Collections.singletonList("pageChanged"), host.events);
+        assertEquals(3, host.payloads.get(0).get("page"));
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+    }
+
+    @Test
+    public void aStaleNonMainPublishStoresAndEmitsNothing() {
+        glue.setCommitHook(true);
+        glue.onDocumentCommitted();
+        host.listeners.add("pageChanged");
+        host.events.clear();
+        final FakeCall stale = new FakeCall().with("json",
+                "{\"surface\":\"modal\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[[1,1,5,5]]}");
+        glue.publishSecureRectangles(stale);
+        assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.stale"), stale.rejects);
+        assertTrue(host.events.isEmpty());
+        assertEquals(1, runtime.secure.laneCount()); // only main (unknown) from the commit
+    }
+
+    @Test
+    public void getStatusReportsThePageGeneration() {
+        final FakeCall first = new FakeCall();
+        glue.getStatus(first);
+        assertEquals(1, first.resolved.get("page"));
+        glue.onPageStarted();
+        glue.onRendererGone();
+        final FakeCall later = new FakeCall();
+        glue.getStatus(later);
+        assertEquals(3, later.resolved.get("page"));
+        assertEquals(2, later.resolved.size());
+    }
+
+    @Test
+    public void probeOldPagePublishInFlightAcrossPageStartIsStaleAndTheNewPageIsAccepted() {
+        // Regression probe: the old page (token 1) publishes, the page navigates, the old page's
+        // in-flight publish arrives, then the new page publishes with the token it read from getStatus.
+        final FakeCall old1 = new FakeCall().with("json", pub(1));
+        glue.publishSecureRectangles(old1);
+        assertEquals(1, old1.resolves);
+        glue.onPageStarted();
+        final FakeCall inFlight = new FakeCall().with("json", pub(1));
+        glue.publishSecureRectangles(inFlight);
+        assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.stale"), inFlight.rejects);
+        assertEquals("the new page is still masked in full", java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+
+        final FakeCall status = new FakeCall();
+        glue.getStatus(status);
+        final int token = (Integer) status.resolved.get("page");
+        final FakeCall fresh = new FakeCall().with("json", pub(token));
+        glue.publishSecureRectangles(fresh);
+        assertEquals(1, fresh.resolves);
+        assertEquals(java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
+    }
+
+    @Test
+    public void probeOppositeRaceNewPageReadTheOldTokenGetsStaleRereadsAndRepublishes() {
+        // onPageStarted arrives late: the new page already read the OLD token and publishes.
+        final FakeCall read = new FakeCall();
+        glue.getStatus(read);
+        final int oldToken = (Integer) read.resolved.get("page");
+        final FakeCall early = new FakeCall().with("json", pub(oldToken));
+        glue.publishSecureRectangles(early);
+        assertEquals("accepted: native has not seen the page start yet", 1, early.resolves);
+        glue.onPageStarted(); // late
+        assertEquals("and is wiped at once", java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+        final FakeCall again = new FakeCall().with("json", pub(oldToken));
+        glue.publishSecureRectangles(again);
+        assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.stale"), again.rejects);
+        final FakeCall reread = new FakeCall();
+        glue.getStatus(reread);
+        assertEquals(oldToken + 1, reread.resolved.get("page"));
+        final FakeCall ok = new FakeCall().with("json", pub((Integer) reread.resolved.get("page")));
+        glue.publishSecureRectangles(ok);
+        assertEquals(1, ok.resolves);
+        assertEquals(java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
+    }
+
+    private static List<Integer> tail(final int[] buffer) {
+        final List<Integer> out = new ArrayList<>();
+        for (int i = 1; i < buffer.length; i++) {
+            out.add(buffer[i]);
+        }
+        return out;
+    }
+}

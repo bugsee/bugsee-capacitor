@@ -223,6 +223,21 @@ describe('createRuntime lifecycle (review: stop/start symmetry)', () => {
     await rt.stop();
   });
 
+  it('a start() that fails AFTER the hub started leaves nothing subscribed, and can be retried', async () => {
+    const { mock, rt } = setup();
+    mock.addListenerErrorFor['dataRequest'] = { code: 'bugsee.addListener.unavailable' };
+    await expect(rt.start()).rejects.toBeDefined();
+    // the hub's own listeners from the failed attempt are gone: nothing keeps updating the token with no page-change path wired
+    expect(mock.listeners['lifecycle'] ?? []).toHaveLength(0);
+    expect(mock.listeners['pageChanged'] ?? []).toHaveLength(0);
+    mock.addListenerErrorFor = {};
+    await rt.start();
+    expect(mock.listeners['lifecycle']).toHaveLength(1);
+    expect(mock.listeners['pageChanged']).toHaveLength(1);
+    expect(mock.listeners['dataRequest']).toHaveLength(1);
+    await rt.stop();
+  });
+
   it('a failed start() followed by stop() stays terminal: no retry afterwards', async () => {
     const { mock, rt } = setup();
     mock.addListenerError = { code: 'bugsee.addListener.unavailable' };

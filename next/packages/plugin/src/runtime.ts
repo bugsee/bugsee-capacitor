@@ -116,8 +116,13 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
           offPageChanged?.();
           offPageChanged = undefined;
           if (!stopped()) {
-            state = 'new';
-            starting = undefined;
+            // Whatever the failed attempt managed to subscribe (the hub's listeners, the data-request listener) must not stay behind
+            // without the page-change path wired: tear it down before the runtime is retryable. Best effort: teardown errors never mask the failure.
+            await Promise.allSettled([hub.stop(), dataRequests.stop()]);
+            if (!stopped()) {
+              state = 'new';
+              starting = undefined;
+            }
           }
           throw failure;
         }

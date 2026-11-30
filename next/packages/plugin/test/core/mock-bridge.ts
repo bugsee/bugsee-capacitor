@@ -36,6 +36,8 @@ export class MockBridge {
   listeners: Record<string, Array<(e: never) => void>> = { lifecycle: [], dataRequest: [], pageChanged: [] };
   removed = 0;
   addListenerError: unknown;
+  /** Fails addListener for the named events only (others register normally). */
+  addListenerErrorFor: Record<string, unknown> = {};
   /** Each addListener call takes the next gate (if any) and resolves only when it is released. */
   gates: Array<Deferred<void>> = [];
   /** What getStatus answers; a function can return a promise to control timing. */
@@ -84,6 +86,7 @@ export class MockBridge {
       addListener: (name: string, listener: (e: never) => void): Promise<ListenerHandle> => {
         this.calls.push({ method: 'addListener', args: name });
         if (this.addListenerError !== undefined) return Promise.reject(this.addListenerError);
+        if (this.addListenerErrorFor[name] !== undefined) return Promise.reject(this.addListenerErrorFor[name]);
         const gate = this.gates.shift();
         const register = (): ListenerHandle => {
           (this.listeners[name] ??= []).push(listener);

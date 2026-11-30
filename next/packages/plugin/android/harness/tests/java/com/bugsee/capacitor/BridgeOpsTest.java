@@ -297,6 +297,14 @@ public class BridgeOpsTest {
     }
 
     @Test
+    public void aMalformedReleasePageIsInvalidAndAnAbsentOneKeepsThePlainBehaviour() {
+        ops.publishSecureRectangles("{\"surface\":\"modal\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[[0,0,10,10]]}");
+        assertEquals(Outcome.Reason.INVALID, ops.releaseSecureSurface("modal", "x").reason);
+        assertEquals(Outcome.Reason.INVALID, ops.releaseSecureSurface("modal", 1.5).reason);
+        assertTrue(ops.releaseSecureSurface("modal", null).isOk());
+    }
+
+    @Test
     public void aPublishThenReleaseGoesThroughTheStore() {
         ops.publishSecureRectangles("{\"surface\":\"main\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[[0,0,10,10]]}");
         assertEquals(1, runtime.secure.serve(0)[1]);

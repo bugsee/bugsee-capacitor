@@ -208,7 +208,19 @@ final class SecureRectangleStore {
      * previous page must not leave the current page uncovered: main becomes UNKNOWN (display bounds) until its next accepted publish.
      */
     void release(final String surface) {
+        release(surface, null);
+    }
+
+    /**
+     * As {@link #release(String)}, for a release issued under {@code issuedPage}: a NON-main release from an older page is ignored (checked
+     * under the same lock that bumps the generation; the old page's lanes are gone already and the name may now belong to the current page).
+     * {@code null} means the caller sent no page: plain behaviour.
+     */
+    void release(final String surface, final Long issuedPage) {
         synchronized (writeLock) {
+            if (!MAIN_SURFACE.equals(surface) && issuedPage != null && issuedPage != (long) page) {
+                return;
+            }
             if (MAIN_SURFACE.equals(surface)) {
                 markUnknownLocked(surface);
                 return;

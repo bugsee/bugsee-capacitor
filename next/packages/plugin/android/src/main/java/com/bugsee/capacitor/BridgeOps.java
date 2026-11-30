@@ -140,7 +140,8 @@ final class BridgeOps {
     /**
      * A8, A21: {@code { surface, display (ignored), dpr, viewportScale, rects, page }}. {@code page}
      * is REQUIRED and must be an integer; a payload that cannot be parsed, has an unknown field, a
-     * bad surface or rects, or a missing/non-integer page is {@code invalid} and changes nothing.
+     * bad surface or rects, or a missing/non-integer page is {@code invalid}; it stores nothing, and marks that surface unknown
+     * (fail closed) when it can be attributed: always for main, only with a readable page for any other surface.
      * A page that is not the current generation is {@code stale}: nothing is stored and the main
      * surface is (or becomes) UNKNOWN, i.e. fail closed. A missing or bad dpr/viewportScale is
      * accepted and makes that surface fail closed.
@@ -158,10 +159,15 @@ final class BridgeOps {
             // they were current. When the surface and the page can be read, mark that surface unknown.
             final String surface = PayloadJson.string(o, "surface");
             final Long page = PayloadJson.integral(o.opt("page"));
-            if (surface != null && !surface.isEmpty() && page != null) {
-                runtime.secure.failClosedAfterInvalid(page, surface);
+            if (surface != null && !surface.isEmpty()) {
+                final boolean main = SecureRectangleStore.MAIN_SURFACE.equals(surface);
+                // Main is marked even when the page is unreadable (there is one main surface, so the
+                // attribution is certain). A non-main surface needs a readable page, so junk names create nothing.
+                if (main || page != null) {
+                    runtime.secure.failClosedAfterInvalid(page == null ? 0L : page, surface);
+                }
                 // An old page's malformed publish leaves main masked, and the current page has no reason to republish: tell it (A26).
-                if (SecureRectangleStore.MAIN_SURFACE.equals(surface) && page != (long) runtime.secure.page()) {
+                if (main && page != null && page != (long) runtime.secure.page()) {
                     return Outcome.invalidFromOldMainPage();
                 }
             }

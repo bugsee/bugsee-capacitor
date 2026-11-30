@@ -247,14 +247,36 @@ public class BridgeOpsTest {
     }
 
     @Test
-    public void aMalformedPayloadThatCannotBeAttributedMarksNothing() {
-        // No readable surface or page: nothing to mark. Documented in BridgeOps; the JS side republishes.
+    public void aMalformedPayloadThatCannotBeAttributedToASurfaceMarksNothing() {
+        // No readable surface: nothing to mark. Documented in BridgeOps; the JS side republishes.
         assertTrue(ops.publishSecureRectangles(pubJsonOnPage("main", 1)).isOk());
-        for (final String bad : new String[] {"garbage", "[1]", "{\"page\":1,\"rects\":[]}", "{\"surface\":\"main\",\"rects\":[]}",
-                "{\"surface\":\"main\",\"page\":\"x\",\"rects\":[]}"}) {
+        for (final String bad : new String[] {"garbage", "[1]", "{\"page\":1,\"rects\":[]}"}) {
             assertEquals(Outcome.Reason.INVALID, ops.publishSecureRectangles(bad).reason);
         }
         assertEquals(java.util.Arrays.asList(1, 1, 1, 2, 2), servedBody());
+    }
+
+    @Test
+    public void anInvalidMainPublishFailsMainClosedEvenWhenItsPageIsMissingOrNotAnInteger() {
+        for (final String bad : new String[] {"{\"surface\":\"main\",\"rects\":[]}",
+                "{\"surface\":\"main\",\"page\":\"x\",\"rects\":[]}",
+                "{\"surface\":\"main\",\"page\":1.5,\"rects\":[]}"}) {
+            assertTrue(ops.publishSecureRectangles(pubJsonOnPage("main", 1)).isOk());
+            final Outcome outcome = ops.publishSecureRectangles(bad);
+            assertEquals(bad, Outcome.Reason.INVALID, outcome.reason);
+            assertFalse("no page, so no old-page pageChanged request: " + bad, outcome.staleMain);
+            assertEquals(bad, java.util.Arrays.asList(1, 0, 0, 1000, 2000), servedBody());
+        }
+    }
+
+    @Test
+    public void anInvalidNonMainPublishWithoutAReadablePageStillCreatesAndMarksNothing() {
+        assertTrue(ops.publishSecureRectangles(pubJsonOnPage("modal", 1)).isOk());
+        final List<Integer> before = servedBody();
+        assertEquals(Outcome.Reason.INVALID, ops.publishSecureRectangles("{\"surface\":\"modal\",\"rects\":[]}").reason);
+        assertEquals(Outcome.Reason.INVALID, ops.publishSecureRectangles("{\"surface\":\"junk\",\"page\":\"x\",\"rects\":[]}").reason);
+        assertEquals(1, runtime.secure.laneCount());
+        assertEquals("nothing was marked", before, servedBody());
     }
 
     @Test

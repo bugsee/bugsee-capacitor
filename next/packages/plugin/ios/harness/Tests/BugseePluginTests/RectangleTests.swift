@@ -527,6 +527,17 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(r.state.rectangles.overflowCount, 0)
     }
 
+    func testReleasingTrackedOverflowNamesKeepsFailClosedWhileAnUntrackedSurfaceExists() {
+        let r = rig()
+        for i in 0..<SecureRectangleStore.maxLanes { ok(r, [], surface: "s\(i)") }
+        for i in 0..<SecureRectangleStore.maxOverflowNames { ok(r, [[1, 1, 2, 2]], surface: "extra\(i)") }
+        ok(r, [[1, 1, 2, 2]], surface: "untracked")   // accepted at the cap; its name cannot be stored
+        for i in 0..<SecureRectangleStore.maxOverflowNames { XCTAssertSuccess(r.core.releaseSecureSurface(surface: "extra\(i)")) }
+        XCTAssertEqual(Array(buf(r).dropFirst()), full, "the untracked surface is still unprotected: stay fail closed")
+        r.state.rectangles.pageStarted()
+        XCTAssertEqual(buf(r), [2, 0], "a new page clears the saturation")
+    }
+
     func testMainIsNeverAffectedByTheLaneCap() {
         let r = rig()
         for i in 0..<SecureRectangleStore.maxLanes { ok(r, [], surface: "s\(i)") }

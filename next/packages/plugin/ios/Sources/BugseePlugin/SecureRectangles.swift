@@ -85,6 +85,8 @@ final class SecureRectangleStore {
     private let lock = NSLock()
     private var lanes: [String: Lane] = [:]
     private var overflow: Set<String> = []
+    /// Set when a surface was accepted at the cap without its name being stored: the overflow set alone cannot tell it is gone.
+    private var saturated = false
     private var served: [Int: Served] = [:]
     private weak var source: SurfaceGeometrySource?
     private var lastActive = false
@@ -112,7 +114,7 @@ final class SecureRectangleStore {
     /// Tracking is needed only while a lane (or overflow mark) exists and the SDK is not stopped.
     /// Tells the source on a CHANGE only. Called with the lock held.
     private func updateActivityLocked() {
-        let active = (!lanes.isEmpty || !overflow.isEmpty) && !sdkStopped
+        let active = (!lanes.isEmpty || !overflow.isEmpty || saturated) && !sdkStopped
         guard active != lastActive else { return }
         lastActive = active
         source?.setActive(active)
@@ -180,6 +182,7 @@ final class SecureRectangleStore {
         lock.lock(); defer { lock.unlock() }
         let n = generation.bump()
         overflow.removeAll()
+        saturated = false
         var keep: [String: Lane] = [:]
         if var main = lanes[Self.mainSurface] {
             main.unknownUntilPublish = true
@@ -192,7 +195,7 @@ final class SecureRectangleStore {
 
     private func place(_ surface: String, _ lane: Lane) {
         if surface != Self.mainSurface && lanes[surface] == nil && lanes.count >= Self.maxLanes {
-            if overflow.count < Self.maxOverflowNames { overflow.insert(surface) }
+            if overflow.count < Self.maxOverflowNames { overflow.insert(surface) } else if !overflow.contains(surface) { saturated = true }
             updateActivityLocked()
             return
         }
@@ -207,7 +210,7 @@ final class SecureRectangleStore {
 
     /// `[version, count, l, t, r, b, ...]`, little-endian int32. Never nil. iOS serves display 0.
     func buffer(forDisplay display: Int) -> Data {
-        lock.lock(); let src = source; let needsGeometry = !lanes.isEmpty || !overflow.isEmpty; lock.unlock()
+        lock.lock(); let src = source; let needsGeometry = !lanes.isEmpty || !overflow.isEmpty || saturated; lock.unlock()
         // Pull-time refresh (UIKit, on main when the SDK pulls), outside the lock. Nothing to
         // serve means nothing to sample: an app with no lane does no UIKit work here.
         if needsGeometry { src?.refresh() }
@@ -220,7 +223,7 @@ final class SecureRectangleStore {
         func add(_ r: IntRect) { if seen.insert(r).inserted { out.append(r) } }
 
         if display == 0 {
-            if !overflow.isEmpty { add(fullScreen()) }
+            if saturated || !overflow.isEmpty { add(fullScreen()) }
             for surface in lanes.keys.sorted() {
                 guard let lane = lanes[surface] else { continue }
                 if lane.rects.isEmpty && !lane.unknownUntilPublish { continue }

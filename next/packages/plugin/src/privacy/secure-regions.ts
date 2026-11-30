@@ -589,6 +589,13 @@ export class SecureRegionRegistry {
       this.pageChangedInFlight = undefined;
       this.pageChangedAbandon?.();
       this.pageChangedAbandon = undefined;
+      // The event that started the refresh is consumed and native has marked its lanes unknown: re-assert with the token we hold. A wrong
+      // token is answered stale and the stale path recovers; this runs at most once per unsettled window.
+      try {
+        this.invalidateAll();
+      } catch {
+        // a throwing publisher is contained inside send()
+      }
     }
   }
 
@@ -699,6 +706,9 @@ export class SecureRegionRegistry {
     this.staleRefreshing = false;
     this.pageRefreshGen++;
     this.staleRefreshGen++;
+    this.pageChangedGen++;
+    this.pageChangedAbandon?.(); // release waiters of a refresh that never settled
+    this.pageChangedAbandon = undefined;
     this.pageChangedInFlight = undefined;
     const waiters = [...this.waiters.values()].flat();
     this.waiters.clear();

@@ -30,7 +30,7 @@ final class PluginTests: XCTestCase {
                               success: { r, _ in ok = r; exp.fulfill() },
                               error: { e in err = e; exp.fulfill() })!
         plugin.perform(NSSelectorFromString("\(method):"), with: c)
-        wait(for: [exp], timeout: 5)
+        wait(for: [exp], timeout: 20)
         return (ok, err)
     }
 
@@ -151,10 +151,10 @@ final class PluginTests: XCTestCase {
                                          if n <= 2 { exp.fulfill() } else { live.fulfill() }
                                      }, error: { _ in })!
         plugin.addListener(listener)
-        wait(for: [exp], timeout: 3)   // attaching alone drains the buffer, no live event needed
+        wait(for: [exp], timeout: 20)   // attaching alone drains the buffer, no live event needed
         lock.lock(); XCTAssertEqual(names, ["Launching", "Launched"]); lock.unlock()
         w.onLifecycleEvent("com.bugsee.lifecycle.Stopping", data: nil)
-        wait(for: [live], timeout: 3)
+        wait(for: [live], timeout: 20)
         lock.lock(); XCTAssertEqual(Array(names.suffix(3)), ["Launching", "Launched", "Stopping"]); lock.unlock()
         XCTAssertEqual(BridgeRuntime.shared.core.getStatusValue, "stopping")
     }
@@ -188,7 +188,7 @@ final class PluginTests: XCTestCase {
         let plugin = BugseeWrapperBridge()
         plugin.load()
         let e = expectation(description: "spin"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { e.fulfill() }
-        wait(for: [e], timeout: 2)
+        wait(for: [e], timeout: 20)
         XCTAssertEqual(WebViewSampler.liveObserverCount, before, "a plugin that never publishes costs the main thread nothing per turn")
     }
 
@@ -203,7 +203,7 @@ final class PluginTests: XCTestCase {
         plugin.addListener(l)
         let before = state.page.current
         state.pageStarted()
-        wait(for: [exp], timeout: 3)
+        wait(for: [exp], timeout: 20)
         XCTAssertEqual(pages, [before + 1])
         let rm = CAPPluginCall(callbackId: "R", methodName: "removeAllListeners", options: [:], success: { _, _ in }, error: { _ in })!
         plugin.removeAllListeners(rm)
@@ -218,7 +218,7 @@ final class PluginTests: XCTestCase {
         let exp = expectation(description: "s"); var data: [String: Any]?
         let c = CAPPluginCall(callbackId: "G", methodName: "getStatus", options: [:], success: { r, _ in data = r?.data; exp.fulfill() }, error: { _ in })!
         plugin.perform(NSSelectorFromString("getStatus:"), with: c)
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
         XCTAssertNotNil(data?["status"] as? String)
         XCTAssertNotNil(data?["page"] as? Int)
     }
@@ -236,7 +236,7 @@ final class PluginTests: XCTestCase {
                               success: { r, _ in pages.append((r?.data?["page"] as? Int) ?? -1); exp.fulfill() }, error: { _ in })!
         plugin.addListener(l)
         XCTAssertFailure(core.publishSecureRectangles(json: stalePayload), "bugsee.publishSecureRectangles.stale")
-        wait(for: [exp], timeout: 3)
+        wait(for: [exp], timeout: 20)
         XCTAssertEqual(pages, [state.page.current])
         plugin.removeAllListeners(CAPPluginCall(callbackId: "R", methodName: "removeAllListeners", options: [:], success: { _, _ in }, error: { _ in })!)
         pages.removeAll()

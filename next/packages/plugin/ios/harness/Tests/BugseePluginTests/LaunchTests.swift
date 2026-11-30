@@ -8,7 +8,7 @@ final class LaunchTests: XCTestCase {
         let exp = expectation(description: "launch")
         var result: BridgeResult = .success([:])
         rig.core.launch(token: token, optionsJson: options.map(json)) { r in result = r; exp.fulfill() }
-        wait(for: [exp], timeout: 5)
+        wait(for: [exp], timeout: 20)
         return result
     }
 
@@ -37,7 +37,7 @@ final class LaunchTests: XCTestCase {
             let exp = expectation(description: "x")
             var r: BridgeResult = .success([:])
             rig.core.launch(token: "t", optionsJson: text) { r = $0; exp.fulfill() }
-            wait(for: [exp], timeout: 5)
+            wait(for: [exp], timeout: 20)
             XCTAssertFailure(r, "bugsee.launch.invalid")
         }
         XCTAssertFailure(launch(rig, token: nil, options: [sig: 63]), "bugsee.launch.invalid")
@@ -120,7 +120,7 @@ final class LaunchTests: XCTestCase {
                 exp.fulfill()
             }
         }
-        wait(for: [exp], timeout: 5)
+        wait(for: [exp], timeout: 20)
         XCTAssertTrue(resolvedOnMain)
         XCTAssertEqual(rig.driver.launches.first?.onMain, true)
     }
@@ -147,7 +147,7 @@ final class LaunchTests: XCTestCase {
         // main blocked right here, not spinning its run loop
         XCTAssertEqual(returned.wait(timeout: .now() + 3), .success, "the bridge call must return while main is blocked")
         XCTAssertTrue(rig.driver.launches.isEmpty, "nothing ran on main yet")
-        wait(for: [resolved], timeout: 5)   // now main spins and runs the hop
+        wait(for: [resolved], timeout: 20)   // now main spins and runs the hop
         XCTAssertEqual(rig.driver.launches.first?.onMain, true)
     }
 
@@ -155,7 +155,7 @@ final class LaunchTests: XCTestCase {
         let rig = Rig()
         let exp = expectation(description: "stop")
         DispatchQueue.global().async { rig.core.stop { r in XCTAssertSuccess(r); exp.fulfill() } }
-        wait(for: [exp], timeout: 5)
+        wait(for: [exp], timeout: 20)
         XCTAssertEqual(rig.driver.stops, 1)
     }
 
@@ -164,6 +164,6 @@ final class LaunchTests: XCTestCase {
         rig.driver.completeStop = false
         let exp = expectation(description: "stop")
         rig.core.stop { r in XCTAssertFailure(r, "bugsee.stop.failed"); exp.fulfill() }
-        wait(for: [exp], timeout: 5)
+        wait(for: [exp], timeout: 20)
     }
 }

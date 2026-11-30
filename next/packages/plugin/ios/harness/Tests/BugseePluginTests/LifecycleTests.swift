@@ -1,0 +1,166 @@
+@testable import BugseePlugin
+import Bugsee.SPI
+import XCTest
+
+final class LifecycleTests: XCTestCase {
+    private func run(_ rig: Rig, _ name: String, _ data: Any?) -> (String, String?, Bool)? {
+        let exp = expectation(description: name)
+        var out: (String, String?, Bool)?
+        rig.state.lifecycle.setEmitter { n, d in out = (n, d, Thread.isMainThread); exp.fulfill(); return true }
+        rig.state.registry.current!.onLifecycleEvent(name, data: data)
+        wait(for: [exp], timeout: 2)
+        return out
+    }
+
+    func testPrefixIsStrippedOnce() {
+        let rig = Rig()
+        XCTAssertEqual(run(rig, BGSLifecycleEventLaunched, nil)?.0, "Launched")
+        XCTAssertEqual(run(rig, "com.bugsee.lifecycle.com.bugsee.lifecycle.X", nil)?.0, "com.bugsee.lifecycle.X")
+    }
+
+    func testUnrecognisedNamesAreForwardedUnchanged() {
+        let rig = Rig()
+        XCTAssertEqual(run(rig, "com.bugsee.lifecycle.BrandNew", nil)?.0, "BrandNew")
+        XCTAssertEqual(run(rig, "something.else", nil)?.0, "something.else")
+    }
+
+    func testEveryKnownNameIsStrippedAndDataIsJsonTextOrNull() {
+        let rig = Rig()
+        for name in [BGSLifecycleEventLaunching, BGSLifecycleEventStopped, BGSLifecycleEventAfterReportAssembled, BGSLifecycleEventReportUploadFailed] {
+            let r = run(rig, name, nil)
+            XCTAssertFalse(r!.0.hasPrefix("com."))
+            XCTAssertNil(r!.1)
+        }
+        XCTAssertEqual(run(rig, BGSLifecycleEventAfterReportAssembled, "abc-123")?.1, "\"abc-123\"")
+        XCTAssertNil(run(rig, BGSLifecycleEventLaunched, NSNull())?.1)
+        XCTAssertEqual(run(rig, BGSLifecycleEventLaunched, ["a": 1])?.1, "{\"a\":1}")
+        XCTAssertNil(run(rig, BGSLifecycleEventLaunched, Date())?.1, "unserialisable data is null, never a throw")
+    }
+
+    func testDeliveredOffTheCallingThreadAndNotOnMain() {
+        let rig = Rig()
+        let r = run(rig, BGSLifecycleEventLaunched, nil)
+        XCTAssertEqual(r?.2, false)
+    }
+
+    // JSONSerialization RAISES (uncatchable by try?) for NaN/Infinity: validate first
+    func testNonSerialisableDataIsNullAndNeverRaises() {
+        for bad in [NSNumber(value: Double.nan), NSNumber(value: Double.infinity), NSNumber(value: -Double.infinity),
+                    ["a": NSNumber(value: Double.nan)], ["a": [1, NSNumber(value: Double.infinity)]], [NSNumber(value: -Double.infinity)],
+                    ["a": Date()], [1: 2], NSObject()] as [Any] {
+            XCTAssertNil(JSONPayload.text(of: bad), "\(bad)")
+        }
+        XCTAssertEqual(JSONPayload.text(of: NSNumber(value: 1.5)), "1.5")
+        XCTAssertEqual(JSONPayload.text(of: NSNumber(value: true)), "true")
+        XCTAssertEqual(JSONPayload.text(of: "s\"q"), "\"s\\\"q\"")
+        XCTAssertEqual(JSONPayload.text(of: ["a": [1, ["b": NSNull()]]]), "{\"a\":[1,{\"b\":null}]}")
+        let rig = Rig()
+        XCTAssertNil(run(rig, BGSLifecycleEventLaunched, NSNumber(value: Double.nan))?.1, "delivered as null, on a live worker")
+    }
+
+    func testNoEmitterIsHarmless() {
+        let rig = Rig()
+        rig.state.registry.current!.onLifecycleEvent(BGSLifecycleEventLaunched, data: nil)
+    }
+
+    // MARK: A1 / A11
+
+    func testStatusIsTheLastTransitionAndUnknownBeforeAny() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        XCTAssertEqual(rig.core.getStatusValue, "unknown")
+        for (event, expected) in [(BGSLifecycleEventLaunching, "launching"), (BGSLifecycleEventLaunched, "launched"),
+                                  (BGSLifecycleEventStopping, "stopping"), (BGSLifecycleEventStopped, "stopped")] {
+            w.onLifecycleEvent(event, data: nil)
+            XCTAssertEqual(rig.core.getStatusValue, expected)
+        }
+        w.onLifecycleEvent(BGSLifecycleEventAfterReportShown, data: nil)
+        w.onLifecycleEvent("com.bugsee.lifecycle.Brand", data: nil)
+        XCTAssertEqual(rig.core.getStatusValue, "stopped", "non-transition events do not change it")
+    }
+
+    func testStatusIsRecordedWithNoListenerAttached() {
+        let rig = Rig()   // no emitter at all
+        rig.state.registry.current!.onLifecycleEvent(BGSLifecycleEventLaunched, data: nil)
+        XCTAssertEqual(rig.core.getStatusValue, "launched")
+    }
+
+    func testEventsBufferUntilTheFirstListenerThenDrainInOrder() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        var delivered: [String] = []
+        let lock = NSLock()
+        var listening = false
+        rig.state.lifecycle.setEmitter { n, _ in
+            lock.lock(); defer { lock.unlock() }
+            guard listening else { return false }
+            delivered.append(n); return true
+        }
+        for n in ["A", "B", "C"] { w.onLifecycleEvent("com.bugsee.lifecycle." + n, data: nil) }
+        Thread.sleep(forTimeInterval: 0.1)
+        lock.lock(); XCTAssertEqual(delivered, []); listening = true; lock.unlock()
+        rig.state.lifecycle.listenerAttached()
+        w.onLifecycleEvent("com.bugsee.lifecycle.D", data: nil)   // live, right behind the drain
+        let exp = expectation(description: "drained")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { exp.fulfill() }
+        wait(for: [exp], timeout: 2)
+        lock.lock(); XCTAssertEqual(delivered, ["A", "B", "C", "D"], "a live event never overtakes a buffered one"); lock.unlock()
+    }
+
+    // the listener flag flips before the drain ran: a live event must still queue behind the buffer
+    func testALiveEventDoesNotOvertakeBufferedOnesEvenIfTheListenerIsAlreadyUp() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        var listening = false
+        var delivered: [String] = []
+        let lock = NSLock()
+        rig.state.lifecycle.setEmitter { n, _ in
+            lock.lock(); defer { lock.unlock() }
+            if listening { delivered.append(n); return true }
+            return false
+        }
+        w.onLifecycleEvent("com.bugsee.lifecycle.A", data: nil)
+        w.onLifecycleEvent("com.bugsee.lifecycle.B", data: nil)
+        Thread.sleep(forTimeInterval: 0.1)
+        lock.lock(); listening = true; lock.unlock()
+        w.onLifecycleEvent("com.bugsee.lifecycle.C", data: nil)   // drain has not been requested yet
+        Thread.sleep(forTimeInterval: 0.1)
+        lock.lock(); XCTAssertEqual(delivered, ["A", "B", "C"], "buffered events go first, in order"); lock.unlock()
+    }
+
+    func testBufferKeepsTheNewest32() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        rig.state.lifecycle.setEmitter { _, _ in false }
+        for i in 0..<40 { w.onLifecycleEvent("com.bugsee.lifecycle.E\(i)", data: nil) }
+        Thread.sleep(forTimeInterval: 0.2)
+        var delivered: [String] = []
+        rig.state.lifecycle.setEmitter { n, _ in delivered.append(n); return true }
+        rig.state.lifecycle.listenerAttached()
+        let exp = expectation(description: "d")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { exp.fulfill() }
+        wait(for: [exp], timeout: 2)
+        XCTAssertEqual(delivered.count, LifecycleForwarder.bufferCap)
+        XCTAssertEqual(delivered.first, "E8"); XCTAssertEqual(delivered.last, "E39")
+    }
+
+    // A22: no lifecycle re-buffer after the first listener (a reloaded page recovers via getStatus)
+    func testAnEventMissedAfterTheFirstListenerIsDroppedNotBufferedAgain() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        var listening = true
+        var delivered: [String] = []
+        rig.state.lifecycle.setEmitter { n, _ in if listening { delivered.append(n); return true }; return false }
+        rig.state.lifecycle.listenerAttached()
+        w.onLifecycleEvent("com.bugsee.lifecycle.A", data: nil)
+        Thread.sleep(forTimeInterval: 0.1)
+        listening = false   // the page went away
+        w.onLifecycleEvent("com.bugsee.lifecycle.B", data: nil)
+        Thread.sleep(forTimeInterval: 0.1)
+        listening = true
+        rig.state.lifecycle.listenerAttached()
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertEqual(delivered, ["A"], "B was lost; getStatus is the catch-up")
+        XCTAssertEqual(rig.core.getStatusValue, "unknown")
+    }
+}

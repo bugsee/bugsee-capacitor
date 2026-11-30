@@ -1,0 +1,247 @@
+@testable import BugseePlugin
+import Bugsee
+import Bugsee.SPI
+import Capacitor
+import XCTest
+
+/// The Capacitor-facing class and the REAL SDK's registration path. The SDK is never launched
+/// here: no test passes a valid launch to the real driver.
+final class PluginTests: XCTestCase {
+    private let contractMethods: Set<String> = ["setWrapperInfo", "launch", "stop", "channelLog", "channelNetworkEvent", "channelBreadcrumb",
+                                                "channelNow", "dataReply", "publishSecureRectangles", "releaseSecureSurface", "wrapperReady", "getStatus"]
+
+    func testPluginNameAndMethodsMatchTheBridgeContract() {
+        let plugin = BugseeWrapperBridge()
+        XCTAssertEqual(plugin.jsName, "BugseeWrapperBridge")
+        XCTAssertEqual(plugin.identifier, "BugseeWrapperBridge")
+        XCTAssertEqual(Set(plugin.pluginMethods.map { $0.name }), contractMethods)
+        XCTAssertEqual(plugin.pluginMethods.count, contractMethods.count)
+        for m in plugin.pluginMethods {
+            XCTAssertEqual(m.returnType, CAPPluginReturnPromise)
+            XCTAssertTrue(plugin.responds(to: NSSelectorFromString("\(m.name!):")), "\(m.name!) must be an @objc method taking one call")
+        }
+    }
+
+    private func call(_ plugin: BugseeWrapperBridge, _ method: String, _ options: [String: Any]) -> (CAPPluginCallResult?, CAPPluginCallError?) {
+        let exp = expectation(description: method)
+        var ok: CAPPluginCallResult?
+        var err: CAPPluginCallError?
+        let c = CAPPluginCall(callbackId: "cb", methodName: method, options: options,
+                              success: { r, _ in ok = r; exp.fulfill() },
+                              error: { e in err = e; exp.fulfill() })!
+        plugin.perform(NSSelectorFromString("\(method):"), with: c)
+        wait(for: [exp], timeout: 5)
+        return (ok, err)
+    }
+
+    func testRejectsCarryTheStableCodeOnlyAndNothingElse() {
+        let plugin = BugseeWrapperBridge()
+        let cases: [(String, [String: Any], String)] = [
+            ("setWrapperInfo", ["json": "{"], "bugsee.setWrapperInfo.invalid"),
+            ("launch", ["token": "placeholder", "optionsJson": "{}"], "bugsee.launch.invalid"),   // no crash-signals: rejected before the driver
+            ("channelLog", ["message": "m", "level": 99], "bugsee.channelLog.invalid"),
+            ("channelNetworkEvent", ["json": "[]"], "bugsee.channelNetworkEvent.invalid"),
+            ("channelBreadcrumb", ["json": "{}"], "bugsee.channelBreadcrumb.invalid"),
+            ("dataReply", ["hasPayload": true], "bugsee.dataReply.invalid"),
+            ("publishSecureRectangles", ["json": "nope"], "bugsee.publishSecureRectangles.invalid"),
+            ("releaseSecureSurface", [:], "bugsee.releaseSecureSurface.invalid"),
+        ]
+        for (method, options, code) in cases {
+            let (ok, err) = call(plugin, method, options)
+            XCTAssertNil(ok, method)
+            XCTAssertEqual(err?.code, code, method)
+            XCTAssertEqual(err?.message, code, "message is the code too: no native text")
+            XCTAssertNil(err?.error)
+            XCTAssertNil(err?.data)
+        }
+    }
+
+    func testWrapperReadyResolvesAndDoesNothingOnIos() {
+        let (ok, err) = call(BugseeWrapperBridge(), "wrapperReady", [:])
+        XCTAssertNil(err)
+        XCTAssertNotNil(ok)
+    }
+
+    func testIntegralNumbersArriveAsEitherIntOrDouble() {
+        let plugin = BugseeWrapperBridge()
+        plugin.load()
+        for level in [3, 3.0] as [Any] {
+            let (ok, err) = call(plugin, "channelLog", ["message": "m", "level": level, "source": 98.0, "timestamp": -1])
+            XCTAssertNil(err); XCTAssertNotNil(ok)
+        }
+        let (_, err) = call(plugin, "channelLog", ["message": "m", "level": 3.5])
+        XCTAssertEqual(err?.code, "bugsee.channelLog.invalid")
+        let (_, err2) = call(plugin, "channelLog", ["message": "m", "level": true])
+        XCTAssertEqual(err2?.code, "bugsee.channelLog.invalid")
+    }
+
+    // MARK: the real SDK, never launched
+
+    func testRealSdkDeliversTheChannelSynchronouslyInsideSetWrapperBeforeAnyLaunch() throws {
+        defer { Bugsee.setWrapper(nil) }
+        let state = BridgeState(registrar: RealRegistrar(), rectangleSource: nil)
+        let core = BridgeCore(state: state, driver: FakeDriver(), breadcrumbs: RealBreadcrumbFactory())
+        XCTAssertNil(state.channel.current)
+        state.registry.registerEarly(state: state)
+        XCTAssertNotNil(state.channel.current, "stored before setWrapper returned")
+        let first = state.channel.current
+
+        // identity refinement: a NEW wrapper, a NEW channel, and the forwarders see the newest one
+        XCTAssertSuccess(core.setWrapperInfo(json: json(["type": "capacitor", "version": "1", "build": "2"])))
+        XCTAssertNotNil(state.channel.current)
+        XCTAssertFalse(state.channel.current === first)
+
+        // before launch: accepted and dropped, never thrown
+        XCTAssertSuccess(core.channelLog(tag: nil, message: "dropped before launch", level: 3, source: nil, timestamp: nil))
+        XCTAssertSuccess(core.channelNetworkEvent(json: json(["id": "1", "stage": "before", "url": "https://example.invalid"])))
+        XCTAssertSuccess(core.channelBreadcrumb(json: json(["category": "c", "level": "info", "message": "m", "type": "t"])))
+        // the SDK clock is always callable
+        guard case .success(let now) = core.channelNow() else { return XCTFail("currentTimeMillis unavailable") }
+        let ms = try XCTUnwrap((now["ms"] as? NSNumber)?.doubleValue)
+        XCTAssertEqual(ms, Date().timeIntervalSince1970 * 1000, accuracy: 5_000)
+
+        // the SDK's own wrapper accessors read back what was registered
+        XCTAssertEqual(state.registry.currentIdentity?.build, "2")
+    }
+
+    func testRealExchangeFactoryBuildsTheBreadcrumbWithEpochMillisecondsAndTheSdkLevel() throws {
+        let crumb = try XCTUnwrap(RealBreadcrumbFactory().make(timestamp: 1_700_000_000_123, category: "c", level: 2, message: "m", type: "t", data: ["k": "v"]))
+        XCTAssertEqual(crumb.timestamp, 1_700_000_000_123)
+        XCTAssertEqual(crumb.level, Int(BugseeLogLevelWarning.rawValue))
+        XCTAssertEqual(crumb.category, "c")
+    }
+
+    func testRealPluginLoadRegistersTheConstantsAtLoadBeforeLaunch() {
+        defer { Bugsee.setWrapper(nil) }
+        let plugin = BugseeWrapperBridge()
+        plugin.load()
+        let id = BridgeRuntime.shared.state.registry.currentIdentity
+        XCTAssertNotNil(id)
+        XCTAssertNotNil(BridgeRuntime.shared.state.channel.current)
+        plugin.load()   // a re-created plugin instance must not replace the registration
+        XCTAssertEqual(BridgeRuntime.shared.state.registry.currentIdentity, id)
+    }
+
+    // A11 through the real Capacitor listener plumbing
+    private func pluginWithListenerTable() -> BugseeWrapperBridge {
+        // `init()` leaves Capacitor's listener tables nil (they are built by the bridge-taking init)
+        let p = BugseeWrapperBridge()
+        p.setValue(NSMutableDictionary(), forKey: "eventListeners")
+        p.setValue(NSMutableDictionary(), forKey: "retainedEventArguments")
+        return p
+    }
+
+    func testLifecycleBuffersUntilAJsListenerAttachesThenDrainsInOrder() {
+        let plugin = pluginWithListenerTable()
+        plugin.load()
+        let w = BridgeRuntime.shared.state.registry.current!
+        defer { Bugsee.setWrapper(nil) }
+        for n in ["Launching", "Launched"] { w.onLifecycleEvent("com.bugsee.lifecycle." + n, data: nil) }
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertFalse(plugin.hasListeners("lifecycle"))
+
+        var names: [String] = []
+        let lock = NSLock()
+        let exp = expectation(description: "two buffered events")
+        exp.expectedFulfillmentCount = 2
+        let live = expectation(description: "live event")
+        let listener = CAPPluginCall(callbackId: "L", methodName: "addListener", options: ["eventName": "lifecycle"],
+                                     success: { r, _ in
+                                         lock.lock(); names.append(r?.data?["name"] as? String ?? "?"); let n = names.count; lock.unlock()
+                                         if n <= 2 { exp.fulfill() } else { live.fulfill() }
+                                     }, error: { _ in })!
+        plugin.addListener(listener)
+        wait(for: [exp], timeout: 3)   // attaching alone drains the buffer, no live event needed
+        lock.lock(); XCTAssertEqual(names, ["Launching", "Launched"]); lock.unlock()
+        w.onLifecycleEvent("com.bugsee.lifecycle.Stopping", data: nil)
+        wait(for: [live], timeout: 3)
+        lock.lock(); XCTAssertEqual(Array(names.suffix(3)), ["Launching", "Launched", "Stopping"]); lock.unlock()
+        XCTAssertEqual(BridgeRuntime.shared.core.getStatusValue, "stopping")
+    }
+
+    func testDataRequestWithoutAJsListenerIsAnsweredNilAtOnce() {
+        let plugin = pluginWithListenerTable()
+        plugin.load()
+        XCTAssertFalse(plugin.hasListeners("dataRequest"))
+        let cb = FakeCallback()
+        BridgeRuntime.shared.state.dataRequests.request(type: "vh", callback: cb)
+        XCTAssertEqual(cb.count, 1)
+        XCTAssertNil(cb.results.first ?? nil)
+    }
+
+    // listener bookkeeping is our own (Capacitor's storage is unlocked)
+    func testListenerRegistryTracksCallbackIdsSoADuplicateOrUnknownRemovalCannotOverDecrement() {
+        let r = ListenerRegistry()
+        XCTAssertFalse(r.has("a"))
+        r.add("a", id: "1"); r.add("a", id: "2"); r.add("b", id: "9")
+        r.remove("a", id: "1"); XCTAssertTrue(r.has("a"))
+        r.remove("a", id: "1"); XCTAssertTrue(r.has("a"), "a duplicate removal must not drop listener 2")
+        r.remove("a", id: "zzz"); XCTAssertTrue(r.has("a"), "an unknown id must not drop listener 2")
+        r.remove("a", id: "2"); XCTAssertFalse(r.has("a"))
+        r.remove("a", id: "2"); XCTAssertFalse(r.has("a"))
+        XCTAssertTrue(r.has("b"))
+        r.removeAll(); XCTAssertFalse(r.has("b"))
+    }
+
+    func testLoadInstallsNoPerTurnObserver() {
+        let before = WebViewSampler.liveObserverCount
+        let plugin = BugseeWrapperBridge()
+        plugin.load()
+        let e = expectation(description: "spin"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { e.fulfill() }
+        wait(for: [e], timeout: 2)
+        XCTAssertEqual(WebViewSampler.liveObserverCount, before, "a plugin that never publishes costs the main thread nothing per turn")
+    }
+
+    func testPluginListenerOverridesFeedTheRegistry() {
+        let plugin = pluginWithListenerTable()
+        let state = BridgeRuntime.shared.state
+        var pages: [Int] = []
+        let exp = expectation(description: "pageChanged")
+        plugin.load()
+        let l = CAPPluginCall(callbackId: "P", methodName: "addListener", options: ["eventName": "pageChanged"],
+                              success: { r, _ in pages.append((r?.data?["page"] as? Int) ?? -1); exp.fulfill() }, error: { _ in })!
+        plugin.addListener(l)
+        let before = state.page.current
+        state.pageStarted()
+        wait(for: [exp], timeout: 3)
+        XCTAssertEqual(pages, [before + 1])
+        let rm = CAPPluginCall(callbackId: "R", methodName: "removeAllListeners", options: [:], success: { _, _ in }, error: { _ in })!
+        plugin.removeAllListeners(rm)
+        pages.removeAll()
+        state.pageStarted()   // no listener now: nothing emitted
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(pages, [])
+    }
+
+    func testGetStatusReturnsStatusAndPageThroughThePlugin() {
+        let plugin = BugseeWrapperBridge()
+        let exp = expectation(description: "s"); var data: [String: Any]?
+        let c = CAPPluginCall(callbackId: "G", methodName: "getStatus", options: [:], success: { r, _ in data = r?.data; exp.fulfill() }, error: { _ in })!
+        plugin.perform(NSSelectorFromString("getStatus:"), with: c)
+        wait(for: [exp], timeout: 2)
+        XCTAssertNotNil(data?["status"] as? String)
+        XCTAssertNotNil(data?["page"] as? Int)
+    }
+
+    // A26 goes through the same listener-gated emitter as every other page notification
+    func testAStaleMainPublishReachesAPageChangedListenerOnlyIfOneExists() {
+        let plugin = pluginWithListenerTable()
+        plugin.load()
+        let state = BridgeRuntime.shared.state
+        let core = BridgeRuntime.shared.core
+        let stalePayload = json(["surface": "main", "page": 0, "dpr": 1, "viewportScale": 1, "rects": [[1, 1, 2, 2]]])
+        var pages: [Int] = []
+        let exp = expectation(description: "pageChanged")
+        let l = CAPPluginCall(callbackId: "S", methodName: "addListener", options: ["eventName": "pageChanged"],
+                              success: { r, _ in pages.append((r?.data?["page"] as? Int) ?? -1); exp.fulfill() }, error: { _ in })!
+        plugin.addListener(l)
+        XCTAssertFailure(core.publishSecureRectangles(json: stalePayload), "bugsee.publishSecureRectangles.stale")
+        wait(for: [exp], timeout: 3)
+        XCTAssertEqual(pages, [state.page.current])
+        plugin.removeAllListeners(CAPPluginCall(callbackId: "R", methodName: "removeAllListeners", options: [:], success: { _, _ in }, error: { _ in })!)
+        pages.removeAll()
+        XCTAssertFailure(core.publishSecureRectangles(json: stalePayload), "bugsee.publishSecureRectangles.stale")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(pages, [], "no listener: nothing emitted")
+    }
+}

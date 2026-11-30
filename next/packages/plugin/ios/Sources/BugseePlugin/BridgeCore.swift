@@ -1,0 +1,360 @@
+// Every bridge operation, free of Capacitor types so it can be unit-tested with fakes.
+//
+// Wire schemas (bridge contract A2, A3, A4, A8, A21): channelNetworkEvent is parsed by
+// NetworkWire; channelBreadcrumb is { category, message, type, level, timestamp?, data? };
+// channelLog level/source are the SDKs' raw values (level 1..5); publishSecureRectangles is
+// { surface, page, dpr, viewportScale, rects, display? } and rejects any other field.
+import Foundation
+import Bugsee
+import Bugsee.SPI
+
+/// Everything shared by the adapter and the bridge calls. One per process in production; tests
+/// build their own with fakes.
+/// The page generation (A21): starts at 1, +1 on every page start (commit of the new document) and
+/// renderer loss.
+final class PageGeneration {
+    private let lock = NSLock()
+    private var value = 1
+    var current: Int { lock.lock(); defer { lock.unlock() }; return value }
+    func bump() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
+}
+
+final class BridgeState {
+    private let emitLock = NSLock()
+    private var pageEmitter: ((Int) -> Void)?
+    let page: PageGeneration
+    let channel = ChannelHolder()
+    let dataRequests: DataRequestBroker
+    let lifecycle = LifecycleForwarder()
+    let rectangles: SecureRectangleStore
+    private(set) var registry: WrapperRegistry!
+
+    func setPageEmitter(_ e: ((Int) -> Void)?) { emitLock.lock(); pageEmitter = e; emitLock.unlock() }
+
+    /// A26: tell the CURRENT page its token (through the same listener-gated emitter as a page
+    /// start), without bumping anything.
+    func notifyCurrentPage() {
+        emitLock.lock(); let e = pageEmitter; emitLock.unlock()
+        e?(page.current)
+    }
+
+    /// Page start / renderer loss (A21, A22): bump, drop the old page's lanes, tell JS.
+    func pageStarted() {
+        let n = rectangles.pageStarted()
+        emitLock.lock(); let e = pageEmitter; emitLock.unlock()
+        e?(n)
+    }
+
+    init(registrar: WrapperRegistrar, rectangleSource: SurfaceGeometrySource?, dataRequests: DataRequestBroker = DataRequestBroker()) {
+        self.dataRequests = dataRequests
+        let generation = PageGeneration()
+        self.page = generation
+        self.rectangles = SecureRectangleStore(source: rectangleSource, generation: generation)
+        self.registry = WrapperRegistry(registrar: registrar)
+        let store = self.rectangles
+        self.lifecycle.onRunning = { running in store.setSDKStopped(!running) }
+    }
+}
+
+final class BridgeCore {
+    let state: BridgeState
+    private let driver: SDKDriver
+    private let breadcrumbs: BreadcrumbFactory
+    private let stopDeadline: TimeInterval
+
+    init(state: BridgeState, driver: SDKDriver, breadcrumbs: BreadcrumbFactory,
+         stopDeadline: TimeInterval = WrapperConstants.stopSafetyDeadline) {
+        self.state = state
+        self.driver = driver
+        self.breadcrumbs = breadcrumbs
+        self.stopDeadline = stopDeadline
+    }
+
+    // MARK: threading
+
+    /// Inline when already on main; otherwise an ASYNCHRONOUS hop. Never dispatch_sync onto main
+    /// from the bridge queue: a synchronous hop can deadlock if the main thread ever waits on that queue.
+    static func onMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    // MARK: identity
+
+    func setWrapperInfo(json: String?) -> BridgeResult {
+        let op = "setWrapperInfo"
+        guard let dict = try? JSONPayload.object(json) else { return .failure(.invalid(op)) }
+        func fact(_ key: String) -> String {
+            if let s = JSONPayload.string(dict, key), !s.isEmpty { return s }
+            return WrapperConstants.unknownFact
+        }
+        var context: [String: String] = [:]
+        if let raw = JSONPayload.value(dict, "context") {
+            guard let obj = raw as? [String: Any] else { return .failure(.invalid(op)) }
+            // Non-string values are dropped, not stringified.
+            for (k, v) in obj { if let s = v as? String { context[k] = s } }
+        }
+        // type and version are NATIVE constants; any JS value is ignored (A12).
+        state.registry.replace(identity: WrapperIdentity(type: WrapperConstants.wrapperType, version: WrapperConstants.wrapperVersion,
+                                                         build: fact("build"), context: context), state: state)
+        return .success([:])
+    }
+
+    // MARK: status (A1)
+
+    func getStatus() -> BridgeResult {
+        .success(["status": state.lifecycle.currentStatus, "page": NSNumber(value: state.page.current)])
+    }
+
+    // MARK: SDK lifecycle
+
+    /// Validates, then hops to main; `completion` runs inside the hop.
+    /// A launch may complete after `launch` returns; lifecycle events, not the promise, say
+    /// whether the SDK is running.
+    func launch(token: String?, optionsJson: String?, completion: @escaping (BridgeResult) -> Void) {
+        let op = "launch"
+        guard let token = token, !token.isEmpty, let dict = try? JSONPayload.object(optionsJson) else {
+            completion(.failure(.invalid(op))); return
+        }
+        // No default crash-signal mask exists: the caller must choose one (owner decision).
+        guard let signals = dict[WrapperConstants.crashSignalsOption], !(signals is NSNull),
+              !JSONPayload.isBool(signals), signals is NSNumber else {
+            completion(.failure(.invalid(op))); return
+        }
+        var options: [String: Any] = [:]
+        for (key, value) in dict {
+            if value is NSNull { continue }
+            // Internal SDK keys (any key containing `$$`) must never come from customer input:
+            // anything outside the public option namespace rejects the whole launch.
+            guard key.hasPrefix(WrapperConstants.optionPrefix), !key.contains("$$") else { completion(.failure(.invalid(op))); return }
+            options[key] = value
+        }
+        let identity = state.registry.currentIdentity ?? .initial
+        // Identify the wrapper in the launch options.
+        options[WrapperConstants.launchWrapperInfoKey] = [
+            "type": WrapperConstants.wrapperType,
+            "version": identity.version,
+            "build": identity.build,
+        ]
+        let driver = self.driver
+        Self.onMain {
+            // A synchronous refusal by the SDK is a failure; a deferred or later outcome cannot be.
+            completion(driver.launch(token: token, options: options) ? .success([:]) : .failure(.failed(op)))
+        }
+    }
+
+    func stop(completion: @escaping (BridgeResult) -> Void) {
+        let driver = self.driver
+        let stopDeadline = self.stopDeadline
+        Self.onMain {
+            let once = Once()
+            driver.stop {
+                if once.claim() { completion(.success([:])) }
+            }
+            // A stop whose completion never arrives must not hang the caller's promise.
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + stopDeadline) {
+                if once.claim() { completion(.failure(.failed("stop"))) }
+            }
+        }
+    }
+
+    // MARK: channel: never hops; dropped silently by the SDK before launch / after stop
+
+    func channelLog(tag: String?, message: String?, level: Int64?, source: Int64?, timestamp: Int64?) -> BridgeResult {
+        let op = "channelLog"
+        guard let message = message, let level = level, let sdkLevel = Self.logLevel(level) else {
+            return .failure(.invalid(op))
+        }
+        guard let channel = state.channel.current else { return .success([:]) }
+        let src = Self.logSource(source)
+        let ts = timestamp ?? wrapperChannelTimestampNow
+        if channel.responds(to: #selector(BGSWrapperChannel.log(tag:message:level:source:timestamp:))) {
+            channel.log?(tag: tag, message: message, level: sdkLevel, source: src, timestamp: ts)
+        } else {
+            // Five-argument form missing in an older SDK: fall back to four.
+            channel.log?(tag: tag, message: message, level: sdkLevel, source: src)
+        }
+        return .success([:])
+    }
+
+    func channelNow() -> BridgeResult {
+        let op = "channelNow"
+        guard let channel = state.channel.current,
+              channel.responds(to: #selector(BGSWrapperChannel.currentTimeMillis)),
+              let ms = channel.currentTimeMillis?() else { return .failure(.unavailable(op)) }
+        return .success(["ms": NSNumber(value: ms)])
+    }
+
+    func channelNetworkEvent(json: String?) -> BridgeResult {
+        let op = "channelNetworkEvent"
+        guard let dict = try? JSONPayload.object(json), let parsed = NetworkWire.parse(dict) else {
+            return .failure(.invalid(op))
+        }
+        // A stage or websocket event iOS has no slot for is accepted and not submitted (A2).
+        guard let event = parsed else { return .success([:]) }
+        guard let channel = state.channel.current else { return .success([:]) }
+        // timestamp <= 0 or absent: the SDK stamps now (here: its own clock, read from the channel).
+        if event.timestamp <= 0, channel.responds(to: #selector(BGSWrapperChannel.currentTimeMillis)),
+           let now = channel.currentTimeMillis?() {
+            event.timestamp = Double(now)
+        }
+        // Always requiresFiltering = true: the embedder's native filter still runs.
+        channel.addNetworkEvent?(event, requiresFiltering: true)
+        return .success([:])
+    }
+
+    /// `requiresFiltering` is NOT a parameter (A3): the field is only tolerated by the plugin so
+    /// old callers parse; native always sends true.
+    func channelBreadcrumb(json: String?) -> BridgeResult {
+        let op = "channelBreadcrumb"
+        guard let dict = try? JSONPayload.object(json),
+              let category = JSONPayload.string(dict, "category"),
+              let message = JSONPayload.string(dict, "message"),
+              let type = JSONPayload.string(dict, "type"),
+              let levelName = JSONPayload.string(dict, "level"),
+              let level = BreadcrumbLevels.sdkLevel(forName: levelName) else { return .failure(.invalid(op)) }
+        var data: [String: Any]?
+        if let raw = JSONPayload.value(dict, "data") {
+            guard let obj = raw as? [String: Any] else { return .failure(.invalid(op)) }
+            data = obj.mapValues { $0 }
+        }
+        var timestamp: Double?
+        if JSONPayload.value(dict, "timestamp") != nil {
+            guard let t = JSONPayload.number(dict, "timestamp") else { return .failure(.invalid(op)) }
+            timestamp = t
+        }
+        guard let channel = state.channel.current else { return .success([:]) }
+
+        // absent, <= 0 or later than now: build the crumb so the SDK stamps it now (nil
+        // timestamp); otherwise the value is on the SDK clock and passes unchanged (epoch ms).
+        var stamp: Double? = timestamp
+        if let t = stamp {
+            var now: Double?
+            if channel.responds(to: #selector(BGSWrapperChannel.currentTimeMillis)), let ms = channel.currentTimeMillis?() { now = Double(ms) }
+            if t <= 0 || (now != nil && t > now!) { stamp = nil }
+        }
+        guard let crumb = breadcrumbs.make(timestamp: stamp, category: category, level: level, message: message,
+                                           type: type, data: data) else { return .failure(.unavailable(op)) }
+        channel.addBreadcrumb?(crumb, requiresFiltering: true)
+        return .success([:])
+    }
+
+    // MARK: data requests
+
+    func dataReply(id: String?, hasPayload: Bool?, payload: String?) -> BridgeResult {
+        let op = "dataReply"
+        guard let id = id, !id.isEmpty, let hasPayload = hasPayload else { return .failure(.invalid(op)) }
+        if hasPayload && payload == nil { return .failure(.invalid(op)) }
+        // An unknown or expired id is discarded, not an error.
+        state.dataRequests.reply(id: id, payload: hasPayload ? payload : nil)
+        return .success([:])
+    }
+
+    // MARK: secure rectangles
+
+    static let publishFields: Set<String> = ["surface", "page", "display", "dpr", "viewportScale", "rects"]
+
+    func publishSecureRectangles(json: String?) -> BridgeResult {
+        let op = "publishSecureRectangles"
+        guard let dict = try? JSONPayload.object(json) else { return .failure(.invalid(op)) }
+        // For a known-valid surface on the CURRENT page, ANY other defect fails closed: the
+        // previous lane must not stay in force for a page that is trying to change it. Only
+        // `main` is ever marked (A24): a non-main surface never creates a lane or overflow entry.
+        let knownSurface = JSONPayload.string(dict, "surface").map { !$0.isEmpty } ?? false
+        let onCurrentPage = JSONPayload.integer(dict, "page") == Int64(state.page.current)
+        func invalid() -> BridgeResult {
+            if knownSurface && onCurrentPage { state.rectangles.markMainUnknown() }
+            return .failure(.invalid(op))
+        }
+        guard Set(dict.keys).isSubset(of: Self.publishFields),   // `claim` and anything else: unknown
+              let surface = JSONPayload.string(dict, "surface"), !surface.isEmpty,
+              let page = JSONPayload.integer(dict, "page"),
+              let raw = JSONPayload.value(dict, "rects") as? [Any],
+              raw.count <= WrapperConstants.maxRectanglesPerPublish else { return invalid() }
+        // `display` is ignored on iOS (display 0 only); a present one must still be a number.
+        if JSONPayload.value(dict, "display") != nil, JSONPayload.integer(dict, "display") == nil { return invalid() }
+        // A missing or bad dpr / viewportScale is NOT a validation failure: the lane is served
+        // fail closed until a good publish arrives (A8).
+        let dpr = JSONPayload.number(dict, "dpr")
+        let viewportScale = JSONPayload.number(dict, "viewportScale")
+        var rects: [CSSRect] = []
+        rects.reserveCapacity(raw.count)
+        for item in raw {
+            guard let a = item as? [Any], a.count == 4 else { return invalid() }
+            var v: [Double] = []
+            for n in a {
+                guard !JSONPayload.isBool(n), let num = n as? NSNumber, num.doubleValue.isFinite else { return invalid() }
+                v.append(num.doubleValue)
+            }
+            rects.append(CSSRect(l: v[0], t: v[1], r: v[2], b: v[3]))
+        }
+        // A21/A24: the page check and the write are ONE atomic step inside the store.
+        switch state.rectangles.publish(surface: surface, page: page, rects: rects, dpr: dpr, viewportScale: viewportScale) {
+        case .accepted: break
+        case .stale:
+            // A26: a stale MAIN publish also tells the current page to re-read its token and
+            // republish; a stale non-main publish stores nothing and emits nothing (A24).
+            if surface == SecureRectangleStore.mainSurface { state.notifyCurrentPage() }
+            return .failure(.stale(op))
+        }
+        return .success([:])
+    }
+
+    func releaseSecureSurface(surface: String?) -> BridgeResult {
+        guard let surface = surface, !surface.isEmpty else { return .failure(.invalid("releaseSecureSurface")) }
+        state.rectangles.release(surface: surface)
+        return .success([:])
+    }
+
+    // MARK: mapping
+
+    static func logLevel(_ n: Int64) -> BugseeLogLevel? {
+        switch n {
+        case 1: return BugseeLogLevelError
+        case 2: return BugseeLogLevelWarning
+        case 3: return BugseeLogLevelInfo
+        case 4: return BugseeLogLevelDebug
+        case 5: return BugseeLogLevelVerbose
+        default: return nil
+        }
+    }
+
+    /// Allow-list the SDK honours; everything else (missing, invalid) is Custom.
+    static func logSource(_ n: Int64?) -> BGSLogEventSource {
+        guard let n = n else { return .custom }
+        switch n {
+        case 0: return .unknown
+        case 1: return .stdOut
+        case 2: return .stdErr
+        case 5: return .webView
+        default: return .custom
+        }
+    }
+}
+
+/// Breadcrumb levels cross as shared lowercase names and map BY NAME onto the SDK's own enum
+/// symbols: no hand-written integers. `fatal` has no rung on iOS: stored as error.
+enum BreadcrumbLevels {
+    static let table: [(name: String, level: Int)] = [
+        ("debug", Int(BugseeLogLevelDebug.rawValue)),
+        ("info", Int(BugseeLogLevelInfo.rawValue)),
+        ("warning", Int(BugseeLogLevelWarning.rawValue)),
+        ("error", Int(BugseeLogLevelError.rawValue)),
+        ("fatal", Int(BugseeLogLevelError.rawValue)),
+    ]
+
+    static func sdkLevel(forName name: String) -> Int? {
+        table.first { $0.name == name }?.level
+    }
+}
+
+/// Claims a single outcome among racing completions.
+final class Once {
+    private let lock = NSLock()
+    private var done = false
+    func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
+    }
+}

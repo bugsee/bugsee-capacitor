@@ -1,0 +1,106 @@
+// The podspec runs Ruby with side effects at `pod install` (it fetches and verifies the pinned
+// SDK zip). These tests evaluate it under a minimal stub of Pod::Spec (plain `ruby`, no CocoaPods)
+// in a throwaway copy, with BUGSEE_IOS_SDK_ZIP set so NO network is used.
+import { describe, expect, it } from 'vitest';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const podspec = resolve(__dirname, '../../BugseeCapacitor.podspec');
+const STUB = `
+require 'ostruct'
+module Pod
+  class Informative < StandardError; end
+  class Spec
+    def initialize; @h = {}; end
+    def ios; self; end
+    def method_missing(n, *a); n.to_s.end_with?('=') ? @h[n.to_s.chomp('=').to_sym] = a[0] : (@h[n] || self); end
+    def respond_to_missing?(*) = true
+    def dependency(*); end
+    def source; @h[:source]; end
+    def self.new; s = allocate; s.send(:initialize); yield s; s; end
+  end
+end
+load ARGV[0]
+puts 'EVALUATED'
+`;
+
+function fixture(): { dir: string; spec: string; stub: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'bugsee-podspec-'));
+  mkdirSync(join(dir, 'ios'));
+  const spec = join(dir, 'BugseeCapacitor.podspec');
+  copyFileSync(podspec, spec);
+  const stub = join(dir, 'stub.rb');
+  writeFileSync(stub, STUB);
+  return { dir, spec, stub };
+}
+
+function run(f: { spec: string; stub: string }, env: Record<string, string>) {
+  const r = spawnSync('ruby', [f.stub, f.spec], { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 60000 });
+  return { out: `${r.stdout}${r.stderr}`, status: r.status };
+}
+
+describe('podspec failure handling', () => {
+  it('has ruby available to run these checks', () => {
+    expect(spawnSync('ruby', ['-e', '1']).status).toBe(0);
+  });
+
+  it('a wrong-checksum archive is refused with a literal message', () => {
+    const f = fixture();
+    const bad = join(f.dir, 'not-the-sdk.zip');
+    writeFileSync(bad, 'nope');
+    const r = run(f, { BUGSEE_IOS_SDK_ZIP: bad });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('does not match the pinned SHA-256');
+    expect(r.out).not.toContain('EVALUATED');
+    expect(r.out).not.toContain('not-the-sdk');
+  });
+
+  it('a missing BUGSEE_IOS_SDK_ZIP is a literal Pod::Informative, never an Errno or a path', () => {
+    const f = fixture();
+    const r = run(f, { BUGSEE_IOS_SDK_ZIP: join(f.dir, 'missing-file.zip') });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('BUGSEE_IOS_SDK_ZIP is not a readable file');
+    expect(r.out).not.toMatch(/ENOENT|No such file/);
+    expect(r.out).not.toContain('missing-file');
+  });
+
+  it('a directory as BUGSEE_IOS_SDK_ZIP is a literal message', () => {
+    const f = fixture();
+    const r = run(f, { BUGSEE_IOS_SDK_ZIP: f.dir });
+    expect(r.out).toContain('BUGSEE_IOS_SDK_ZIP is not a readable file');
+    expect(r.out).not.toMatch(/EISDIR|Is a directory/);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('a read-only plugin folder is a literal message', () => {
+    const f = fixture();
+    chmodSync(join(f.dir, 'ios'), 0o555);
+    const r = run(f, { BUGSEE_IOS_SDK_ZIP: join(f.dir, 'x.zip') });
+    chmodSync(join(f.dir, 'ios'), 0o755);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('cannot write inside the plugin folder');
+    expect(r.out).not.toMatch(/EACCES|Permission denied/);
+  });
+
+  it('concurrent installs serialise on the lock file', async () => {
+    const f = fixture();
+    const holder = spawn('ruby', ['-e', `f = File.open(ARGV[0], File::RDWR | File::CREAT); f.flock(File::LOCK_EX); puts 'held'; STDOUT.flush; sleep 2`, join(f.dir, 'ios', '.bugsee-install.lock')]);
+    await new Promise<void>((ok) => holder.stdout.once('data', () => ok()));
+    const bad = join(f.dir, 'bad.zip');
+    writeFileSync(bad, 'nope');
+    const t0 = Date.now();
+    const r = run(f, { BUGSEE_IOS_SDK_ZIP: bad });
+    const waited = Date.now() - t0;
+    expect(r.out).toContain('does not match');
+    expect(waited).toBeGreaterThan(1200);
+    holder.kill();
+  }, 30000);
+
+  it('the download carries timeouts and https-only', () => {
+    const text = require('node:fs').readFileSync(podspec, 'utf8');
+    expect(text).toContain("'--connect-timeout'");
+    expect(text).toContain("'--max-time'");
+    expect(text).toContain("'--proto', '=https'");
+  });
+});

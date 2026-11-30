@@ -719,6 +719,31 @@ final class RectangleTests: XCTestCase {
         XCTAssertGreaterThan(s.fallbackDisplaySize(forDisplay: 0).width, 0, "a screen size is known even with no geometry")
     }
 
+    /// A mapping that keeps a rectangle's size (so a size check passes) but flips axes: rotation by 180 degrees or a mirror.
+    private func flippingMapper(flipX: Bool, flipY: Bool) -> ScreenMapper {
+        { _ in
+            ScreenMapping(bounds: self.screen, scale: 2) { rect, v in
+                let w = v.convert(rect, to: nil)
+                let x = flipX ? self.screen.width - w.maxX : w.minX
+                let y = flipY ? self.screen.height - w.maxY : w.minY
+                return CGRect(x: x, y: y, width: w.width, height: w.height)
+            }
+        }
+    }
+
+    func testAFlippedOrMirroredMappingKeepsTheSizeButIsAnUnknownOrigin() throws {
+        for (fx, fy, name) in [(true, true, "180 degrees"), (true, false, "mirrored x"), (false, true, "mirrored y")] {
+            let (_, wv) = makeWebView()
+            let s = WebViewSampler(webView: { wv }, mapper: flippingMapper(flipX: fx, flipY: fy), onPageStart: {})
+            s.sample()
+            XCTAssertNil(s.geometry(forSurface: "main"), "\(name): CSS offsets would be added in the wrong direction")
+        }
+        let (_, wv) = makeWebView()
+        let s = WebViewSampler(webView: { wv }, mapper: flippingMapper(flipX: false, flipY: false), onPageStart: {})
+        s.sample()
+        XCTAssertNotNil(s.geometry(forSurface: "main"), "a pure translation is still accepted")
+    }
+
     func testAPersistentAnimationFailsClosedAndTheRetryTimerIsBounded() throws {
         let (window, wv) = makeWebView()
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), retryBase: 0.002, onPageStart: {})

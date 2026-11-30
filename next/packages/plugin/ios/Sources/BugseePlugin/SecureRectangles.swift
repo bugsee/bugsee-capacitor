@@ -476,6 +476,14 @@ final class WebViewSampler: SurfaceGeometrySource {
         let r = m.convert(probe, wv)
         // not a pure translation (rotated/scaled ancestor): unknown
         if abs(r.width - 100) > 0.5 || abs(r.height - 50) > 0.5 { return nil }
+        // A 180 degree turn or a mirror keeps the size but reverses an axis: the origin would then be the wrong
+        // corner and CSS offsets would be added the wrong way. Both axes must keep their direction and unit length.
+        let rx = m.convert(probe.offsetBy(dx: 100, dy: 0), wv)
+        let ry = m.convert(probe.offsetBy(dx: 0, dy: 50), wv)
+        func mid(_ q: CGRect) -> CGPoint { CGPoint(x: q.midX, y: q.midY) }
+        let o = mid(r)
+        if abs(mid(rx).x - o.x - 100) > 0.5 || abs(mid(rx).y - o.y) > 0.5 { return nil }
+        if abs(mid(ry).x - o.x) > 0.5 || abs(mid(ry).y - o.y - 50) > 0.5 { return nil }
         return SurfaceGeometry(origin: r.origin, screenScale: m.scale > 0 ? m.scale : 1, screenSize: m.bounds.size)
     }
 

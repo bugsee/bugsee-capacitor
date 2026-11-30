@@ -218,6 +218,26 @@ public class SecureRectangleStoreTest {
     }
 
     @Test
+    public void releasingTrackedOverflowNamesKeepsFailClosedWhileAnUntrackedSurfaceExists() {
+        for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
+            pub("s" + i, 1, 1);
+        }
+        for (int i = 0; i < SecureRectangleStore.MAX_OVERFLOW_TRACKED; i++) {
+            pub("extra" + i, 1, 1, 1, 1, 2, 2);
+        }
+        pub("untracked", 1, 1, 1, 1, 2, 2); // accepted at the cap, its name cannot be stored
+        for (int i = 0; i < SecureRectangleStore.MAX_OVERFLOW_TRACKED; i++) {
+            store.release("extra" + i);
+        }
+        assertArrayEquals("the untracked surface is still unprotected: stay fail closed",
+                new int[] {1, 0, 0, SecureRectangleStore.FALLBACK_EXTENT, SecureRectangleStore.FALLBACK_EXTENT},
+                body(store.serve(0)));
+        store.startNewPage();
+        pub("main", 1, 1, 1, 1, 5, 5);
+        assertArrayEquals("a new page clears the saturation", new int[] {1, 1, 1, 5, 5}, body(store.serve(0)));
+    }
+
+    @Test
     public void startNewPageKeepsOnlyAnUnknownMainAndClearsOverflowAndBumpsTheGeneration() {
         pub("main", 1, 1, 1, 1, 5, 5);
         pub("modal", 1, 1, 1, 1, 5, 5);

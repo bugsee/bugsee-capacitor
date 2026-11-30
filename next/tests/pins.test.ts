@@ -36,6 +36,8 @@ describe('native version pins match versions.json', () => {
     expect(one(gradle(), /"com\.bugsee:bugsee-android-ndk:([^"]+)"/, 'android ndk')).toBe(pins.android.ndk));
   it('android gradle plugin', () =>
     expect(one(gradle(), /(?:"com\.bugsee:bugsee-android-gradle-plugin:|bugseeGradlePluginVersion\s*=\s*")([^"]+)"/, 'gradle plugin')).toBe(pins.android.gradlePlugin));
+  it('ios SPM url equals the central pin', () =>
+    expect(one(read('Package.swift'), /\.package\(\s*url:\s*"([^"]+)"\s*,\s*exact:/, 'spm url')).toBe(pins.ios.spmUrl));
   it('ios SPM exact pin', () =>
     expect(one(read('Package.swift'), /url:\s*"https:\/\/github\.com\/bugsee\/spm",\s*exact:\s*"([^"]+)"/, 'spm')).toBe(pins.ios.spmTag));
   it('ios SPM tag equals ios sdk version', () => expect(pins.ios.spmTag).toBe(pins.ios.sdk));
@@ -72,7 +74,8 @@ export const LOCAL_RESOLUTION: ReadonlyArray<{ kind: 'gradle' | 'swift' | 'pod';
  */
 export function nonHttpsRepositoryUrls(text: string): string[] {
   const bad: string[] = [];
-  for (const m of text.matchAll(/\b(?:url|setUrl)\b\s*[=(]?\s*(?:uri\s*\(\s*)?([^\n]{0,80})/g)) {
+  // the rest of the line is captured in a lookahead, so the match itself never consumes a later `url` on the same line
+  for (const m of text.matchAll(/\b(?:url|setUrl)\b\s*[=(]?\s*(?:uri\s*\(\s*)?(?=([^\n]{0,80}))/g)) {
     const rest = m[1] ?? '';
     if (!/^["']https:\/\//.test(rest)) bad.push(rest.slice(0, 40));
   }
@@ -117,6 +120,8 @@ describe('no local package repository resolution in what ships', () => {
       'maven { setUrl("../repo") }',
       'maven { url someVariable }',
       "maven { url 'http://insecure.example/repo' }",
+      'repositories { maven { url "https://x.example/m" }; maven { url "../repo" } }',
+      'repositories { maven { url = uri("https://x.example/m") }; maven { setUrl("/abs/path") } }',
     ]) expect(findLocalResolution('gradle', snippet), snippet).toContain(BAD);
     for (const ok of [
       'maven { url "https://repo.example.com/maven" }',

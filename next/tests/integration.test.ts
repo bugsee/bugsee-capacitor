@@ -204,6 +204,22 @@ describe('createRuntime lifecycle (review: stop/start symmetry)', () => {
     expect(mock.named('wrapperReady')).toHaveLength(0);
   });
 
+  it('an explicit registry.scheduler of undefined does not remove the retry timer (the default stays)', async () => {
+    const mock = new MockBridge();
+    const rt = createRuntime({ bridge: mock.bridge, window: win, registry: { scheduler: undefined } });
+    await rt.start();
+    mock.rejects['publishSecureRectangles'] = STALE;
+    mock.nativePage = 2;
+    rt.registry.set('main', 0, 'owner', [[0, 0, 10, 10]]);
+    let confirmed = false;
+    void rt.registry.confirmed('main').then(() => (confirmed = true));
+    await settle(300);
+    delete mock.rejects['publishSecureRectangles'];
+    await settle(5000);
+    expect(confirmed).toBe(true); // recovered by the registry's own timer, not by the caller
+    await rt.stop();
+  });
+
   it('a start() that rejected can be retried: nothing from the failed attempt is left subscribed', async () => {
     const { mock, rt } = setup();
     mock.addListenerError = { code: 'bugsee.addListener.unavailable' }; // the plugin is not registered yet at early boot

@@ -1,0 +1,263 @@
+package com.bugsee.capacitor;
+
+import android.content.Context;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Everything the Capacitor plugin does apart from talking to Capacitor itself: which payload
+ * field each method reads, which event name and fields native emits, the reject codes, the
+ * page-navigation fail-closed hooks. {@link BugseeWrapperBridge} only adapts {@code PluginCall}
+ * to {@link Call} and {@code Plugin} to {@link Host}, so all of this is unit-testable on a JVM.
+ */
+final class BridgeGlue implements EventEmitter {
+    /** The Capacitor WebView that hosts the app (amendment A5). */
+    static final String MAIN_SURFACE = SecureRectangleStore.MAIN_SURFACE;
+    static final String EVENT_PAGE_CHANGED = "pageChanged";
+
+    /** What a plugin call offers. */
+    interface Call {
+        /** The raw field of the call's data object, or null. */
+        Object opt(String key);
+
+        void resolve();
+
+        void resolveWith(Map<String, Object> result);
+
+        /** Rejects with a code and NO message. */
+        void rejectCode(String code);
+    }
+
+    /** What the plugin offers for native-to-JS events. */
+    interface Host {
+        void notifyListeners(String event, Map<String, Object> payload);
+
+        boolean hasListeners(String event);
+
+    }
+
+    private final WrapperRuntime runtime;
+    private final BridgeOps ops;
+    private final Host host;
+
+    BridgeGlue(final WrapperRuntime runtime, final BridgeOps ops, final Host host) {
+        this.runtime = runtime;
+        this.ops = ops;
+        this.host = host;
+    }
+
+    // ---- plugin lifecycle hooks -----------------------------------------------------------------
+
+    /** Plugin loaded: native events now have somewhere to go (buffered until a listener attaches). */
+    void onLoad() {
+        runtime.hub.setEmitter(this);
+    }
+
+    void onDestroy() {
+        runtime.hub.clearEmitter(this);
+    }
+
+    /**
+     * {@code addListener} ran. The first {@code lifecycle} listener drains the buffer (A11).
+     * Plugin listeners are never purged (A21): Capacitor 6's {@code bridge.reset()} leaves them,
+     * a stale JS callback is ignored by the WebView, a data request sent to a dead listener is
+     * answered null at the 450 ms deadline, and lifecycle events lost in the gap are recovered by
+     * {@code getStatus}.
+     */
+    void onListenerAdded(final String eventName) {
+        if (EmitterHub.EVENT_LIFECYCLE.equals(eventName)) {
+            runtime.hub.lifecycleListenerAttached();
+        }
+    }
+
+    /** Answers, at the moment of asking, whether document commits are delivered (see {@link #setCommitProbe}). */
+    interface CommitProbe {
+        boolean active();
+    }
+
+    private volatile CommitProbe commitProbe = () -> false;
+
+    /**
+     * The commit probe (A25), evaluated at EVERY use: with an active commit hook the page generation
+     * bumps at document commit, so the old document (still alive during navigation) keeps its token
+     * and its rectangles stay correct. When the probe says no (API 22 has no such callback, the host
+     * replaced our WebViewClient after load, or it was never installed) native falls back to
+     * bumping at {@link #onPageStarted()}, a documented weaker mode in which the old document may
+     * obtain the new token. Deciding once at load would leave the old rectangles in force on the
+     * new document if the client were replaced later.
+     */
+    void setCommitProbe(final CommitProbe probe) {
+        commitProbe = probe == null ? () -> false : probe;
+    }
+
+    /** Convenience for a fixed answer. */
+    void setCommitHook(final boolean installed) {
+        commitProbe = () -> installed;
+    }
+
+    private boolean commitActive() {
+        try {
+            return commitProbe.active();
+        } catch (final Throwable t) {
+            Diag.failure("commitProbe", t.getClass());
+            return false; // cannot tell: use the stricter fallback
+        }
+    }
+
+    /**
+     * One new page generation: the store bumps it, drops non-main lanes and marks main unknown in
+     * one atomic step (A24); then {@code pageChanged} is emitted (A22). No lifecycle re-buffering.
+     *
+     * <p>ASSUMPTION (UNVERIFIED on device, A24): the Capacitor WebView does not restore pages from
+     * a back/forward cache, so every page the user can see goes through a commit (or, in the
+     * fallback mode, a page start). If it does, a restored page would show with no notification and
+     * a stale token. It would need a hook that fires on restore (a JS {@code pageshow} handler with
+     * {@code event.persisted} calling into native) which calls this method, as iOS does.
+     */
+    private void startNewPage() {
+        emitPageChanged(runtime.secure.startNewPage());
+    }
+
+    /** A22/A26: tell JS listeners (if any) which page generation is current. */
+    private void emitPageChanged(final int page) {
+        try {
+            if (host.hasListeners(EVENT_PAGE_CHANGED)) {
+                final Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("page", page);
+                host.notifyListeners(EVENT_PAGE_CHANGED, payload);
+            }
+        } catch (final Throwable t) {
+            Diag.failure("pageChanged", t.getClass());
+        }
+    }
+
+    /**
+     * A25: the new document committed ({@code WebViewClient.onPageCommitVisible}, API 23+). Only
+     * acts when the commit hook is installed; otherwise {@link #onPageStarted()} already bumped.
+     */
+    void onDocumentCommitted() {
+        if (commitActive()) {
+            startNewPage();
+        }
+    }
+
+    /**
+     * A10, A21, A25: navigation start (a no-op when the commit hook is installed). Only fires if the host's WebViewClient extends
+     * Capacitor's {@code BridgeWebViewClient} (a host that replaces it loses this hook; the SDK
+     * pull then still fails closed on a detached view, but a reload of an attached view is not
+     * seen). The page generation is incremented and the main surface becomes unknown.
+     */
+    void onPageStarted() {
+        if (!commitActive()) {
+            startNewPage(); // fallback (API 22 / customised client): weaker mode, see setCommitHook
+        }
+        // With the commit hook, navigation start changes NOTHING: the old document is still shown and
+        // its rectangles are still correct; a navigation that never commits changes nothing at all.
+    }
+
+    /** A10, A21: WebView renderer loss (same hook requirement as {@link #onPageStarted()}); also a new page generation. */
+    void onRendererGone() {
+        startNewPage();
+    }
+
+    // ---- EventEmitter -----------------------------------------------------------------------------
+
+    @Override
+    public void emitLifecycle(final String name, final String dataJson) {
+        final Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("name", name);
+        payload.put("data", dataJson);
+        host.notifyListeners(EmitterHub.EVENT_LIFECYCLE, payload);
+    }
+
+    @Override
+    public void emitDataRequest(final String id, final String type) {
+        final Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("id", id);
+        payload.put("type", type);
+        host.notifyListeners(EmitterHub.EVENT_DATA_REQUEST, payload);
+    }
+
+    @Override
+    public boolean hasListeners(final String event) {
+        return host.hasListeners(event);
+    }
+
+    // ---- methods ------------------------------------------------------------------------------------
+
+    void setWrapperInfo(final Call call) {
+        respond(call, "setWrapperInfo", ops.setWrapperInfo(call.opt("json")));
+    }
+
+    void getStatus(final Call call) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", runtime.hub.status());
+        result.put("page", runtime.secure.page());
+        call.resolveWith(result);
+    }
+
+    void launch(final Context applicationContext, final Call call) {
+        ops.launch(applicationContext, call.opt("token"), call.opt("optionsJson"),
+                outcome -> respond(call, "launch", outcome));
+    }
+
+    void stop(final Call call) {
+        ops.stop(outcome -> respond(call, "stop", outcome));
+    }
+
+    void channelLog(final Call call) {
+        respond(call, "channelLog", ops.channel().log(call.opt("tag"), call.opt("message"), call.opt("level"),
+                call.opt("source"), call.opt("timestamp")));
+    }
+
+    void channelNetworkEvent(final Call call) {
+        respond(call, "channelNetworkEvent", ops.channel().networkEvent(call.opt("json")));
+    }
+
+    void channelBreadcrumb(final Call call) {
+        // A3: a requiresFiltering field, if a caller still sends one, is never read.
+        respond(call, "channelBreadcrumb", ops.channel().breadcrumb(call.opt("json")));
+    }
+
+    void channelNow(final Call call) {
+        final Outcome outcome = ops.channel().now();
+        if (outcome.isOk()) {
+            final Map<String, Object> result = new LinkedHashMap<>();
+            result.put("ms", outcome.ms);
+            call.resolveWith(result);
+        } else {
+            respond(call, "channelNow", outcome);
+        }
+    }
+
+    void dataReply(final Call call) {
+        respond(call, "dataReply", ops.dataReply(call.opt("id"), call.opt("hasPayload"), call.opt("payload")));
+    }
+
+    void publishSecureRectangles(final Call call) {
+        final Outcome outcome = ops.publishSecureRectangles(call.opt("json"));
+        respond(call, "publishSecureRectangles", outcome);
+        if (outcome.staleMain) {
+            // A26: main is already marked unknown; tell the CURRENT page so it republishes without
+            // depending on the stale sender. A stale non-main publish emits nothing.
+            emitPageChanged(runtime.secure.page());
+        }
+    }
+
+    void releaseSecureSurface(final Call call) {
+        respond(call, "releaseSecureSurface", ops.releaseSecureSurface(call.opt("surface"), call.opt("page")));
+    }
+
+    void wrapperReady(final Call call) {
+        respond(call, "wrapperReady", ops.wrapperReady());
+    }
+
+    private static void respond(final Call call, final String operation, final Outcome outcome) {
+        if (outcome.isOk()) {
+            call.resolve();
+        } else {
+            call.rejectCode(Outcome.code(operation, outcome.reason));
+        }
+    }
+}

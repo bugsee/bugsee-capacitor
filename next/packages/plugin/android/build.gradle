@@ -1,10 +1,54 @@
-// Skeleton: replaced by the Android plugin in part 4.
-// Native versions are pinned in ../../versions.json; tests/pins.test.ts fails on drift.
-// The Bugsee Gradle plugin version a host app should apply (>= 4.0.7); this library does not apply it.
+// Owned by the Android work package. Native versions are pinned in ../../versions.json;
+// tests/pins.test.ts fails on drift. No local-repository resolution of any kind
+//; enforced by the guard test.
+// The Bugsee Gradle plugin version a host app should apply (>= 4.0.7). Pinned here for the drift
+// guard and the docs; this library does NOT apply it and does not put it on any classpath.
 ext.bugseeGradlePluginVersion = "4.1.1"
 
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // Capacitor's own idiom: a host that defines androidGradlePluginVersion in its variables
+        // gets that version here; otherwise this library asks for the Capacitor 6 floor.
+        // (Gradle resolves one AGP per build; this literal is a request, not an override of a host's.)
+        classpath 'com.android.tools.build:gradle:' + (rootProject.hasProperty('androidGradlePluginVersion') ? rootProject.ext.androidGradlePluginVersion : '8.2.1')
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    namespace "com.bugsee.capacitor"
+    // The Bugsee SDK floor is minSdk 21; Capacitor 6 raises it to 22, so the host's value governs.
+    compileSdk project.hasProperty('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 34
+    defaultConfig {
+        minSdkVersion project.hasProperty('minSdkVersion') ? rootProject.ext.minSdkVersion : 22
+        targetSdkVersion project.hasProperty('targetSdkVersion') ? rootProject.ext.targetSdkVersion : 34
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
 dependencies {
+    implementation project(':capacitor-android')
     implementation "com.bugsee:bugsee-android:7.6.1"
-    // Native crash capture is a separate artefact.
+    // Native crash capture is a SEPARATE artefact.
     implementation "com.bugsee:bugsee-android-ndk:7.6.1"
 }

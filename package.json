@@ -48,7 +48,7 @@
   "devDependencies": {
     "@capacitor/android": "^6.0.0",
     "@capacitor/core": "^6.0.0",
-    "@capacitor/ios": "^6.0.0",
+    "@capacitor/ios": "^6.2.2",
     "@rollup/plugin-node-resolve": "^15.2.3",
     "prettier": "^2.8.8",
     "rimraf": "^5.0.5",

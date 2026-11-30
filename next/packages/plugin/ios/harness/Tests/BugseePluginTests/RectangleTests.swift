@@ -67,10 +67,9 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(r.geometry.activity, [])
         ok(r, [[1, 1, 5, 5]]); XCTAssertEqual(r.geometry.activity, [true])
         ok(r, [[2, 2, 6, 6]], surface: "m2"); XCTAssertEqual(r.geometry.activity, [true], "no change, no call")
-        _ = r.core.releaseSecureSurface(surface: "main"); XCTAssertEqual(r.geometry.activity, [true])
-        _ = r.core.releaseSecureSurface(surface: "m2"); XCTAssertEqual(r.geometry.activity, [true, false], "last lane released")
-        ok(r, [[1, 1, 5, 5]]); XCTAssertEqual(r.geometry.activity, [true, false, true])
-        r.state.rectangles.setSDKStopped(true); XCTAssertEqual(r.geometry.activity, [true, false, true, false], "stopped: lanes stay, tracking stops")
+        _ = r.core.releaseSecureSurface(surface: "m2"); XCTAssertEqual(r.geometry.activity, [true], "main is still served (unknown)")
+        _ = r.core.releaseSecureSurface(surface: "main"); XCTAssertEqual(r.geometry.activity, [true], "main stays as an unknown lane: still tracked")
+        r.state.rectangles.setSDKStopped(true); XCTAssertEqual(r.geometry.activity, [true, false], "stopped: lanes stay, tracking stops")
         r.state.rectangles.setSDKStopped(false); XCTAssertEqual(r.geometry.activity.last, true)
         XCTAssertTrue(r.state.rectangles.hasLane("main"))
     }
@@ -104,8 +103,8 @@ final class RectangleTests: XCTestCase {
         XCTAssertTrue(s.observerInstalled)
         XCTAssertEqual(WebViewSampler.liveObserverCount, base + 1)
         store.release(surface: "main"); spinMain()
-        XCTAssertFalse(s.observerInstalled, "no lane: the observer is gone")
-        XCTAssertEqual(WebViewSampler.liveObserverCount, base)
+        XCTAssertTrue(s.observerInstalled, "main stays as an unknown lane after a release, so it is still tracked")
+        XCTAssertEqual(WebViewSampler.liveObserverCount, base + 1)
         _ = window
     }
 
@@ -436,6 +435,15 @@ final class RectangleTests: XCTestCase {
         let r = rig(); ok(r, [])
         r.state.pageStarted()
         XCTAssertEqual(Array(buf(r).dropFirst()), full)
+    }
+
+    func testReleasingMainMakesItUnknownNeverUncovered() {
+        // a release carries no page token: a late one from a previous page must not leave the current page uncovered
+        let r = rig(); ok(r, [[1, 1, 5, 5]])
+        XCTAssertSuccess(r.core.releaseSecureSurface(surface: "main"))
+        XCTAssertEqual(Array(buf(r).dropFirst()), full, "main is unknown (screen bounds) until its next accepted publish")
+        ok(r, [[1, 1, 5, 5]])
+        XCTAssertEqual(Array(buf(r).dropFirst(2)), [1, 1, 5, 5])
     }
 
     // MARK: version / display / lanes

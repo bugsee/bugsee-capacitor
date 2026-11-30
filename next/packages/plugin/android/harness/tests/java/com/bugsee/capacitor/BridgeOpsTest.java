@@ -301,7 +301,10 @@ public class BridgeOpsTest {
         ops.publishSecureRectangles("{\"surface\":\"main\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[[0,0,10,10]]}");
         assertEquals(1, runtime.secure.serve(0)[1]);
         ops.releaseSecureSurface("main");
-        assertEquals(0, runtime.secure.serve(0)[1]);
+        final int[] served = runtime.secure.serve(0);
+        assertEquals(1, served[1]); // main is unknown (one display-bounds rectangle), never uncovered
+        assertEquals(0, served[2]);
+        assertEquals(0, served[3]);
     }
 
     @Test

@@ -41,9 +41,25 @@ function run(f: { spec: string; stub: string }, env: Record<string, string>) {
   return { out: `${r.stdout}${r.stderr}`, status: r.status };
 }
 
+// The stub uses endless method syntax, so it needs Ruby >= 3.0. A missing capability FAILS (never skips).
+export function rubyProblem(version: string | null): string | null {
+  if (!version) return 'ruby is not available: Ruby >= 3.0 is required to run the podspec checks';
+  const [major] = version.split('.').map(Number);
+  return major >= 3 ? null : `Ruby ${version} is too old: Ruby >= 3.0 is required to run the podspec checks (the stub uses endless method syntax)`;
+}
+
 describe('podspec failure handling', () => {
-  it('has ruby available to run these checks', () => {
-    expect(spawnSync('ruby', ['-e', '1']).status).toBe(0);
+  it('the Ruby requirement names the version and fails for a missing or old ruby', () => {
+    expect(rubyProblem(null)).toContain('Ruby >= 3.0');
+    expect(rubyProblem('2.7.8')).toContain('Ruby 2.7.8 is too old');
+    expect(rubyProblem('3.0.0')).toBeNull();
+    expect(rubyProblem('4.0.10')).toBeNull();
+  });
+
+  it('has ruby >= 3.0 available to run these checks', () => {
+    const r = spawnSync('ruby', ['-e', 'print RUBY_VERSION'], { encoding: 'utf8' });
+    const problem = rubyProblem(r.status === 0 ? r.stdout.trim() : null);
+    expect(problem, problem ?? '').toBeNull();
   });
 
   it('a wrong-checksum archive is refused with a literal message', () => {

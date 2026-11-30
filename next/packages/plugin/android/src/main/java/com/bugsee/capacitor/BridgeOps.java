@@ -233,18 +233,11 @@ final class BridgeOps {
 
     // ---- startup hold ---------------------------------------------------------------------------------
 
-    /** Releases the startup hold on the LATEST channel (a retired channel's call is a no-op). Idempotent. */
+    /**
+     * Releases the startup hold on the LATEST channel; when none has arrived yet the request is remembered
+     * and applied on arrival (also to a replacement channel). Idempotent, OK either way.
+     */
     Outcome wrapperReady() {
-        final BugseeWrapperChannel latest = runtime.registry.channel();
-        if (latest == null) {
-            return Outcome.fail(Outcome.Reason.UNAVAILABLE);
-        }
-        try {
-            latest.onWrapperReady();
-            return Outcome.ok();
-        } catch (final Throwable t) {
-            Diag.failure("wrapperReady", t.getClass());
-            return Outcome.fail(Outcome.Reason.FAILED);
-        }
+        return runtime.registry.requestReady() ? Outcome.ok() : Outcome.fail(Outcome.Reason.FAILED);
     }
 }

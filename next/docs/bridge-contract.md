@@ -90,7 +90,7 @@ Native registers report handlers through the wrapper object and ALWAYS completes
 
 **A5. Surface names.** The Capacitor WebView that hosts the app is the surface named exactly `"main"`. Any other surface id (a second webview, a modal) is caller-chosen and is an UNKNOWN ORIGIN (served as one display-bounds rectangle) until native binds it. `releaseSecureSurface` removes the lane; a lane without rectangles contributes nothing.
 
-**A6. Misc.** `channelNow` rejects `bugsee.channelNow.unavailable` while no channel exists; JS treats that as "clock unreadable" (stamp -1 / 0 per A3). Native submits are silently dropped by the SDK outside Launching/Launched, so JS does not submit during `stopping`. `wrapperReady` is idempotent and safe before `launch`.
+**A6. Misc.** `channelNow` rejects `bugsee.channelNow.unavailable` while no channel exists; JS treats that as "clock unreadable" (stamp -1 / 0 per A3). Native submits are silently dropped by the SDK outside Launching/Launched, so JS does not submit during `stopping`. `wrapperReady` is idempotent and safe before `launch`; it never rejects for a missing channel: native remembers the call and releases the startup hold on every channel (including a replacement) as it arrives, so a call made before the SDK delivered a channel is not lost.
 
 **A7. Filters (JS) and held output.** An event produced before the SDK accepts data is held RAW and runs through the JS filter current at flush time (fail closed), so a redaction installed after the line was logged but before `launch` still applies.
 

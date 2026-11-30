@@ -317,13 +317,30 @@ public class BridgeOpsTest {
 
     @Test
     public void wrapperReadyReleasesTheHoldOnTheLatestChannelOnlyAndIsIdempotent() {
-        assertEquals(Outcome.Reason.UNAVAILABLE, ops.wrapperReady().reason);
         runtime.registry.register(WrapperIdentity.initial());
         runtime.registry.register(new WrapperIdentity("capacitor", "1", "1", null));
         assertTrue(ops.wrapperReady().isOk());
         assertTrue(ops.wrapperReady().isOk());
         verify(sdk.channels.get(0), never()).onWrapperReady();
         verify(sdk.channels.get(1), org.mockito.Mockito.times(2)).onWrapperReady();
+    }
+
+    @Test
+    public void wrapperReadyBeforeAnyChannelIsRememberedAndReleasesTheHoldOnceWhenTheChannelArrives() {
+        assertTrue("not an error: the request is remembered", ops.wrapperReady().isOk());
+        assertTrue(ops.wrapperReady().isOk());
+        runtime.registry.register(WrapperIdentity.initial());
+        verify(sdk.channels.get(0), org.mockito.Mockito.times(1)).onWrapperReady();
+    }
+
+    @Test
+    public void aRememberedReadyAlsoReleasesAReplacementChannelExactlyOnce() {
+        runtime.registry.register(WrapperIdentity.initial());
+        assertTrue(ops.wrapperReady().isOk());
+        verify(sdk.channels.get(0), org.mockito.Mockito.times(1)).onWrapperReady();
+        runtime.registry.register(new WrapperIdentity("capacitor", "1", "1", null)); // new wrapper, new channel
+        verify(sdk.channels.get(0), org.mockito.Mockito.times(1)).onWrapperReady();
+        verify(sdk.channels.get(1), org.mockito.Mockito.times(1)).onWrapperReady();
     }
 
     @Test

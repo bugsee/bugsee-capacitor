@@ -199,6 +199,13 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(Array(buf(good).dropFirst(2)), [1, 1, 2, 2])
     }
 
+    func testAViewportScaleThatIsNotExactlyOneFailsClosedEvenWhenItIsNearOne() {
+        for bad in [1.0005, 0.9995, 1.0000001] {
+            let r = rig(); ok(r, [[1, 1, 2, 2]], viewportScale: bad)
+            XCTAssertEqual(Array(buf(r).dropFirst()), full, "viewportScale \(bad)")
+        }
+    }
+
     func testAGoodPublishRecoversFromAFailClosedOne() {
         let r = rig(); ok(r, [[1, 1, 2, 2]], dpr: nil)
         XCTAssertEqual(Array(buf(r).dropFirst()), full)

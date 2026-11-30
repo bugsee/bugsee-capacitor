@@ -232,7 +232,7 @@ final class SecureRectangleStore {
                 guard !lane.unknownUntilPublish, let g = geo, Self.isUsable(g),
                       let dpr = lane.dpr, dpr.isFinite, dpr > 0,
                       abs(dpr / g.screenScale - 1) <= Self.densityTolerance,
-                      let vs = lane.viewportScale, abs(vs - 1) < 0.001 else {
+                      let vs = lane.viewportScale, vs == 1 else {
                     add(fullScreen())
                     continue
                 }

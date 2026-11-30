@@ -325,13 +325,17 @@ final class RectangleTests: XCTestCase {
 
     func testAnOverCapPublishFailsClosedAndTheCapIs4096() {
         XCTAssertEqual(WrapperConstants.maxRectanglesPerPublish, 4096)
-        let r = rig(); ok(r, [[1, 1, 5, 5]])
+        // a screen wide enough that all 4096 one-point strips survive the clamp to the screen
+        let r = rig(geo(w: 10_000, h: 844)); r.geometry.fallback = CGSize(width: 10_000, height: 844); ok(r, [[1, 1, 5, 5]])
         let many = (0...WrapperConstants.maxRectanglesPerPublish).map { [Double($0), 0, Double($0) + 1, 1] }
         XCTAssertFailure(publish(r, many), "bugsee.publishSecureRectangles.invalid")
-        XCTAssertEqual(Array(buf(r).dropFirst()), full)
+        XCTAssertEqual(Array(buf(r).dropFirst()), [1, 0, 0, 10_000, 844], "an invalid publish fails closed to the whole screen")
         let atCap = Array(many.dropLast())
         ok(r, atCap)
-        XCTAssertEqual(buf(r)[1], 4096 > 4095 ? Int32(buf(r)[1]) : 0)   // served (or collapsed to the screen by the served-set cap)
+        let served = buf(r)
+        XCTAssertEqual(served[1], 4096, "exactly the 4096 strips are served, none collapsed")
+        XCTAssertEqual(Array(served[2..<6]), [0, 0, 1, 1])
+        XCTAssertEqual(Array(served[(served.count - 4)...]), [4095, 0, 4096, 1])
         XCTAssertSuccess(publish(r, [[1, 1, 5, 5]]))
     }
 

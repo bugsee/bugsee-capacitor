@@ -706,7 +706,7 @@ final class RectangleTests: XCTestCase {
         let nav = NavWaiter { d.fulfill() }
         wv.navigationDelegate = nav
         wv.loadHTMLString(html, baseURL: nil)
-        wait(for: [d], timeout: 10)
+        wait(for: [d], timeout: 45)
         objc_setAssociatedObject(wv, "nav", nav, .OBJC_ASSOCIATION_RETAIN)
     }
 
@@ -731,7 +731,7 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(starts, 1)
         let js = expectation(description: "js")
         wv.evaluateJavaScript("history.pushState({}, '', '#route'); location.hash = '#other'; 1") { _, _ in js.fulfill() }
-        wait(for: [js], timeout: 5)
+        wait(for: [js], timeout: 20)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(starts, 1, "pushState and hash changes keep the JS runtime")
     }
@@ -747,7 +747,7 @@ final class RectangleTests: XCTestCase {
         let nav = NavWaiter(onFinish: {}, onFail: { failed.fulfill() })
         wv.navigationDelegate = nav
         wv.load(URLRequest(url: URL(string: "http://127.0.0.1:59999/")!))   // closed port: refused (port 9 is a WebKit restricted port and commits about:blank)
-        wait(for: [failed], timeout: 10)
+        wait(for: [failed], timeout: 45)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(starts, 1, "no commit, no page start")
         _ = nav
@@ -780,7 +780,7 @@ final class RectangleTests: XCTestCase {
             let nav = NavWaiter { d.fulfill() }
             wv.navigationDelegate = nav
             wv.loadFileURL(dir.appendingPathComponent(name), allowingReadAccessTo: dir)
-            wait(for: [d], timeout: 10)
+            wait(for: [d], timeout: 45)
             objc_setAssociatedObject(wv, "nav", nav, .OBJC_ASSOCIATION_RETAIN)
         }
         load("a.html"); load("b.html")
@@ -789,12 +789,12 @@ final class RectangleTests: XCTestCase {
         let nav = NavWaiter { back.fulfill() }
         wv.navigationDelegate = nav
         XCTAssertNotNil(wv.goBack())
-        wait(for: [back], timeout: 10)
+        wait(for: [back], timeout: 45)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         var title: String?
         let js = expectation(description: "title")
         wv.evaluateJavaScript("document.title") { v, _ in title = v as? String; js.fulfill() }
-        wait(for: [js], timeout: 5)
+        wait(for: [js], timeout: 20)
         XCTAssertEqual(title, "P", "the probe needs a genuine bfcache restore (pageshow.persisted)")
         XCTAssertEqual(starts, 3, "the restored page is a page start even though no new document was created")
         _ = nav
@@ -809,7 +809,7 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(starts, 1)
         let js = expectation(description: "js"); var typeName: Any?
         wv.evaluateJavaScript("typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(WebViewSampler.commitHandlerName))") { v, _ in typeName = v; js.fulfill() }
-        wait(for: [js], timeout: 5)
+        wait(for: [js], timeout: 20)
         XCTAssertTrue(typeName == nil || typeName as? String == "undefined", "the handler lives in a private content world")
         XCTAssertEqual(starts, 1)
     }

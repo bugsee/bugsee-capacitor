@@ -1,5 +1,4 @@
 .cap/
-.gradle/
-build/
 local.properties
-**/build/
+build/
+.gradle/

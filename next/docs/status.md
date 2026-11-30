@@ -38,3 +38,5 @@ Not built (later phases): customer-facing API, DOM view-hierarchy (`vh`) walker,
 - Android assumes the Capacitor WebView does not restore from bfcache (documented, unverified). Unknown or internal launch option keys: Android drops them, iOS rejects the launch (JS gates first).
 - Scanner: shipped `.gradle` and `.podspec` files are an explicit allow-listed gap (build-time scripts); a few idiom classes are listed in its header.
 - The Android harness commits the Gradle wrapper jar (checksum verified).
+- Android: if host code replaces the Capacitor web view client AFTER a navigation started while the commit hook was active, no commit signal arrives for that navigation and the previous document's masks can stay until the next page start. The page listener itself is re-registered after Capacitor's builder replaces its list (tested with a fake bridge that models the order, not on a device). Needs a device check.
+- Release of a non-`main` surface carries an optional `page`; a release without it keeps the plain behaviour (an old page's late release without a token is not detectable).

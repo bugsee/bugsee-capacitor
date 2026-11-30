@@ -1,0 +1,150 @@
+// In-memory BugseeWrapperBridge for tests. Records every call in order; events are emitted by hand.
+import type { BugseeWrapperBridge, DataRequestPayload, LifecycleEventPayload, ListenerHandle } from '../../src/core/bridge';
+import type { Safety } from '../../src/core/deps';
+
+export interface Call {
+  method: string;
+  args: unknown;
+}
+
+export interface Deferred<T> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+  reject(reason: unknown): void;
+}
+
+export function deferred<T>(): Deferred<T> {
+  let resolve!: (v: T) => void;
+  let reject!: (r: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+export class MockBridge {
+  calls: Call[] = [];
+  /** Value channelNow resolves with; a function can return a promise to control latency. */
+  clock: number | (() => number | Promise<{ ms: number }> | { ms: number }) = 1_000_000;
+  /** method -> thrown/rejected value (e.g. a hostile native error with text). */
+  rejects: Record<string, unknown> = {};
+  /** method -> throw synchronously instead of returning a promise. */
+  throws: Record<string, unknown> = {};
+  /** methods that never resolve. */
+  hangs = new Set<string>();
+  listeners: Record<string, Array<(e: never) => void>> = { lifecycle: [], dataRequest: [], pageChanged: [] };
+  removed = 0;
+  addListenerError: unknown;
+  /** Each addListener call takes the next gate (if any) and resolves only when it is released. */
+  gates: Array<Deferred<void>> = [];
+  /** What getStatus answers; a function can return a promise to control timing. */
+  /** The page generation getStatus answers with (A21). */
+  nativePage: unknown = 1;
+  nativeStatus: string | (() => string | Promise<{ status: string }>) = 'unknown';
+
+  readonly bridge: BugseeWrapperBridge;
+
+  constructor() {
+    const rec = (method: string) => (args: unknown) => {
+      this.calls.push({ method, args });
+      if (method in this.throws) throw this.throws[method];
+      if (this.hangs.has(method)) return new Promise<never>(() => undefined);
+      if (method in this.rejects) return Promise.reject(this.rejects[method]);
+      return Promise.resolve({});
+    };
+    const b = {
+      setWrapperInfo: rec('setWrapperInfo'),
+      launch: rec('launch'),
+      stop: rec('stop'),
+      channelLog: rec('channelLog'),
+      channelNetworkEvent: rec('channelNetworkEvent'),
+      channelBreadcrumb: rec('channelBreadcrumb'),
+      publishSecureRectangles: rec('publishSecureRectangles'),
+      releaseSecureSurface: rec('releaseSecureSurface'),
+      wrapperReady: rec('wrapperReady'),
+      dataReply: rec('dataReply'),
+      getStatus: (args: unknown) => {
+        this.calls.push({ method: 'getStatus', args });
+        if ('getStatus' in this.throws) throw this.throws['getStatus'];
+        if ('getStatus' in this.rejects) return Promise.reject(this.rejects['getStatus']);
+        const v = typeof this.nativeStatus === 'function' ? this.nativeStatus() : this.nativeStatus;
+        return typeof v === 'string' ? Promise.resolve({ status: v, page: this.nativePage }) : v;
+      },
+      channelNow: (args: unknown) => {
+        this.calls.push({ method: 'channelNow', args });
+        if ('channelNow' in this.throws) throw this.throws['channelNow'];
+        if (this.hangs.has('channelNow')) return new Promise<never>(() => undefined);
+        if ('channelNow' in this.rejects) return Promise.reject(this.rejects['channelNow']);
+        const c = this.clock;
+        const v = typeof c === 'function' ? c() : c;
+        if (typeof v === 'number') return Promise.resolve({ ms: v });
+        return Promise.resolve(v);
+      },
+      addListener: (name: string, listener: (e: never) => void): Promise<ListenerHandle> => {
+        this.calls.push({ method: 'addListener', args: name });
+        if (this.addListenerError !== undefined) return Promise.reject(this.addListenerError);
+        const gate = this.gates.shift();
+        const register = (): ListenerHandle => {
+          (this.listeners[name] ??= []).push(listener);
+          return {
+            remove: () => {
+              this.removed += 1;
+              this.listeners[name] = (this.listeners[name] ?? []).filter((l) => l !== listener);
+              return Promise.resolve();
+            },
+          };
+        };
+        return gate ? gate.promise.then(register) : Promise.resolve(register());
+      },
+    };
+    this.bridge = b as unknown as BugseeWrapperBridge;
+  }
+
+  named(method: string): Call[] {
+    return this.calls.filter((c) => c.method === method);
+  }
+
+  emitLifecycle(payload: LifecycleEventPayload | { name: string; data?: unknown } | unknown): void {
+    for (const l of [...(this.listeners['lifecycle'] ?? [])]) (l as (e: unknown) => void)(payload);
+  }
+
+  emitPageChanged(payload: unknown): void {
+    for (const l of [...(this.listeners['pageChanged'] ?? [])]) (l as (e: unknown) => void)(payload);
+  }
+
+  emitDataRequest(payload: DataRequestPayload | unknown): void {
+    for (const l of [...(this.listeners['dataRequest'] ?? [])]) (l as (e: unknown) => void)(payload);
+  }
+}
+
+/** Mirrors the contract's Safety: lone surrogates -> U+FFFD in keys and values, then JSON.stringify. */
+export function fixLoneSurrogates(s: string): string {
+  return s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '�');
+}
+
+export function fakeSafety(): Safety & { calls: number } {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') return fixLoneSurrogates(v);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(v)) out[fixLoneSurrogates(k)] = walk((v as Record<string, unknown>)[k]);
+      return out;
+    }
+    return v;
+  };
+  const s = {
+    calls: 0,
+    toJsonText(value: unknown): string {
+      s.calls += 1;
+      return JSON.stringify(walk(value));
+    },
+  };
+  return s;
+}
+
+/** Lets pending promise continuations run (no timers involved). */
+export async function flushMicrotasks(rounds = 20): Promise<void> {
+  for (let i = 0; i < rounds; i++) await Promise.resolve();
+}

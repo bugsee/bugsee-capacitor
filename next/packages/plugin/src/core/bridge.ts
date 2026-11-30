@@ -1,0 +1,64 @@
+// The typed interface of the BugseeWrapperBridge plugin, exactly as in docs/bridge-contract.md.
+// Everything in core depends on this interface only; native.ts is the one place that registers it.
+
+export const PLUGIN_NAME = 'BugseeWrapperBridge';
+
+export interface ListenerHandle {
+  remove(): Promise<void>;
+}
+
+/** Resolved value of a method that returns `{}`. */
+export type Empty = Record<string, never>;
+
+export interface LifecycleEventPayload {
+  /** SDK event name with the `com.bugsee.lifecycle.` prefix stripped natively; unknown names pass unchanged. */
+  name: string;
+  /** JSON text or null. */
+  data: string | null;
+}
+
+/** Contract A1. `unknown` = native has seen no transition yet. */
+export type NativeStatus = 'launching' | 'launched' | 'stopping' | 'stopped' | 'unknown';
+
+export interface DataRequestPayload {
+  id: string;
+  type: string;
+}
+
+/** A22: native emits this on every page generation bump (page start, renderer loss). */
+export interface PageChangedPayload {
+  page: number;
+}
+
+export interface BugseeWrapperBridge {
+  setWrapperInfo(options: { json: string }): Promise<Empty>;
+
+  launch(options: { token: string; optionsJson: string }): Promise<Empty>;
+  stop(options: Record<string, never>): Promise<Empty>;
+
+  /** A21: `page` is the native page generation (integer, starts at 1; bumps on page start and renderer loss). */
+  getStatus(options: Record<string, never>): Promise<{ status: NativeStatus; page: number }>;
+
+  channelLog(options: {
+    tag: string;
+    message: string;
+    level: number;
+    source: number;
+    /** -1 means "now"; any other value is on the SDK clock. */
+    timestamp: number;
+  }): Promise<Empty>;
+  channelNetworkEvent(options: { json: string }): Promise<Empty>;
+  /** `requiresFiltering` is not sent any more (A3): native always filters and ignores the field. */
+  channelBreadcrumb(options: { json: string }): Promise<Empty>;
+  channelNow(options: Record<string, never>): Promise<{ ms: number }>;
+
+  publishSecureRectangles(options: { json: string }): Promise<Empty>;
+  releaseSecureSurface(options: { surface: string }): Promise<Empty>;
+  wrapperReady(options: Record<string, never>): Promise<Empty>;
+
+  dataReply(options: { id: string; hasPayload: boolean; payload: string }): Promise<Empty>;
+
+  addListener(eventName: 'lifecycle', listener: (event: LifecycleEventPayload) => void): Promise<ListenerHandle>;
+  addListener(eventName: 'pageChanged', listener: (event: PageChangedPayload) => void): Promise<ListenerHandle>;
+  addListener(eventName: 'dataRequest', listener: (event: DataRequestPayload) => void): Promise<ListenerHandle>;
+}

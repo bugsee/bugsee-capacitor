@@ -822,9 +822,11 @@ final class RectangleTests: XCTestCase {
         s.sample()
         loaded(wv, "<html><body>one</body></html>")
         XCTAssertEqual(starts, 1)
-        let js = expectation(description: "js")
-        wv.evaluateJavaScript("history.pushState({}, '', '#route'); location.hash = '#other'; 1") { _, _ in js.fulfill() }
+        let js = expectation(description: "js"); var result: Any?; var jsError: Error?
+        wv.evaluateJavaScript("history.pushState({}, '', '#route'); location.hash = '#other'; 'navigated'") { v, e in result = v; jsError = e; js.fulfill() }
         wait(for: [js], timeout: 20)
+        XCTAssertNil(jsError, "the navigation script must run, or the generation check below proves nothing")
+        XCTAssertEqual(result as? String, "navigated", "success sentinel: the same-document navigation really happened")
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(starts, 1, "pushState and hash changes keep the JS runtime")
     }
@@ -900,10 +902,11 @@ final class RectangleTests: XCTestCase {
         s.sample()
         loaded(wv, "<html><body>one</body></html>")
         XCTAssertEqual(starts, 1)
-        let js = expectation(description: "js"); var typeName: Any?
-        wv.evaluateJavaScript("typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(WebViewSampler.commitHandlerName))") { v, _ in typeName = v; js.fulfill() }
+        let js = expectation(description: "js"); var typeName: Any?; var jsError: Error?
+        wv.evaluateJavaScript("typeof (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(WebViewSampler.commitHandlerName))") { v, e in typeName = v; jsError = e; js.fulfill() }
         wait(for: [js], timeout: 20)
-        XCTAssertTrue(typeName == nil || typeName as? String == "undefined", "the handler lives in a private content world")
+        XCTAssertNil(jsError, "the probe script must have been evaluated")
+        XCTAssertEqual(typeName as? String, "undefined", "the handler lives in a private content world: the page world sees nothing")
         XCTAssertEqual(starts, 1)
     }
 

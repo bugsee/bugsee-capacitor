@@ -424,6 +424,18 @@ public class SecureRectangleStoreTest {
     }
 
     @Test
+    public void aReleaseFromAnOldPageDoesNotRemoveTheCurrentPagesLaneOfTheSameName() {
+        pub("modal", 1, 1, 0, 0, 20, 20);
+        final int old = store.page();
+        store.startNewPage();                  // the old page's non-main lanes are dropped
+        pub("modal", 1, 1, 0, 0, 20, 20);      // the new page publishes the same name
+        store.release("modal", (long) old);    // a late release from the old page
+        assertEquals(2, store.laneCount()); // main (unknown) and the new modal lane survive
+        store.release("modal", (long) store.page());
+        assertEquals(1, store.laneCount());
+    }
+
+    @Test
     public void releasingMainMakesItUnknownNeverUncovered() {
         pub("main", 1, 1, 0, 0, 10, 10);
         store.release("main");

@@ -384,7 +384,16 @@ export class WrapperChannel {
         stamp: this.readClock(),
         build: (event, now, held) => {
           const timestamp = breadcrumbTimestamp(provided ?? (held ? now : undefined), now);
-          const json = this.safety.toJsonText({ ...(event as object), ...(timestamp !== undefined ? { timestamp } : {}) });
+          // Explicit fields only: the filter's output is validated for shape, not for extra keys (a stray timestamp or key must not cross).
+          const { category, message, type, level, data } = event as BreadcrumbEventData;
+          const json = this.safety.toJsonText({
+            category,
+            message,
+            type,
+            level,
+            ...(data !== undefined ? { data } : {}),
+            ...(timestamp !== undefined ? { timestamp } : {}),
+          });
           // No requiresFiltering parameter (A3): native always filters.
           return { operation: 'channelBreadcrumb', run: () => this.bridge.channelBreadcrumb({ json }) };
         },

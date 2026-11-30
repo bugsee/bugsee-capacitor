@@ -1920,6 +1920,20 @@ describe('R4 minors: handlePageChanged, adoptScheduler hygiene', () => {
     expect(p.releases).toEqual(['modal']);
     expect(p.releasePages).toEqual([7]);
   });
+  it('a RETRIED release is re-sent with the page token of the original release, not the current one', async () => {
+    const p = new FakePublisher();
+    const pages = new FixedPages(7);
+    const reg = mkReg(p, {}, pages);
+    reg.set('modal', 0, 'o', [R(0, 0, 1, 1)]);
+    await flush();
+    p.releaseRejects = 1;
+    reg.releaseSurface('modal');
+    await flush();
+    pages.token = 8; // the page moved on before the retry
+    for (let i = 0; i < 40; i++) { reg.retry(); await flush(); }
+    expect(p.releases.length).toBeGreaterThanOrEqual(2);
+    expect(p.releasePages).toEqual(p.releases.map(() => 7));
+  });
   it('adoptScheduler does not write into the caller\'s options object (the REAL class, the caller\'s own object)', () => {
     const frozen = Object.freeze({}) as { scheduler?: unknown };
     const reg = new SecureRegionRegistry({ publishSecureRectangles: () => undefined, releaseSecureSurface: () => undefined }, new FixedPages(1), frozen);

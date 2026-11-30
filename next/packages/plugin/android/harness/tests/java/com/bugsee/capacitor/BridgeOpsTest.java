@@ -66,7 +66,7 @@ public class BridgeOpsTest {
 
     private Outcome launch(final Object token, final Object optionsJson) {
         final List<Outcome> out = new ArrayList<>();
-        ops.launch(null, token, optionsJson, out::add);
+        ops.launch(org.mockito.Mockito.mock(Context.class), token, optionsJson, out::add);
         assertEquals("launch answers exactly once", 1, out.size());
         return out.get(0);
     }
@@ -105,6 +105,16 @@ public class BridgeOpsTest {
         assertFalse(lifecycle.options.containsKey("com.bugsee.option.$$internal-example"));
         assertFalse(lifecycle.options.containsKey("com.bugsee.option.not.a.key"));
         assertEquals(2, lifecycle.options.size());
+    }
+
+    @Test
+    public void launchWithoutAContextFailsCodeOnlyAndNeverReachesTheSdk() {
+        final List<Outcome> out = new ArrayList<>();
+        ops.launch(null, "T", "{\"" + CRASH + "\":128}", out::add); // getContext() is null before the plugin is attached
+        assertEquals(1, out.size());
+        assertEquals(Outcome.Reason.FAILED, out.get(0).reason);
+        assertEquals("bugsee.launch.failed", Outcome.code("launch", out.get(0).reason));
+        assertEquals(0, lifecycle.launches);
     }
 
     @Test

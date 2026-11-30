@@ -86,6 +86,12 @@ final class BridgeOps {
             done.done(Outcome.fail(Outcome.Reason.INVALID));
             return;
         }
+        if (context == null) {
+            // The plugin has no Context before it is attached: fail like any other launch failure.
+            Diag.failure("launch", NullPointerException.class);
+            done.done(Outcome.fail(Outcome.Reason.FAILED));
+            return;
+        }
         final AtomicBoolean answered = new AtomicBoolean();
         try {
             sdk.launch(context, (String) token, options, ok -> {

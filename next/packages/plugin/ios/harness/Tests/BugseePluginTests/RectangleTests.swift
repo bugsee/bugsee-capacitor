@@ -339,6 +339,15 @@ final class RectangleTests: XCTestCase {
         XCTAssertSuccess(publish(r, [[1, 1, 5, 5]]))
     }
 
+    func testTwoAcceptedSurfacesWhoseServedOutputExceedsTheCapAreServedAsOneScreenRectangle() {
+        let r = rig(geo(w: 10_000, h: 844)); r.geometry.fallback = CGSize(width: 10_000, height: 844)
+        let atCap = (0..<WrapperConstants.maxRectanglesPerPublish).map { [Double($0), 0, Double($0) + 1, 1] }
+        ok(r, atCap)                                  // main: 4096 strips, accepted (not over the publish cap)
+        XCTAssertEqual(buf(r)[1], 4096)
+        ok(r, [[1, 1, 5, 5]], surface: "modal")       // a second surface, also accepted: its unknown origin adds the screen rectangle
+        XCTAssertEqual(buf(r).dropFirst().map { $0 }, [1, 0, 0, 10_000, 844], "4097 served rectangles exceed the output cap: one screen rectangle")
+    }
+
     func testAnInvalidPublishForANonMainSurfaceMarksOnlyMainAndNeverCreatesALaneOrOverflow() {
         let r = rig(); ok(r, [[1, 1, 5, 5]])
         for i in 0..<(SecureRectangleStore.maxLanes + 5) {

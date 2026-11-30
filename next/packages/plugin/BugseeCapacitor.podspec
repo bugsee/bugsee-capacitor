@@ -43,56 +43,64 @@ Pod::Spec.new do |s|
   fail_with = lambda { |msg| raise Pod::Informative.new("BugseeCapacitor: #{msg}"), cause: nil }
   installed = lambda { File.directory?(framework) && File.exist?(stamp) && File.read(stamp).strip == pinned }
 
-  unless installed.call
-    begin
-      lock = File.open(File.join(root, 'ios', '.bugsee-install.lock'), File::RDWR | File::CREAT, 0o644)
-    rescue StandardError, SystemCallError
-      fail_with.call('cannot write inside the plugin folder (read-only node_modules?); copy it somewhere writable or install the Bugsee SDK there first')
-    end
-    begin
-      lock.flock(File::LOCK_EX)   # two concurrent `pod install`s: the second waits, then finds it installed
-      unless installed.call
-        Dir.mktmpdir('bugsee-sdk') do |tmp|
-          zip = File.join(tmp, 'Bugsee.zip')
-          local = ENV['BUGSEE_IOS_SDK_ZIP']
-          if local && !local.empty?
-            begin
-              fail_with.call('BUGSEE_IOS_SDK_ZIP is not a readable file') unless File.file?(local) && File.readable?(local)
-              FileUtils.cp(local, zip)
-            rescue Pod::Informative
-              raise
-            rescue StandardError, SystemCallError
-              fail_with.call('BUGSEE_IOS_SDK_ZIP could not be read')
+  # One error boundary around every installation step (checksum reads, lock, temp dir, copies): deliberate
+  # Pod::Informative errors pass through; any other filesystem failure becomes a fixed literal message.
+  begin
+    unless installed.call
+      begin
+        lock = File.open(File.join(root, 'ios', '.bugsee-install.lock'), File::RDWR | File::CREAT, 0o644)
+      rescue StandardError, SystemCallError
+        fail_with.call('cannot write inside the plugin folder (read-only node_modules?); copy it somewhere writable or install the Bugsee SDK there first')
+      end
+      begin
+        lock.flock(File::LOCK_EX)   # two concurrent `pod install`s: the second waits, then finds it installed
+        unless installed.call
+          Dir.mktmpdir('bugsee-sdk') do |tmp|
+            zip = File.join(tmp, 'Bugsee.zip')
+            local = ENV['BUGSEE_IOS_SDK_ZIP']
+            if local && !local.empty?
+              begin
+                fail_with.call('BUGSEE_IOS_SDK_ZIP is not a readable file') unless File.file?(local) && File.readable?(local)
+                FileUtils.cp(local, zip)
+              rescue Pod::Informative
+                raise
+              rescue StandardError, SystemCallError
+                fail_with.call('BUGSEE_IOS_SDK_ZIP could not be read')
+              end
+            else
+              ok = system('curl', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--tlsv1.2',
+                          '--connect-timeout', '20', '--max-time', '900', '--retry', '3', '--output', zip, s.source[:http])
+              fail_with.call('could not download the Bugsee iOS SDK (set BUGSEE_IOS_SDK_ZIP to a local copy to install offline)') unless ok
             end
-          else
-            ok = system('curl', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--tlsv1.2',
-                        '--connect-timeout', '20', '--max-time', '900', '--retry', '3', '--output', zip, s.source[:http])
-            fail_with.call('could not download the Bugsee iOS SDK (set BUGSEE_IOS_SDK_ZIP to a local copy to install offline)') unless ok
-          end
-          unless File.file?(zip) && Digest::SHA256.file(zip).hexdigest == pinned
-            fail_with.call('the Bugsee iOS SDK archive does not match the pinned SHA-256; refusing to use it')
-          end
-          extract = File.join(tmp, 'x')
-          FileUtils.mkdir_p(extract)
-          ok = system('unzip', '-q', zip, 'Bugsee.xcframework/*', '-d', extract)
-          fail_with.call('could not extract the Bugsee iOS SDK archive') unless ok && File.directory?(File.join(extract, 'Bugsee.xcframework'))
-          begin
-            stage = "#{vendor}.tmp#{Process.pid}"
-            FileUtils.rm_rf(stage)
-            FileUtils.mkdir_p(stage)
-            FileUtils.mv(File.join(extract, 'Bugsee.xcframework'), File.join(stage, 'Bugsee.xcframework'))
-            File.write(File.join(stage, 'Bugsee.sha256'), pinned)
-            FileUtils.rm_rf(vendor)
-            File.rename(stage, vendor)
-          rescue StandardError, SystemCallError
-            fail_with.call('could not install the Bugsee iOS SDK into the plugin folder')
+            unless File.file?(zip) && Digest::SHA256.file(zip).hexdigest == pinned
+              fail_with.call('the Bugsee iOS SDK archive does not match the pinned SHA-256; refusing to use it')
+            end
+            extract = File.join(tmp, 'x')
+            FileUtils.mkdir_p(extract)
+            ok = system('unzip', '-q', zip, 'Bugsee.xcframework/*', '-d', extract)
+            fail_with.call('could not extract the Bugsee iOS SDK archive') unless ok && File.directory?(File.join(extract, 'Bugsee.xcframework'))
+            begin
+              stage = "#{vendor}.tmp#{Process.pid}"
+              FileUtils.rm_rf(stage)
+              FileUtils.mkdir_p(stage)
+              FileUtils.mv(File.join(extract, 'Bugsee.xcframework'), File.join(stage, 'Bugsee.xcframework'))
+              File.write(File.join(stage, 'Bugsee.sha256'), pinned)
+              FileUtils.rm_rf(vendor)
+              File.rename(stage, vendor)
+            rescue StandardError, SystemCallError
+              fail_with.call('could not install the Bugsee iOS SDK into the plugin folder')
+            end
           end
         end
+      ensure
+        lock.flock(File::LOCK_UN)
+        lock.close
       end
-    ensure
-      lock.flock(File::LOCK_UN)
-      lock.close
     end
+  rescue Pod::Informative
+    raise
+  rescue StandardError, SystemCallError
+    fail_with.call('could not access the Bugsee iOS SDK install files; check that the plugin folder is readable and writable')
   end
 
   s.swift_version = '5.9'

@@ -22,7 +22,13 @@ module Pod
     def self.new; s = allocate; s.send(:initialize); yield s; s; end
   end
 end
-load ARGV[0]
+# CocoaPods prints an Informative's message only (no backtrace, so no local paths); mimic that
+begin
+  load ARGV[0]
+rescue Pod::Informative => e
+  warn e.message
+  exit 1
+end
 puts 'EVALUATED'
 `;
 
@@ -97,6 +103,24 @@ describe('podspec failure handling', () => {
     expect(r.status).not.toBe(0);
     expect(r.out).toContain('cannot write inside the plugin folder');
     expect(r.out).not.toMatch(/EACCES|Permission denied/);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('an unreadable checksum stamp is a literal message, never an Errno or a path', () => {
+    const f = fixture();
+    const vendor = join(f.dir, 'ios', 'Vendor');
+    mkdirSync(join(vendor, 'Bugsee.xcframework'), { recursive: true });
+    const stamp = join(vendor, 'Bugsee.sha256');
+    writeFileSync(stamp, 'whatever');
+    chmodSync(stamp, 0o000);
+    const bad = join(f.dir, 'bad.zip');
+    writeFileSync(bad, 'nope');
+    const r = run(f, { BUGSEE_IOS_SDK_ZIP: bad });
+    chmodSync(stamp, 0o644);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('BugseeCapacitor: could not access the Bugsee iOS SDK install files');
+    expect(r.out).not.toMatch(/EACCES|Permission denied|Errno/);
+    expect(r.out).not.toContain(f.dir);
+    expect(r.out).not.toContain('Bugsee.sha256');
   });
 
   it('concurrent installs serialise on the lock file', async () => {

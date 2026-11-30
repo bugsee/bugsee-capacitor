@@ -30,7 +30,7 @@ export type Rect = readonly [number, number, number, number];
 /** Shaped like the contract's `publishSecureRectangles` / `releaseSecureSurface` plugin methods. */
 export interface SecurePublisher {
   publishSecureRectangles(args: { json: string }): unknown;
-  releaseSecureSurface(args: { surface: string }): unknown;
+  releaseSecureSurface(args: { surface: string; page?: number }): unknown;
 }
 
 /**
@@ -791,7 +791,9 @@ export class SecureRegionRegistry {
       if (current()) this.pendingReleases.delete(surface);
     };
     try {
-      const result = this.publisher.releaseSecureSurface({ surface });
+      // The page token the release was issued under (omitted while unknown): native ignores a non-main release from an older page.
+      const page = this.currentPage();
+      const result = this.publisher.releaseSecureSurface(page === undefined ? { surface } : { surface, page });
       if (result !== null && typeof result === 'object' && typeof (result as { then?: unknown }).then === 'function') {
         (result as PromiseLike<unknown>).then(done, failed);
         this.ensureOwnTimer();

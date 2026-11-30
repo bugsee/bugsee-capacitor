@@ -99,6 +99,8 @@ final class SecureRectangleStore {
     private volatile Map<String, Lane> lanes = Collections.emptyMap();
     /** Surfaces that did not fit under the lane cap: served as one fail-closed rectangle, never as nothing. */
     private final java.util.Set<String> overflow = new java.util.LinkedHashSet<>();
+    /** Set when a surface was accepted at the cap without its name being stored: the overflow set alone cannot tell it is gone. */
+    private boolean saturated;
     private volatile boolean overflowing;
     private final Object serveLock = new Object();
     private final Map<Integer, Served> served = new HashMap<>();
@@ -131,13 +133,14 @@ final class SecureRectangleStore {
             if (!MAIN_SURFACE.equals(surface) && !lanes.containsKey(surface) && otherLanes() >= MAX_LANES) {
                 if (overflow.size() < MAX_OVERFLOW_TRACKED) {
                     overflow.add(surface);
+                } else if (!overflow.contains(surface)) {
+                    saturated = true;
                 }
-                // At the bound the set is non-empty already, so the overflow rectangle is being served.
                 overflowing = true;
                 return PublishResult.ACCEPTED;
             }
             overflow.remove(surface);
-            overflowing = !overflow.isEmpty();
+            overflowing = saturated || !overflow.isEmpty();
             final Map<String, Lane> next = new TreeMap<>(lanes);
             next.put(surface, new Lane(surface, css.clone(), dpr, viewportScale, false));
             lanes = Collections.unmodifiableMap(next);
@@ -184,6 +187,7 @@ final class SecureRectangleStore {
             next.put(MAIN_SURFACE, new Lane(MAIN_SURFACE, new double[0], Double.NaN, Double.NaN, true));
             lanes = Collections.unmodifiableMap(next);
             overflow.clear();
+            saturated = false;
             overflowing = false;
             return page;
         }
@@ -210,7 +214,7 @@ final class SecureRectangleStore {
                 return;
             }
             overflow.remove(surface);
-            overflowing = !overflow.isEmpty();
+            overflowing = saturated || !overflow.isEmpty();
             if (lanes.containsKey(surface)) {
                 final Map<String, Lane> next = new TreeMap<>(lanes);
                 next.remove(surface);

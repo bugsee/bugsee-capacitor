@@ -168,6 +168,11 @@ final class ChannelBridge {
                 return false;
             }
         }
+        // The SDK takes bodyByteSize as an int: reject, never narrow.
+        final Long bodyByteSize = PayloadJson.integral(o.opt("bodyByteSize"));
+        if (bodyByteSize != null && (bodyByteSize < Integer.MIN_VALUE || bodyByteSize > Integer.MAX_VALUE)) {
+            return false;
+        }
         final String reason = PayloadJson.string(o, "bodyAbsenceReason");
         if (reason != null && !BODY_ABSENCE_REASONS.contains(reason)) {
             return false;

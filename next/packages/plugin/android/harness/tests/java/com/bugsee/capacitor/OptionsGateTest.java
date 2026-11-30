@@ -100,6 +100,14 @@ public class OptionsGateTest {
     }
 
     @Test
+    public void aFloatOptionThatOverflowsFloatIsRejectedNotForwardedAsInfinity() {
+        assertNull(parse("\"com.bugsee.option.capture.screenshot.scale\":1e300"));
+        assertNull(parse("\"com.bugsee.option.capture.screenshot.scale\":-1e300"));
+        assertEquals(Float.valueOf(0.5f), parse("\"com.bugsee.option.capture.screenshot.scale\":0.5")
+                .get("com.bugsee.option.capture.screenshot.scale"));
+    }
+
+    @Test
     public void typesAreChecked() {
         assertNotNull(parse("\"com.bugsee.option.capture.logs\":true"));
         assertNull(parse("\"com.bugsee.option.capture.logs\":\"true\""));

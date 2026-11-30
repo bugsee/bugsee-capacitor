@@ -266,6 +266,22 @@ public class WrapperRegistryTest {
     }
 
     @Test
+    public void replacingTheEmitterWithADifferentOneBuffersUntilItsOwnListenerAttaches() {
+        final EmitterHub hub = new EmitterHub();
+        final TestSupport.FakeEmitter a = new TestSupport.FakeEmitter();
+        hub.setEmitter(a);
+        hub.lifecycleListenerAttached(); // A is now live
+        hub.lifecycle("toA", null);
+        assertEquals(java.util.Collections.singletonList("toA"), a.lifecycleNames);
+        final TestSupport.FakeEmitter b = new TestSupport.FakeEmitter();
+        hub.setEmitter(b); // a different plugin instance, JS listener not attached yet
+        hub.lifecycle("early", null);
+        assertTrue("B must receive nothing before its own listener attaches", b.lifecycleNames.isEmpty());
+        hub.lifecycleListenerAttached();
+        assertEquals(java.util.Collections.singletonList("early"), b.lifecycleNames);
+    }
+
+    @Test
     public void lifecycleBufferIsBoundedAndKeepsTheNewest() {
         final EmitterHub hub = new EmitterHub();
         for (int i = 0; i < EmitterHub.MAX_BUFFERED_LIFECYCLE + 10; i++) {

@@ -97,12 +97,16 @@ final class FakeBreadcrumbFactory: BreadcrumbFactory {
 final class FakeCallback: NSObject, BGSDataRequestResultCallback {
     private let lock = NSLock()
     private(set) var results: [String?] = []
+    /// Monotonic time of the FIRST delivery, taken inside the callback (not when a waiting thread resumes).
+    private var firstAnswerUptime: UInt64?
     let answered = DispatchSemaphore(value: 0)
     @objc func onResult(_ data: String?) {
-        lock.lock(); results.append(data); lock.unlock()
+        let now = DispatchTime.now().uptimeNanoseconds
+        lock.lock(); results.append(data); if firstAnswerUptime == nil { firstAnswerUptime = now }; lock.unlock()
         answered.signal()
     }
     var count: Int { lock.lock(); defer { lock.unlock() }; return results.count }
+    func deliveredAtUptime() -> UInt64? { lock.lock(); defer { lock.unlock() }; return firstAnswerUptime }
 }
 
 /// A fully faked runtime.

@@ -158,8 +158,11 @@ final class SecureRectangleStore {
 
     /// Removes the lane (and its overflow mark). A release carries no page token, so for `main` (which hosts the app) a late release
     /// from a previous page must not leave the current page uncovered: main becomes unknown until its next accepted publish.
-    func release(surface: String) {
+    func release(surface: String, page: Int64? = nil) {
         lock.lock(); defer { lock.unlock() }
+        // A non-main release issued under an older page is ignored (checked under the same lock that bumps the generation): the old
+        // page's lanes are already gone, and the same name may now belong to the current page.
+        if surface != Self.mainSurface, let page = page, page != Int64(generation.current) { return }
         if surface == Self.mainSurface {
             markMainUnknownLocked()
             updateActivityLocked()

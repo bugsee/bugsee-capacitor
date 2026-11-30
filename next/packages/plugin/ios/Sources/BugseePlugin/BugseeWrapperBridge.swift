@@ -130,7 +130,7 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func releaseSecureSurface(_ call: CAPPluginCall) {
-        finish(call, core.releaseSecureSurface(surface: call.getString("surface")))
+        finish(call, core.releaseSecureSurface(surface: call.getString("surface"), page: call.options["page"]))
     }
 
     @objc func getStatus(_ call: CAPPluginCall) {

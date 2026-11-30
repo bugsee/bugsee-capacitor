@@ -299,9 +299,14 @@ final class BridgeCore {
         return .success([:])
     }
 
-    func releaseSecureSurface(surface: String?) -> BridgeResult {
+    func releaseSecureSurface(surface: String?, page: Any? = nil) -> BridgeResult {
         guard let surface = surface, !surface.isEmpty else { return .failure(.invalid("releaseSecureSurface")) }
-        state.rectangles.release(surface: surface)
+        var token: Int64?
+        if let page = page, !(page is NSNull) {
+            guard let n = JSONPayload.integer(["page": page], "page") else { return .failure(.invalid("releaseSecureSurface")) }
+            token = n
+        }
+        state.rectangles.release(surface: surface, page: token)
         return .success([:])
     }
 

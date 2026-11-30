@@ -84,6 +84,8 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
   type State = 'new' | 'running' | 'stopped';
   let state: State = 'new';
   let starting: Promise<void> | undefined;
+  let started = false;
+  let releasing: Promise<void> | undefined;
   let offPageChanged: (() => void) | undefined;
   const stopped = (): boolean => state === 'stopped';
   const invalid = (): BugseeError => new BugseeError('bugsee.runtime.invalid');
@@ -111,6 +113,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
           if (stopped()) throw invalid();
           await dataRequests.start();
           if (stopped()) throw invalid();
+          started = true;
         } catch (failure) {
           // A failed start must be retryable (the hub and the data requests clear their own state on failure, so must we):
           // forget the rejected promise and the page-change subscription of this attempt. A stop() keeps its own terminal state.
@@ -130,17 +133,27 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
       })();
       return starting;
     },
-    async releaseStartupHold() {
-      if (stopped()) throw invalid();
-      registry.declare('main');
-      try {
-        await registry.confirmed('main');
-      } catch {
-        // the registry was disposed while we waited (stop()): the hold is not released from a stopped runtime
-        throw invalid();
-      }
-      if (stopped()) throw invalid();
-      await bridge.wrapperReady({});
+    releaseStartupHold() {
+      // Only a runtime whose start() succeeded may lift the hold: an empty main set is accepted by native, so without this a call made
+      // too early would unblock capture before the page's secure components registered. Concurrent calls share one release.
+      if (stopped() || !started) return Promise.reject(invalid());
+      if (releasing) return releasing;
+      const attempt = (async () => {
+        registry.declare('main');
+        try {
+          await registry.confirmed('main');
+        } catch {
+          // the registry was disposed while we waited (stop()): the hold is not released from a stopped runtime
+          throw invalid();
+        }
+        if (stopped()) throw invalid();
+        await bridge.wrapperReady({});
+      })();
+      releasing = attempt;
+      attempt.catch(() => {
+        if (releasing === attempt) releasing = undefined; // a failed release can be retried
+      });
+      return attempt;
     },
     async stop() {
       if (stopped()) return;

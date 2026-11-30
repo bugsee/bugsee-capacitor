@@ -71,13 +71,15 @@ jobs:
         run: |
           set -euo pipefail
           ./setup.sh
-          # The wrapper downloads the pinned distribution (checksum-verified) through a redirect that sometimes answers 403 on hosted
-          # runners. Retry the whole invocation a bounded number of times; a real test failure fails every attempt the same way.
+          # Prime the Gradle wrapper (the pinned, checksum-verified distribution download is the only step that sometimes answers 403
+          # on hosted runners) with a bounded retry. The harness itself then runs ONCE: a flaky test must fail the job, not pass on retry.
+          primed=0
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon --stacktrace harnessCheck; then exit 0; fi
-            echo "gradle attempt $attempt failed"; sleep $((attempt * 20))
+            if ./gradlew --no-daemon --version >/dev/null; then primed=1; break; fi
+            echo "gradle distribution download attempt $attempt failed"; sleep $((attempt * 20))
           done
-          exit 1
+          [ "$primed" = 1 ] || { echo "could not obtain the Gradle distribution"; exit 1; }
+          ./gradlew --no-daemon --stacktrace harnessCheck
 
   ios:
     runs-on: macos-15

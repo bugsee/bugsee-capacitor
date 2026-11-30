@@ -196,6 +196,28 @@ describe('createRuntime lifecycle (review: stop/start symmetry)', () => {
     expect(mock.named('wrapperReady')).toHaveLength(0);
   });
 
+  it('releaseStartupHold() before start() succeeded rejects and never calls wrapperReady (an empty main set must not lift the hold)', async () => {
+    const { mock, rt } = setup();
+    await expect(rt.releaseStartupHold()).rejects.toMatchObject({ code: 'bugsee.runtime.invalid' });
+    expect(mock.named('wrapperReady')).toHaveLength(0);
+    mock.addListenerError = { code: 'bugsee.addListener.unavailable' };
+    await expect(rt.start()).rejects.toBeDefined();
+    await expect(rt.releaseStartupHold()).rejects.toMatchObject({ code: 'bugsee.runtime.invalid' });
+    expect(mock.named('wrapperReady')).toHaveLength(0);
+  });
+
+  it('concurrent releaseStartupHold() calls share one in-flight release (one wrapperReady)', async () => {
+    const { mock, rt } = setup();
+    await rt.start();
+    rt.registry.set('main', 0, 'owner', [[0, 0, 10, 10]]);
+    const a = rt.releaseStartupHold();
+    const b = rt.releaseStartupHold();
+    await settle(300);
+    await Promise.all([a, b]);
+    expect(mock.named('wrapperReady')).toHaveLength(1);
+    await rt.stop();
+  });
+
   it('releaseStartupHold() on a stopped runtime rejects and does not touch native', async () => {
     const { mock, rt } = setup();
     await rt.start();

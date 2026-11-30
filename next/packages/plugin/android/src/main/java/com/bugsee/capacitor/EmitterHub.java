@@ -35,13 +35,14 @@ final class EmitterHub {
     private boolean draining;
     private String status = STATUS_UNKNOWN;
 
-    /** Attaches (or, with null, detaches) the emitter. Detaching also forgets the listener. */
+    /** Attaches (or, with null, detaches) the emitter. Any change of emitter (including detaching) forgets the listener. */
     void setEmitter(final EventEmitter next) {
         synchronized (lock) {
-            emitter = next;
-            if (next == null) {
+            if (emitter != next) {
+                // A different emitter has no JS listener yet: buffer until its own one attaches.
                 listening = false;
             }
+            emitter = next;
         }
     }
 

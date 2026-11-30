@@ -26,6 +26,7 @@ class FakePublisher implements SecurePublisher {
   publishes: Call[] = [];
   pages: unknown[] = [];
   releases: string[] = [];
+  releasePages: unknown[] = [];
   /** When set, the next N publishes reject (as a promise) or throw synchronously. */
   rejectNext = 0;
   throwNext = 0;
@@ -44,8 +45,9 @@ class FakePublisher implements SecurePublisher {
     }
     return Promise.resolve({});
   }
-  releaseSecureSurface(args: { surface: string }): unknown {
+  releaseSecureSurface(args: { surface: string; page?: number }): unknown {
     this.releases.push(args.surface);
+    this.releasePages.push(args.page);
     if (this.releaseRejects > 0) {
       this.releaseRejects--;
       return Promise.reject(new Error('nope'));
@@ -1907,6 +1909,16 @@ describe('R4 minors: handlePageChanged, adoptScheduler hygiene', () => {
     const waiter = reg.handlePageChanged();
     reg.dispose();
     await expect(waiter).resolves.toBeUndefined();
+  });
+  it('a release carries the page token it was issued under, so native can ignore a late release from an old page', async () => {
+    const p = new FakePublisher();
+    const reg = mkReg(p, {}, new FixedPages(7));
+    reg.set('modal', 0, 'o', [R(0, 0, 1, 1)]);
+    await flush();
+    reg.releaseSurface('modal');
+    await flush();
+    expect(p.releases).toEqual(['modal']);
+    expect(p.releasePages).toEqual([7]);
   });
   it('adoptScheduler does not write into the caller\'s options object (the REAL class, the caller\'s own object)', () => {
     const frozen = Object.freeze({}) as { scheduler?: unknown };

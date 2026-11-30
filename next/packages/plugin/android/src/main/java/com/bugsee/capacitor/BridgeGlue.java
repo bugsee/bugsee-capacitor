@@ -246,7 +246,7 @@ final class BridgeGlue implements EventEmitter {
     }
 
     void releaseSecureSurface(final Call call) {
-        respond(call, "releaseSecureSurface", ops.releaseSecureSurface(call.opt("surface")));
+        respond(call, "releaseSecureSurface", ops.releaseSecureSurface(call.opt("surface"), call.opt("page")));
     }
 
     void wrapperReady(final Call call) {

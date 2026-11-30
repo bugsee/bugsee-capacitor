@@ -213,10 +213,21 @@ final class BridgeOps {
     }
 
     Outcome releaseSecureSurface(final Object surface) {
+        return releaseSecureSurface(surface, null);
+    }
+
+    Outcome releaseSecureSurface(final Object surface, final Object page) {
         if (!(surface instanceof String) || ((String) surface).isEmpty()) {
             return Outcome.fail(Outcome.Reason.INVALID);
         }
-        runtime.secure.release((String) surface);
+        Long issuedPage = null;
+        if (page != null && page != JSONObject.NULL) {
+            issuedPage = PayloadJson.integral(page);
+            if (issuedPage == null) {
+                return Outcome.fail(Outcome.Reason.INVALID);
+            }
+        }
+        runtime.secure.release((String) surface, issuedPage);
         return Outcome.ok();
     }
 

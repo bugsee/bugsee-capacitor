@@ -89,7 +89,11 @@ final class LaunchOptions {
             }
             case "float": {
                 final Double value = PayloadJson.number(raw);
-                return value == null ? null : Float.valueOf(value.floatValue());
+                if (value == null) {
+                    return null;
+                }
+                final float narrowed = value.floatValue();
+                return Float.isInfinite(narrowed) || Float.isNaN(narrowed) ? null : Float.valueOf(narrowed);
             }
             case "string":
                 return raw instanceof String ? (String) raw : null;

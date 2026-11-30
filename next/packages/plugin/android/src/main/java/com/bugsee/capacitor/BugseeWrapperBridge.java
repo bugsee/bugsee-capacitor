@@ -55,12 +55,34 @@ public class BugseeWrapperBridge extends Plugin {
 
             });
 
+    /** Set in load(); the bridge replaces its listener list after load(), so every call re-checks (cheap once done). */
+    private volatile PageListenerRegistration pageListener;
+
+    private void ensurePageListener() {
+        final PageListenerRegistration registration = pageListener;
+        if (registration != null) {
+            registration.ensureRegistered();
+        }
+    }
+
     @Override
     public void load() {
         final AndroidDisplayEnvironment environment = WrapperRuntime.androidEnvironment();
         try {
             environment.bindSurface(BridgeGlue.MAIN_SURFACE, getBridge().getWebView());
-            getBridge().addWebViewListener(new PageListener(glue));
+            // Capacitor replaces the bridge's listener list after load(): register again after construction.
+            pageListener = new PageListenerRegistration(new PageListenerRegistration.Target() {
+                @Override
+                public void add(final com.getcapacitor.WebViewListener l) {
+                    getBridge().addWebViewListener(l);
+                }
+
+                @Override
+                public void remove(final com.getcapacitor.WebViewListener l) {
+                    getBridge().removeWebViewListener(l);
+                }
+            }, new PageListener(glue), glue, new AndroidUiThread());
+            pageListener.onLoad();
             // A25: bump the page at document commit. Capacitor 6.2.4 has no commit hook, so a stock
             // BridgeWebViewClient is swapped for one that has it (API 23+). A customised client is
             // left alone and the weaker page-start mode applies.
@@ -91,67 +113,80 @@ public class BugseeWrapperBridge extends Plugin {
     @Override
     @PluginMethod(returnType = PluginMethod.RETURN_NONE)
     public void addListener(final PluginCall call) {
+        ensurePageListener();
         super.addListener(call);
         glue.onListenerAdded(call.getString("eventName"));
     }
 
     @PluginMethod
     public void setWrapperInfo(final PluginCall call) {
+        ensurePageListener();
         glue.setWrapperInfo(new CallAdapter(call));
     }
 
     @PluginMethod
     public void getStatus(final PluginCall call) {
+        ensurePageListener();
         glue.getStatus(new CallAdapter(call));
     }
 
     @PluginMethod
     public void launch(final PluginCall call) {
+        ensurePageListener();
         glue.launch(getContext() == null ? null : getContext().getApplicationContext(), new CallAdapter(call));
     }
 
     @PluginMethod
     public void stop(final PluginCall call) {
+        ensurePageListener();
         glue.stop(new CallAdapter(call));
     }
 
     @PluginMethod
     public void channelLog(final PluginCall call) {
+        ensurePageListener();
         glue.channelLog(new CallAdapter(call));
     }
 
     @PluginMethod
     public void channelNetworkEvent(final PluginCall call) {
+        ensurePageListener();
         glue.channelNetworkEvent(new CallAdapter(call));
     }
 
     @PluginMethod
     public void channelBreadcrumb(final PluginCall call) {
+        ensurePageListener();
         glue.channelBreadcrumb(new CallAdapter(call));
     }
 
     @PluginMethod
     public void channelNow(final PluginCall call) {
+        ensurePageListener();
         glue.channelNow(new CallAdapter(call));
     }
 
     @PluginMethod
     public void dataReply(final PluginCall call) {
+        ensurePageListener();
         glue.dataReply(new CallAdapter(call));
     }
 
     @PluginMethod
     public void publishSecureRectangles(final PluginCall call) {
+        ensurePageListener();
         glue.publishSecureRectangles(new CallAdapter(call));
     }
 
     @PluginMethod
     public void releaseSecureSurface(final PluginCall call) {
+        ensurePageListener();
         glue.releaseSecureSurface(new CallAdapter(call));
     }
 
     @PluginMethod
     public void wrapperReady(final PluginCall call) {
+        ensurePageListener();
         glue.wrapperReady(new CallAdapter(call));
     }
 

@@ -218,6 +218,26 @@ public class SecureRectangleStoreTest {
     }
 
     @Test
+    public void releasingTrackedOverflowNamesKeepsFailClosedWhileAnUntrackedSurfaceExists() {
+        for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
+            pub("s" + i, 1, 1);
+        }
+        for (int i = 0; i < SecureRectangleStore.MAX_OVERFLOW_TRACKED; i++) {
+            pub("extra" + i, 1, 1, 1, 1, 2, 2);
+        }
+        pub("untracked", 1, 1, 1, 1, 2, 2); // accepted at the cap, its name cannot be stored
+        for (int i = 0; i < SecureRectangleStore.MAX_OVERFLOW_TRACKED; i++) {
+            store.release("extra" + i);
+        }
+        assertArrayEquals("the untracked surface is still unprotected: stay fail closed",
+                new int[] {1, 0, 0, SecureRectangleStore.FALLBACK_EXTENT, SecureRectangleStore.FALLBACK_EXTENT},
+                body(store.serve(0)));
+        store.startNewPage();
+        pub("main", 1, 1, 1, 1, 5, 5);
+        assertArrayEquals("a new page clears the saturation", new int[] {1, 1, 1, 5, 5}, body(store.serve(0)));
+    }
+
+    @Test
     public void startNewPageKeepsOnlyAnUnknownMainAndClearsOverflowAndBumpsTheGeneration() {
         pub("main", 1, 1, 1, 1, 5, 5);
         pub("modal", 1, 1, 1, 1, 5, 5);
@@ -401,6 +421,18 @@ public class SecureRectangleStoreTest {
         assertEquals(before + 1, after[0]);
         assertArrayEquals(new int[] {1, 0, 0, 10, 10}, body(after));
         store.release("never-existed");
+    }
+
+    @Test
+    public void aReleaseFromAnOldPageDoesNotRemoveTheCurrentPagesLaneOfTheSameName() {
+        pub("modal", 1, 1, 0, 0, 20, 20);
+        final int old = store.page();
+        store.startNewPage();                  // the old page's non-main lanes are dropped
+        pub("modal", 1, 1, 0, 0, 20, 20);      // the new page publishes the same name
+        store.release("modal", (long) old);    // a late release from the old page
+        assertEquals(2, store.laneCount()); // main (unknown) and the new modal lane survive
+        store.release("modal", (long) store.page());
+        assertEquals(1, store.laneCount());
     }
 
     @Test

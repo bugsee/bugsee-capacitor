@@ -152,6 +152,16 @@ public class ChannelBridgeTest {
     }
 
     @Test
+    public void bodyByteSizeOutsideTheIntRangeIsInvalidNotNarrowed() {
+        for (final String bad : new String[] {
+                "{\"stage\":\"complete\",\"bodyByteSize\":2147483648}",
+                "{\"stage\":\"complete\",\"bodyByteSize\":-2147483649}"}) {
+            assertEquals(bad, Outcome.Reason.INVALID, bridge.networkEvent(bad).reason);
+        }
+        verify(channel, never()).addNetworkEvent(any(), anyBoolean());
+    }
+
+    @Test
     public void theShippedBodyAbsenceReasonConstantIsTheFiveContractNames() {
         assertEquals(new java.util.TreeSet<>(java.util.Arrays.asList(
                 "no_data", "size_too_large", "unsupported_content_type", "no_content_type", "cant_read_data")),

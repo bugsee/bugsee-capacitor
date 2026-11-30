@@ -446,6 +446,25 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(Array(buf(r).dropFirst(2)), [1, 1, 5, 5])
     }
 
+    func testAReleaseFromAnOldPageDoesNotRemoveTheCurrentPagesLaneOfTheSameName() {
+        let r = rig(); ok(r, [[1, 1, 5, 5]], surface: "modal")
+        let old = r.state.rectangles.currentPage
+        r.state.pageStarted()                      // the new document: the old page's non-main lanes are gone
+        ok(r, [[2, 2, 6, 6]], surface: "modal")    // the new page publishes a surface with the same name
+        XCTAssertSuccess(r.core.releaseSecureSurface(surface: "modal", page: NSNumber(value: old)))
+        XCTAssertTrue(r.state.rectangles.hasLane("modal"), "a late release from the old page must not uncover the new page's surface")
+        XCTAssertSuccess(r.core.releaseSecureSurface(surface: "modal", page: NSNumber(value: r.state.rectangles.currentPage)))
+        XCTAssertFalse(r.state.rectangles.hasLane("modal"), "a release under the current page removes the lane")
+    }
+
+    func testAReleaseWithoutAPageKeepsThePlainBehaviourAndAMalformedPageIsInvalid() {
+        let r = rig(); ok(r, [[1, 1, 5, 5]], surface: "modal")
+        XCTAssertFailure(r.core.releaseSecureSurface(surface: "modal", page: "x"), "bugsee.releaseSecureSurface.invalid")
+        XCTAssertTrue(r.state.rectangles.hasLane("modal"))
+        XCTAssertSuccess(r.core.releaseSecureSurface(surface: "modal", page: nil))
+        XCTAssertFalse(r.state.rectangles.hasLane("modal"))
+    }
+
     // MARK: version / display / lanes
 
     func testVersionMovesOnAnyChangeAndNeverOnANoOp() {

@@ -778,8 +778,13 @@ final class RectangleTests: XCTestCase {
         var starts = 0
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: { starts += 1 })
         s.sample()
-        loaded(wv, "<html><body><iframe srcdoc='<p>child</p>'></iframe><iframe srcdoc='<p>child2</p>'></iframe></body></html>")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        // Not `loaded(...)`: a hosted runner never reports didFinish for a document with srcdoc iframes. Drive the test from the
+        // page-start count instead: wait (bounded) for the main document's commit, then give the child frames time to commit.
+        wv.loadHTMLString("<html><body><iframe srcdoc='<p>child</p>'></iframe><iframe srcdoc='<p>child2</p>'></iframe></body></html>", baseURL: nil)
+        let deadline = Date().addingTimeInterval(30)
+        while starts < 1 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertEqual(starts, 1, "the main document's commit is a page start")
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
         XCTAssertEqual(starts, 1, "only the main frame's document counts")
     }
 

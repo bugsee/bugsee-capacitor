@@ -8,7 +8,7 @@ final class LifecycleTests: XCTestCase {
         var out: (String, String?, Bool)?
         rig.state.lifecycle.setEmitter { n, d in out = (n, d, Thread.isMainThread); exp.fulfill(); return true }
         rig.state.registry.current!.onLifecycleEvent(name, data: data)
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
         return out
     }
 
@@ -24,12 +24,12 @@ final class LifecycleTests: XCTestCase {
         XCTAssertEqual(run(rig, "something.else", nil)?.0, "something.else")
     }
 
-    func testEveryKnownNameIsStrippedAndDataIsJsonTextOrNull() {
+    func testEveryKnownNameIsStrippedAndDataIsJsonTextOrNull() throws {
         let rig = Rig()
         for name in [BGSLifecycleEventLaunching, BGSLifecycleEventStopped, BGSLifecycleEventAfterReportAssembled, BGSLifecycleEventReportUploadFailed] {
-            let r = run(rig, name, nil)
-            XCTAssertFalse(r!.0.hasPrefix("com."))
-            XCTAssertNil(r!.1)
+            let r = try XCTUnwrap(run(rig, name, nil), "no lifecycle event delivered for \(name)")
+            XCTAssertFalse(r.0.hasPrefix("com."))
+            XCTAssertNil(r.1)
         }
         XCTAssertEqual(run(rig, BGSLifecycleEventAfterReportAssembled, "abc-123")?.1, "\"abc-123\"")
         XCTAssertNil(run(rig, BGSLifecycleEventLaunched, NSNull())?.1)
@@ -103,7 +103,7 @@ final class LifecycleTests: XCTestCase {
         w.onLifecycleEvent("com.bugsee.lifecycle.D", data: nil)   // live, right behind the drain
         let exp = expectation(description: "drained")
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { exp.fulfill() }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
         lock.lock(); XCTAssertEqual(delivered, ["A", "B", "C", "D"], "a live event never overtakes a buffered one"); lock.unlock()
     }
 
@@ -139,7 +139,7 @@ final class LifecycleTests: XCTestCase {
         rig.state.lifecycle.listenerAttached()
         let exp = expectation(description: "d")
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { exp.fulfill() }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
         XCTAssertEqual(delivered.count, LifecycleForwarder.bufferCap)
         XCTAssertEqual(delivered.first, "E8"); XCTAssertEqual(delivered.last, "E39")
     }

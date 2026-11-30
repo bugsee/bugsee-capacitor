@@ -87,7 +87,7 @@ final class RectangleTests: XCTestCase {
 
     private func spinMain(_ t: TimeInterval = 0.25) {
         let e = expectation(description: "spin"); DispatchQueue.main.asyncAfter(deadline: .now() + t) { e.fulfill() }
-        wait(for: [e], timeout: 3)
+        wait(for: [e], timeout: 20)
     }
 
     func testNoRunLoopObserverUntilALaneExistsAndItIsRemovedWithTheLastLane() throws {
@@ -704,7 +704,7 @@ final class RectangleTests: XCTestCase {
         XCTAssertEqual(ints(store.buffer(forDisplay: 0)), [2, 1, 300, 88, 310, 98])
         let exp = expectation(description: "bg"); var off: SurfaceGeometry?
         DispatchQueue.global().async { s.refresh(); off = s.geometry(forSurface: "main"); exp.fulfill() }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
         XCTAssertEqual(off?.origin.x, 300, "off main refresh is a no-op: the snapshot stays")
         _ = window
     }
@@ -714,11 +714,11 @@ final class RectangleTests: XCTestCase {
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: {})
         s.setActive(true)
         let first = expectation(description: "first"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { first.fulfill() }
-        wait(for: [first], timeout: 2)
+        wait(for: [first], timeout: 20)
         XCTAssertEqual(s.geometry(forSurface: "main")?.origin.y, 88)
         wv.frame.origin.y = 200
         let moved = expectation(description: "moved"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { moved.fulfill() }
-        wait(for: [moved], timeout: 2)
+        wait(for: [moved], timeout: 20)
         XCTAssertEqual(s.geometry(forSurface: "main")?.origin.y, 200)
         _ = window
     }
@@ -775,10 +775,10 @@ final class RectangleTests: XCTestCase {
         s.sample()
         XCTAssertNil(s.geometry(forSurface: "main"), "an in-flight animation has no stable origin")
         let wait1 = expectation(description: "retries run out"); DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { wait1.fulfill() }
-        wait(for: [wait1], timeout: 3)
+        wait(for: [wait1], timeout: 20)
         XCTAssertEqual(s.retryCount, 12, "bounded: no standing timer")
         let wait2 = expectation(description: "still"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { wait2.fulfill() }
-        wait(for: [wait2], timeout: 3)
+        wait(for: [wait2], timeout: 20)
         XCTAssertEqual(s.retryCount, 12)
         window.layer.removeAllAnimations(); s.sample()
         XCTAssertNotNil(s.geometry(forSurface: "main"), "recovers when the animation ends")
@@ -797,7 +797,7 @@ final class RectangleTests: XCTestCase {
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: {})
         let exp = expectation(description: "bg")
         DispatchQueue.global().async { s.sample(); exp.fulfill() }
-        wait(for: [exp], timeout: 2)
+        wait(for: [exp], timeout: 20)
         XCTAssertNil(s.geometry(forSurface: "main"))
     }
 

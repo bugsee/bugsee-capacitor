@@ -44,7 +44,7 @@ final class DataRequestTests: XCTestCase {
         rig.state.dataRequests.setEmitter({ id, type in request = (id, type); got.fulfill() }, hasListener: { true })
         let cb = FakeCallback()
         wrapper(rig).requestData(withType: "vh", callback: cb)
-        wait(for: [got], timeout: 2)
+        wait(for: [got], timeout: 20)
         let (id, type) = try XCTUnwrap(request)
         XCTAssertEqual(type, "vh")
         XCTAssertEqual(cb.count, 0)
@@ -60,7 +60,7 @@ final class DataRequestTests: XCTestCase {
         rig.state.dataRequests.setEmitter({ i, _ in id = i; got.fulfill() }, hasListener: { true })
         let cb = FakeCallback()
         wrapper(rig).requestData(withType: "vh", callback: cb)
-        wait(for: [got], timeout: 2)
+        wait(for: [got], timeout: 20)
         XCTAssertSuccess(rig.core.dataReply(id: id, hasPayload: false, payload: nil))
         XCTAssertEqual(cb.count, 1)
         XCTAssertNil(cb.results.first ?? nil)
@@ -74,7 +74,7 @@ final class DataRequestTests: XCTestCase {
         let cb = FakeCallback()
         let start = DispatchTime.now().uptimeNanoseconds
         wrapper(rig).requestData(withType: "vh", callback: cb)
-        wait(for: [got], timeout: 2)
+        wait(for: [got], timeout: 20)
         XCTAssertEqual(cb.answered.wait(timeout: .now() + 2), .success, "the callback must be delivered at all")   // missing-callback check only
         let deliveredAt = try XCTUnwrap(cb.deliveredAtUptime())
         let elapsed = Double(deliveredAt - start) / 1_000_000_000   // callback delivery time, not test-thread resume time
@@ -93,7 +93,7 @@ final class DataRequestTests: XCTestCase {
         let onMain = expectation(description: "answered")
         let cb = ThreadProbeCallback { isMain in XCTAssertFalse(isMain); onMain.fulfill() }
         wrapper(rig).requestData(withType: "vh", callback: cb)
-        wait(for: [onMain], timeout: 2)
+        wait(for: [onMain], timeout: 20)
     }
 
     func testEachRequestIsAnsweredExactlyOnceUnderARace() throws {

@@ -3,6 +3,11 @@ import Bugsee.SPI
 import XCTest
 
 final class LifecycleTests: XCTestCase {
+    /// Bounded poll: lifecycle delivery is asynchronous and a loaded runner can starve its queue, so fixed sleeps flake.
+    func eventually(_ what: String = "", timeout: TimeInterval = 20, _ cond: () -> Bool) {
+        let end = Date().addingTimeInterval(timeout)
+        while !cond() && Date() < end { Thread.sleep(forTimeInterval: 0.02) }
+    }
     private func run(_ rig: Rig, _ name: String, _ data: Any?) -> (String, String?, Bool)? {
         let exp = expectation(description: name)
         var out: (String, String?, Bool)?
@@ -124,7 +129,7 @@ final class LifecycleTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.1)
         lock.lock(); listening = true; lock.unlock()
         w.onLifecycleEvent("com.bugsee.lifecycle.C", data: nil)   // drain has not been requested yet
-        Thread.sleep(forTimeInterval: 0.1)
+        eventually { lock.lock(); defer { lock.unlock() }; return delivered.count >= 3 }
         lock.lock(); XCTAssertEqual(delivered, ["A", "B", "C"], "buffered events go first, in order"); lock.unlock()
     }
 
@@ -137,9 +142,7 @@ final class LifecycleTests: XCTestCase {
         var delivered: [String] = []
         rig.state.lifecycle.setEmitter { n, _ in delivered.append(n); return true }
         rig.state.lifecycle.listenerAttached()
-        let exp = expectation(description: "d")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { exp.fulfill() }
-        wait(for: [exp], timeout: 20)
+        eventually { delivered.count >= LifecycleForwarder.bufferCap }
         XCTAssertEqual(delivered.count, LifecycleForwarder.bufferCap)
         XCTAssertEqual(delivered.first, "E8"); XCTAssertEqual(delivered.last, "E39")
     }
@@ -148,18 +151,26 @@ final class LifecycleTests: XCTestCase {
     func testAnEventMissedAfterTheFirstListenerIsDroppedNotBufferedAgain() {
         let rig = Rig()
         let w = rig.state.registry.current!
+        let lock = NSLock()
         var listening = true
+        var attempts = 0
         var delivered: [String] = []
-        rig.state.lifecycle.setEmitter { n, _ in if listening { delivered.append(n); return true }; return false }
+        rig.state.lifecycle.setEmitter { n, _ in
+            lock.lock(); defer { lock.unlock() }
+            attempts += 1
+            if listening { delivered.append(n); return true }
+            return false
+        }
         rig.state.lifecycle.listenerAttached()
         w.onLifecycleEvent("com.bugsee.lifecycle.A", data: nil)
-        Thread.sleep(forTimeInterval: 0.1)
-        listening = false   // the page went away
+        eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 1 }
+        lock.lock(); listening = false; lock.unlock()   // the page went away
         w.onLifecycleEvent("com.bugsee.lifecycle.B", data: nil)
-        Thread.sleep(forTimeInterval: 0.1)
-        listening = true
+        eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 2 }
+        lock.lock(); listening = true; lock.unlock()
         rig.state.lifecycle.listenerAttached()
-        Thread.sleep(forTimeInterval: 0.2)
+        Thread.sleep(forTimeInterval: 0.3)   // negative check: nothing may arrive; the poll above proved B was attempted
+        lock.lock(); defer { lock.unlock() }
         XCTAssertEqual(delivered, ["A"], "B was lost; getStatus is the catch-up")
         XCTAssertEqual(rig.core.getStatusValue, "unknown")
     }

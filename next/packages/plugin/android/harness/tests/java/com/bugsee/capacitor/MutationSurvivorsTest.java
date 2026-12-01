@@ -169,7 +169,7 @@ public class MutationSurvivorsTest {
             }
         });
         final List<Outcome> answers = new ArrayList<>();
-        ops.launch(null, "token", "{\"com.bugsee.option.capture.crash-signals\":1}", answers::add);
+        ops.launch(org.mockito.Mockito.mock(android.content.Context.class), "token", "{\"com.bugsee.option.capture.crash-signals\":1}", answers::add);
         assertEquals(1, answers.size());
         assertTrue(answers.get(0).isOk());
     }

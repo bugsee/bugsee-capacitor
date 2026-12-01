@@ -96,19 +96,19 @@ final class LifecycleTests: XCTestCase {
         var delivered: [String] = []
         let lock = NSLock()
         var listening = false
+        var attempts = 0
         rig.state.lifecycle.setEmitter { n, _ in
             lock.lock(); defer { lock.unlock() }
+            attempts += 1
             guard listening else { return false }
             delivered.append(n); return true
         }
         for n in ["A", "B", "C"] { w.onLifecycleEvent("com.bugsee.lifecycle." + n, data: nil) }
-        Thread.sleep(forTimeInterval: 0.1)
+        eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 3 }   // all three were offered and refused
         lock.lock(); XCTAssertEqual(delivered, []); listening = true; lock.unlock()
         rig.state.lifecycle.listenerAttached()
         w.onLifecycleEvent("com.bugsee.lifecycle.D", data: nil)   // live, right behind the drain
-        let exp = expectation(description: "drained")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { exp.fulfill() }
-        wait(for: [exp], timeout: 20)
+        eventually { lock.lock(); defer { lock.unlock() }; return delivered.count >= 4 }
         lock.lock(); XCTAssertEqual(delivered, ["A", "B", "C", "D"], "a live event never overtakes a buffered one"); lock.unlock()
     }
 
@@ -119,14 +119,16 @@ final class LifecycleTests: XCTestCase {
         var listening = false
         var delivered: [String] = []
         let lock = NSLock()
+        var attempts = 0
         rig.state.lifecycle.setEmitter { n, _ in
             lock.lock(); defer { lock.unlock() }
+            attempts += 1
             if listening { delivered.append(n); return true }
             return false
         }
         w.onLifecycleEvent("com.bugsee.lifecycle.A", data: nil)
         w.onLifecycleEvent("com.bugsee.lifecycle.B", data: nil)
-        Thread.sleep(forTimeInterval: 0.1)
+        eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 2 }
         lock.lock(); listening = true; lock.unlock()
         w.onLifecycleEvent("com.bugsee.lifecycle.C", data: nil)   // drain has not been requested yet
         eventually { lock.lock(); defer { lock.unlock() }; return delivered.count >= 3 }
@@ -136,9 +138,11 @@ final class LifecycleTests: XCTestCase {
     func testBufferKeepsTheNewest32() {
         let rig = Rig()
         let w = rig.state.registry.current!
-        rig.state.lifecycle.setEmitter { _, _ in false }
+        let lock = NSLock()
+        var attempts = 0
+        rig.state.lifecycle.setEmitter { _, _ in lock.lock(); attempts += 1; lock.unlock(); return false }
         for i in 0..<40 { w.onLifecycleEvent("com.bugsee.lifecycle.E\(i)", data: nil) }
-        Thread.sleep(forTimeInterval: 0.2)
+        eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 40 }
         var delivered: [String] = []
         rig.state.lifecycle.setEmitter { n, _ in delivered.append(n); return true }
         rig.state.lifecycle.listenerAttached()

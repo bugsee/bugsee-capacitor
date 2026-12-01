@@ -4,6 +4,20 @@ import WebKit
 import XCTest
 
 final class RectangleTests: XCTestCase {
+    /// The first WKWebView of a process pays for launching the WebContent process, which on a loaded hosted runner can exceed a
+    /// single test's time allowance. Pay it once here, bounded, so no test carries it. A timeout is not a failure of this setup.
+    override class func setUp() {
+        super.setUp()
+        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        var finished = false
+        let nav = NavWaiter(onFinish: { finished = true }, onFail: { finished = true })
+        wv.navigationDelegate = nav
+        wv.loadHTMLString("<html></html>", baseURL: nil)
+        let end = Date().addingTimeInterval(120)
+        while !finished && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        wv.navigationDelegate = nil
+    }
+
     private func geo(_ ox: Double = 0, _ oy: Double = 0, screen: Double = 1, w: Double = 390, h: Double = 844) -> SurfaceGeometry {
         SurfaceGeometry(origin: CGPoint(x: ox, y: oy), screenScale: screen, screenSize: CGSize(width: w, height: h))
     }

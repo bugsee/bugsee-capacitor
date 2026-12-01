@@ -82,9 +82,11 @@ final class MutationSurvivorsTests: XCTestCase {
     }
 
     final class RecordingPlugin: BugseeWrapperBridge {
-        var events: [String] = []
+        private let lock = NSLock()
+        private var recorded: [String] = []
+        var events: [String] { lock.lock(); defer { lock.unlock() }; return recorded }
         override func notifyListeners(_ eventName: String, data: [String: Any]?, retainUntilConsumed: Bool = false) {
-            events.append(eventName)
+            lock.lock(); recorded.append(eventName); lock.unlock()
         }
     }
 
@@ -99,7 +101,8 @@ final class MutationSurvivorsTests: XCTestCase {
         XCTAssertFalse(plugin.events.contains("pageChanged"), "no listener: nothing is emitted")
         plugin.addListener(CAPPluginCall(callbackId: "L", methodName: "addListener", options: ["eventName": "pageChanged"], success: { _, _ in }, error: { _ in })!)
         BridgeRuntime.shared.state.pageStarted()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let end = Date().addingTimeInterval(20)   // bounded poll: delivery is on a private queue
+        while !plugin.events.contains("pageChanged") && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertTrue(plugin.events.contains("pageChanged"))
     }
 }

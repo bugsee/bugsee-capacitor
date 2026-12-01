@@ -276,6 +276,21 @@ describe('createRuntime lifecycle (review: stop/start symmetry)', () => {
     await rt.stop();
   });
 
+  it('a retried start() re-asserts a lane confirmed before the failure, when native moved to a new page in between', async () => {
+    const { mock, rt } = setup();
+    mock.addListenerErrorFor['dataRequest'] = { code: 'bugsee.addListener.unavailable' };
+    await expect(rt.start()).rejects.toBeDefined();
+    rt.registry.set('main', 0, 'owner', [[0, 0, 10, 10]]);
+    await settle(300);
+    expect(publishes(mock).at(-1)).toMatchObject({ page: 1 });
+    mock.addListenerErrorFor = {};
+    mock.nativePage = 2; // the page changed while no page-change path was wired
+    await rt.start();
+    await settle(500);
+    expect(publishes(mock).at(-1)).toMatchObject({ page: 2 }); // native must not keep main masked on the stale page
+    await rt.stop();
+  });
+
   it('a failed start() followed by stop() stays terminal: no retry afterwards', async () => {
     const { mock, rt } = setup();
     mock.addListenerError = { code: 'bugsee.addListener.unavailable' };

@@ -85,6 +85,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
   let state: State = 'new';
   let starting: Promise<void> | undefined;
   let started = false;
+  let failedAttempts = 0;
   let releasing: Promise<void> | undefined;
   let offPageChanged: (() => void) | undefined;
   const stopped = (): boolean => state === 'stopped';
@@ -114,11 +115,15 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
           await dataRequests.start();
           if (stopped()) throw invalid();
           started = true;
+          // A retry after a failed attempt: native may have changed page while no page-change path was wired, and the hub's reseed
+          // announces nothing. Treat it as a page change so lanes confirmed before the failure are re-asserted on the current page.
+          if (failedAttempts > 0) void registry.handlePageChanged();
         } catch (failure) {
           // A failed start must be retryable (the hub and the data requests clear their own state on failure, so must we):
           // forget the rejected promise and the page-change subscription of this attempt. A stop() keeps its own terminal state.
           offPageChanged?.();
           offPageChanged = undefined;
+          failedAttempts += 1;
           if (!stopped()) {
             // Whatever the failed attempt managed to subscribe (the hub's listeners, the data-request listener) must not stay behind
             // without the page-change path wired: tear it down before the runtime is retryable. Best effort: teardown errors never mask the failure.

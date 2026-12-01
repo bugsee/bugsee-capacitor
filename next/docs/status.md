@@ -29,7 +29,7 @@ Not built (later phases): customer-facing API, DOM view-hierarchy (`vh`) walker,
 3. Console-echo drop is deferred: it needs wrapper-owned filter getters, which are not shipped; using the public filter slots would break the two-layer rule.
 4. Customer docs must tell users to disable Capacitor's debug payload logging (bridge-contract A13): Capacitor logs plugin payloads (tokens, forwarded log lines) at verbose level in debug builds.
 5. `releaseStartupHold()` (Android startup hold) is NOT called automatically: the customer-facing layer must call it once the page's secure components have registered, or Android stays blacked out (fail closed).
-6. Attachment policy: the wrapper enforces 5 attachments of 3 MB each on its own path; confirm the numbers.
+6. Attachment policy: the wrapper enforces 5 attachments of 3 MB each on its own path. Confirmed by the owner.
 
 ## Known minors left open
 - iOS: no test pins that the `removeAllListeners` override clears the plugin's own listener registry.

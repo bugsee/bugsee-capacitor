@@ -102,8 +102,8 @@ values as in the table. NaN/Infinity were NOT echoed back (resolving NaN could c
 not tested).
 
 Conclusions on exactness: every integer up to and including 2^53 survives exactly (as a double on iOS, as a
-`Long` on Android). Nothing above 2^53 can survive because JS itself already rounded it (2^53+1 and the
-literal ...993 are ...992 before the bridge). 2^63 and 1e19 arrive as doubles on both (they never become
+`Long` on Android). Above 2^53 only some integers are representable at all (for example 9007199254740994 is), and JS has
+already rounded the rest before the bridge (2^53+1 and the literal ...993 are ...992). 2^63 and 1e19 arrive as doubles on both (they never become
 integers natively); native code that does `Long`/`int64` conversion on iOS saturates (not wraps). Android
 returns different Java types for the same JS number depending on magnitude and fraction (`Integer`, `Long`,
 `Double`), so native code must read numbers via `Number`, not cast.
@@ -228,8 +228,8 @@ A tiny local test plugin (Swift and Java, unrelated to Bugsee) logged exactly wh
   depth and in arrays, on Capacitor 6.2.4 and 8.6.3. Only `undefined` object members vanish (key absent)
   on both; `undefined` inside an array becomes null. So the null trap known from React Native's iOS bridge does not
   apply to Capacitor on either platform, and `null` as "clear" survives. Sending JSON text is not needed for null.
-- Which numbers survive exactly? Integers up to 2^53 exactly, on both. Beyond 2^53 nothing: JS rounds before
-  the bridge. 2^63, -2^63, 1e19 arrive as doubles on both (Android as `Double`, not `Long`). Platform
+- Which numbers survive exactly? Integers up to 2^53 exactly, on both. Beyond 2^53 only the integers JS can
+  represent survive (2^53+1 does not): JS rounds before the bridge. 2^63, -2^63, 1e19 arrive as doubles on both (Android as `Double`, not `Long`). Platform
   differences: iOS keeps `-0`, `NaN` and `Infinity`; Android turns `-0` into `Integer 0` and NaN/Infinity into
   null (the key stays). iOS everything is an `NSNumber` double; Android varies between `Integer`, `Long`, `Double`.
 - Lone surrogates: a lone surrogate in a plain string, key or nested value is NOT rejected and NOT replaced on

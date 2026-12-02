@@ -4,9 +4,13 @@ import XCTest
 
 final class LifecycleTests: XCTestCase {
     /// Bounded poll: lifecycle delivery is asynchronous and a loaded runner can starve its queue, so fixed sleeps flake.
-    func eventually(_ what: String = "", timeout: TimeInterval = 20, _ cond: () -> Bool) {
+    @discardableResult
+    func eventually(_ what: String = "condition", timeout: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line, _ cond: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while !cond() && Date() < end { Thread.sleep(forTimeInterval: 0.02) }
+        let ok = cond()
+        if !ok { XCTFail("timed out waiting for \(what)", file: file, line: line) }
+        return ok
     }
     private func run(_ rig: Rig, _ name: String, _ data: Any?) -> (String, String?, Bool)? {
         let exp = expectation(description: name)
@@ -104,7 +108,7 @@ final class LifecycleTests: XCTestCase {
             delivered.append(n); return true
         }
         for n in ["A", "B", "C"] { w.onLifecycleEvent("com.bugsee.lifecycle." + n, data: nil) }
-        eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 3 }   // all three were offered and refused
+        eventually("A, B, C offered") { lock.lock(); defer { lock.unlock() }; return attempts >= 3 }   // all three were offered and refused
         lock.lock(); XCTAssertEqual(delivered, []); listening = true; lock.unlock()
         rig.state.lifecycle.listenerAttached()
         w.onLifecycleEvent("com.bugsee.lifecycle.D", data: nil)   // live, right behind the drain
@@ -174,9 +178,12 @@ final class LifecycleTests: XCTestCase {
         eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 2 }
         lock.lock(); listening = true; lock.unlock()
         rig.state.lifecycle.listenerAttached()
-        Thread.sleep(forTimeInterval: 0.3)   // negative check: nothing may arrive; the poll above proved B was attempted
+        // The lifecycle queue is serial: once a LATER event (Z) has been delivered, the drain queued before it has completed, so a
+        // wrongly re-buffered B would already have been delivered ahead of Z. No sleep, no dependence on worker speed.
+        w.onLifecycleEvent("com.bugsee.lifecycle.Z", data: nil)
+        eventually("Z delivered") { lock.lock(); defer { lock.unlock() }; return delivered.contains("Z") }
         lock.lock(); defer { lock.unlock() }
-        XCTAssertEqual(delivered, ["A"], "B was lost; getStatus is the catch-up")
+        XCTAssertEqual(delivered, ["A", "Z"], "B was lost; getStatus is the catch-up")
         XCTAssertEqual(rig.core.getStatusValue, "unknown")
     }
 }

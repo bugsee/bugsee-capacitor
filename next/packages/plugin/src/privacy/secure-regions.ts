@@ -354,7 +354,7 @@ export class SecureRegionRegistry {
     if (this.disposed) return false;
     const only = opts.surfaces ? new Set(opts.surfaces) : undefined;
     const includeInflight = opts.includeInflight !== false;
-    if (this.reassertPending || this.pageRefreshing || this.staleRefreshing) return true;
+    if (this.reassertPending || this.pageRefreshing || this.staleRefreshing || this.pageChangedInFlight) return true;
     for (const surface of this.pendingReleases.keys()) if (!only || only.has(surface)) return true;
     for (const lane of this.lanes.values()) {
       if (only && !only.has(lane.surface)) continue;
@@ -577,6 +577,7 @@ export class SecureRegionRegistry {
     };
     this.pageChangedInFlight = p;
     this.pageChangedAbandon = release;
+    this.ensureOwnTimer(); // a refresh that never answers is abandoned from retry(): something must call it
     try {
       Promise.resolve(this.pages.refreshPage()).then(done, done);
     } catch {

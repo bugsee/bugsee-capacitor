@@ -114,10 +114,12 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
           if (stopped()) throw invalid();
           await dataRequests.start();
           if (stopped()) throw invalid();
-          started = true;
           // A retry after a failed attempt: native may have changed page while no page-change path was wired, and the hub's reseed
           // announces nothing. Treat it as a page change so lanes confirmed before the failure are re-asserted on the current page.
-          if (failedAttempts > 0) void registry.handlePageChanged();
+          // Awaited (it never rejects): the startup hold must not lift on a confirmation from before the page changed.
+          if (failedAttempts > 0) await registry.handlePageChanged();
+          if (stopped()) throw invalid();
+          started = true;
         } catch (failure) {
           // A failed start must be retryable (the hub and the data requests clear their own state on failure, so must we):
           // forget the rejected promise and the page-change subscription of this attempt. A stop() keeps its own terminal state.

@@ -291,6 +291,41 @@ describe('createRuntime lifecycle (review: stop/start symmetry)', () => {
     await rt.stop();
   });
 
+  it('the startup hold is not released on a stale confirmation: a retried start waits for the page re-assert', async () => {
+    // how many getStatus calls a clean start makes on its own (the re-assert's refresh is the one after those)
+    const probe = setup();
+    await probe.rt.start();
+    const startupCalls = probe.mock.named('getStatus').length;
+    await probe.rt.stop();
+
+    const { mock, rt } = setup();
+    mock.addListenerErrorFor['dataRequest'] = { code: 'bugsee.addListener.unavailable' };
+    await expect(rt.start()).rejects.toBeDefined();
+    rt.registry.set('main', 0, 'owner', [[0, 0, 10, 10]]);
+    await settle(300);
+    mock.addListenerErrorFor = {};
+    mock.nativePage = 2;
+    const base = mock.named('getStatus').length;
+    let release: (() => void) | undefined;
+    mock.nativeStatus = () =>
+      mock.named('getStatus').length - base > startupCalls
+        ? new Promise((r) => (release = () => r({ status: 'unknown', page: 2 }))) // the re-assert's refresh: slow
+        : Promise.resolve({ status: 'unknown', page: 2 });
+    let ready = false;
+    const restarted = rt.start().then(() => rt.releaseStartupHold()).then(() => (ready = true));
+    await settle(300);
+    expect(release).toBeDefined(); // the re-assert's refresh is in flight
+    expect(ready).toBe(false); // the hold must not lift on the confirmation from before the page changed
+    expect(mock.named('wrapperReady')).toHaveLength(0);
+    release?.();
+    await settle(400);
+    await restarted;
+    const methods = mock.calls.map((c) => c.method);
+    expect(methods.lastIndexOf('publishSecureRectangles')).toBeLessThan(methods.indexOf('wrapperReady'));
+    expect(publishes(mock).at(-1)).toMatchObject({ page: 2 });
+    await rt.stop();
+  });
+
   it('a failed start() followed by stop() stays terminal: no retry afterwards', async () => {
     const { mock, rt } = setup();
     mock.addListenerError = { code: 'bugsee.addListener.unavailable' };

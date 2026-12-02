@@ -144,9 +144,10 @@ final class LifecycleTests: XCTestCase {
         for i in 0..<40 { w.onLifecycleEvent("com.bugsee.lifecycle.E\(i)", data: nil) }
         eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 40 }
         var delivered: [String] = []
-        rig.state.lifecycle.setEmitter { n, _ in delivered.append(n); return true }
+        rig.state.lifecycle.setEmitter { n, _ in lock.lock(); delivered.append(n); lock.unlock(); return true }
         rig.state.lifecycle.listenerAttached()
-        eventually { delivered.count >= LifecycleForwarder.bufferCap }
+        eventually { lock.lock(); defer { lock.unlock() }; return delivered.count >= LifecycleForwarder.bufferCap }
+        lock.lock(); defer { lock.unlock() }
         XCTAssertEqual(delivered.count, LifecycleForwarder.bufferCap)
         XCTAssertEqual(delivered.first, "E8"); XCTAssertEqual(delivered.last, "E39")
     }

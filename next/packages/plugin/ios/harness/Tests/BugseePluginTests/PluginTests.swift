@@ -137,7 +137,7 @@ final class PluginTests: XCTestCase {
         let w = BridgeRuntime.shared.state.registry.current!
         defer { Bugsee.setWrapper(nil) }
         for n in ["Launching", "Launched"] { w.onLifecycleEvent("com.bugsee.lifecycle." + n, data: nil) }
-        Thread.sleep(forTimeInterval: 0.1)
+        Thread.sleep(forTimeInterval: 0.5)   // let the forwarder queue take both before a listener exists
         XCTAssertFalse(plugin.hasListeners("lifecycle"))
 
         var names: [String] = []

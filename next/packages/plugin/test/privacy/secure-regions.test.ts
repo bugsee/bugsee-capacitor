@@ -1890,6 +1890,18 @@ describe('R4 minors: handlePageChanged, adoptScheduler hygiene', () => {
     await reg.handlePageChanged();
     expect(calls).toBe(2); // not swallowed forever by the hung refresh
   });
+  it('a hung page-change refresh is abandoned by the registry\'s OWN timer: the caller\'s promise settles with nothing else ticking', async () => {
+    const sch = new FakeScheduler();
+    const pages: PageTokenSource = { page: () => 1, refreshPage: () => new Promise<number | undefined>(() => undefined) };
+    const reg = mkReg(new FakePublisher(), { scheduler: sch }, pages);
+    let settled = false;
+    void reg.handlePageChanged().then(() => (settled = true));
+    await flush();
+    expect(sch.intervals.size).toBe(1); // a pending refresh needs the timer
+    expect(settled).toBe(false);
+    for (let i = 0; i <= UNSETTLED_TICKS + 1; i++) { sch.tick(); await flush(); }
+    expect(settled).toBe(true);
+  });
   it('abandoning a hung page-change refresh re-asserts the lanes with no further page change', async () => {
     const pub = new FakePublisher();
     let calls = 0;

@@ -1,1 +1,6 @@
-export {};
+export * from './core/index.js';
+export * from './privacy/index.js';
+// Both packages declare the same structural `PageTokenSource` (privacy must not import core): the core one is the public name.
+export type { PageTokenSource } from './core/index.js';
+export { createRuntime } from './runtime.js';
+export type { Runtime, RuntimeOptions } from './runtime.js';

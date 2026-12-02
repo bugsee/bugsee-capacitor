@@ -1,0 +1,101 @@
+name: next CI
+
+# Verifies the next-generation SDK under next/. Three independent jobs:
+#   js       vitest (pin guard, cross-package tests, integration tests), tsc, the raw-message scanner
+#   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + merged-manifest check)
+#   ios      XCTest harness on a simulator + an SPM compile of the plugin
+# No test launches the real SDK or contacts a Bugsee endpoint.
+
+on:
+  pull_request:
+    paths:
+      - "next/**"
+      - ".github/workflows/next-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "next/**"
+      - ".github/workflows/next-ci.yml"
+
+concurrency:
+  group: next-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: next/package-lock.json
+      - name: Install
+        working-directory: next
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        working-directory: next
+        run: npx tsc -b packages/plugin
+      - name: Tests
+        working-directory: next
+        run: npx vitest run
+      - name: Raw native error text never reaches a reject or a log (package as published)
+        working-directory: next
+        run: node tools/privacy/raw-messages.mjs --strict --allow-absent --allow-gaps=.gradle,.podspec packages/plugin
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+      - name: Fetch the Capacitor 6.2.4 Android module (the floor) for the harness
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/cap-android"; mkdir -p "$d"
+          (cd "$d" && npm pack --silent @capacitor/android@6.2.4 && tar -xzf capacitor-android-6.2.4.tgz)
+          echo "CAP_ANDROID_SRC=$d/package/capacitor" >> "$GITHUB_ENV"
+      - name: Gradle harness (JVM tests against the pinned artefacts + merged-manifest check)
+        working-directory: next/packages/plugin/android/harness
+        run: |
+          set -euo pipefail
+          ./setup.sh
+          # Prime the Gradle wrapper (the pinned, checksum-verified distribution download is the only step that sometimes answers 403
+          # on hosted runners) with a bounded retry. The harness itself then runs ONCE: a flaky test must fail the job, not pass on retry.
+          primed=0
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --version >/dev/null; then primed=1; break; fi
+            echo "gradle distribution download attempt $attempt failed"; sleep $((attempt * 20))
+          done
+          [ "$primed" = 1 ] || { echo "could not obtain the Gradle distribution"; exit 1; }
+          ./gradlew --no-daemon --stacktrace harnessCheck
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: XCTest harness on an iPhone simulator
+        working-directory: next/packages/plugin/ios/harness
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r,v in sorted(d.items(), reverse=True) if 'iOS' in r for x in v if 'iPhone' in x['name']))")"
+          echo "simulator: $UDID"
+          xcodebuild test -scheme BugseeHarness-Package \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 20 -maximum-test-execution-time-allowance 40 \
+            -resultBundlePath "$RUNNER_TEMP/harness.xcresult"
+      - name: SPM compile of the plugin (as an SPM host such as Capacitor 7/8 sees it)
+        working-directory: next/packages/plugin
+        run: xcodebuild build -scheme BugseeCapacitor -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO

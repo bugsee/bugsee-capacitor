@@ -1,0 +1,44 @@
+# Status of the next-generation Bugsee Capacitor SDK (as of 2026-11-30)
+
+Delivered as a stack of six pull requests (merge in order): 1 workspace, pin file and bridge contract; 2 JS core; 3 privacy core; 4 Android plugin; 5 iOS plugin; 6 runtime wiring, cross-package tests, CI and these docs. No test launches the real SDK or contacts a Bugsee endpoint. The legacy SDK at the repository root is untouched.
+
+## What exists
+Phase 1, wrapper layer only: `next/packages/plugin/` = JS core (identity, lifecycle, channel, JS filters, data requests), privacy core (secure regions, report values, option/enum tables and the registry that gates customer input, safety helpers, the raw-message scanner in `next/tools/privacy`), Android native plugin with the early-registration provider, iOS native plugin with SPM and a CocoaPods path, the runtime wiring (`src/runtime.ts`), the pin file `next/versions.json` with its drift guard, and cross-package tests. Contract and decision history: `bridge-contract.md`. Measured bridge behaviour: `bridge-semantics.md`.
+
+Not built (later phases): customer-facing API, DOM view-hierarchy (`vh`) walker, symbol upload, build integrations, report proxy (report handlers only pass through and always complete).
+
+## Verified (what was actually run)
+- `cd next && npm ci && npx vitest run`: 19 files, 1151 tests (pin guard, cross-package tests over TS / Android / iOS, runtime integration tests over an in-memory bridge, the raw-message scanner over the package). `npx tsc -b packages/plugin` is clean. Each drift guard was shown failing by mutating the copies it compares.
+- Android: `./gradlew harnessCheck` (JVM tests against the pinned 7.6.1 artefacts plus a merged-manifest check: provider at initOrder 200, hold set, NDK provider present). JDK 17, Gradle 8.2.1 wrapper (checksum verified).
+- iOS: `xcodebuild test` on an iOS 18.5 simulator (150 tests, including real WKWebView page-start and bfcache tests), SPM builds against capacitor-swift-pm 6.2.4 and 8.6.3, and a real `cap sync` plus build of a bare Capacitor 6.2.4 app through the CocoaPods path (the podspec downloads the pinned zip and verifies its SHA-256).
+- Capacitor floor: a bare Capacitor 6.2.4 app builds on Node 18 (Android, JDK 17) and with a current Xcode (iOS simulator, deployment target raised to 15).
+- Bridge behaviour measured on an iOS 18.5 simulator and an Android API 33 emulator, Capacitor 6.2.4 and 8.6.3 (`bridge-semantics.md`): nested nulls are kept on both; integers are exact to 2^53; a lone surrogate passes through plain strings on both, but `\ud800` in JSON text fails the native JSON parse on iOS only, so replacing lone surrogates before `JSON.stringify` is required; void and returning plugin calls ran in program order on both.
+- CI (`.github/workflows/next-ci.yml`): vitest, `tsc` and the raw-message scanner; the Android Gradle harness; the iOS XCTest harness plus an SPM compile.
+
+## NOT verified (do not read as working on a device)
+- Nothing was run with the real Bugsee SDK launched: no real native crash by signal (NDK path), no wrapper-hold behaviour, no early registration before launch on a device, no secure-rectangle accuracy against screenshots or video, no report-handler behaviour, no `vh`, no upload. Plugin code was tested with fakes and compiled against the pinned SDKs only.
+- Capacitor 7 and 8 were only compiled (iOS SPM) or not exercised (Android plugin): a floor of 6 is verified for the bare app only.
+- Android with the Bugsee Gradle plugin 4.1.1 applied in a real app (provider survival was only inspected statically in the published plugin jar).
+- iPad Split View / Stage Manager / external displays, keyboard visual-viewport offset, bfcache on Android, renderer loss without a reload, display density overrides (Android fails closed on a dpr/density mismatch over 0.5%), content insets (iOS fails closed).
+- The podspec path only ran inside `cap sync` of a Capacitor 6 app; `pod lint` and a published-pod flow were not tried.
+- The option and enum tables are committed data generated from the pinned SDK artefacts; no regeneration check lives in this repository.
+
+## Open owner decisions
+1. Default `capture.crash-signals` mask for a WebView host and the wrapper type string (provisional `capacitor`). `launch` rejects `bugsee.launch.invalid` without an explicit mask: nothing is invented.
+2. TypeScript floor (assumed 5.0 for the emitted `.d.ts`; checked with 5.0.4).
+3. Console-echo drop is deferred: it needs wrapper-owned filter getters, which are not shipped; using the public filter slots would break the two-layer rule.
+4. Customer docs must tell users to disable Capacitor's debug payload logging (bridge-contract A13): Capacitor logs plugin payloads (tokens, forwarded log lines) at verbose level in debug builds.
+5. `releaseStartupHold()` (Android startup hold) is NOT called automatically: the customer-facing layer must call it once the page's secure components have registered, or Android stays blacked out (fail closed).
+6. Attachment policy: the wrapper enforces 5 attachments of 3 MB each on its own path. Confirmed by the owner.
+
+## Known minors left open
+- iOS: no test pins that the `removeAllListeners` override clears the plugin's own listener registry.
+- iOS: a stale publish creates a `main` placeholder lane marked unknown; the contract should say whether the placeholder is created or only an existing `main` lane is marked.
+- Privacy: a registry used with only imperative rectangles (no tracker) notices a page-scale change only on its next flush (the Android density cross-check is the backstop).
+- Android assumes the Capacitor WebView does not restore from bfcache (documented, unverified). Unknown or internal launch option keys: Android drops them, iOS rejects the launch (JS gates first).
+- Scanner: shipped `.gradle` and `.podspec` files are an explicit allow-listed gap (build-time scripts); a few idiom classes are listed in its header.
+- The Android harness commits the Gradle wrapper jar (checksum verified).
+- Android: if host code replaces the Capacitor web view client AFTER a navigation started while the commit hook was active, no commit signal arrives for that navigation and the previous document's masks can stay until the next page start. The page listener itself is re-registered after Capacitor's builder replaces its list (tested with a fake bridge that models the order, not on a device). Needs a device check.
+- Android: after the Capacitor activity is destroyed the `main` lane stays in the store with no sample, so native serves a full-display rectangle for the rest of the process (over-masking of any native screens still recorded). This is deliberate: dropping the lane would leave the recreated activity's web view unmasked between its load and its first page commit. A destroy-aware design needs a device check.
+- Privacy: `track()` measures each element immediately and publishes per element, so mounting N secure elements in one tick makes up to N publishes; the registry does not yet coalesce sends while one is in flight. Performance follow-up before the tracker is wired by the customer layer.
+- Release of a non-`main` surface carries an optional `page`; a release without it keeps the plain behaviour (an old page's late release without a token is not detectable).

@@ -1,0 +1,66 @@
+# Phase 2 gap audit
+
+Which customer-facing calls the phase 1 bridge already supports, which need new native methods, and which are
+JavaScript only. Scope reference: the customer surface of the sibling React Native package (about 55 calls). Nothing
+here is implemented yet; this document sizes the work and fixes the order.
+
+## Bridged today (phase 1)
+
+<!-- bridged:start -->
+`setWrapperInfo` `launch` `stop` `getStatus` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
+<!-- bridged:end -->
+
+A test (`tests/cross.test.ts`) fails if this list drifts from the TypeScript bridge interface or the Android plugin.
+
+## Classification
+
+Legend: **B** = reachable through the existing bridge, **J** = JavaScript only, **N** = needs a new native method on
+both platforms (one contract amendment, then Android and iOS tests first).
+
+| Group | Call | Class | Notes |
+|---|---|---|---|
+| Lifecycle | `launch`, `stop`, `getStatus` | B | typed options and the startup hold are JS work (P2-1) |
+| Lifecycle | `relaunch` | J | `stop` then `launch`; no new native method |
+| Lifecycle | `onStatusChange`, `onLifecycleEvent` | B | `lifecycle` event already emitted |
+| Lifecycle | `getLaunchOptions` | J | the wrapper remembers the options it sent |
+| Lifecycle | `deleteCollectedDataOnDevice` | N | |
+| Privacy | `setSecureRectangles`, secure DOM elements | B | registry exists; DOM tracker is JS (P2-3) |
+| Privacy | `startBlackout`, `endBlackout`, `isBlackout` | N | |
+| Privacy | `addSecureActivity` family (Android) | N | Android only; iOS resolves a no-op |
+| Capture | `log`, `addNetworkEvent`, `addBreadcrumb` | B | channel exists |
+| Capture | console capture, `setLogFilter`, `setNetworkFilter`, `setBreadcrumbFilter` | J | filters run in JS (phase 1 filters) |
+| Errors | window `error` and `unhandledrejection` capture | J | needs `logUnhandledException` (N) to report |
+| Errors | `logException`, `logUnhandledException` | N | |
+| Errors | `testJsCrash` | J | |
+| Errors | `testNativeCrash` | N | |
+| Data | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier` | N | |
+| Data | attributes (set, get, getAll, clear, clearAll) | N | |
+| Data | `event`, `trace` | N | |
+| Reports | `upload`, `showReportDialog` | N | |
+| Reports | `createReport` and the created-report handle | N | attachments keep the 5 x 3 MB limit |
+| Reports | `setReportHandler` | N | native to JS round trip, completes on a deadline; contract text says pass-through only today |
+| Performance | `startTransaction`, `startSpan`, `getActiveSpan`, span methods | N | handle-based; native owns the span objects |
+| View hierarchy | `captureViewHierarchy` | N | the DOM walk is JS (P2-5), the transport is a data request that already exists |
+
+## Native methods to add (proposed contract amendment A25)
+
+Grouped so each group is one PR with Android and iOS tests written first:
+
+1. **Data** (P2-2): `setUserIdentifier`, `clearUserIdentifier`, `getUserIdentifier`, `setAttribute`, `getAttribute`,
+   `getAllAttributes`, `clearAttribute`, `clearAllAttributes`, `event`, `trace`.
+2. **Errors** (P2-2): `logException`, `logUnhandledException`, `testNativeCrash`.
+3. **Privacy** (P2-3): `startBlackout`, `endBlackout`, `isBlackout`, `addSecureActivity`, `removeSecureActivity`,
+   `isSecureActivity`.
+4. **Reports** (P2-4): `upload`, `showReportDialog`, `createReport` and handle methods, report-handler phases.
+5. **Spans** (P2-5): span start, child, attribute, status, finish.
+6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice`.
+
+Dependency on the SDKs: every N call must be implemented through the public SDK API only. If a call has no public API
+on one platform, the facade rejects with a documented `unsupported` code rather than approximating.
+
+## Consequences for the plan
+
+- P2-2 is the largest PR (data and errors together are 13 native methods); split it if review needs it.
+- P2-1 can start now: it needs one native method (`deleteCollectedDataOnDevice`) plus JS only.
+- The sample app (S1) can launch with only P2-1, so the first on-device check does not wait for the rest.

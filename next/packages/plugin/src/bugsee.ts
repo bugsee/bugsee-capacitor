@@ -1,0 +1,117 @@
+// The customer-facing facade (phase 2). Today: launch, stop, status. It owns one runtime per launch (a runtime is single-use),
+// gates and types the launch options, and lifts the Android startup hold only after the page has settled.
+import { Capacitor } from '@capacitor/core';
+import { BugseeError, codeOf, nativeBridge } from './core/index.js';
+import type { BugseeWrapperBridge, DiagnosticSink, SdkStatus } from './core/index.js';
+import { toNativeOptions, validateOptionValues } from './privacy/index.js';
+import type { ViewportWindowLike } from './privacy/index.js';
+import { createRuntime } from './runtime.js';
+import type { Runtime } from './runtime.js';
+
+export type LaunchOptions = Record<string, unknown>;
+
+export interface BugseeDeps {
+  /** Default: the Capacitor plugin. Tests pass a mock. */
+  readonly bridge?: BugseeWrapperBridge;
+  /** `android`, `ios`, or anything else (no native SDK: launch resolves without doing anything). Default: `Capacitor.getPlatform()`. */
+  readonly platform?: string;
+  readonly window?: ViewportWindowLike;
+  readonly sink?: DiagnosticSink;
+  /**
+   * Resolves when the page's secure elements have had the chance to register. The Android startup hold is lifted only after it.
+   * Default: DOM ready, then one animation frame.
+   */
+  readonly ready?: () => Promise<void>;
+}
+
+function domSettled(): Promise<void> {
+  const g = globalThis as { document?: { readyState?: string; addEventListener?(n: string, f: () => void, o?: unknown): void }; requestAnimationFrame?(f: () => void): void };
+  const frame = (): Promise<void> => new Promise((resolve) => (g.requestAnimationFrame ? g.requestAnimationFrame(() => resolve()) : resolve()));
+  const doc = g.document;
+  if (!doc || doc.readyState === 'complete' || doc.readyState === 'interactive' || !doc.addEventListener) return frame();
+  return new Promise<void>((resolve) => doc.addEventListener!('DOMContentLoaded', () => resolve(), { once: true })).then(frame);
+}
+
+function diag(sink: DiagnosticSink | undefined, line: string): void {
+  try {
+    sink?.(`bugsee: ${line}`);
+  } catch {
+    // a broken sink must not break the caller
+  }
+}
+
+export interface BugseeApi {
+  /** Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing. */
+  launch(token: string, options?: LaunchOptions): Promise<void>;
+  stop(): Promise<void>;
+  /** Last status derived from native events; undefined before a launch. */
+  getStatus(): SdkStatus | undefined;
+}
+
+export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
+  const platform = deps.platform ?? Capacitor.getPlatform();
+  const sink = deps.sink;
+  const ready = deps.ready ?? domSettled;
+  let runtime: Runtime | undefined;
+  let launching: Promise<void> | undefined;
+  let warnedUnsupported = false;
+
+  const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
+    const native = platform as 'android' | 'ios';
+    const gated = validateOptionValues(native, options);
+    if (gated.droppedKeys.length > 0) diag(sink, `launch.options dropped ${gated.droppedKeys.join(',')}`);
+    const optionsJson = JSON.stringify(toNativeOptions(native, options));
+    const bridge = deps.bridge ?? nativeBridge();
+    const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
+    runtime = rt;
+    try {
+      await rt.start();
+      await bridge.launch({ token, optionsJson });
+      await ready();
+      await rt.releaseStartupHold();
+    } catch (caught) {
+      runtime = undefined;
+      await rt.stop().catch(() => undefined);
+      const code = codeOf(caught, 'launch');
+      diag(sink, `launch ${code}`);
+      throw new BugseeError(code);
+    }
+  };
+
+  return {
+    launch(token, options) {
+      if (typeof token !== 'string' || token.trim() === '') return Promise.reject(new BugseeError('bugsee.launch.invalid'));
+      if (platform !== 'android' && platform !== 'ios') {
+        if (!warnedUnsupported) diag(sink, `launch unsupported on ${platform}`);
+        warnedUnsupported = true;
+        return Promise.resolve();
+      }
+      if (launching) return launching;
+      const attempt = run(token, options);
+      launching = attempt;
+      attempt.catch(() => {
+        if (launching === attempt) launching = undefined;
+      });
+      return attempt;
+    },
+    async stop() {
+      const pending = launching;
+      if (pending) await pending.catch(() => undefined);
+      const rt = runtime;
+      if (!rt) return;
+      launching = undefined;
+      runtime = undefined;
+      try {
+        await (deps.bridge ?? nativeBridge()).stop({});
+      } finally {
+        await rt.stop();
+      }
+    },
+    getStatus() {
+      return runtime?.hub.status;
+    },
+  };
+}
+
+/** The process-wide instance customers import. */
+export const Bugsee: BugseeApi = createBugsee();

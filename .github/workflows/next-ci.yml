@@ -4,6 +4,7 @@ name: next CI
 #   js       vitest (pin guard, cross-package tests, integration tests), tsc, the raw-message scanner
 #   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + merged-manifest check)
 #   ios      XCTest harness on a simulator + an SPM compile of the plugin
+#   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
 # No test launches the real SDK or contacts a Bugsee endpoint.
 
 on:
@@ -37,6 +38,9 @@ jobs:
           cache-dependency-path: next/package-lock.json
       - name: Install
         working-directory: next
+        run: npm ci --no-audit --no-fund
+      - name: Install the playground (its unit tests run with the workspace suite)
+        working-directory: next/examples/playground
         run: npm ci --no-audit --no-fund
       - name: Typecheck
         working-directory: next
@@ -99,3 +103,31 @@ jobs:
       - name: SPM compile of the plugin (as an SPM host such as Capacitor 7/8 sees it)
         working-directory: next/packages/plugin
         run: xcodebuild build -scheme BugseeCapacitor -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+
+  playground-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --prefix examples/playground
+        working-directory: next
+      - name: Typecheck the app
+        working-directory: next/examples/playground
+        run: npx tsc --noEmit
+      - name: Generate the Android project and build a debug APK
+        working-directory: next/examples/playground
+        run: |
+          set -euo pipefail
+          node scripts/prepare-native.mjs android
+          echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
+          (cd android && ./gradlew assembleDebug --console=plain)

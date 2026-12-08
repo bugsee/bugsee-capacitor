@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bugsee } from 'bugsee-capacitor';
+import { ActionList } from './ActionList';
+import { dataActions } from './actions/data';
 import { Scanner } from './Scanner';
 import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
@@ -13,6 +15,7 @@ export function App() {
   const [scanning, setScanning] = useState(false);
   const [auto, setAuto] = useState(false);
   const [launch, setLaunch] = useState<Launch>('not launched');
+  const [tab, setTab] = useState<'setup' | 'data'>('setup');
 
   const doLaunch = async (t: string) => {
     setLaunch('launching');
@@ -48,6 +51,12 @@ export function App() {
       <p>
         Bugsee: <b>{launch}</b>
       </p>
+      <nav>
+        <button disabled={tab === 'setup'} onClick={() => setTab('setup')}>Setup</button>{' '}
+        <button disabled={tab === 'data'} onClick={() => setTab('data')}>Data</button>
+      </nav>
+      {tab === 'data' && <ActionList actions={dataActions} api={Bugsee} ready={launch === 'launched'} />}
+      {tab === 'setup' && <>
       <h2>Setup</h2>
       <p>{token ? `Token set (…${token.slice(-4)})` : 'No token yet. Without one the app runs without Bugsee.'}</p>
       <input
@@ -94,6 +103,7 @@ export function App() {
           Forget token
         </button>
       </p>
+      </>}
       {message && <p role="status">{message}</p>}
     </main>
   );

@@ -14,3 +14,16 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 8 | Setup | Launch automatically, restart the app | Launches without a tap |
 | 9 | Setup | Forget token | Token and auto-launch cleared |
 | 10 | Android only | Launch, then watch the screen | Not blacked out after launch (the startup hold is released) |
+
+## Data tab (needs a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| 11 | Set user identifier, then Read | Shows `playground-user`; a report created afterwards shows that user in the dashboard |
+| 12 | Clear user identifier, then Read | Shows `none` |
+| 13 | Set string, number and boolean attributes, then Read all attributes | JSON with `plan`, `seats`, `beta` with the right types |
+| 14 | Read attribute "plan", Clear attribute "plan", Read again | `"pro"`, then `none` |
+| 15 | Clear all attributes, Read all | `{}` |
+| 16 | Send an event with parameters, then create a report | The report lists the event `purchase` with `sku` and `qty` |
+| 17 | Send a trace value, then create a report | The report shows the trace `cart_value` = 42.5 |
+| 18 | Any action before launching | Buttons are disabled with "Bugsee not launched" |

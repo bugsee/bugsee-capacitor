@@ -120,6 +120,43 @@ public class BridgeOpsTest {
             lastTraceValue = value;
         }
 
+        // error calls (A27)
+        final List<String> errorCalls = new ArrayList<>();
+        final List<Throwable> thrown = new ArrayList<>();
+        String lastDomain;
+        int lastSkip = -99;
+        boolean throwOnError;
+
+        private void error(final String call, final Throwable t) {
+            errorCalls.add(call);
+            thrown.add(t);
+            if (throwOnError) {
+                throw new IllegalStateException("secret native text");
+            }
+        }
+
+        @Override
+        public void logException(final Throwable t) {
+            error("logException", t);
+        }
+
+        @Override
+        public void logException(final Throwable t, final String domain, final int skipFrames) {
+            lastDomain = domain;
+            lastSkip = skipFrames;
+            error("logException3", t);
+        }
+
+        @Override
+        public void logUnhandledException(final Throwable t) {
+            error("logUnhandledException", t);
+        }
+
+        @Override
+        public void testCrash() {
+            error("testCrash", null);
+        }
+
         @Override
         public void launch(final Context context, final String t, final Map<String, Serializable> o, final Callback1<Boolean> done) {
             launches++;
@@ -866,5 +903,179 @@ public class BridgeOpsTest {
         assertEquals(Outcome.Reason.FAILED, o.reason);
         assertNull(o.result);
         assertEquals("bugsee.event.failed", Outcome.code("event", o.reason));
+    }
+
+    // ---- error calls (A27) ----
+
+    private static String frame(final String function, final String file, final String line, final String column) {
+        return "{\"function\":" + function + ",\"file\":" + file + ",\"line\":" + line + ",\"column\":" + column + "}";
+    }
+
+    private static String errJson(final String frames, final String extra) {
+        return "{\"name\":\"TypeError\",\"message\":\"boom\",\"frames\":[" + frames + "]" + extra + "}";
+    }
+
+    private interface ErrorOp {
+        Outcome run(BridgeOps ops, Object json);
+    }
+
+    private static final String[] ERROR_METHODS = {"logException", "logUnhandledException"};
+    private static final ErrorOp[] ERROR_OPS = {BridgeOps::logException, BridgeOps::logUnhandledException};
+
+    @Test
+    public void errorCallsRejectEveryInvalidShapeBeforeTouchingTheSdk() {
+        final String ok = frame("\"f\"", "\"a.js\"", "1", "2");
+        final Object[] bad = {
+                null, 5, true, new Object(), "", "null", "[]", "5", "\"x\"", "{", "{} x", "{}",
+                "{\"message\":\"m\",\"frames\":[]}",
+                "{\"name\":\"n\",\"frames\":[]}",
+                "{\"name\":\"n\",\"message\":\"m\"}",
+                "{\"name\":1,\"message\":\"m\",\"frames\":[]}",
+                "{\"name\":\"n\",\"message\":null,\"frames\":[]}",
+                "{\"name\":\"n\",\"message\":2,\"frames\":[]}",
+                "{\"name\":\"n\",\"message\":\"m\",\"frames\":{}}",
+                "{\"name\":\"n\",\"message\":\"m\",\"frames\":\"x\"}",
+                "{\"name\":\"n\",\"message\":\"m\",\"frames\":[1]}",
+                "{\"name\":\"n\",\"message\":\"m\",\"frames\":[null]}",
+                "{\"name\":\"n\",\"message\":\"m\",\"frames\":[[]]}",
+                errJson(frame("1", "\"a.js\"", "1", "2"), ""),
+                errJson(frame("\"f\"", "1", "1", "2"), ""),
+                errJson(frame("\"f\"", "null", "1", "2"), ""),
+                errJson(frame("\"f\"", "\"a.js\"", "\"1\"", "2"), ""),
+                errJson(frame("\"f\"", "\"a.js\"", "1.5", "2"), ""),
+                errJson(frame("\"f\"", "\"a.js\"", "1", "\"2\""), ""),
+                errJson(frame("\"f\"", "\"a.js\"", "1", "null"), ""),
+                errJson("{\"function\":\"f\",\"file\":\"a.js\",\"line\":1}", ""),
+                errJson("{\"function\":\"f\",\"line\":1,\"column\":1}", ""),
+                errJson("{\"file\":\"a.js\",\"line\":1,\"column\":1}", ""),
+                errJson(ok + "," + frame("\"f\"", "\"a.js\"", "true", "2"), ""),
+                errJson(frame("\"f\"", "\"a.js\"", "99999999999", "2"), ""),
+                errJson(ok, ",\"domain\":1"),
+                errJson(ok, ",\"domain\":null"),
+                errJson(ok, ",\"skipFrames\":-1"),
+                errJson(ok, ",\"skipFrames\":1.5"),
+                errJson(ok, ",\"skipFrames\":\"1\""),
+                errJson(ok, ",\"skipFrames\":null"),
+                errJson(ok, ",\"skipFrames\":99999999999"),
+        };
+        for (int m = 0; m < ERROR_OPS.length; m++) {
+            for (final Object json : bad) {
+                final Outcome o = ERROR_OPS[m].run(ops, json);
+                assertEquals(ERROR_METHODS[m] + " " + json, Outcome.Reason.INVALID, o.reason);
+                assertEquals("bugsee." + ERROR_METHODS[m] + ".invalid", Outcome.code(ERROR_METHODS[m], o.reason));
+            }
+        }
+        assertTrue(lifecycle.errorCalls.isEmpty());
+    }
+
+    @Test
+    public void logExceptionCarriesNameAndMessageAndMapsFrames() {
+        final Outcome o = ops.logException(errJson(
+                frame("\"doWork\"", "\"https://x.test/static/js/app.js\"", "12", "7") + ","
+                        + frame("\"\"", "\"main.js\"", "3", "0"), ""));
+        assertTrue(o.isOk());
+        assertNull(o.result);
+        assertEquals(java.util.Arrays.asList("logException"), lifecycle.errorCalls);
+        final Throwable t = lifecycle.thrown.get(0);
+        assertEquals("TypeError: boom", t.getMessage());
+        assertNull(t.getCause());
+        final StackTraceElement[] st = t.getStackTrace();
+        assertEquals(2, st.length);
+        assertEquals("https://x.test/static/js/app.js", st[0].getClassName());
+        assertEquals("doWork", st[0].getMethodName());
+        assertEquals("app.js", st[0].getFileName());
+        assertEquals(12, st[0].getLineNumber());
+        assertEquals("main.js", st[1].getClassName());
+        assertEquals("<anonymous>", st[1].getMethodName());
+        assertEquals("main.js", st[1].getFileName());
+        assertEquals(3, st[1].getLineNumber());
+    }
+
+    @Test
+    public void theThrowableDoesNotCaptureTheNativeStack() {
+        ops.logException(errJson("", ""));
+        assertEquals(0, lifecycle.thrown.get(0).getStackTrace().length);
+    }
+
+    @Test
+    public void unknownLinesAndEmptyFilesUseThePlatformMarkers() {
+        ops.logException(errJson(
+                frame("\"a\"", "\"dir/\"", "5", "1") + ","
+                        + frame("\"b\"", "\"w\\\\x\\\\y.js\"", "0", "1") + ","
+                        + frame("\"c\"", "\"\"", "-4", "1"), ""));
+        final StackTraceElement[] st = lifecycle.thrown.get(0).getStackTrace();
+        assertNull(st[0].getFileName());
+        assertEquals(5, st[0].getLineNumber());
+        assertEquals("y.js", st[1].getFileName());
+        assertEquals(-1, st[1].getLineNumber());
+        assertNull(st[2].getFileName());
+        assertEquals(-1, st[2].getLineNumber());
+        assertEquals("", st[2].getClassName());
+    }
+
+    @Test
+    public void logExceptionPicksTheOverloadByWhatWasGiven() {
+        final String f = frame("\"f\"", "\"a.js\"", "1", "1");
+        ops.logException(errJson(f, ""));
+        assertEquals("logException", lifecycle.errorCalls.get(0));
+        ops.logException(errJson(f, ",\"domain\":\"Net\""));
+        assertEquals("logException3", lifecycle.errorCalls.get(1));
+        assertEquals("Net", lifecycle.lastDomain);
+        assertEquals(0, lifecycle.lastSkip);
+        ops.logException(errJson(f, ",\"skipFrames\":3"));
+        assertEquals("logException3", lifecycle.errorCalls.get(2));
+        assertNull(lifecycle.lastDomain);
+        assertEquals(3, lifecycle.lastSkip);
+        ops.logException(errJson(f, ",\"skipFrames\":0,\"domain\":\"D\""));
+        assertEquals("logException3", lifecycle.errorCalls.get(3));
+        assertEquals("D", lifecycle.lastDomain);
+        assertEquals(0, lifecycle.lastSkip);
+        assertEquals(4, lifecycle.errorCalls.size());
+    }
+
+    @Test
+    public void logUnhandledExceptionCallsTheUnhandledVariantWithTheSameThrowable() {
+        final Outcome o = ops.logUnhandledException(errJson(frame("\"f\"", "\"a.js\"", "9", "1"),
+                ",\"domain\":\"D\",\"skipFrames\":2"));
+        assertTrue(o.isOk());
+        assertEquals(java.util.Arrays.asList("logUnhandledException"), lifecycle.errorCalls);
+        assertEquals("TypeError: boom", lifecycle.thrown.get(0).getMessage());
+        assertEquals(9, lifecycle.thrown.get(0).getStackTrace()[0].getLineNumber());
+    }
+
+    @Test
+    public void framesAreCappedAtSixtyFourNatively() {
+        final StringBuilder frames = new StringBuilder();
+        for (int i = 1; i <= 70; i++) {
+            frames.append(i > 1 ? "," : "").append(frame("\"f" + i + "\"", "\"a.js\"", String.valueOf(i), "1"));
+        }
+        for (int m = 0; m < ERROR_OPS.length; m++) {
+            assertTrue(ERROR_OPS[m].run(ops, errJson(frames.toString(), "")).isOk());
+            final StackTraceElement[] st = lifecycle.thrown.get(m).getStackTrace();
+            assertEquals(64, st.length);
+            assertEquals("f1", st[0].getMethodName());
+            assertEquals("f64", st[63].getMethodName());
+        }
+    }
+
+    @Test
+    public void errorCallsFailCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnError = true;
+        for (int m = 0; m < ERROR_OPS.length; m++) {
+            final Outcome o = ERROR_OPS[m].run(ops, errJson("", ""));
+            assertEquals(Outcome.Reason.FAILED, o.reason);
+            assertNull(o.result);
+            assertEquals("bugsee." + ERROR_METHODS[m] + ".failed", Outcome.code(ERROR_METHODS[m], o.reason));
+        }
+        assertEquals(Outcome.Reason.FAILED, ops.logException(errJson("", ",\"domain\":\"D\"")).reason);
+        assertEquals(Outcome.Reason.FAILED, ops.testNativeCrash().reason);
+    }
+
+    @Test
+    public void testNativeCrashCallsTheSdkOnceAndResolvesWhenTheSdkReturns() {
+        final Outcome o = ops.testNativeCrash();
+        assertTrue(o.isOk());
+        assertNull(o.result);
+        assertEquals(java.util.Arrays.asList("testCrash"), lifecycle.errorCalls);
     }
 }

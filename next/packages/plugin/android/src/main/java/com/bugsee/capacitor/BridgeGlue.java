@@ -253,6 +253,20 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "trace", ops.trace(call.opt("name"), call.opt("json")));
     }
 
+    // ---- error calls (A27) --------------------------------------------------------------------------
+
+    void logException(final Call call) {
+        respond(call, "logException", ops.logException(call.opt("json")));
+    }
+
+    void logUnhandledException(final Call call) {
+        respond(call, "logUnhandledException", ops.logUnhandledException(call.opt("json")));
+    }
+
+    void testNativeCrash(final Call call) {
+        respond(call, "testNativeCrash", ops.testNativeCrash());
+    }
+
     void channelLog(final Call call) {
         respond(call, "channelLog", ops.channel().log(call.opt("tag"), call.opt("message"), call.opt("level"),
                 call.opt("source"), call.opt("timestamp")));

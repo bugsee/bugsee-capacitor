@@ -95,6 +95,26 @@ public class BugseeWrapperBridge extends Plugin {
                 }
 
                 @Override
+                public void logException(final Throwable throwable) {
+                    Bugsee.logException(throwable);
+                }
+
+                @Override
+                public void logException(final Throwable throwable, final String domain, final int skipFrames) {
+                    Bugsee.logException(throwable, domain, skipFrames);
+                }
+
+                @Override
+                public void logUnhandledException(final Throwable throwable) {
+                    Bugsee.logUnhandledException(throwable, null);
+                }
+
+                @Override
+                public void testCrash() {
+                    Bugsee.testCrash();
+                }
+
+                @Override
                 public void trace(final String name, final Object value) {
                     Bugsee.trace(name, value);
                 }
@@ -267,6 +287,24 @@ public class BugseeWrapperBridge extends Plugin {
     public void trace(final PluginCall call) {
         ensurePageListener();
         glue.trace(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void logException(final PluginCall call) {
+        ensurePageListener();
+        glue.logException(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void logUnhandledException(final PluginCall call) {
+        ensurePageListener();
+        glue.logUnhandledException(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void testNativeCrash(final PluginCall call) {
+        ensurePageListener();
+        glue.testNativeCrash(new CallAdapter(call));
     }
 
     @PluginMethod

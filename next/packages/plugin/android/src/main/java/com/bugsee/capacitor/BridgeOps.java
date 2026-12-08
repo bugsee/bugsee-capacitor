@@ -50,6 +50,16 @@ final class BridgeOps {
         void event(String name, HashMap<String, Object> params);
 
         void trace(String name, Object value);
+
+        // The error calls (A27). Synchronous, called on the plugin thread; any exception is a failure.
+        void logException(Throwable throwable);
+
+        void logException(Throwable throwable, String domain, int skipFrames);
+
+        void logUnhandledException(Throwable throwable);
+
+        /** Crashes the process on success. */
+        void testCrash();
     }
 
     interface Done {
@@ -278,6 +288,113 @@ final class BridgeOps {
         }
         return guarded("trace", () -> {
             sdk.trace((String) name, value);
+            return Outcome.ok();
+        });
+    }
+
+    // ---- error calls (A27) ----------------------------------------------------------------------------
+
+    /** At most this many frames reach the SDK; extra ones are dropped, not an error. */
+    static final int MAX_FRAMES = 64;
+
+    /** The parsed A27 payload. */
+    private static final class ErrorReport {
+        JsException throwable;
+        String domain;
+        Integer skipFrames;
+    }
+
+    private static Integer smallInt(final Object value) {
+        final Long l = PayloadJson.integral(value);
+        return l == null || l < Integer.MIN_VALUE || l > Integer.MAX_VALUE ? null : l.intValue();
+    }
+
+    private static String lastSegment(final String file) {
+        final int cut = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+        final String name = file.substring(cut + 1);
+        return name.isEmpty() ? null : name;
+    }
+
+    /** Strict parse of the payload; null for anything that is not exactly the documented shape. */
+    private static ErrorReport parseError(final Object json) {
+        final JSONObject o = PayloadJson.parseObject(json);
+        if (o == null) {
+            return null;
+        }
+        final String name = PayloadJson.string(o, "name");
+        final String message = PayloadJson.string(o, "message");
+        final Object rawFrames = o.opt("frames");
+        if (name == null || message == null || !(rawFrames instanceof JSONArray)) {
+            return null;
+        }
+        final ErrorReport report = new ErrorReport();
+        if (o.has("domain")) {
+            report.domain = PayloadJson.string(o, "domain");
+            if (report.domain == null) {
+                return null;
+            }
+        }
+        if (o.has("skipFrames")) {
+            report.skipFrames = smallInt(o.opt("skipFrames"));
+            if (report.skipFrames == null || report.skipFrames < 0) {
+                return null;
+            }
+        }
+        final JSONArray list = (JSONArray) rawFrames;
+        final java.util.List<StackTraceElement> elements = new java.util.ArrayList<>();
+        for (int i = 0; i < list.length(); i++) {
+            final Object item = list.opt(i);
+            if (!(item instanceof JSONObject)) {
+                return null;
+            }
+            final JSONObject f = (JSONObject) item;
+            final String function = PayloadJson.string(f, "function");
+            final String file = PayloadJson.string(f, "file");
+            final Integer line = smallInt(f.opt("line"));
+            final Integer column = smallInt(f.opt("column"));
+            if (function == null || file == null || line == null || column == null) {
+                return null;
+            }
+            if (elements.size() < MAX_FRAMES) {
+                elements.add(new StackTraceElement(file, function.isEmpty() ? "<anonymous>" : function,
+                        lastSegment(file), line > 0 ? line : -1));
+            }
+        }
+        report.throwable = new JsException(name, message, elements.toArray(new StackTraceElement[0]));
+        return report;
+    }
+
+    Outcome logException(final Object json) {
+        final ErrorReport report = parseError(json);
+        if (report == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("logException", () -> {
+            if (report.domain == null && report.skipFrames == null) {
+                sdk.logException(report.throwable);
+            } else {
+                sdk.logException(report.throwable, report.domain, report.skipFrames == null ? 0 : report.skipFrames);
+            }
+            return Outcome.ok();
+        });
+    }
+
+    /** domain and skipFrames have no counterpart on the SDK's unhandled variant and are ignored. */
+    Outcome logUnhandledException(final Object json) {
+        final ErrorReport report = parseError(json);
+        if (report == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("logUnhandledException", () -> {
+            sdk.logUnhandledException(report.throwable);
+            return Outcome.ok();
+        });
+    }
+
+    /** The SDK crashes the process on success; it answers only if the SDK returns. */
+    Outcome testNativeCrash() {
+        return guarded("testNativeCrash", () -> {
+            sdk.testCrash();
             return Outcome.ok();
         });
     }

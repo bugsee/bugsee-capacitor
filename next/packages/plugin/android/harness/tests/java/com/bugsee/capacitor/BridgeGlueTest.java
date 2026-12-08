@@ -100,6 +100,15 @@ public class BridgeGlueTest {
         }
     }
 
+    private final List<String> errorCalls = new ArrayList<>();
+
+    private void error(final String call) {
+        errorCalls.add(call);
+        if (throwOnData) {
+            throw new IllegalStateException("secret native text");
+        }
+    }
+
     @Before
     public void setUp() {
         sdk = new FakeSdk();
@@ -178,6 +187,26 @@ public class BridgeGlueTest {
             @Override
             public void trace(final String name, final Object value) {
                 data("trace:" + name + "=" + value);
+            }
+
+            @Override
+            public void logException(final Throwable t) {
+                error("logException:" + t.getMessage());
+            }
+
+            @Override
+            public void logException(final Throwable t, final String domain, final int skipFrames) {
+                error("logException:" + t.getMessage() + ":" + domain + ":" + skipFrames);
+            }
+
+            @Override
+            public void logUnhandledException(final Throwable t) {
+                error("logUnhandledException:" + t.getMessage());
+            }
+
+            @Override
+            public void testCrash() {
+                error("testCrash");
             }
         });
         glue = new BridgeGlue(runtime, ops, host);
@@ -732,5 +761,58 @@ public class BridgeGlueTest {
             assertEquals(names[i], java.util.Collections.singletonList("bugsee." + names[i] + ".failed"), call.rejects);
             assertEquals(names[i], 0, call.resolves + call.resolveWiths);
         }
+    }
+
+    // ---- error calls (A27) ----
+
+    private static final String ERR_JSON = "{\"name\":\"E\",\"message\":\"m\",\"frames\":[]}";
+
+    @Test
+    public void errorCallsReadTheJsonFieldAndResolveWithNothing() {
+        final FakeCall a = new FakeCall().with("json", ERR_JSON);
+        glue.logException(a);
+        final FakeCall b = new FakeCall().with("json", ERR_JSON.replace("}", ",\"domain\":\"D\",\"skipFrames\":2}"));
+        glue.logException(b);
+        final FakeCall c = new FakeCall().with("json", ERR_JSON);
+        glue.logUnhandledException(c);
+        final FakeCall d = new FakeCall();
+        glue.testNativeCrash(d);
+        for (final FakeCall call : new FakeCall[] {a, b, c, d}) {
+            assertEquals(1, call.resolves);
+            assertEquals(0, call.resolveWiths);
+            assertTrue(call.rejects.isEmpty());
+        }
+        assertEquals(java.util.Arrays.asList("logException:E: m", "logException:E: m:D:2",
+                "logUnhandledException:E: m", "testCrash"), errorCalls);
+    }
+
+    @Test
+    public void errorCallsRejectInvalidCodeOnlyAndNeverTouchTheSdk() {
+        final FakeCall a = new FakeCall();
+        glue.logException(a);
+        final FakeCall b = new FakeCall().with("json", "{\"name\":\"E\"}");
+        glue.logUnhandledException(b);
+        final FakeCall c = new FakeCall().with("data", ERR_JSON);
+        glue.logException(c);
+        assertEquals(java.util.Arrays.asList("bugsee.logException.invalid"), a.rejects);
+        assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.invalid"), b.rejects);
+        assertEquals(java.util.Arrays.asList("bugsee.logException.invalid"), c.rejects);
+        assertEquals(0, a.resolves + b.resolves + c.resolves);
+        assertTrue(errorCalls.isEmpty());
+    }
+
+    @Test
+    public void errorCallsRejectFailedCodeOnlyWhenTheSdkThrows() {
+        throwOnData = true;
+        final FakeCall a = new FakeCall().with("json", ERR_JSON);
+        glue.logException(a);
+        final FakeCall b = new FakeCall().with("json", ERR_JSON);
+        glue.logUnhandledException(b);
+        final FakeCall c = new FakeCall();
+        glue.testNativeCrash(c);
+        assertEquals(java.util.Arrays.asList("bugsee.logException.failed"), a.rejects);
+        assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.failed"), b.rejects);
+        assertEquals(java.util.Arrays.asList("bugsee.testNativeCrash.failed"), c.rejects);
+        assertEquals(0, a.resolves + b.resolves + c.resolves);
     }
 }

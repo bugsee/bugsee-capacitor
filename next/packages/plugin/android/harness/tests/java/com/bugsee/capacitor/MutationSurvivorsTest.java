@@ -209,6 +209,18 @@ public class MutationSurvivorsTest {
 
             @Override
             public void trace(final String name, final Object value) {}
+
+            @Override
+            public void logException(final Throwable throwable) {}
+
+            @Override
+            public void logException(final Throwable throwable, final String domain, final int skipFrames) {}
+
+            @Override
+            public void logUnhandledException(final Throwable throwable) {}
+
+            @Override
+            public void testCrash() {}
         });
         final List<Outcome> answers = new ArrayList<>();
         ops.launch(org.mockito.Mockito.mock(android.content.Context.class), "token", "{\"com.bugsee.option.capture.crash-signals\":1}", answers::add);

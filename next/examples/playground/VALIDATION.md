@@ -39,3 +39,13 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 23 | Reject a promise nobody handles | App keeps running; a report for `Unhandled rejection demo` |
 | 24 | Launch with crash detection off, repeat 22 and 23 | No report |
 | 25 | Crash the app natively (confirm dialog first) | App closes; after the next launch (auto-launch on) a native crash report appears |
+
+## Capture tab (needs a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| 26 | Log at Error, Warning, Info, Debug | Four lines in the session log at the matching levels |
+| 27 | Add a breadcrumb (launch with breadcrumbs on) | Breadcrumb "Opened the cart" in category ui |
+| 28 | Add a network event | A GET to the example URL appears |
+| 29 | Make a real web request | The request and a 200 response appear (captured for the web view by the SDK) |
+| 30 | Redact "secret", then log a line containing it | The line arrives as `******`; after Remove the filter it arrives unchanged |

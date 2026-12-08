@@ -23,8 +23,8 @@ export interface EnumsData {
 export const optionsData: OptionsData = {
   "$comment": "Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.",
   "sdkVersions": {
-    "android": "7.6.1",
-    "ios": "7.1.0"
+    "android": "7.7.0",
+    "ios": "7.2.0"
   },
   "android": {
     "options": [
@@ -51,7 +51,10 @@ export const optionsData: OptionsData = {
       {
         "key": "com.bugsee.option.capture.logs.allsources",
         "type": "boolean",
-        "default": false
+        "default": false,
+        "deprecated": {
+          "since": "7.7.0"
+        }
       },
       {
         "key": "com.bugsee.option.capture.logs.level",
@@ -300,6 +303,11 @@ export const optionsData: OptionsData = {
       },
       {
         "key": "com.bugsee.option.detect.exit.low_memory",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "com.bugsee.option.detect.exit.memory_limit",
         "type": "boolean",
         "default": true
       },
@@ -750,6 +758,19 @@ export const optionsData: OptionsData = {
         "default": null
       },
       {
+        "key": "com.bugsee.option.config.data-encryption",
+        "type": "enum",
+        "default": "None",
+        "enum": {
+          "name": "BugseeDataEncryptionMode",
+          "values": {
+            "EndToEnd": 2,
+            "None": 0,
+            "OnDevice": 1
+          }
+        }
+      },
+      {
         "key": "com.bugsee.option.config.duration",
         "type": "int",
         "default": 60
@@ -964,8 +985,8 @@ export const optionsData: OptionsData = {
 export const enumsData: EnumsData = {
   "$comment": "Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.",
   "sdkVersions": {
-    "android": "7.6.1",
-    "ios": "7.1.0"
+    "android": "7.7.0",
+    "ios": "7.2.0"
   },
   "android": {
     "BreadcrumbLevel": {

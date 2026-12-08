@@ -8,7 +8,9 @@ import XCTest
 /// here: no test passes a valid launch to the real driver.
 final class PluginTests: XCTestCase {
     private let contractMethods: Set<String> = ["setWrapperInfo", "launch", "stop", "channelLog", "channelNetworkEvent", "channelBreadcrumb",
-                                                "channelNow", "dataReply", "publishSecureRectangles", "releaseSecureSurface", "wrapperReady", "getStatus", "deleteCollectedDataOnDevice"]
+                                                "channelNow", "dataReply", "publishSecureRectangles", "releaseSecureSurface", "wrapperReady", "getStatus", "deleteCollectedDataOnDevice",
+                                                "setUserIdentifier", "getUserIdentifier", "clearUserIdentifier", "setAttribute", "getAttribute", "getAllAttributes",
+                                                "clearAttribute", "clearAllAttributes", "event", "trace"]
 
     func testPluginNameAndMethodsMatchTheBridgeContract() {
         let plugin = BugseeWrapperBridge()
@@ -45,6 +47,12 @@ final class PluginTests: XCTestCase {
             ("dataReply", ["hasPayload": true], "bugsee.dataReply.invalid"),
             ("publishSecureRectangles", ["json": "nope"], "bugsee.publishSecureRectangles.invalid"),
             ("releaseSecureSurface", [:], "bugsee.releaseSecureSurface.invalid"),
+            ("setUserIdentifier", [:], "bugsee.setUserIdentifier.invalid"),
+            ("setAttribute", ["name": "k", "json": "[]"], "bugsee.setAttribute.invalid"),
+            ("getAttribute", [:], "bugsee.getAttribute.invalid"),
+            ("clearAttribute", ["name": ""], "bugsee.clearAttribute.invalid"),
+            ("event", ["name": "e"], "bugsee.event.invalid"),
+            ("trace", ["name": "t", "json": "null"], "bugsee.trace.invalid"),
         ]
         for (method, options, code) in cases {
             let (ok, err) = call(plugin, method, options)

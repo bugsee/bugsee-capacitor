@@ -16,6 +16,19 @@ protocol SDKDriver {
     func stop(completion: @escaping () -> Void)
     /// Called on the main thread. The SDK must be stopped; it answers false (and deletes nothing) otherwise.
     func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void)
+
+    // Data calls (A26). Not main-bound; each is a direct call into the public API.
+    func setUserIdentifier(_ identifier: String?)
+    func getUserIdentifier() -> String?
+    func clearUserIdentifier()
+    /// false = the SDK answered NO.
+    func setAttribute(_ name: String, value: Any) -> Bool
+    func getAttribute(_ name: String) -> Any?
+    func clearAttribute(_ name: String) -> Bool
+    func clearAllAttributes() -> Bool
+    func getAllAttributes() -> [String: Any]?
+    func event(_ name: String, params: [String: Any]?)
+    func trace(_ name: String, value: Any)
 }
 
 protocol BreadcrumbFactory {
@@ -52,6 +65,17 @@ struct RealDriver: SDKDriver {
     func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
         Bugsee.deleteCollectedDataOnDevice(includingIntermediate: includingIntermediate, includingBundles: includingBundles) { completion($0) }
     }
+
+    func setUserIdentifier(_ identifier: String?) { Bugsee.setUserIdentifier(identifier) }
+    func getUserIdentifier() -> String? { Bugsee.getUserIdentifier() }
+    func clearUserIdentifier() { Bugsee.clearUserIdentifier() }
+    func setAttribute(_ name: String, value: Any) -> Bool { Bugsee.setAttribute(name, value: value) }
+    func getAttribute(_ name: String) -> Any? { Bugsee.getAttribute(name) }
+    func clearAttribute(_ name: String) -> Bool { Bugsee.clearAttribute(name) }
+    func clearAllAttributes() -> Bool { Bugsee.clearAllAttributes() }
+    func getAllAttributes() -> [String: Any]? { Bugsee.getAllAttributes() }
+    func event(_ name: String, params: [String: Any]?) { Bugsee.event(name, params: params) }
+    func trace(_ name: String, value: Any) { Bugsee.trace(name, value: value) }
 }
 
 /// Mints breadcrumbs with the SDK's public exchange factory.

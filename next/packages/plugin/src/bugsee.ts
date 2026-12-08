@@ -5,6 +5,8 @@ import { BugseeError, codeOf, nativeBridge } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink, SdkStatus } from './core/index.js';
 import { toNativeOptions, validateOptionValues } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
+import { createErrorApi, installGlobalCapture } from './errors.js';
+import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
 import type { DataApi } from './data.js';
 import { createRuntime } from './runtime.js';
@@ -19,6 +21,8 @@ export interface BugseeDeps {
   readonly platform?: string;
   readonly window?: ViewportWindowLike;
   readonly sink?: DiagnosticSink;
+  /** Where window `error` and `unhandledrejection` are listened for after launch. Default: `globalThis` when it can listen. */
+  readonly eventTarget?: EventTargetLike;
   /**
    * Resolves when the page's secure elements have had the chance to register. The Android startup hold is lifted only after it.
    * Default: DOM ready, then one animation frame.
@@ -49,7 +53,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi {
+export interface BugseeApi extends DataApi, ErrorApi {
   /** Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing. */
   launch(token: string, options?: LaunchOptions): Promise<void>;
   stop(): Promise<void>;
@@ -69,6 +73,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let runtime: Runtime | undefined;
   let launching: Promise<void> | undefined;
   let warnedUnsupported = false;
+  let removeCapture: (() => void) | undefined;
 
   const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
     const native = platform as 'android' | 'ios';
@@ -83,8 +88,15 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       await bridge.launch({ token, optionsJson });
       await ready();
       await rt.releaseStartupHold();
+      if (options?.['com.bugsee.option.detect.crash'] !== false) {
+        const target = deps.eventTarget ?? (typeof (globalThis as { addEventListener?: unknown }).addEventListener === 'function' ? (globalThis as unknown as EventTargetLike) : undefined);
+        removeCapture?.();
+        removeCapture = target ? installGlobalCapture(target, (thrown) => errors.logUnhandledException(thrown)) : undefined;
+      }
     } catch (caught) {
       runtime = undefined;
+      removeCapture?.();
+      removeCapture = undefined;
       await rt.stop().catch(() => undefined);
       const code = codeOf(caught, 'launch');
       diag(sink, `launch ${code}`);
@@ -92,10 +104,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     }
   };
 
+  const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
   const data = createDataApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
 
   return {
     ...data,
+    ...errors,
     launch(token, options) {
       if (typeof token !== 'string' || token.trim() === '') return Promise.reject(new BugseeError('bugsee.launch.invalid'));
       if (platform !== 'android' && platform !== 'ios') {
@@ -114,6 +128,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     async stop() {
       const pending = launching;
       if (pending) await pending.catch(() => undefined);
+      removeCapture?.();
+      removeCapture = undefined;
       const rt = runtime;
       if (!rt) return;
       launching = undefined;

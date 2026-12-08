@@ -58,6 +58,12 @@ export interface BugseeWrapperBridge {
   event(options: { name: string; paramsJson: string | null }): Promise<Empty>;
   trace(options: { name: string; json: string }): Promise<Empty>;
 
+  /** A27: `json` is `{ name, message, frames: [{ function, file, line, column }], domain?, skipFrames? }`, built by the JS layer. */
+  logException(options: { json: string }): Promise<Empty>;
+  logUnhandledException(options: { json: string }): Promise<Empty>;
+  /** Crashes the app on purpose (the SDK's test crash). Resolves only if the SDK refuses. */
+  testNativeCrash(options: Record<string, never>): Promise<Empty>;
+
   channelLog(options: {
     tag: string;
     message: string;

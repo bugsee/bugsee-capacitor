@@ -174,3 +174,21 @@ Reason: a claim counter has no page identity, so an old page's late publish coul
 
 ## A25. `deleteCollectedDataOnDevice` (phase 2)
 `deleteCollectedDataOnDevice({ includingIntermediate: boolean, includingBundles: boolean })` resolves `{}` when the SDK reports that everything asked for was deleted. Both flags must be real booleans: anything else (missing, `null`, a number or string) rejects `bugsee.deleteCollectedData.invalid` and the SDK is not called. The SDK must be stopped first: when it refuses (still running, a bundle being uploaded or assembled) or reports failure, native rejects `bugsee.deleteCollectedData.failed` and nothing is promised deleted. Crashes not yet reported are kept by the SDK. Android calls the public overload taking both flags and a completion; iOS calls the public method of the same shape. Native answers exactly once (a completion that fires twice is ignored); iOS also fails after the same safety deadline as `stop` if the completion never arrives. The JS facade defaults both flags to `false`.
+
+## A26. Data calls (phase 2): user identity, attributes, events, traces
+Ten methods. Reject codes are `bugsee.<method>.<invalid|failed>` with the method name as the operation. Native calls the SDK's public API on the thread the SDK documents (iOS: not main-bound for these; Android: from the plugin thread), never blocks on JS, and answers exactly once. Nothing from an SDK error or a user value is placed in a reject.
+
+| Method | Input | Resolves | Native rules |
+|---|---|---|---|
+| `setUserIdentifier` | `{ identifier: string }` | `{}` | non-empty string, else `invalid` |
+| `getUserIdentifier` | `{}` | `{ identifier: string \| null }` | `null` when none is set |
+| `clearUserIdentifier` | `{}` | `{}` | |
+| `setAttribute` | `{ name: string, json: string }` | `{}` | `name` non-empty. `json` is the JSON text of ONE scalar: a string, a finite number or a boolean; anything else (object, array, null, malformed text) is `invalid`. An integral number within the 64-bit integer range is passed as an integer, any other number as a double. iOS answers NO from the SDK -> `failed` |
+| `getAttribute` | `{ name: string }` | `{ json: string \| null }` | `json` is the JSON text of the scalar, `null` when absent |
+| `getAllAttributes` | `{}` | `{ json: string }` | JSON object text of the scalar attributes; `{}` text when none. A non-scalar SDK value is left out |
+| `clearAttribute` | `{ name: string }` | `{}` | iOS answers NO -> `failed` |
+| `clearAllAttributes` | `{}` | `{}` | iOS answers NO -> `failed` |
+| `event` | `{ name: string, paramsJson: string \| null }` | `{}` | `name` non-empty. `paramsJson` is `null` (no parameters) or the JSON text of a flat object whose values are scalars as above; anything else is `invalid` |
+| `trace` | `{ name: string, json: string }` | `{}` | `name` non-empty; `json` is one scalar as above |
+
+Lone surrogates are replaced in JS before `JSON.stringify` (see `bridge-semantics.md`); native does not need to repair them. An SDK that is not launched may drop or refuse a call: a refusal that the SDK reports is `failed`; a silent drop resolves `{}`.

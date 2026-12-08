@@ -5,6 +5,8 @@ import { BugseeError, codeOf, nativeBridge } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink, SdkStatus } from './core/index.js';
 import { toNativeOptions, validateOptionValues } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
+import { createDataApi } from './data.js';
+import type { DataApi } from './data.js';
 import { createRuntime } from './runtime.js';
 import type { Runtime } from './runtime.js';
 
@@ -47,7 +49,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi {
+export interface BugseeApi extends DataApi {
   /** Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing. */
   launch(token: string, options?: LaunchOptions): Promise<void>;
   stop(): Promise<void>;
@@ -90,7 +92,10 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     }
   };
 
+  const data = createDataApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
+
   return {
+    ...data,
     launch(token, options) {
       if (typeof token !== 'string' || token.trim() === '') return Promise.reject(new BugseeError('bugsee.launch.invalid'));
       if (platform !== 'android' && platform !== 'ios') {

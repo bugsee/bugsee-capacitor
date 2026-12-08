@@ -44,6 +44,20 @@ export interface BugseeWrapperBridge {
   /** A21: `page` is the native page generation (integer, starts at 1; bumps on page start and renderer loss). */
   getStatus(options: Record<string, never>): Promise<{ status: NativeStatus; page: number }>;
 
+  /** A26: user identity and attributes. Values cross as JSON text of ONE scalar (string, finite number, boolean). */
+  setUserIdentifier(options: { identifier: string }): Promise<Empty>;
+  getUserIdentifier(options: Record<string, never>): Promise<{ identifier: string | null }>;
+  clearUserIdentifier(options: Record<string, never>): Promise<Empty>;
+  setAttribute(options: { name: string; json: string }): Promise<Empty>;
+  getAttribute(options: { name: string }): Promise<{ json: string | null }>;
+  /** `json` is a JSON object text of scalar values. */
+  getAllAttributes(options: Record<string, never>): Promise<{ json: string }>;
+  clearAttribute(options: { name: string }): Promise<Empty>;
+  clearAllAttributes(options: Record<string, never>): Promise<Empty>;
+  /** `paramsJson` is a JSON object text of scalar values, or null. */
+  event(options: { name: string; paramsJson: string | null }): Promise<Empty>;
+  trace(options: { name: string; json: string }): Promise<Empty>;
+
   channelLog(options: {
     tag: string;
     message: string;

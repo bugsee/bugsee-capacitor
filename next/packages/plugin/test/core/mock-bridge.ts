@@ -45,6 +45,18 @@ export class MockBridge {
   nativePage: unknown = 1;
   nativeStatus: string | (() => string | Promise<{ status: string }>) = 'unknown';
 
+  /** What the data getters answer. */
+  userIdentifier: string | null = null;
+  attributeJson: string | null = null;
+  allAttributesJson = '{}';
+
+  private answer(method: string, args: unknown, value: unknown): Promise<unknown> {
+    this.calls.push({ method, args });
+    if (method in this.throws) throw this.throws[method];
+    if (method in this.rejects) return Promise.reject(this.rejects[method]);
+    return Promise.resolve(value);
+  }
+
   readonly bridge: BugseeWrapperBridge;
 
   constructor() {
@@ -60,6 +72,16 @@ export class MockBridge {
       launch: rec('launch'),
       stop: rec('stop'),
       deleteCollectedDataOnDevice: rec('deleteCollectedDataOnDevice'),
+      setUserIdentifier: rec('setUserIdentifier'),
+      clearUserIdentifier: rec('clearUserIdentifier'),
+      setAttribute: rec('setAttribute'),
+      clearAttribute: rec('clearAttribute'),
+      clearAllAttributes: rec('clearAllAttributes'),
+      event: rec('event'),
+      trace: rec('trace'),
+      getUserIdentifier: (args: unknown) => this.answer('getUserIdentifier', args, { identifier: this.userIdentifier }),
+      getAttribute: (args: unknown) => this.answer('getAttribute', args, { json: this.attributeJson }),
+      getAllAttributes: (args: unknown) => this.answer('getAllAttributes', args, { json: this.allAttributesJson }),
       channelLog: rec('channelLog'),
       channelNetworkEvent: rec('channelNetworkEvent'),
       channelBreadcrumb: rec('channelBreadcrumb'),

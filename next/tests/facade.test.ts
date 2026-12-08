@@ -143,3 +143,127 @@ describe('Bugsee.deleteCollectedDataOnDevice', () => {
     expect(mock.calls).toHaveLength(0);
   });
 });
+
+describe('user identifier', () => {
+  it('sets, reads and clears through native, with the identifier as given', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.setUserIdentifier('user@example.test');
+    expect(mock.named('setUserIdentifier')[0]!.args).toEqual({ identifier: 'user@example.test' });
+    mock.userIdentifier = 'user@example.test';
+    expect(await bugsee.getUserIdentifier()).toBe('user@example.test');
+    await bugsee.clearUserIdentifier();
+    expect(mock.named('clearUserIdentifier')).toHaveLength(1);
+  });
+  it('reads null when none is set', async () => {
+    const { bugsee } = setup();
+    expect(await bugsee.getUserIdentifier()).toBeNull();
+  });
+  it('rejects an empty or non-string identifier before native', async () => {
+    const { mock, bugsee } = setup();
+    for (const bad of ['', 5, null, undefined]) {
+      await expect(bugsee.setUserIdentifier(bad as never)).rejects.toMatchObject({ code: 'bugsee.setUserIdentifier.invalid' });
+    }
+    expect(mock.named('setUserIdentifier')).toHaveLength(0);
+  });
+});
+
+describe('attributes', () => {
+  it('sends the name and the value as JSON text, for each scalar type', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.setAttribute('plan', 'pro');
+    await bugsee.setAttribute('seats', 12);
+    await bugsee.setAttribute('beta', false);
+    expect(mock.named('setAttribute').map((c) => c.args)).toEqual([
+      { name: 'plan', json: '"pro"' },
+      { name: 'seats', json: '12' },
+      { name: 'beta', json: 'false' },
+    ]);
+  });
+  it('rejects a bad name or a value that is not a string, finite number or boolean', async () => {
+    const { mock, bugsee } = setup();
+    for (const [name, value] of [['', 'x'], [5, 'x'], ['n', NaN], ['n', Infinity], ['n', null], ['n', {}], ['n', [1]], ['n', undefined]] as const) {
+      await expect(bugsee.setAttribute(name as never, value as never)).rejects.toMatchObject({ code: 'bugsee.setAttribute.invalid' });
+    }
+    expect(mock.named('setAttribute')).toHaveLength(0);
+  });
+  it('reads one attribute or null, and all of them', async () => {
+    const { mock, bugsee } = setup();
+    mock.attributeJson = '12';
+    expect(await bugsee.getAttribute('seats')).toBe(12);
+    expect(mock.named('getAttribute')[0]!.args).toEqual({ name: 'seats' });
+    mock.attributeJson = null;
+    expect(await bugsee.getAttribute('seats')).toBeNull();
+    mock.allAttributesJson = '{"plan":"pro","beta":true}';
+    expect(await bugsee.getAllAttributes()).toEqual({ plan: 'pro', beta: true });
+  });
+  it('treats an unreadable or non-scalar native answer as absent, never as data', async () => {
+    const { mock, bugsee } = setup();
+    mock.attributeJson = '{"a":1}';
+    expect(await bugsee.getAttribute('x')).toBeNull();
+    mock.attributeJson = 'not json';
+    expect(await bugsee.getAttribute('x')).toBeNull();
+    mock.allAttributesJson = '[1]';
+    expect(await bugsee.getAllAttributes()).toEqual({});
+    mock.allAttributesJson = '{"ok":1,"bad":{"x":1}}';
+    expect(await bugsee.getAllAttributes()).toEqual({ ok: 1 });
+  });
+  it('clears one or all', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.clearAttribute('plan');
+    await bugsee.clearAllAttributes();
+    expect(mock.named('clearAttribute')[0]!.args).toEqual({ name: 'plan' });
+    expect(mock.named('clearAllAttributes')).toHaveLength(1);
+    await expect(bugsee.clearAttribute('')).rejects.toMatchObject({ code: 'bugsee.clearAttribute.invalid' });
+  });
+});
+
+describe('events and traces', () => {
+  it('sends an event with and without parameters', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.event('checkout');
+    await bugsee.event('purchase', { sku: 'a1', qty: 2, gift: true });
+    expect(mock.named('event').map((c) => c.args)).toEqual([
+      { name: 'checkout', paramsJson: null },
+      { name: 'purchase', paramsJson: '{"sku":"a1","qty":2,"gift":true}' },
+    ]);
+  });
+  it('rejects a bad event name or parameters that are not flat scalars', async () => {
+    const { mock, bugsee } = setup();
+    await expect(bugsee.event('')).rejects.toMatchObject({ code: 'bugsee.event.invalid' });
+    for (const bad of [{ a: { b: 1 } }, { a: [1] }, { a: null }, { a: NaN }, [1], 'x']) {
+      await expect(bugsee.event('e', bad as never)).rejects.toMatchObject({ code: 'bugsee.event.invalid' });
+    }
+    expect(mock.named('event')).toHaveLength(0);
+  });
+  it('sends a trace value as JSON text and rejects a non-scalar', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.trace('memory', 120.5);
+    await bugsee.trace('screen', 'home');
+    expect(mock.named('trace').map((c) => c.args)).toEqual([{ name: 'memory', json: '120.5' }, { name: 'screen', json: '"home"' }]);
+    await expect(bugsee.trace('x', {} as never)).rejects.toMatchObject({ code: 'bugsee.trace.invalid' });
+    await expect(bugsee.trace('', 1)).rejects.toMatchObject({ code: 'bugsee.trace.invalid' });
+  });
+});
+
+describe('data calls on every path', () => {
+  it('a native failure rejects with its code only', async () => {
+    const { mock, bugsee } = setup();
+    mock.rejects['setAttribute'] = { code: 'bugsee.setAttribute.failed', message: 'native text' };
+    await expect(bugsee.setAttribute('a', 'b')).rejects.toMatchObject({ code: 'bugsee.setAttribute.failed', message: 'bugsee.setAttribute.failed' });
+  });
+  it('on a platform without a native SDK every call resolves without touching native (getters answer empty)', async () => {
+    const { mock, bugsee } = setup('web');
+    await bugsee.setUserIdentifier('u');
+    await bugsee.setAttribute('a', 1);
+    await bugsee.event('e');
+    await bugsee.trace('t', 1);
+    expect(await bugsee.getUserIdentifier()).toBeNull();
+    expect(await bugsee.getAttribute('a')).toBeNull();
+    expect(await bugsee.getAllAttributes()).toEqual({});
+    expect(mock.calls).toHaveLength(0);
+  });
+  it('validation still applies on a platform without a native SDK', async () => {
+    const { bugsee } = setup('web');
+    await expect(bugsee.setAttribute('', 1)).rejects.toMatchObject({ code: 'bugsee.setAttribute.invalid' });
+  });
+});

@@ -27,3 +27,15 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 16 | Send an event with parameters, then create a report | The report lists the event `purchase` with `sku` and `qty` |
 | 17 | Send a trace value, then create a report | The report shows the trace `cart_value` = 42.5 |
 | 18 | Any action before launching | Buttons are disabled with "Bugsee not launched" |
+
+## Errors tab (needs a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| 19 | Log a handled exception | A report with the name, message, JavaScript frames and domain `playground` (frames are attached on Android; on iOS the top frames are in the reason text) |
+| 20 | Log a thrown string | A report whose message is the string |
+| 21 | Log an unhandled exception | A crash-type report |
+| 22 | Throw an uncaught JavaScript error | App keeps running; a report for `Uncaught demo error` |
+| 23 | Reject a promise nobody handles | App keeps running; a report for `Unhandled rejection demo` |
+| 24 | Launch with crash detection off, repeat 22 and 23 | No report |
+| 25 | Crash the app natively (confirm dialog first) | App closes; after the next launch (auto-launch on) a native crash report appears |

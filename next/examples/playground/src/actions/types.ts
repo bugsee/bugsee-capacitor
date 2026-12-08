@@ -9,6 +9,8 @@ export interface Action<Api> {
   readonly expect: string;
   /** Runs the call and returns the text to display (for example a value that was read). */
   readonly run: (api: Api) => Promise<string>;
+  /** True when the action ends the app (a crash): the screen asks first. */
+  readonly destructive?: boolean;
 }
 
 /** Problems with a list of actions, as readable strings (empty when fine). */

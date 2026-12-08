@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bugsee } from 'bugsee-capacitor';
 import { ActionList } from './ActionList';
 import { dataActions } from './actions/data';
+import { errorActions } from './actions/errors';
 import { Scanner } from './Scanner';
 import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
@@ -15,7 +16,7 @@ export function App() {
   const [scanning, setScanning] = useState(false);
   const [auto, setAuto] = useState(false);
   const [launch, setLaunch] = useState<Launch>('not launched');
-  const [tab, setTab] = useState<'setup' | 'data'>('setup');
+  const [tab, setTab] = useState<'setup' | 'data' | 'errors'>('setup');
 
   const doLaunch = async (t: string) => {
     setLaunch('launching');
@@ -53,9 +54,22 @@ export function App() {
       </p>
       <nav>
         <button disabled={tab === 'setup'} onClick={() => setTab('setup')}>Setup</button>{' '}
-        <button disabled={tab === 'data'} onClick={() => setTab('data')}>Data</button>
+        <button disabled={tab === 'data'} onClick={() => setTab('data')}>Data</button>{' '}
+        <button disabled={tab === 'errors'} onClick={() => setTab('errors')}>Errors</button>
       </nav>
       {tab === 'data' && <ActionList actions={dataActions} api={Bugsee} ready={launch === 'launched'} />}
+      {tab === 'errors' && (
+        <ActionList
+          actions={errorActions}
+          api={{
+            ...Bugsee,
+            logException: Bugsee.logException,
+            throwLater: () => void setTimeout(() => { throw new Error('Uncaught demo error'); }, 0),
+            rejectLater: () => void Promise.reject(new Error('Unhandled rejection demo')),
+          }}
+          ready={launch === 'launched'}
+        />
+      )}
       {tab === 'setup' && <>
       <h2>Setup</h2>
       <p>{token ? `Token set (…${token.slice(-4)})` : 'No token yet. Without one the app runs without Bugsee.'}</p>

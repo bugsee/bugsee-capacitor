@@ -5,6 +5,7 @@ import type { Action } from './actions/types';
 export function ActionList<Api>(props: { actions: ReadonlyArray<Action<Api>>; api: Api; ready: boolean }) {
   const [results, setResults] = useState<Record<string, string>>({});
   const run = async (action: Action<Api>) => {
+    if (action.destructive && !window.confirm(`${action.title} will end the app. Continue?`)) return;
     let text: string;
     try {
       text = await action.run(props.api);

@@ -104,3 +104,42 @@ describe('Bugsee.stop and relaunch', () => {
     expect(mock.calls).toHaveLength(0);
   });
 });
+
+describe('Bugsee.deleteCollectedDataOnDevice', () => {
+  const sent = (mock: MockBridge) => mock.named('deleteCollectedDataOnDevice').map((c) => c.args);
+
+  it('defaults to keeping intermediate data and bundles, and works without a running SDK', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.deleteCollectedDataOnDevice();
+    expect(sent(mock)).toEqual([{ includingIntermediate: false, includingBundles: false }]);
+  });
+  it('passes both flags', async () => {
+    const { mock, bugsee } = setup('ios');
+    await bugsee.deleteCollectedDataOnDevice({ includingIntermediate: true, includingBundles: true });
+    expect(sent(mock)).toEqual([{ includingIntermediate: true, includingBundles: true }]);
+  });
+  it('rejects a non-boolean flag before native', async () => {
+    const { mock, bugsee } = setup();
+    for (const bad of [{ includingIntermediate: 'yes' }, { includingBundles: 1 }, null]) {
+      await expect(bugsee.deleteCollectedDataOnDevice(bad as never)).rejects.toMatchObject({ code: 'bugsee.deleteCollectedData.invalid' });
+    }
+    expect(sent(mock)).toHaveLength(0);
+  });
+  it('a refusal by the SDK (still running, a bundle in use) rejects with the code only', async () => {
+    const { mock, bugsee } = setup();
+    mock.rejects['deleteCollectedDataOnDevice'] = { code: 'bugsee.deleteCollectedData.failed', message: 'native text' };
+    await expect(bugsee.deleteCollectedDataOnDevice()).rejects.toMatchObject({ code: 'bugsee.deleteCollectedData.failed' });
+  });
+  it('after stop() it still reaches native', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    await bugsee.stop();
+    await bugsee.deleteCollectedDataOnDevice({ includingBundles: true });
+    expect(sent(mock)).toEqual([{ includingIntermediate: false, includingBundles: true }]);
+  });
+  it('on a platform without a native SDK it resolves without touching native', async () => {
+    const { mock, bugsee } = setup('web');
+    await bugsee.deleteCollectedDataOnDevice();
+    expect(mock.calls).toHaveLength(0);
+  });
+});

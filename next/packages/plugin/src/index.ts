@@ -5,4 +5,4 @@ export type { PageTokenSource } from './core/index.js';
 export { createRuntime } from './runtime.js';
 export type { Runtime, RuntimeOptions } from './runtime.js';
 export { Bugsee, createBugsee } from './bugsee.js';
-export type { BugseeApi, BugseeDeps, LaunchOptions } from './bugsee.js';
+export type { BugseeApi, BugseeDeps, DeleteOptions, LaunchOptions } from './bugsee.js';

@@ -206,6 +206,11 @@ final class BridgeGlue implements EventEmitter {
         ops.stop(outcome -> respond(call, "stop", outcome));
     }
 
+    void deleteCollectedDataOnDevice(final Call call) {
+        ops.deleteCollectedData(call.opt("includingIntermediate"), call.opt("includingBundles"),
+                outcome -> respond(call, "deleteCollectedData", outcome));
+    }
+
     void channelLog(final Call call) {
         respond(call, "channelLog", ops.channel().log(call.opt("tag"), call.opt("message"), call.opt("level"),
                 call.opt("source"), call.opt("timestamp")));

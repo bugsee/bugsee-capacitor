@@ -25,6 +25,9 @@ final class BridgeOps {
         void launch(Context context, String token, Map<String, Serializable> options, Callback1<Boolean> done);
 
         void stop(Runnable done);
+
+        /** The SDK must be stopped first; it answers false (and deletes nothing) otherwise. */
+        void deleteCollectedData(boolean includingIntermediate, boolean includingBundles, Callback1<Boolean> done);
     }
 
     interface Done {
@@ -117,6 +120,27 @@ final class BridgeOps {
             });
         } catch (final Throwable t) {
             Diag.failure("stop", t.getClass());
+            if (answered.compareAndSet(false, true)) {
+                done.done(Outcome.fail(Outcome.Reason.FAILED));
+            }
+        }
+    }
+
+    /** Deletes what the SDK collected on disk. `true` from the SDK is ok; anything else (SDK still running, a bundle in use) is failed. */
+    void deleteCollectedData(final Object includingIntermediate, final Object includingBundles, final Done done) {
+        if (!(includingIntermediate instanceof Boolean) || !(includingBundles instanceof Boolean)) {
+            done.done(Outcome.fail(Outcome.Reason.INVALID));
+            return;
+        }
+        final AtomicBoolean answered = new AtomicBoolean();
+        try {
+            sdk.deleteCollectedData((Boolean) includingIntermediate, (Boolean) includingBundles, ok -> {
+                if (answered.compareAndSet(false, true)) {
+                    done.done(Boolean.TRUE.equals(ok) ? Outcome.ok() : Outcome.fail(Outcome.Reason.FAILED));
+                }
+            });
+        } catch (final Throwable t) {
+            Diag.failure("deleteCollectedData", t.getClass());
             if (answered.compareAndSet(false, true)) {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }

@@ -13,6 +13,7 @@ export function createUnavailableBridge(): BugseeWrapperBridge {
     getStatus: unavailable('getStatus'),
     launch: unavailable('launch'),
     stop: unavailable('stop'),
+    deleteCollectedDataOnDevice: unavailable('deleteCollectedData'),
     channelLog: unavailable('channelLog'),
     channelNetworkEvent: unavailable('channelNetworkEvent'),
     channelBreadcrumb: unavailable('channelBreadcrumb'),

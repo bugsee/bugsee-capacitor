@@ -106,6 +106,12 @@ public class BridgeGlueTest {
             public void stop(final Runnable done) {
                 done.run();
             }
+
+            @Override
+            public void deleteCollectedData(final boolean intermediate, final boolean bundles,
+                                            final com.bugsee.library.contracts.common.Callback1<Boolean> done) {
+                done.run(Boolean.TRUE);
+            }
         });
         glue = new BridgeGlue(runtime, ops, host);
         glue.onLoad();
@@ -165,6 +171,17 @@ public class BridgeGlueTest {
         final FakeCall launch = new FakeCall();
         glue.launch(null, launch);
         assertEquals(java.util.Collections.singletonList("bugsee.launch.invalid"), launch.rejects);
+    }
+
+    @Test
+    public void deleteCollectedDataReadsBothFlagsAndAnswersOnce() {
+        final FakeCall ok = new FakeCall().with("includingIntermediate", true).with("includingBundles", false);
+        glue.deleteCollectedDataOnDevice(ok);
+        assertEquals(1, ok.resolves);
+        final FakeCall bad = new FakeCall().with("includingIntermediate", "yes");
+        glue.deleteCollectedDataOnDevice(bad);
+        assertEquals(0, bad.resolves);
+        assertEquals(java.util.Collections.singletonList("bugsee.deleteCollectedData.invalid"), bad.rejects);
     }
 
     @Test

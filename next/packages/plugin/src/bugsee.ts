@@ -40,10 +40,22 @@ function diag(sink: DiagnosticSink | undefined, line: string): void {
   }
 }
 
+export interface DeleteOptions {
+  /** Also delete report snapshots not yet bundled. Default false. */
+  readonly includingIntermediate?: boolean;
+  /** Also delete finished report bundles waiting for upload. Default false. */
+  readonly includingBundles?: boolean;
+}
+
 export interface BugseeApi {
   /** Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing. */
   launch(token: string, options?: LaunchOptions): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * Deletes the data the SDK collected on the device. The SDK must be stopped first (`await Bugsee.stop()`); otherwise, or when a bundle is
+   * in use, it rejects `bugsee.deleteCollectedData.failed` and nothing is deleted. Crashes not yet reported are kept.
+   */
+  deleteCollectedDataOnDevice(options?: DeleteOptions): Promise<void>;
   /** Last status derived from native events; undefined before a launch. */
   getStatus(): SdkStatus | undefined;
 }
@@ -105,6 +117,19 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         await (deps.bridge ?? nativeBridge()).stop({});
       } finally {
         await rt.stop();
+      }
+    },
+    async deleteCollectedDataOnDevice(options) {
+      const intermediate = options?.includingIntermediate ?? false;
+      const bundles = options?.includingBundles ?? false;
+      if (options === null || typeof intermediate !== 'boolean' || typeof bundles !== 'boolean') throw new BugseeError('bugsee.deleteCollectedData.invalid');
+      if (platform !== 'android' && platform !== 'ios') return;
+      try {
+        await (deps.bridge ?? nativeBridge()).deleteCollectedDataOnDevice({ includingIntermediate: intermediate, includingBundles: bundles });
+      } catch (caught) {
+        const code = codeOf(caught, 'deleteCollectedData');
+        diag(sink, `deleteCollectedData ${code}`);
+        throw new BugseeError(code);
       }
     },
     getStatus() {

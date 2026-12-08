@@ -37,6 +37,12 @@ public class BugseeWrapperBridge extends Plugin {
                 public void stop(final Runnable done) {
                     Bugsee.stop(done);
                 }
+
+                @Override
+                public void deleteCollectedData(final boolean includingIntermediate, final boolean includingBundles,
+                                                final Callback1<Boolean> done) {
+                    Bugsee.deleteCollectedDataOnDevice(includingIntermediate, includingBundles, done);
+                }
             }),
             new BridgeGlue.Host() {
                 @Override
@@ -140,6 +146,12 @@ public class BugseeWrapperBridge extends Plugin {
     public void stop(final PluginCall call) {
         ensurePageListener();
         glue.stop(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void deleteCollectedDataOnDevice(final PluginCall call) {
+        ensurePageListener();
+        glue.deleteCollectedDataOnDevice(new CallAdapter(call));
     }
 
     @PluginMethod

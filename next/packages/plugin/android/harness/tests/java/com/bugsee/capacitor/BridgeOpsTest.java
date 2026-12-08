@@ -32,6 +32,12 @@ public class BridgeOpsTest {
         Map<String, Serializable> options;
         Boolean result = Boolean.TRUE;
         boolean throwOnLaunch;
+        int deletes;
+        boolean lastIntermediate;
+        boolean lastBundles;
+        Boolean deleteResult = Boolean.TRUE;
+        boolean throwOnDelete;
+        int deleteCallbacks = 1;
 
         @Override
         public void launch(final Context context, final String t, final Map<String, Serializable> o, final Callback1<Boolean> done) {
@@ -48,6 +54,19 @@ public class BridgeOpsTest {
         public void stop(final Runnable done) {
             stops++;
             done.run();
+        }
+
+        @Override
+        public void deleteCollectedData(final boolean intermediate, final boolean bundles, final Callback1<Boolean> done) {
+            deletes++;
+            lastIntermediate = intermediate;
+            lastBundles = bundles;
+            if (throwOnDelete) {
+                throw new IllegalStateException("secret native text");
+            }
+            for (int i = 0; i < deleteCallbacks; i++) {
+                done.run(deleteResult);
+            }
         }
     }
 
@@ -133,6 +152,53 @@ public class BridgeOpsTest {
         assertEquals(1, out.size());
         assertTrue(out.get(0).isOk());
         assertEquals(1, lifecycle.stops);
+    }
+
+    private Outcome delete(final Object intermediate, final Object bundles) {
+        final List<Outcome> out = new ArrayList<>();
+        ops.deleteCollectedData(intermediate, bundles, out::add);
+        assertEquals("delete answers exactly once", 1, out.size());
+        return out.get(0);
+    }
+
+    @Test
+    public void deleteForwardsBothFlagsAndResolvesWhenTheSdkSaysTrue() {
+        assertTrue(delete(true, false).isOk());
+        assertEquals(1, lifecycle.deletes);
+        assertTrue(lifecycle.lastIntermediate);
+        assertFalse(lifecycle.lastBundles);
+        assertTrue(delete(false, true).isOk());
+        assertFalse(lifecycle.lastIntermediate);
+        assertTrue(lifecycle.lastBundles);
+    }
+
+    @Test
+    public void deleteTheSdkRefusedIsFailedNotOk() {
+        lifecycle.deleteResult = Boolean.FALSE;
+        assertEquals(Outcome.Reason.FAILED, delete(true, true).reason);
+        lifecycle.deleteResult = null;
+        assertEquals(Outcome.Reason.FAILED, delete(true, true).reason);
+    }
+
+    @Test
+    public void deleteRejectsAnythingButTwoBooleansAndNeverCallsTheSdk() {
+        final Object[][] bad = {{null, true}, {true, null}, {"true", true}, {true, 1}, {1, 0}};
+        for (final Object[] pair : bad) {
+            assertEquals(Outcome.Reason.INVALID, delete(pair[0], pair[1]).reason);
+        }
+        assertEquals(0, lifecycle.deletes);
+    }
+
+    @Test
+    public void deleteAThrowingSdkIsFailed() {
+        lifecycle.throwOnDelete = true;
+        assertEquals(Outcome.Reason.FAILED, delete(true, true).reason);
+    }
+
+    @Test
+    public void deleteACallbackThatFiresTwiceAnswersOnce() {
+        lifecycle.deleteCallbacks = 2;
+        assertTrue(delete(true, true).isOk());
     }
 
     @Test

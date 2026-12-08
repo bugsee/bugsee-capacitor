@@ -59,6 +59,7 @@ export class MockBridge {
       setWrapperInfo: rec('setWrapperInfo'),
       launch: rec('launch'),
       stop: rec('stop'),
+      deleteCollectedDataOnDevice: rec('deleteCollectedDataOnDevice'),
       channelLog: rec('channelLog'),
       channelNetworkEvent: rec('channelNetworkEvent'),
       channelBreadcrumb: rec('channelBreadcrumb'),

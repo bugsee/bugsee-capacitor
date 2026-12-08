@@ -7,7 +7,7 @@ here is implemented yet; this document sizes the work and fixes the order.
 ## Bridged today (phase 1)
 
 <!-- bridged:start -->
-`setWrapperInfo` `launch` `stop` `getStatus` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
 `publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
 <!-- bridged:end -->
 
@@ -24,7 +24,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Lifecycle | `relaunch` | J | `stop` then `launch`; no new native method |
 | Lifecycle | `onStatusChange`, `onLifecycleEvent` | B | `lifecycle` event already emitted |
 | Lifecycle | `getLaunchOptions` | J | the wrapper remembers the options it sent |
-| Lifecycle | `deleteCollectedDataOnDevice` | N | |
+| Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A25) |
 | Privacy | `setSecureRectangles`, secure DOM elements | B | registry exists; DOM tracker is JS (P2-3) |
 | Privacy | `startBlackout`, `endBlackout`, `isBlackout` | N | |
 | Privacy | `addSecureActivity` family (Android) | N | Android only; iOS resolves a no-op |
@@ -54,7 +54,7 @@ Grouped so each group is one PR with Android and iOS tests written first:
    `isSecureActivity`.
 4. **Reports** (P2-4): `upload`, `showReportDialog`, `createReport` and handle methods, report-handler phases.
 5. **Spans** (P2-5): span start, child, attribute, status, finish.
-6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice`.
+6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A25).
 
 Dependency on the SDKs: every N call must be implemented through the public SDK API only. If a call has no public API
 on one platform, the facade rejects with a documented `unsupported` code rather than approximating.
@@ -62,5 +62,5 @@ on one platform, the facade rejects with a documented `unsupported` code rather 
 ## Consequences for the plan
 
 - P2-2 is the largest PR (data and errors together are 13 native methods); split it if review needs it.
-- P2-1 can start now: it needs one native method (`deleteCollectedDataOnDevice`) plus JS only.
+- P2-1 needed one native method (`deleteCollectedDataOnDevice`, now done) plus JS only.
 - The sample app (S1) can launch with only P2-1, so the first on-device check does not wait for the rest.

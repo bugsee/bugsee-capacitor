@@ -35,6 +35,11 @@ export interface BugseeWrapperBridge {
 
   launch(options: { token: string; optionsJson: string }): Promise<Empty>;
   stop(options: Record<string, never>): Promise<Empty>;
+  /**
+   * A25: deletes what the SDK collected on disk. The SDK must be stopped; native rejects `bugsee.deleteCollectedData.failed` when the SDK
+   * refuses (still running, a bundle in use) and `.invalid` unless both flags are booleans.
+   */
+  deleteCollectedDataOnDevice(options: { includingIntermediate: boolean; includingBundles: boolean }): Promise<Empty>;
 
   /** A21: `page` is the native page generation (integer, starts at 1; bumps on page start and renderer loss). */
   getStatus(options: Record<string, never>): Promise<{ status: NativeStatus; page: number }>;

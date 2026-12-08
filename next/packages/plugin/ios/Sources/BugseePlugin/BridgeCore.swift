@@ -157,6 +157,27 @@ final class BridgeCore {
         }
     }
 
+    /// Both flags must be real booleans. `true` from the SDK is success; anything else (SDK still running, a bundle in use) is failed.
+    /// The completion arrives on main; a completion that never arrives fails after the same safety deadline as `stop`.
+    func deleteCollectedData(includingIntermediate: Any?, includingBundles: Any?, completion: @escaping (BridgeResult) -> Void) {
+        let op = "deleteCollectedData"
+        guard let a = includingIntermediate, JSONPayload.isBool(a), let intermediate = (a as? NSNumber)?.boolValue,
+              let b = includingBundles, JSONPayload.isBool(b), let bundles = (b as? NSNumber)?.boolValue else {
+            completion(.failure(.invalid(op))); return
+        }
+        let driver = self.driver
+        let deadline = self.stopDeadline
+        Self.onMain {
+            let once = Once()
+            driver.deleteCollectedData(includingIntermediate: intermediate, includingBundles: bundles) { deleted in
+                if once.claim() { completion(deleted ? .success([:]) : .failure(.failed(op))) }
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + deadline) {
+                if once.claim() { completion(.failure(.failed(op))) }
+            }
+        }
+    }
+
     // MARK: channel: never hops; dropped silently by the SDK before launch / after stop
 
     func channelLog(tag: String?, message: String?, level: Int64?, source: Int64?, timestamp: Int64?) -> BridgeResult {

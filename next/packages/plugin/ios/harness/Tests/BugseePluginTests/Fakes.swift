@@ -73,6 +73,16 @@ final class FakeDriver: SDKDriver {
         XCTAssertTrue(Thread.isMainThread)
         if completeStop { completion() }
     }
+
+    private(set) var deletes: [(intermediate: Bool, bundles: Bool, onMain: Bool)] = []
+    var deleteResult = true
+    var completeDelete = true
+    /// How many times the SDK calls the completion (a misbehaving SDK may call it twice).
+    var deleteCallbacks = 1
+    func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
+        lock.lock(); deletes.append((includingIntermediate, includingBundles, Thread.isMainThread)); lock.unlock()
+        if completeDelete { for _ in 0..<deleteCallbacks { completion(deleteResult) } }
+    }
 }
 
 final class FakeGeometry: SurfaceGeometrySource {

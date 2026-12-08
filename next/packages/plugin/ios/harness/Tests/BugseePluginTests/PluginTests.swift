@@ -8,7 +8,7 @@ import XCTest
 /// here: no test passes a valid launch to the real driver.
 final class PluginTests: XCTestCase {
     private let contractMethods: Set<String> = ["setWrapperInfo", "launch", "stop", "channelLog", "channelNetworkEvent", "channelBreadcrumb",
-                                                "channelNow", "dataReply", "publishSecureRectangles", "releaseSecureSurface", "wrapperReady", "getStatus"]
+                                                "channelNow", "dataReply", "publishSecureRectangles", "releaseSecureSurface", "wrapperReady", "getStatus", "deleteCollectedDataOnDevice"]
 
     func testPluginNameAndMethodsMatchTheBridgeContract() {
         let plugin = BugseeWrapperBridge()

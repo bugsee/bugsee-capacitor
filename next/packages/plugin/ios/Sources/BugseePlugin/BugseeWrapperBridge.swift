@@ -25,6 +25,7 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "releaseSecureSurface", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "wrapperReady", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "deleteCollectedDataOnDevice", returnType: CAPPluginReturnPromise),
     ]
 
     private var core: BridgeCore { BridgeRuntime.shared.core }
@@ -100,6 +101,11 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func stop(_ call: CAPPluginCall) {
         core.stop { r in Self.finish(call, r) }
+    }
+
+    @objc func deleteCollectedDataOnDevice(_ call: CAPPluginCall) {
+        core.deleteCollectedData(includingIntermediate: call.getValue("includingIntermediate"),
+                                 includingBundles: call.getValue("includingBundles")) { r in Self.finish(call, r) }
     }
 
     @objc func channelLog(_ call: CAPPluginCall) {

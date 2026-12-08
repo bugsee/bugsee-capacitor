@@ -167,6 +167,12 @@ public class MutationSurvivorsTest {
             public void stop(final Runnable done) {
                 done.run();
             }
+
+            @Override
+            public void deleteCollectedData(final boolean intermediate, final boolean bundles,
+                                            final com.bugsee.library.contracts.common.Callback1<Boolean> done) {
+                done.run(Boolean.TRUE);
+            }
         });
         final List<Outcome> answers = new ArrayList<>();
         ops.launch(org.mockito.Mockito.mock(android.content.Context.class), "token", "{\"com.bugsee.option.capture.crash-signals\":1}", answers::add);

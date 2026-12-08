@@ -1,8 +1,17 @@
 // The customer-facing facade (phase 2). Today: launch, stop, status. It owns one runtime per launch (a runtime is single-use),
 // gates and types the launch options, and lifts the Android startup hold only after the page has settled.
 import { Capacitor } from '@capacitor/core';
-import { BugseeError, codeOf, nativeBridge } from './core/index.js';
-import type { BugseeWrapperBridge, DiagnosticSink, SdkStatus } from './core/index.js';
+import { BREADCRUMB_LEVELS, BugseeError, LOG_LEVEL, codeOf, isNetworkEvent, nativeBridge } from './core/index.js';
+import type {
+  BreadcrumbEventData,
+  BreadcrumbInput,
+  BugseeWrapperBridge,
+  DiagnosticSink,
+  EventFilter,
+  LogEventData,
+  NetworkEventData,
+  SdkStatus,
+} from './core/index.js';
 import { toNativeOptions, validateOptionValues } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
 import { createErrorApi, installGlobalCapture } from './errors.js';
@@ -13,6 +22,27 @@ import { createRuntime } from './runtime.js';
 import type { Runtime } from './runtime.js';
 
 export type LaunchOptions = Record<string, unknown>;
+
+/** Log levels for `Bugsee.log`. */
+export const LogLevel = LOG_LEVEL;
+export type LogLevelValue = (typeof LOG_LEVEL)[keyof typeof LOG_LEVEL];
+
+export type LogFilter = EventFilter<LogEventData>;
+export type NetworkFilter = EventFilter<NetworkEventData>;
+export type BreadcrumbFilter = EventFilter<BreadcrumbEventData>;
+
+const LOG_LEVEL_VALUES: ReadonlySet<number> = new Set(Object.values(LOG_LEVEL));
+
+export interface CaptureApi {
+  /** Adds a line to the session log. Before launch and after stop it does nothing. */
+  log(message: string, level?: LogLevelValue): Promise<void>;
+  addBreadcrumb(breadcrumb: BreadcrumbInput): Promise<void>;
+  addNetworkEvent(event: NetworkEventData): Promise<void>;
+  /** Runs for every log line (including your own `log` calls) and may drop or rewrite it. Pass null to clear. Survives relaunch. */
+  setLogFilter(filter: LogFilter | null): void;
+  setNetworkFilter(filter: NetworkFilter | null): void;
+  setBreadcrumbFilter(filter: BreadcrumbFilter | null): void;
+}
 
 export interface BugseeDeps {
   /** Default: the Capacitor plugin. Tests pass a mock. */
@@ -53,7 +83,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi {
   /** Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing. */
   launch(token: string, options?: LaunchOptions): Promise<void>;
   stop(): Promise<void>;
@@ -74,6 +104,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let launching: Promise<void> | undefined;
   let warnedUnsupported = false;
   let removeCapture: (() => void) | undefined;
+  const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
 
   const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
     const native = platform as 'android' | 'ios';
@@ -83,6 +114,9 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
     runtime = rt;
+    rt.filters.set('log', filterChoice.log);
+    rt.filters.set('network', filterChoice.network);
+    rt.filters.set('breadcrumb', filterChoice.breadcrumb);
     try {
       await rt.start();
       await bridge.launch({ token, optionsJson });
@@ -107,9 +141,36 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
   const data = createDataApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
 
+  const invalid = (op: string): BugseeError => new BugseeError(`bugsee.${op}.invalid`);
+
   return {
     ...data,
     ...errors,
+    async log(message, level = LOG_LEVEL.Info) {
+      if (typeof message !== 'string' || !LOG_LEVEL_VALUES.has(level)) throw invalid('log');
+      await runtime?.channel.log({ message, level });
+    },
+    async addBreadcrumb(breadcrumb) {
+      const ok = breadcrumb !== null && typeof breadcrumb === 'object' && typeof breadcrumb.message === 'string' && (BREADCRUMB_LEVELS as readonly string[]).includes(breadcrumb.level);
+      if (!ok) throw invalid('addBreadcrumb');
+      await runtime?.channel.breadcrumb(breadcrumb);
+    },
+    async addNetworkEvent(event) {
+      if (!isNetworkEvent(event)) throw invalid('addNetworkEvent');
+      await runtime?.channel.networkEvent(event);
+    },
+    setLogFilter(filter) {
+      filterChoice.log = filter;
+      runtime?.filters.set('log', filter);
+    },
+    setNetworkFilter(filter) {
+      filterChoice.network = filter;
+      runtime?.filters.set('network', filter);
+    },
+    setBreadcrumbFilter(filter) {
+      filterChoice.breadcrumb = filter;
+      runtime?.filters.set('breadcrumb', filter);
+    },
     launch(token, options) {
       if (typeof token !== 'string' || token.trim() === '') return Promise.reject(new BugseeError('bugsee.launch.invalid'));
       if (platform !== 'android' && platform !== 'ios') {

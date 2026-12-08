@@ -7,4 +7,6 @@ export type { Runtime, RuntimeOptions } from './runtime.js';
 export { Bugsee, createBugsee } from './bugsee.js';
 export type { DataApi, EventParams, Scalar } from './data.js';
 export type { ErrorApi, ExceptionOptions, ExceptionPayload, Frame } from './errors.js';
+export { LogLevel } from './bugsee.js';
+export type { BreadcrumbFilter, CaptureApi, LogFilter, LogLevelValue, NetworkFilter } from './bugsee.js';
 export type { BugseeApi, BugseeDeps, DeleteOptions, LaunchOptions } from './bugsee.js';

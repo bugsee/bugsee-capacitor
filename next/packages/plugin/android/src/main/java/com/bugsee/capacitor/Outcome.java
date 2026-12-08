@@ -26,15 +26,29 @@ final class Outcome {
     final long ms;
     /** A26: a stale publish for the main surface; the glue then tells the current page via pageChanged. */
     final boolean staleMain;
+    /** A26: the values a data call resolves with (a key may map to null); null for a plain resolve. */
+    final java.util.Map<String, Object> result;
 
     private Outcome(final Reason reason, final long ms) {
-        this(reason, ms, false);
+        this(reason, ms, false, null);
     }
 
     private Outcome(final Reason reason, final long ms, final boolean staleMain) {
+        this(reason, ms, staleMain, null);
+    }
+
+    private Outcome(final Reason reason, final long ms, final boolean staleMain, final java.util.Map<String, Object> result) {
         this.reason = reason;
         this.ms = ms;
         this.staleMain = staleMain;
+        this.result = result;
+    }
+
+    /** Resolves with one key; the value may be null (it then reaches JS as null, not as an absent key). */
+    static Outcome with(final String key, final Object value) {
+        final java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
+        map.put(key, value);
+        return new Outcome(null, 0L, false, map);
     }
 
     static Outcome staleMainPublish() {

@@ -33,6 +33,7 @@ public class BridgeGlueTest {
         final List<String> rejects = new ArrayList<>();
         final Map<String, Object> resolved = new HashMap<>();
         int resolves;
+        int resolveWiths;
 
         FakeCall with(final String key, final Object value) {
             data.put(key, value);
@@ -51,6 +52,7 @@ public class BridgeGlueTest {
 
         @Override
         public void resolveWith(final Map<String, Object> result) {
+            resolveWiths++;
             resolved.putAll(result);
         }
 
@@ -85,6 +87,18 @@ public class BridgeGlueTest {
     private BridgeGlue glue;
     private BugseeExchangeFactory factory;
     private final List<String> launched = new ArrayList<>();
+    private final List<String> dataCalls = new ArrayList<>();
+    private String userId;
+    private Object attributeValue;
+    private Map<String, Object> allAttributes = new HashMap<>();
+    private boolean throwOnData;
+
+    private void data(final String call) {
+        dataCalls.add(call);
+        if (throwOnData) {
+            throw new IllegalStateException("secret native text");
+        }
+    }
 
     @Before
     public void setUp() {
@@ -111,6 +125,59 @@ public class BridgeGlueTest {
             public void deleteCollectedData(final boolean intermediate, final boolean bundles,
                                             final com.bugsee.library.contracts.common.Callback1<Boolean> done) {
                 done.run(Boolean.TRUE);
+            }
+
+            @Override
+            public void setUserIdentifier(final String identifier) {
+                data("setUserIdentifier:" + identifier);
+            }
+
+            @Override
+            public String getUserIdentifier() {
+                data("getUserIdentifier");
+                return userId;
+            }
+
+            @Override
+            public void clearUserIdentifier() {
+                data("clearUserIdentifier");
+            }
+
+            @Override
+            public void setAttribute(final String name, final java.io.Serializable value) {
+                data("setAttribute:" + name + "=" + value + ":" + value.getClass().getSimpleName());
+            }
+
+            @Override
+            public Object getAttribute(final String name) {
+                data("getAttribute:" + name);
+                return attributeValue;
+            }
+
+            @Override
+            public Map<String, ?> getAllAttributes() {
+                data("getAllAttributes");
+                return allAttributes;
+            }
+
+            @Override
+            public void clearAttribute(final String name) {
+                data("clearAttribute:" + name);
+            }
+
+            @Override
+            public void clearAllAttributes() {
+                data("clearAllAttributes");
+            }
+
+            @Override
+            public void event(final String name, final HashMap<String, Object> params) {
+                data("event:" + name + ":" + params);
+            }
+
+            @Override
+            public void trace(final String name, final Object value) {
+                data("trace:" + name + "=" + value);
             }
         });
         glue = new BridgeGlue(runtime, ops, host);
@@ -555,5 +622,115 @@ public class BridgeGlueTest {
             out.add(buffer[i]);
         }
         return out;
+    }
+
+    // ---- data calls (A26) ----
+
+    @Test
+    public void userIdentifierCallsReadTheirFieldsAndResolveWithTheIdentifier() {
+        final FakeCall set = new FakeCall().with("identifier", "u-1");
+        glue.setUserIdentifier(set);
+        assertEquals(1, set.resolves);
+        assertEquals(java.util.Collections.singletonList("setUserIdentifier:u-1"), dataCalls);
+
+        userId = "u-1";
+        final FakeCall get = new FakeCall();
+        glue.getUserIdentifier(get);
+        assertEquals(1, get.resolveWiths);
+        assertEquals(0, get.resolves);
+        assertEquals("u-1", get.resolved.get("identifier"));
+
+        userId = null;
+        final FakeCall none = new FakeCall();
+        glue.getUserIdentifier(none);
+        assertEquals(1, none.resolveWiths);
+        assertTrue("null identifier is present as a null value", none.resolved.containsKey("identifier"));
+        assertNull(none.resolved.get("identifier"));
+
+        final FakeCall clear = new FakeCall();
+        glue.clearUserIdentifier(clear);
+        assertEquals(1, clear.resolves);
+    }
+
+    @Test
+    public void attributeCallsReadNameAndJsonAndResolveWithJson() {
+        final FakeCall set = new FakeCall().with("name", "plan").with("json", "7");
+        glue.setAttribute(set);
+        assertEquals(1, set.resolves);
+
+        attributeValue = "pro";
+        final FakeCall get = new FakeCall().with("name", "plan");
+        glue.getAttribute(get);
+        assertEquals("\"pro\"", get.resolved.get("json"));
+        assertEquals(1, get.resolveWiths);
+
+        attributeValue = null;
+        final FakeCall absent = new FakeCall().with("name", "plan");
+        glue.getAttribute(absent);
+        assertTrue(absent.resolved.containsKey("json"));
+        assertNull(absent.resolved.get("json"));
+
+        allAttributes.put("a", Long.valueOf(1));
+        final FakeCall all = new FakeCall();
+        glue.getAllAttributes(all);
+        assertEquals("{\"a\":1}", all.resolved.get("json"));
+
+        final FakeCall clear = new FakeCall().with("name", "plan");
+        glue.clearAttribute(clear);
+        assertEquals(1, clear.resolves);
+        final FakeCall clearAll = new FakeCall();
+        glue.clearAllAttributes(clearAll);
+        assertEquals(1, clearAll.resolves);
+        assertEquals(java.util.Arrays.asList("setAttribute:plan=7:Long", "getAttribute:plan", "getAttribute:plan",
+                "getAllAttributes", "clearAttribute:plan", "clearAllAttributes"), dataCalls);
+    }
+
+    @Test
+    public void eventAndTraceReadTheirFields() {
+        final FakeCall event = new FakeCall().with("name", "tap").with("paramsJson", "{\"n\":1}");
+        glue.event(event);
+        assertEquals(1, event.resolves);
+        final FakeCall bare = new FakeCall().with("name", "tap").with("paramsJson", org.json.JSONObject.NULL);
+        glue.event(bare);
+        assertEquals(1, bare.resolves);
+        final FakeCall trace = new FakeCall().with("name", "t").with("json", "true");
+        glue.trace(trace);
+        assertEquals(1, trace.resolves);
+        assertEquals(java.util.Arrays.asList("event:tap:{n=1}", "event:tap:null", "trace:t=true"), dataCalls);
+    }
+
+    private interface DataGlueCall {
+        void run(BridgeGlue glue, BridgeGlue.Call call);
+    }
+
+    @Test
+    public void everyDataCallRejectsWithTheCodeOnlyForBadInputAndAnswersExactlyOnce() {
+        final String[] names = {"setUserIdentifier", "setAttribute", "getAttribute", "clearAttribute", "event", "trace"};
+        final DataGlueCall[] calls = {BridgeGlue::setUserIdentifier, BridgeGlue::setAttribute, BridgeGlue::getAttribute,
+                BridgeGlue::clearAttribute, BridgeGlue::event, BridgeGlue::trace};
+        for (int i = 0; i < names.length; i++) {
+            final FakeCall call = new FakeCall().with("name", "").with("identifier", "").with("json", "{}").with("paramsJson", "[");
+            calls[i].run(glue, call);
+            assertEquals(names[i], java.util.Collections.singletonList("bugsee." + names[i] + ".invalid"), call.rejects);
+            assertEquals(names[i], 0, call.resolves + call.resolveWiths);
+        }
+        assertTrue(dataCalls.isEmpty());
+    }
+
+    @Test
+    public void everyDataCallFailsWithTheCodeOnlyWhenTheSdkThrows() {
+        throwOnData = true;
+        final String[] names = {"setUserIdentifier", "getUserIdentifier", "clearUserIdentifier", "setAttribute", "getAttribute",
+                "getAllAttributes", "clearAttribute", "clearAllAttributes", "event", "trace"};
+        final DataGlueCall[] calls = {BridgeGlue::setUserIdentifier, BridgeGlue::getUserIdentifier,
+                BridgeGlue::clearUserIdentifier, BridgeGlue::setAttribute, BridgeGlue::getAttribute,
+                BridgeGlue::getAllAttributes, BridgeGlue::clearAttribute, BridgeGlue::clearAllAttributes,
+                BridgeGlue::event, BridgeGlue::trace};
+        for (int i = 0; i < names.length; i++) {
+            final FakeCall call = new FakeCall().with("name", "n").with("identifier", "i").with("json", "1");
+            calls[i].run(glue, call);
+            assertEquals(names[i], java.util.Collections.singletonList("bugsee." + names[i] + ".failed"), call.rejects);
+            assertEquals(names[i], 0, call.resolves + call.resolveWiths);
+        }
     }
 }

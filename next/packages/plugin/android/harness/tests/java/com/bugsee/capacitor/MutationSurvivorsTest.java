@@ -173,6 +173,42 @@ public class MutationSurvivorsTest {
                                             final com.bugsee.library.contracts.common.Callback1<Boolean> done) {
                 done.run(Boolean.TRUE);
             }
+
+            @Override
+            public void setUserIdentifier(final String identifier) {}
+
+            @Override
+            public String getUserIdentifier() {
+                return null;
+            }
+
+            @Override
+            public void clearUserIdentifier() {}
+
+            @Override
+            public void setAttribute(final String name, final java.io.Serializable value) {}
+
+            @Override
+            public Object getAttribute(final String name) {
+                return null;
+            }
+
+            @Override
+            public Map<String, Object> getAllAttributes() {
+                return new HashMap<>();
+            }
+
+            @Override
+            public void clearAttribute(final String name) {}
+
+            @Override
+            public void clearAllAttributes() {}
+
+            @Override
+            public void event(final String name, final HashMap<String, Object> params) {}
+
+            @Override
+            public void trace(final String name, final Object value) {}
         });
         final List<Outcome> answers = new ArrayList<>();
         ops.launch(org.mockito.Mockito.mock(android.content.Context.class), "token", "{\"com.bugsee.option.capture.crash-signals\":1}", answers::add);

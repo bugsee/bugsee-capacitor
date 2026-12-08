@@ -39,6 +39,87 @@ public class BridgeOpsTest {
         boolean throwOnDelete;
         int deleteCallbacks = 1;
 
+        // data calls (A26)
+        final List<String> dataCalls = new ArrayList<>();
+        String userId;
+        Object attributeValue;
+        Map<String, Object> allAttributes = new java.util.LinkedHashMap<>();
+        Serializable lastValue;
+        String lastName;
+        Object lastTraceValue;
+        java.util.HashMap<String, Object> lastParams;
+        boolean throwOnData;
+
+        private void data(final String call) {
+            dataCalls.add(call);
+            if (throwOnData) {
+                throw new IllegalStateException("secret native text");
+            }
+        }
+
+        @Override
+        public void setUserIdentifier(final String identifier) {
+            data("setUserIdentifier");
+            userId = identifier;
+        }
+
+        @Override
+        public String getUserIdentifier() {
+            data("getUserIdentifier");
+            return userId;
+        }
+
+        @Override
+        public void clearUserIdentifier() {
+            data("clearUserIdentifier");
+            userId = null;
+        }
+
+        @Override
+        public void setAttribute(final String name, final Serializable value) {
+            data("setAttribute");
+            lastName = name;
+            lastValue = value;
+        }
+
+        @Override
+        public Object getAttribute(final String name) {
+            data("getAttribute");
+            lastName = name;
+            return attributeValue;
+        }
+
+        @Override
+        public Map<String, Object> getAllAttributes() {
+            data("getAllAttributes");
+            return allAttributes;
+        }
+
+        @Override
+        public void clearAttribute(final String name) {
+            data("clearAttribute");
+            lastName = name;
+        }
+
+        @Override
+        public void clearAllAttributes() {
+            data("clearAllAttributes");
+        }
+
+        @Override
+        public void event(final String name, final java.util.HashMap<String, Object> params) {
+            data("event");
+            lastName = name;
+            lastParams = params;
+        }
+
+        @Override
+        public void trace(final String name, final Object value) {
+            data("trace");
+            lastName = name;
+            lastTraceValue = value;
+        }
+
         @Override
         public void launch(final Context context, final String t, final Map<String, Serializable> o, final Callback1<Boolean> done) {
             launches++;
@@ -449,5 +530,341 @@ public class BridgeOpsTest {
         verify(sdk.channels.get(0), never()).onWrapperReady();
         assertNull(null);
         assertSame(sdk.channels.get(0), runtime.registry.channel());
+    }
+
+    // ---- user identifier (A26) ----
+
+    @Test
+    public void setUserIdentifierForwardsANonEmptyStringAndResolves() {
+        assertTrue(ops.setUserIdentifier("user-1").isOk());
+        assertEquals("user-1", lifecycle.userId);
+        assertEquals(1, lifecycle.dataCalls.size());
+    }
+
+    @Test
+    public void setUserIdentifierRejectsAnythingButANonEmptyStringAndNeverCallsTheSdk() {
+        final Object[] bad = {null, "", 7, true, org.json.JSONObject.NULL, new Object()};
+        for (final Object b : bad) {
+            final Outcome o = ops.setUserIdentifier(b);
+            assertEquals(Outcome.Reason.INVALID, o.reason);
+            assertEquals("bugsee.setUserIdentifier.invalid", Outcome.code("setUserIdentifier", o.reason));
+        }
+        assertTrue(lifecycle.dataCalls.isEmpty());
+    }
+
+    @Test
+    public void getUserIdentifierResolvesWithTheIdentifierOrNull() {
+        lifecycle.userId = "abc";
+        final Outcome o = ops.getUserIdentifier();
+        assertTrue(o.isOk());
+        assertEquals(1, o.result.size());
+        assertEquals("abc", o.result.get("identifier"));
+        lifecycle.userId = null;
+        final Outcome none = ops.getUserIdentifier();
+        assertTrue(none.isOk());
+        assertTrue("the key is present with a null value", none.result.containsKey("identifier"));
+        assertNull(none.result.get("identifier"));
+    }
+
+    @Test
+    public void clearUserIdentifierCallsTheSdkAndResolvesPlain() {
+        lifecycle.userId = "abc";
+        final Outcome o = ops.clearUserIdentifier();
+        assertTrue(o.isOk());
+        assertNull(o.result);
+        assertNull(lifecycle.userId);
+    }
+
+    @Test
+    public void identifierCallsThatThrowAreFailedAndCarryNothingFromTheException() {
+        lifecycle.throwOnData = true;
+        final Outcome[] outs = {ops.setUserIdentifier("x"), ops.getUserIdentifier(), ops.clearUserIdentifier()};
+        final String[] names = {"setUserIdentifier", "getUserIdentifier", "clearUserIdentifier"};
+        for (int i = 0; i < outs.length; i++) {
+            assertEquals(names[i], Outcome.Reason.FAILED, outs[i].reason);
+            assertNull(outs[i].result);
+            assertEquals("bugsee." + names[i] + ".failed", Outcome.code(names[i], outs[i].reason));
+        }
+    }
+
+    // ---- scalar attributes and traces (A26) ----
+
+    private static final Object[] BAD_NAMES = {null, "", 5, true, org.json.JSONObject.NULL};
+
+    private static final String[] NOT_ONE_SCALAR = {
+            "null", "NaN", "-NaN", "Infinity", "-Infinity", "[1]", "[]", "{}", "{\"a\":1}", "", "   ", "abc", "'x'",
+            "\"unterminated", "1 2", "\"a\" \"b\"", "\"a\",", "01", "+1", ".5", "1.", "0x10", "1e999", "-1e999", "tru",
+            "True", "\"bad\\q\"", "\"bad\\u12\"", "\"tab\tinside\"", "1,2", "--1", "1e", "[\"a\"]", "\"a\"x"
+    };
+
+    private void assertScalar(final Serializable expected, final String json) {
+        lifecycle.dataCalls.clear();
+        final Outcome o = ops.setAttribute("k", json);
+        assertTrue(json, o.isOk());
+        assertEquals(json, expected, lifecycle.lastValue);
+        assertEquals(json, expected.getClass(), lifecycle.lastValue.getClass());
+        assertEquals("k", lifecycle.lastName);
+        lifecycle.lastTraceValue = null;
+        assertTrue(json, ops.trace("k", json).isOk());
+        assertEquals(json, expected, lifecycle.lastTraceValue);
+        assertEquals(json, expected.getClass(), lifecycle.lastTraceValue.getClass());
+    }
+
+    @Test
+    public void setAttributeAndTracePassStringsAndBooleans() {
+        assertScalar("abc", "\"abc\"");
+        assertScalar("", "\"\"");
+        assertScalar("a\"b\\c\n\u00e9", "\"a\\\"b\\\\c\\n\\u00e9\"");
+        assertScalar("caf\u00e9 \ud83d\ude00", "\"caf\u00e9 \ud83d\ude00\"");
+        assertScalar(Boolean.TRUE, "true");
+        assertScalar(Boolean.FALSE, " false ");
+    }
+
+    @Test
+    public void anIntegralNumberInTheLongRangeIsAnIntegerAnythingElseADouble() {
+        assertScalar(Long.valueOf(5), "5");
+        assertScalar(Long.valueOf(-3), "-3");
+        assertScalar(Long.valueOf(0), "0");
+        assertScalar(Long.valueOf(3), "3.0");
+        assertScalar(Long.valueOf(1000), "1e3");
+        assertScalar(Long.valueOf(9007199254740993L), "9007199254740993");
+        assertScalar(Long.valueOf(Long.MAX_VALUE), "9223372036854775807");
+        assertScalar(Long.valueOf(Long.MIN_VALUE), "-9223372036854775808");
+        assertScalar(Double.valueOf(5.5), "5.5");
+        assertScalar(Double.valueOf(-0.25), "-0.25");
+        assertScalar(Double.valueOf(1.5e300), "1.5e300");
+        // beyond the long range an integral value is a double
+        assertScalar(Double.valueOf(9.223372036854775808E18), "9223372036854775808");
+        assertScalar(Double.valueOf(-9.223372036854775809E18), "-9223372036854775809");
+        assertScalar(Double.valueOf(1e19), "1e19");
+        assertScalar(Double.valueOf(1.2345678901234567890E19), "12345678901234567890");
+    }
+
+    @Test
+    public void setAttributeAndTraceRejectAnythingButOneScalar() {
+        for (final String json : NOT_ONE_SCALAR) {
+            final Outcome a = ops.setAttribute("k", json);
+            assertEquals("setAttribute " + json, Outcome.Reason.INVALID, a.reason);
+            final Outcome t = ops.trace("k", json);
+            assertEquals("trace " + json, Outcome.Reason.INVALID, t.reason);
+        }
+        assertEquals(Outcome.Reason.INVALID, ops.setAttribute("k", null).reason);
+        assertEquals(Outcome.Reason.INVALID, ops.setAttribute("k", org.json.JSONObject.NULL).reason);
+        assertEquals(Outcome.Reason.INVALID, ops.setAttribute("k", 5).reason);
+        assertEquals(Outcome.Reason.INVALID, ops.trace("k", true).reason);
+        assertTrue("the SDK is never called for a rejected input", lifecycle.dataCalls.isEmpty());
+    }
+
+    @Test
+    public void setAttributeAndTraceRejectAMissingOrBadName() {
+        for (final Object name : BAD_NAMES) {
+            final Outcome a = ops.setAttribute(name, "1");
+            assertEquals(Outcome.Reason.INVALID, a.reason);
+            assertEquals("bugsee.setAttribute.invalid", Outcome.code("setAttribute", a.reason));
+            final Outcome t = ops.trace(name, "1");
+            assertEquals(Outcome.Reason.INVALID, t.reason);
+            assertEquals("bugsee.trace.invalid", Outcome.code("trace", t.reason));
+        }
+        assertTrue(lifecycle.dataCalls.isEmpty());
+    }
+
+    @Test
+    public void setAttributeAndTraceFailedWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome a = ops.setAttribute("k", "1");
+        final Outcome t = ops.trace("k", "\"x\"");
+        assertEquals(Outcome.Reason.FAILED, a.reason);
+        assertEquals(Outcome.Reason.FAILED, t.reason);
+        assertEquals("bugsee.setAttribute.failed", Outcome.code("setAttribute", a.reason));
+        assertEquals("bugsee.trace.failed", Outcome.code("trace", t.reason));
+        assertNull(a.result);
+    }
+
+    // ---- reading and clearing attributes (A26) ----
+
+    private String attributeJson(final Object sdkValue) {
+        lifecycle.attributeValue = sdkValue;
+        final Outcome o = ops.getAttribute("k");
+        assertTrue(o.isOk());
+        assertEquals(1, o.result.size());
+        assertTrue("json is always present", o.result.containsKey("json"));
+        assertEquals("k", lifecycle.lastName);
+        return (String) o.result.get("json");
+    }
+
+    @Test
+    public void getAttributeResolvesWithTheJsonTextOfTheScalar() {
+        assertEquals("\"x\"", attributeJson("x"));
+        assertEquals("\"a\\\"b\\n\"", attributeJson("a\"b\n"));
+        assertEquals("5", attributeJson(Long.valueOf(5)));
+        assertEquals("7", attributeJson(Integer.valueOf(7)));
+        assertEquals("true", attributeJson(Boolean.TRUE));
+        assertEquals("false", attributeJson(Boolean.FALSE));
+        assertEquals(2.5, Double.parseDouble(attributeJson(Double.valueOf(2.5))), 0.0);
+        assertEquals(1.0E10, Double.parseDouble(attributeJson(Double.valueOf(1.0E10))), 0.0);
+        assertEquals(Long.MAX_VALUE, Long.parseLong(attributeJson(Long.valueOf(Long.MAX_VALUE))));
+    }
+
+    @Test
+    public void getAttributeOfAnAbsentNameIsJsonNull() {
+        assertNull(attributeJson(null));
+    }
+
+    @Test
+    public void getAttributeOfAValueThatIsNotAScalarIsJsonNull() {
+        assertNull(attributeJson(new ArrayList<Object>()));
+        assertNull(attributeJson(new java.util.HashMap<String, Object>()));
+        assertNull(attributeJson(Double.valueOf(Double.NaN)));
+        assertNull(attributeJson(Double.valueOf(Double.POSITIVE_INFINITY)));
+        assertNull(attributeJson(new Object()));
+    }
+
+    @Test
+    public void getAttributeRejectsABadNameAndFailsCodeOnlyWhenTheSdkThrows() {
+        for (final Object name : BAD_NAMES) {
+            assertEquals(Outcome.Reason.INVALID, ops.getAttribute(name).reason);
+        }
+        assertTrue(lifecycle.dataCalls.isEmpty());
+        lifecycle.throwOnData = true;
+        final Outcome o = ops.getAttribute("k");
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        assertEquals("bugsee.getAttribute.failed", Outcome.code("getAttribute", o.reason));
+    }
+
+    private org.json.JSONObject allAttributes() throws Exception {
+        final Outcome o = ops.getAllAttributes();
+        assertTrue(o.isOk());
+        assertEquals(1, o.result.size());
+        return new org.json.JSONObject((String) o.result.get("json"));
+    }
+
+    @Test
+    public void getAllAttributesResolvesWithAJsonObjectOfTheScalarsAndLeavesOutTheRest() throws Exception {
+        lifecycle.allAttributes.put("s", "text \"q\"\n");
+        lifecycle.allAttributes.put("n", Long.valueOf(42));
+        lifecycle.allAttributes.put("d", Double.valueOf(2.5));
+        lifecycle.allAttributes.put("b", Boolean.TRUE);
+        lifecycle.allAttributes.put("list", new ArrayList<Object>());
+        lifecycle.allAttributes.put("map", new java.util.HashMap<String, Object>());
+        lifecycle.allAttributes.put("nul", null);
+        lifecycle.allAttributes.put("nan", Double.valueOf(Double.NaN));
+        lifecycle.allAttributes.put("odd", new Object());
+        final org.json.JSONObject all = allAttributes();
+        assertEquals(4, all.length());
+        assertEquals("text \"q\"\n", all.getString("s"));
+        assertEquals(42L, all.getLong("n"));
+        assertEquals(2.5, all.getDouble("d"), 0.0);
+        assertTrue(all.getBoolean("b"));
+    }
+
+    @Test
+    public void getAllAttributesWithNoneIsTheEmptyObjectText() {
+        assertEquals("{}", ops.getAllAttributes().result.get("json"));
+        lifecycle.allAttributes = null;
+        assertEquals("{}", ops.getAllAttributes().result.get("json"));
+    }
+
+    @Test
+    public void getAllAttributesFailsCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome o = ops.getAllAttributes();
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        assertEquals("bugsee.getAllAttributes.failed", Outcome.code("getAllAttributes", o.reason));
+    }
+
+    @Test
+    public void clearAttributeForwardsTheNameAndRejectsABadOne() {
+        final Outcome o = ops.clearAttribute("gone");
+        assertTrue(o.isOk());
+        assertNull(o.result);
+        assertEquals("gone", lifecycle.lastName);
+        lifecycle.dataCalls.clear();
+        for (final Object name : BAD_NAMES) {
+            assertEquals(Outcome.Reason.INVALID, ops.clearAttribute(name).reason);
+        }
+        assertTrue(lifecycle.dataCalls.isEmpty());
+    }
+
+    @Test
+    public void clearAllAttributesCallsTheSdk() {
+        assertTrue(ops.clearAllAttributes().isOk());
+        assertEquals(java.util.Collections.singletonList("clearAllAttributes"), lifecycle.dataCalls);
+    }
+
+    @Test
+    public void clearCallsFailCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome one = ops.clearAttribute("k");
+        final Outcome all = ops.clearAllAttributes();
+        assertEquals("bugsee.clearAttribute.failed", Outcome.code("clearAttribute", one.reason));
+        assertEquals("bugsee.clearAllAttributes.failed", Outcome.code("clearAllAttributes", all.reason));
+    }
+
+    // ---- events (A26) ----
+
+    @Test
+    public void eventWithoutParametersCallsTheSdkWithNone() {
+        final Object[] none = {null, org.json.JSONObject.NULL};
+        for (final Object absent : none) {
+            lifecycle.dataCalls.clear();
+            lifecycle.lastParams = new java.util.HashMap<>();
+            final Outcome o = ops.event("tap", absent);
+            assertTrue(o.isOk());
+            assertNull(o.result);
+            assertEquals("tap", lifecycle.lastName);
+            assertNull("no parameters", lifecycle.lastParams);
+            assertEquals(java.util.Collections.singletonList("event"), lifecycle.dataCalls);
+        }
+    }
+
+    @Test
+    public void eventForwardsAFlatObjectOfScalarsWithIntegerAndDoubleKept() {
+        assertTrue(ops.event("buy", "{\"s\":\"x\",\"i\":3,\"d\":1.5,\"b\":false,\"big\":9223372036854775808,\"max\":9223372036854775807}").isOk());
+        assertEquals("buy", lifecycle.lastName);
+        assertEquals(6, lifecycle.lastParams.size());
+        assertEquals("x", lifecycle.lastParams.get("s"));
+        assertEquals(Long.valueOf(3), lifecycle.lastParams.get("i"));
+        assertEquals(Double.valueOf(1.5), lifecycle.lastParams.get("d"));
+        assertEquals(Boolean.FALSE, lifecycle.lastParams.get("b"));
+        assertEquals(Double.valueOf(9.223372036854775808E18), lifecycle.lastParams.get("big"));
+        assertEquals(Long.valueOf(Long.MAX_VALUE), lifecycle.lastParams.get("max"));
+        assertTrue(ops.event("empty", " { } ").isOk());
+        assertTrue(lifecycle.lastParams.isEmpty());
+    }
+
+    @Test
+    public void eventRejectsAnythingButNullOrAFlatObjectOfScalars() {
+        final Object[] bad = {
+                "null", "[]", "[1]", "5", "\"s\"", "true", "", "  ", "{", "}", "{\"a\":null}", "{\"a\":[1]}", "{\"a\":{}}",
+                "{\"a\":{\"b\":1}}", "{\"a\":NaN}", "{\"a\":Infinity}", "{\"a\":-Infinity}", "{\"a\":1e999}", "{\"a\":1,}",
+                "{a:1}", "{'a':1}", "{\"a\":'x'}", "{\"a\":abc}", "{\"a\" 1}", "{\"a\":1 \"b\":2}", "{\"a\":1} x",
+                "{\"a\":01}", "{} {}", "{\"a\":\"unterminated}", 5, true, new Object()
+        };
+        for (final Object params : bad) {
+            final Outcome o = ops.event("e", params);
+            assertEquals(String.valueOf(params), Outcome.Reason.INVALID, o.reason);
+            assertEquals("bugsee.event.invalid", Outcome.code("event", o.reason));
+        }
+        assertTrue(lifecycle.dataCalls.isEmpty());
+    }
+
+    @Test
+    public void eventRejectsAMissingOrBadNameBeforeTouchingTheSdk() {
+        for (final Object name : BAD_NAMES) {
+            assertEquals(Outcome.Reason.INVALID, ops.event(name, null).reason);
+            assertEquals(Outcome.Reason.INVALID, ops.event(name, "{}").reason);
+        }
+        assertTrue(lifecycle.dataCalls.isEmpty());
+    }
+
+    @Test
+    public void eventFailsCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome o = ops.event("e", "{\"a\":1}");
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        assertEquals("bugsee.event.failed", Outcome.code("event", o.reason));
     }
 }

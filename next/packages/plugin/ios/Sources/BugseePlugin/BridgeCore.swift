@@ -178,6 +178,78 @@ final class BridgeCore {
         }
     }
 
+    // MARK: data calls (A26): direct SDK calls, answered once by returning
+
+    func setUserIdentifier(identifier: Any?) -> BridgeResult {
+        guard let id = identifier as? String, !id.isEmpty else { return .failure(.invalid("setUserIdentifier")) }
+        driver.setUserIdentifier(id)
+        return .success([:])
+    }
+
+    func getUserIdentifier() -> BridgeResult {
+        .success(["identifier": driver.getUserIdentifier() ?? NSNull()])
+    }
+
+    func clearUserIdentifier() -> BridgeResult {
+        driver.clearUserIdentifier()
+        return .success([:])
+    }
+
+    private static func name(_ value: Any?) -> String? {
+        guard let s = value as? String, !s.isEmpty else { return nil }
+        return s
+    }
+
+    func setAttribute(name: Any?, json: Any?) -> BridgeResult {
+        let op = "setAttribute"
+        guard let n = Self.name(name), let value = JSONPayload.scalar(text: json) else { return .failure(.invalid(op)) }
+        return driver.setAttribute(n, value: value) ? .success([:]) : .failure(.failed(op))
+    }
+
+    func getAttribute(name: Any?) -> BridgeResult {
+        guard let n = Self.name(name) else { return .failure(.invalid("getAttribute")) }
+        return .success(["json": JSONPayload.scalarText(of: driver.getAttribute(n)) ?? NSNull()])
+    }
+
+    /// Scalar attributes only; a non-scalar SDK value is left out.
+    func getAllAttributes() -> BridgeResult {
+        var members: [String] = []
+        for (key, value) in (driver.getAllAttributes() ?? [:]).sorted(by: { $0.key < $1.key }) {
+            guard let k = JSONPayload.text(of: key), let v = JSONPayload.scalarText(of: value) else { continue }
+            members.append("\(k):\(v)")
+        }
+        return .success(["json": "{" + members.joined(separator: ",") + "}"])
+    }
+
+    func clearAttribute(name: Any?) -> BridgeResult {
+        let op = "clearAttribute"
+        guard let n = Self.name(name) else { return .failure(.invalid(op)) }
+        return driver.clearAttribute(n) ? .success([:]) : .failure(.failed(op))
+    }
+
+    func clearAllAttributes() -> BridgeResult {
+        driver.clearAllAttributes() ? .success([:]) : .failure(.failed("clearAllAttributes"))
+    }
+
+    /// `paramsJson` must be present: JSON null (no parameters) or the text of a flat object of scalars.
+    func event(name: Any?, paramsJson: Any?) -> BridgeResult {
+        let op = "event"
+        guard let n = Self.name(name), let raw = paramsJson else { return .failure(.invalid(op)) }
+        var params: [String: Any]?
+        if !(raw is NSNull) {
+            guard let text = raw as? String, let parsed = JSONPayload.scalarObject(text: text) else { return .failure(.invalid(op)) }
+            params = parsed
+        }
+        driver.event(n, params: params)
+        return .success([:])
+    }
+
+    func trace(name: Any?, json: Any?) -> BridgeResult {
+        guard let n = Self.name(name), let value = JSONPayload.scalar(text: json) else { return .failure(.invalid("trace")) }
+        driver.trace(n, value: value)
+        return .success([:])
+    }
+
     // MARK: channel: never hops; dropped silently by the SDK before launch / after stop
 
     func channelLog(tag: String?, message: String?, level: Int64?, source: Int64?, timestamp: Int64?) -> BridgeResult {

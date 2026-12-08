@@ -65,4 +65,51 @@ enum JSONPayload {
         }
         return s
     }
+
+    // MARK: one JSON scalar (A26)
+
+    /// The JSON text of ONE scalar (string, finite number, boolean) as the value the SDK takes:
+    /// String, Bool, Int64 (an integral number inside the 64-bit range) or Double. nil for anything
+    /// else: null, array, object, malformed or empty text, a number that is not finite.
+    static func scalar(text: Any?) -> Any? {
+        guard let text = text as? String, let data = text.data(using: .utf8),
+              let parsed = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return nil }
+        return scalar(value: parsed)
+    }
+
+    /// Classifies an already parsed JSON value; nil unless it is a scalar.
+    static func scalar(value: Any) -> Any? {
+        if let s = value as? String { return s }
+        guard let n = value as? NSNumber else { return nil }
+        if isBool(n) { return n.boolValue }
+        switch String(cString: n.objCType) {
+        case "q", "i", "s", "l", "c", "C", "S", "I", "L":
+            return n.int64Value
+        case "Q":
+            return n.uint64Value <= UInt64(Int64.max) ? n.int64Value as Any : n.doubleValue as Any
+        default:
+            let d = n.doubleValue
+            guard d.isFinite else { return nil }
+            // [-2^63, 2^63) holds exactly the doubles that convert to Int64.
+            if d == d.rounded(), d >= -9223372036854775808.0, d < 9223372036854775808.0 { return Int64(d) }
+            return d
+        }
+    }
+
+    /// A flat JSON object whose values are all scalars; nil otherwise.
+    static func scalarObject(text: String) -> [String: Any]? {
+        guard let dict = try? object(text) else { return nil }
+        var out: [String: Any] = [:]
+        for (k, v) in dict {
+            guard let s = scalar(value: v) else { return nil }
+            out[k] = s
+        }
+        return out
+    }
+
+    /// JSON text of a scalar the SDK returned; nil for anything that is not a string, boolean or finite number.
+    static func scalarText(of value: Any?) -> String? {
+        guard let value = value, value is String || value is NSNumber else { return nil }
+        return text(of: value)
+    }
 }

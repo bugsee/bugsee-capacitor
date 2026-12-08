@@ -26,6 +26,16 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "wrapperReady", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "deleteCollectedDataOnDevice", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setUserIdentifier", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getUserIdentifier", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearUserIdentifier", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setAttribute", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getAttribute", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getAllAttributes", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearAttribute", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearAllAttributes", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "event", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "trace", returnType: CAPPluginReturnPromise),
     ]
 
     private var core: BridgeCore { BridgeRuntime.shared.core }
@@ -106,6 +116,46 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func deleteCollectedDataOnDevice(_ call: CAPPluginCall) {
         core.deleteCollectedData(includingIntermediate: call.getValue("includingIntermediate"),
                                  includingBundles: call.getValue("includingBundles")) { r in Self.finish(call, r) }
+    }
+
+    @objc func setUserIdentifier(_ call: CAPPluginCall) {
+        finish(call, core.setUserIdentifier(identifier: call.getValue("identifier")))
+    }
+
+    @objc func getUserIdentifier(_ call: CAPPluginCall) {
+        finish(call, core.getUserIdentifier())
+    }
+
+    @objc func clearUserIdentifier(_ call: CAPPluginCall) {
+        finish(call, core.clearUserIdentifier())
+    }
+
+    @objc func setAttribute(_ call: CAPPluginCall) {
+        finish(call, core.setAttribute(name: call.getValue("name"), json: call.getValue("json")))
+    }
+
+    @objc func getAttribute(_ call: CAPPluginCall) {
+        finish(call, core.getAttribute(name: call.getValue("name")))
+    }
+
+    @objc func getAllAttributes(_ call: CAPPluginCall) {
+        finish(call, core.getAllAttributes())
+    }
+
+    @objc func clearAttribute(_ call: CAPPluginCall) {
+        finish(call, core.clearAttribute(name: call.getValue("name")))
+    }
+
+    @objc func clearAllAttributes(_ call: CAPPluginCall) {
+        finish(call, core.clearAllAttributes())
+    }
+
+    @objc func event(_ call: CAPPluginCall) {
+        finish(call, core.event(name: call.getValue("name"), paramsJson: call.getValue("paramsJson")))
+    }
+
+    @objc func trace(_ call: CAPPluginCall) {
+        finish(call, core.trace(name: call.getValue("name"), json: call.getValue("json")))
     }
 
     @objc func channelLog(_ call: CAPPluginCall) {

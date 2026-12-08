@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.Serializable;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -28,6 +29,27 @@ final class BridgeOps {
 
         /** The SDK must be stopped first; it answers false (and deletes nothing) otherwise. */
         void deleteCollectedData(boolean includingIntermediate, boolean includingBundles, Callback1<Boolean> done);
+
+        // The data calls (A26). Synchronous, called on the plugin thread; any exception is a failure.
+        void setUserIdentifier(String identifier);
+
+        String getUserIdentifier();
+
+        void clearUserIdentifier();
+
+        void setAttribute(String name, Serializable value);
+
+        Object getAttribute(String name);
+
+        Map<String, ?> getAllAttributes();
+
+        void clearAttribute(String name);
+
+        void clearAllAttributes();
+
+        void event(String name, HashMap<String, Object> params);
+
+        void trace(String name, Object value);
     }
 
     interface Done {
@@ -145,6 +167,119 @@ final class BridgeOps {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
         }
+    }
+
+    // ---- data calls (A26) ---------------------------------------------------------------------------
+
+    /** One SDK call that may throw; its outcome is code-only. */
+    private interface SdkCall {
+        Outcome run();
+    }
+
+    private static Outcome guarded(final String operation, final SdkCall call) {
+        try {
+            return call.run();
+        } catch (final Throwable t) {
+            Diag.failure(operation, t.getClass());
+            return Outcome.fail(Outcome.Reason.FAILED);
+        }
+    }
+
+    Outcome setUserIdentifier(final Object identifier) {
+        if (!(identifier instanceof String) || ((String) identifier).isEmpty()) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("setUserIdentifier", () -> {
+            sdk.setUserIdentifier((String) identifier);
+            return Outcome.ok();
+        });
+    }
+
+    Outcome getUserIdentifier() {
+        return guarded("getUserIdentifier", () -> Outcome.with("identifier", sdk.getUserIdentifier()));
+    }
+
+    Outcome clearUserIdentifier() {
+        return guarded("clearUserIdentifier", () -> {
+            sdk.clearUserIdentifier();
+            return Outcome.ok();
+        });
+    }
+
+    private static boolean validName(final Object name) {
+        return name instanceof String && !((String) name).isEmpty();
+    }
+
+    Outcome setAttribute(final Object name, final Object json) {
+        final Object value = validName(name) ? ScalarJson.parseScalar(json) : null;
+        if (value == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("setAttribute", () -> {
+            sdk.setAttribute((String) name, (Serializable) value);
+            return Outcome.ok();
+        });
+    }
+
+    /** The JSON text of the scalar attribute; null (JSON null) when it is absent or not a scalar. */
+    Outcome getAttribute(final Object name) {
+        if (!validName(name)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("getAttribute", () -> Outcome.with("json", ScalarJson.toText(sdk.getAttribute((String) name))));
+    }
+
+    /** A JSON object text of the scalar attributes; a non-scalar value is left out. */
+    Outcome getAllAttributes() {
+        return guarded("getAllAttributes", () -> Outcome.with("json", ScalarJson.toObjectText(sdk.getAllAttributes())));
+    }
+
+    Outcome clearAttribute(final Object name) {
+        if (!validName(name)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("clearAttribute", () -> {
+            sdk.clearAttribute((String) name);
+            return Outcome.ok();
+        });
+    }
+
+    Outcome clearAllAttributes() {
+        return guarded("clearAllAttributes", () -> {
+            sdk.clearAllAttributes();
+            return Outcome.ok();
+        });
+    }
+
+    /** {@code paramsJson} is null (JSON null included) for no parameters, else the JSON text of a flat object of scalars. */
+    Outcome event(final Object name, final Object paramsJson) {
+        if (!validName(name)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        HashMap<String, Object> params = null;
+        if (paramsJson != null && !JSONObject.NULL.equals(paramsJson)) {
+            final LinkedHashMap<String, Object> parsed = ScalarJson.parseFlatObject(paramsJson);
+            if (parsed == null) {
+                return Outcome.fail(Outcome.Reason.INVALID);
+            }
+            params = new HashMap<>(parsed);
+        }
+        final HashMap<String, Object> forwarded = params;
+        return guarded("event", () -> {
+            sdk.event((String) name, forwarded);
+            return Outcome.ok();
+        });
+    }
+
+    Outcome trace(final Object name, final Object json) {
+        final Object value = validName(name) ? ScalarJson.parseScalar(json) : null;
+        if (value == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("trace", () -> {
+            sdk.trace((String) name, value);
+            return Outcome.ok();
+        });
     }
 
     // ---- data replies -----------------------------------------------------------------------------

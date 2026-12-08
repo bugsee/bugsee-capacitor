@@ -211,6 +211,48 @@ final class BridgeGlue implements EventEmitter {
                 outcome -> respond(call, "deleteCollectedData", outcome));
     }
 
+    // ---- data calls (A26) ---------------------------------------------------------------------------
+
+    void setUserIdentifier(final Call call) {
+        respond(call, "setUserIdentifier", ops.setUserIdentifier(call.opt("identifier")));
+    }
+
+    void getUserIdentifier(final Call call) {
+        respond(call, "getUserIdentifier", ops.getUserIdentifier());
+    }
+
+    void clearUserIdentifier(final Call call) {
+        respond(call, "clearUserIdentifier", ops.clearUserIdentifier());
+    }
+
+    void setAttribute(final Call call) {
+        respond(call, "setAttribute", ops.setAttribute(call.opt("name"), call.opt("json")));
+    }
+
+    void getAttribute(final Call call) {
+        respond(call, "getAttribute", ops.getAttribute(call.opt("name")));
+    }
+
+    void getAllAttributes(final Call call) {
+        respond(call, "getAllAttributes", ops.getAllAttributes());
+    }
+
+    void clearAttribute(final Call call) {
+        respond(call, "clearAttribute", ops.clearAttribute(call.opt("name")));
+    }
+
+    void clearAllAttributes(final Call call) {
+        respond(call, "clearAllAttributes", ops.clearAllAttributes());
+    }
+
+    void event(final Call call) {
+        respond(call, "event", ops.event(call.opt("name"), call.opt("paramsJson")));
+    }
+
+    void trace(final Call call) {
+        respond(call, "trace", ops.trace(call.opt("name"), call.opt("json")));
+    }
+
     void channelLog(final Call call) {
         respond(call, "channelLog", ops.channel().log(call.opt("tag"), call.opt("message"), call.opt("level"),
                 call.opt("source"), call.opt("timestamp")));
@@ -260,7 +302,11 @@ final class BridgeGlue implements EventEmitter {
 
     private static void respond(final Call call, final String operation, final Outcome outcome) {
         if (outcome.isOk()) {
-            call.resolve();
+            if (outcome.result != null) {
+                call.resolveWith(outcome.result);
+            } else {
+                call.resolve();
+            }
         } else {
             call.rejectCode(Outcome.code(operation, outcome.reason));
         }

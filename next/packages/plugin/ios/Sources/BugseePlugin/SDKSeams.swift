@@ -29,6 +29,12 @@ protocol SDKDriver {
     func getAllAttributes() -> [String: Any]?
     func event(_ name: String, params: [String: Any]?)
     func trace(_ name: String, value: Any)
+
+    // Error calls (A27). The SDK files the report asynchronously; none of these is main-bound.
+    func logException(name: String, reason: String, options: [String: Any]?)
+    func logUnhandledException(name: String, reason: String)
+    /// Does not return when the SDK crashes the process.
+    func testCrash()
 }
 
 protocol BreadcrumbFactory {
@@ -76,6 +82,13 @@ struct RealDriver: SDKDriver {
     func getAllAttributes() -> [String: Any]? { Bugsee.getAllAttributes() }
     func event(_ name: String, params: [String: Any]?) { Bugsee.event(name, params: params) }
     func trace(_ name: String, value: Any) { Bugsee.trace(name, value: value) }
+    func logException(name: String, reason: String, options: [String: Any]?) {
+        Bugsee.logException(name: name, reason: reason, options: options, completion: nil)
+    }
+    func logUnhandledException(name: String, reason: String) {
+        Bugsee.logUnhandledException(name: name, reason: reason, completion: nil)
+    }
+    func testCrash() { Bugsee.testCrash() }
 }
 
 /// Mints breadcrumbs with the SDK's public exchange factory.

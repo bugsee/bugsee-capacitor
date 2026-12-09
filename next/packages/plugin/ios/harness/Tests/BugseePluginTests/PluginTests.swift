@@ -10,7 +10,8 @@ final class PluginTests: XCTestCase {
     private let contractMethods: Set<String> = ["setWrapperInfo", "launch", "stop", "channelLog", "channelNetworkEvent", "channelBreadcrumb",
                                                 "channelNow", "dataReply", "publishSecureRectangles", "releaseSecureSurface", "wrapperReady", "getStatus", "deleteCollectedDataOnDevice",
                                                 "setUserIdentifier", "getUserIdentifier", "clearUserIdentifier", "setAttribute", "getAttribute", "getAllAttributes",
-                                                "clearAttribute", "clearAllAttributes", "event", "trace"]
+                                                "clearAttribute", "clearAllAttributes", "event", "trace",
+                                                "logException", "logUnhandledException", "testNativeCrash"]
 
     func testPluginNameAndMethodsMatchTheBridgeContract() {
         let plugin = BugseeWrapperBridge()

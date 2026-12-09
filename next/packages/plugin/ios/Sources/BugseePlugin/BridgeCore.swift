@@ -250,6 +250,62 @@ final class BridgeCore {
         return .success([:])
     }
 
+    // MARK: errors (A27)
+
+    /// At most this many frames are written into the reason text, and the whole reason is capped.
+    static let reasonFrames = 10
+    static let reasonLimit = 4096
+
+    private struct ErrorReport {
+        let name: String
+        let summary: String
+        let options: [String: Any]?
+    }
+
+    /// nil = the payload is not the contract object.
+    private static func errorReport(_ json: Any?) -> ErrorReport? {
+        guard let text = json as? String, let obj = try? JSONPayload.object(text),
+              let name = JSONPayload.string(obj, "name"), !name.isEmpty,
+              let message = JSONPayload.string(obj, "message"),
+              let frames = obj["frames"] as? [Any] else { return nil }
+        var lines = [message]
+        for (index, entry) in frames.enumerated() {
+            guard let f = entry as? [String: Any],
+                  let function = JSONPayload.string(f, "function"), let file = JSONPayload.string(f, "file"),
+                  let line = JSONPayload.number(f, "line"), let column = JSONPayload.number(f, "column") else { return nil }
+            if index < reasonFrames { lines.append("\(function) (\(file):\(Int64(line)):\(Int64(column)))") }
+        }
+        var options: [String: Any] = [:]
+        if let raw = JSONPayload.value(obj, "domain") {
+            guard let domain = raw as? String else { return nil }
+            if !domain.isEmpty { options["domain"] = domain }
+        }
+        if let raw = JSONPayload.value(obj, "skipFrames") {
+            guard !JSONPayload.isBool(raw), raw is NSNumber, let skip = JSONPayload.number(obj, "skipFrames") else { return nil }
+            if skip >= 0, skip == skip.rounded(), skip < 1.0e9 { options["skipFrames"] = NSNumber(value: Int(skip)) }
+        }
+        return ErrorReport(name: name, summary: String(lines.joined(separator: "\n").prefix(reasonLimit)),
+                           options: options.isEmpty ? nil : options)
+    }
+
+    func logException(json: Any?) -> BridgeResult {
+        guard let report = Self.errorReport(json) else { return .failure(.invalid("logException")) }
+        driver.logException(name: report.name, reason: report.summary, options: report.options)
+        return .success([:])
+    }
+
+    /// The SDK's unhandled variant takes only a name and a reason; domain and skipped frames do not apply.
+    func logUnhandledException(json: Any?) -> BridgeResult {
+        guard let report = Self.errorReport(json) else { return .failure(.invalid("logUnhandledException")) }
+        driver.logUnhandledException(name: report.name, reason: report.summary)
+        return .success([:])
+    }
+
+    func testNativeCrash() -> BridgeResult {
+        driver.testCrash()
+        return .success([:])
+    }
+
     // MARK: channel: never hops; dropped silently by the SDK before launch / after stop
 
     func channelLog(tag: String?, message: String?, level: Int64?, source: Int64?, timestamp: Int64?) -> BridgeResult {

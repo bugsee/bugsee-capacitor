@@ -88,6 +88,10 @@ final class FakeDriver: SDKDriver {
     func getAllAttributes() -> [String: Any]? { data.getAllAttributes() }
     func event(_ name: String, params: [String: Any]?) { data.event(name, params) }
     func trace(_ name: String, value: Any) { data.trace(name, value) }
+    let errors = ErrorCallLog()
+    func logException(name: String, reason: String, options: [String: Any]?) { errors.log(name, reason, options) }
+    func logUnhandledException(name: String, reason: String) { errors.unhandled(name, reason) }
+    func testCrash() { errors.crash() }
     /// How many times the SDK calls the completion (a misbehaving SDK may call it twice).
     var deleteCallbacks = 1
     func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
@@ -217,6 +221,17 @@ final class DataCallLog {
     func getAllAttributes() -> [String: Any]? { lock.lock(); defer { lock.unlock() }; getAlls += 1; return allAttributes }
     func event(_ n: String, _ p: [String: Any]?) { lock.lock(); events.append((n, p)); lock.unlock() }
     func trace(_ n: String, _ v: Any) { lock.lock(); traces.append((n, v)); lock.unlock() }
+}
+
+/// Records the error calls (A27) the fake driver receives.
+final class ErrorCallLog {
+    private let lock = NSLock()
+    private(set) var handled: [(name: String, reason: String, options: [String: Any]?)] = []
+    private(set) var unhandledCalls: [(name: String, reason: String)] = []
+    private(set) var crashes = 0
+    func log(_ n: String, _ r: String, _ o: [String: Any]?) { lock.lock(); handled.append((n, r, o)); lock.unlock() }
+    func unhandled(_ n: String, _ r: String) { lock.lock(); unhandledCalls.append((n, r)); lock.unlock() }
+    func crash() { lock.lock(); crashes += 1; lock.unlock() }
 }
 
 /// The wire kind of a value handed to the SDK: string, bool, int (64-bit) or double.

@@ -1,0 +1,51 @@
+# Validation checklist
+
+Run on a real device or emulator with a real token entered at run time. Record the date, platform, OS version and SDK versions with each pass. Nothing here has been run yet.
+
+| # | Screen | Action | Expected |
+|---|---|---|---|
+| 1 | Setup | Open the app with no token | "No token yet", status "not launched" |
+| 2 | Setup | Paste a malformed value, Save | "Not a Bugsee app token"; nothing stored |
+| 3 | Setup | Scan the dashboard QR | "Token saved on this device."; last four characters shown |
+| 4 | Setup | Scan a QR of anything else | "Not a Bugsee app token" |
+| 5 | Setup | Deny the camera permission | Falls back to paste with a message |
+| 6 | Setup | Launch Bugsee | Status becomes "launched"; the session appears in the dashboard |
+| 7 | Setup | Stop | Status "not launched" |
+| 8 | Setup | Launch automatically, restart the app | Launches without a tap |
+| 9 | Setup | Forget token | Token and auto-launch cleared |
+| 10 | Android only | Launch, then watch the screen | Not blacked out after launch (the startup hold is released) |
+
+## Data tab (needs a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| 11 | Set user identifier, then Read | Shows `playground-user`; a report created afterwards shows that user in the dashboard |
+| 12 | Clear user identifier, then Read | Shows `none` |
+| 13 | Set string, number and boolean attributes, then Read all attributes | JSON with `plan`, `seats`, `beta` with the right types |
+| 14 | Read attribute "plan", Clear attribute "plan", Read again | `"pro"`, then `none` |
+| 15 | Clear all attributes, Read all | `{}` |
+| 16 | Send an event with parameters, then create a report | The report lists the event `purchase` with `sku` and `qty` |
+| 17 | Send a trace value, then create a report | The report shows the trace `cart_value` = 42.5 |
+| 18 | Any action before launching | Buttons are disabled with "Bugsee not launched" |
+
+## Errors tab (needs a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| 19 | Log a handled exception | A report with the name, message, JavaScript frames and domain `playground` (frames are attached on Android; on iOS the top frames are in the reason text) |
+| 20 | Log a thrown string | A report whose message is the string |
+| 21 | Log an unhandled exception | A crash-type report |
+| 22 | Throw an uncaught JavaScript error | App keeps running; a report for `Uncaught demo error` |
+| 23 | Reject a promise nobody handles | App keeps running; a report for `Unhandled rejection demo` |
+| 24 | Launch with crash detection off, repeat 22 and 23 | No report |
+| 25 | Crash the app natively (confirm dialog first) | App closes; after the next launch (auto-launch on) a native crash report appears |
+
+## Capture tab (needs a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| 26 | Log at Error, Warning, Info, Debug | Four lines in the session log at the matching levels |
+| 27 | Add a breadcrumb (launch with breadcrumbs on) | Breadcrumb "Opened the cart" in category ui |
+| 28 | Add a network event | A GET to the example URL appears |
+| 29 | Make a real web request | The request and a 200 response appear (captured for the web view by the SDK) |
+| 30 | Redact "secret", then log a line containing it | The line arrives as `******`; after Remove the filter it arrives unchanged |

@@ -171,3 +171,31 @@ Reason: a claim counter has no page identity, so an old page's late publish coul
 **A26. A stale `main` publish notifies the current page.** When native rejects a `publishSecureRectangles` for `main` as `stale` it marks `main` unknown (A24) AND emits `pageChanged` `{ page: <current generation> }` (A22), so the current page re-reads the token and republishes without depending on the stale sender. A stale non-`main` publish stores nothing and emits nothing (A24). JS coalesces the resulting `handlePageChanged` calls, so a flapping stale sender can only cause paced republishing (a second JS runtime in one process is unsupported).
 
 **A27. `launch` outcome (iOS review).** `launch` rejects `bugsee.launch.failed` only for a refusal the SDK makes synchronously (for example an empty token). A launch may complete after the promise resolves; a later failure cannot reject the promise and is observable only through the lifecycle events. JS must therefore treat the `lifecycle` events, not the `launch` promise, as the source of truth for whether the SDK is running.
+
+## A25. `deleteCollectedDataOnDevice` (phase 2)
+`deleteCollectedDataOnDevice({ includingIntermediate: boolean, includingBundles: boolean })` resolves `{}` when the SDK reports that everything asked for was deleted. Both flags must be real booleans: anything else (missing, `null`, a number or string) rejects `bugsee.deleteCollectedData.invalid` and the SDK is not called. The SDK must be stopped first: when it refuses (still running, a bundle being uploaded or assembled) or reports failure, native rejects `bugsee.deleteCollectedData.failed` and nothing is promised deleted. Crashes not yet reported are kept by the SDK. Android calls the public overload taking both flags and a completion; iOS calls the public method of the same shape. Native answers exactly once (a completion that fires twice is ignored); iOS also fails after the same safety deadline as `stop` if the completion never arrives. The JS facade defaults both flags to `false`.
+
+## A26. Data calls (phase 2): user identity, attributes, events, traces
+Ten methods. Reject codes are `bugsee.<method>.<invalid|failed>` with the method name as the operation. Native calls the SDK's public API on the thread the SDK documents (iOS: not main-bound for these; Android: from the plugin thread), never blocks on JS, and answers exactly once. Nothing from an SDK error or a user value is placed in a reject.
+
+| Method | Input | Resolves | Native rules |
+|---|---|---|---|
+| `setUserIdentifier` | `{ identifier: string }` | `{}` | non-empty string, else `invalid` |
+| `getUserIdentifier` | `{}` | `{ identifier: string \| null }` | `null` when none is set |
+| `clearUserIdentifier` | `{}` | `{}` | |
+| `setAttribute` | `{ name: string, json: string }` | `{}` | `name` non-empty. `json` is the JSON text of ONE scalar: a string, a finite number or a boolean; anything else (object, array, null, malformed text) is `invalid`. An integral number within the 64-bit integer range is passed as an integer, any other number as a double. iOS answers NO from the SDK -> `failed` |
+| `getAttribute` | `{ name: string }` | `{ json: string \| null }` | `json` is the JSON text of the scalar, `null` when absent |
+| `getAllAttributes` | `{}` | `{ json: string }` | JSON object text of the scalar attributes; `{}` text when none. A non-scalar SDK value is left out |
+| `clearAttribute` | `{ name: string }` | `{}` | iOS answers NO -> `failed` |
+| `clearAllAttributes` | `{}` | `{}` | iOS answers NO -> `failed` |
+| `event` | `{ name: string, paramsJson: string \| null }` | `{}` | `name` non-empty. `paramsJson` is `null` (no parameters) or the JSON text of a flat object whose values are scalars as above; anything else is `invalid` |
+| `trace` | `{ name: string, json: string }` | `{}` | `name` non-empty; `json` is one scalar as above |
+
+Lone surrogates are replaced in JS before `JSON.stringify` (see `bridge-semantics.md`); native does not need to repair them. An SDK that is not launched may drop or refuse a call: a refusal that the SDK reports is `failed`; a silent drop resolves `{}`.
+
+## A27. Error reporting (phase 2): `logException`, `logUnhandledException`, `testNativeCrash`
+`logException({ json })` and `logUnhandledException({ json })` take the JSON text of `{ name: string, message: string, frames: [{ function: string, file: string, line: number, column: number }], domain?: string, skipFrames?: number }`. The JS layer builds it from any thrown value: `name` and `message` are capped (256 and 4096 characters), `frames` has at most 64 entries parsed from the engine's stack text, `domain` is omitted when empty and `skipFrames` when negative or not an integer. Native rejects `bugsee.<method>.invalid` for text that is not that object (a missing or non-string `name` or `message`, a non-array `frames`, a frame with a wrong-typed field) and `bugsee.<method>.failed` when the SDK throws. Both resolve `{}` once the SDK has accepted the call (the SDK files the report asynchronously).
+
+- **Android.** The public SDK API takes a `Throwable`, so native builds a plain throwable whose type name is `name`, whose message is `message`, and whose stack is the parsed frames (declaring class: the file, method: the function, file name and line from the frame; unknown values as the platform's "unknown" markers). `domain` and `skipFrames` go to the overload that takes them. `logUnhandledException` calls the SDK's unhandled variant.
+- **iOS.** The public API takes a name and a reason, plus options for the domain and the skipped frames. Native passes `name`, a reason made of `message` followed by up to the first ten frames as text (capped at 4096 characters), and the options. The SDK has no public way to attach foreign frames, so it records the native call stack; reports of JavaScript errors may therefore group by that stack. This is a known limitation, listed in `status.md`.
+- `testNativeCrash({})` calls the SDK's public test crash. It does not return on success; it resolves `{}` only if the SDK refuses.

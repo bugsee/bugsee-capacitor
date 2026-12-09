@@ -35,9 +35,34 @@ export interface BugseeWrapperBridge {
 
   launch(options: { token: string; optionsJson: string }): Promise<Empty>;
   stop(options: Record<string, never>): Promise<Empty>;
+  /**
+   * A25: deletes what the SDK collected on disk. The SDK must be stopped; native rejects `bugsee.deleteCollectedData.failed` when the SDK
+   * refuses (still running, a bundle in use) and `.invalid` unless both flags are booleans.
+   */
+  deleteCollectedDataOnDevice(options: { includingIntermediate: boolean; includingBundles: boolean }): Promise<Empty>;
 
   /** A21: `page` is the native page generation (integer, starts at 1; bumps on page start and renderer loss). */
   getStatus(options: Record<string, never>): Promise<{ status: NativeStatus; page: number }>;
+
+  /** A26: user identity and attributes. Values cross as JSON text of ONE scalar (string, finite number, boolean). */
+  setUserIdentifier(options: { identifier: string }): Promise<Empty>;
+  getUserIdentifier(options: Record<string, never>): Promise<{ identifier: string | null }>;
+  clearUserIdentifier(options: Record<string, never>): Promise<Empty>;
+  setAttribute(options: { name: string; json: string }): Promise<Empty>;
+  getAttribute(options: { name: string }): Promise<{ json: string | null }>;
+  /** `json` is a JSON object text of scalar values. */
+  getAllAttributes(options: Record<string, never>): Promise<{ json: string }>;
+  clearAttribute(options: { name: string }): Promise<Empty>;
+  clearAllAttributes(options: Record<string, never>): Promise<Empty>;
+  /** `paramsJson` is a JSON object text of scalar values, or null. */
+  event(options: { name: string; paramsJson: string | null }): Promise<Empty>;
+  trace(options: { name: string; json: string }): Promise<Empty>;
+
+  /** A27: `json` is `{ name, message, frames: [{ function, file, line, column }], domain?, skipFrames? }`, built by the JS layer. */
+  logException(options: { json: string }): Promise<Empty>;
+  logUnhandledException(options: { json: string }): Promise<Empty>;
+  /** Crashes the app on purpose (the SDK's test crash). Resolves only if the SDK refuses. */
+  testNativeCrash(options: Record<string, never>): Promise<Empty>;
 
   channelLog(options: {
     tag: string;

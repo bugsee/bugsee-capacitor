@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react';
+import { Bugsee } from 'bugsee-capacitor';
+import { ActionList } from './ActionList';
+import { dataActions } from './actions/data';
+import { errorActions } from './actions/errors';
+import { captureActions } from './actions/capture';
+import { Scanner } from './Scanner';
+import { session } from './storage';
+import { parsePastedToken, parseQrPayload } from './lib/token';
+
+type Launch = 'not launched' | 'launching' | 'launched' | 'failed';
+
+export function App() {
+  const [token, setToken] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [message, setMessage] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [auto, setAuto] = useState(false);
+  const [launch, setLaunch] = useState<Launch>('not launched');
+  const [tab, setTab] = useState<'setup' | 'capture' | 'data' | 'errors'>('setup');
+
+  const doLaunch = async (t: string) => {
+    setLaunch('launching');
+    try {
+      await Bugsee.launch(t, await session.load().then((s) => s.options));
+      setLaunch('launched');
+    } catch (e) {
+      setLaunch('failed');
+      setMessage(`Launch failed: ${(e as { code?: string }).code ?? 'unknown'}`);
+    }
+  };
+
+  useEffect(() => {
+    void session.load().then((s) => {
+      setToken(s.token);
+      setAuto(s.autoLaunch);
+      if (s.token && s.autoLaunch) void doLaunch(s.token);
+    });
+  }, []);
+
+  const accept = async (result: ReturnType<typeof parsePastedToken>) => {
+    if (!result.ok) return setMessage('Not a Bugsee app token');
+    await session.saveToken(result.token);
+    setToken(result.token);
+    setDraft('');
+    setScanning(false);
+    setMessage('Token saved on this device.');
+  };
+
+  return (
+    <main style={{ padding: 16, fontFamily: 'system-ui', maxWidth: 560, margin: '0 auto' }}>
+      <h1>Bugsee Playground</h1>
+      <p>
+        Bugsee: <b>{launch}</b>
+      </p>
+      <nav>
+        <button disabled={tab === 'setup'} onClick={() => setTab('setup')}>Setup</button>{' '}
+        <button disabled={tab === 'capture'} onClick={() => setTab('capture')}>Capture</button>{' '}
+        <button disabled={tab === 'data'} onClick={() => setTab('data')}>Data</button>{' '}
+        <button disabled={tab === 'errors'} onClick={() => setTab('errors')}>Errors</button>
+      </nav>
+      {tab === 'data' && <ActionList actions={dataActions} api={Bugsee} ready={launch === 'launched'} />}
+      {tab === 'capture' && (
+        <ActionList
+          actions={captureActions}
+          api={{ ...Bugsee, fetchDemo: async () => (await fetch('https://httpbin.org/get')).status }}
+          ready={launch === 'launched'}
+        />
+      )}
+      {tab === 'errors' && (
+        <ActionList
+          actions={errorActions}
+          api={{
+            ...Bugsee,
+            logException: Bugsee.logException,
+            throwLater: () => void setTimeout(() => { throw new Error('Uncaught demo error'); }, 0),
+            rejectLater: () => void Promise.reject(new Error('Unhandled rejection demo')),
+          }}
+          ready={launch === 'launched'}
+        />
+      )}
+      {tab === 'setup' && <>
+      <h2>Setup</h2>
+      <p>{token ? `Token set (…${token.slice(-4)})` : 'No token yet. Without one the app runs without Bugsee.'}</p>
+      <input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder="Paste the app token"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        style={{ width: '100%', padding: 8, boxSizing: 'border-box' }}
+      />
+      <p>
+        <button onClick={() => void accept(parsePastedToken(draft))}>Save pasted token</button>{' '}
+        <button onClick={() => setScanning((s) => !s)}>{scanning ? 'Stop scanning' : 'Scan QR'}</button>
+      </p>
+      {scanning && <Scanner onText={(t) => void accept(parseQrPayload(t))} onUnavailable={() => setScanning(false)} />}
+      <p>
+        <label>
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => {
+              setAuto(e.target.checked);
+              void session.setAutoLaunch(e.target.checked);
+            }}
+          />{' '}
+          Launch automatically on the next start (needed to send crash reports)
+        </label>
+      </p>
+      <p>
+        <button disabled={!token || launch === 'launching'} onClick={() => token && void doLaunch(token)}>
+          Launch Bugsee
+        </button>{' '}
+        <button
+          disabled={launch !== 'launched'}
+          onClick={() => void Bugsee.stop().then(() => setLaunch('not launched'))}
+        >
+          Stop
+        </button>{' '}
+        <button
+          disabled={!token}
+          onClick={() => void session.clearToken().then(() => { setToken(null); setAuto(false); setMessage('Token removed.'); })}
+        >
+          Forget token
+        </button>
+      </p>
+      </>}
+      {message && <p role="status">{message}</p>}
+    </main>
+  );
+}

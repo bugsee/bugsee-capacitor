@@ -143,3 +143,19 @@ describe('the raw-message scanner passes over the package as integrated', () => 
     expect(out).toMatch(/0 findings/);
   });
 });
+
+describe('the phase 2 gap audit lists exactly the bridge methods that exist today', () => {
+  const audit = readFileSync(join(root, 'docs/gap-audit.md'), 'utf8');
+  const bridged = [...one(audit, /<!-- bridged:start -->([\s\S]*?)<!-- bridged:end -->/, 'audit bridged list').matchAll(/`([A-Za-z]+)`/g)]
+    .map((m) => m[1] as string)
+    .sort();
+  const iface = one(read('src/core/bridge.ts'), /export interface BugseeWrapperBridge \{([\s\S]*)\n\}/, 'bridge interface');
+  const declared = [...iface.matchAll(/^  ([A-Za-z]+)\(/gm)].map((m) => m[1] as string);
+  const methods = [...new Set(declared)].sort();
+  it('matches the TypeScript bridge interface', () => expect(bridged).toEqual(methods));
+  it('matches the Android plugin methods', () => {
+    const java = read(`${javaDir}/BugseeWrapperBridge.java`);
+    const found = [...java.matchAll(/@PluginMethod[^\n]*\n\s*public void (\w+)\(/g)].map((m) => m[1] as string).sort();
+    expect(found).toEqual(methods);
+  });
+});

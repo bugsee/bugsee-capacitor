@@ -14,6 +14,27 @@ protocol SDKDriver {
     func launch(token: String, options: [String: Any]) -> Bool
     /// Called on the main thread; `completion` once the SDK has stopped.
     func stop(completion: @escaping () -> Void)
+    /// Called on the main thread. The SDK must be stopped; it answers false (and deletes nothing) otherwise.
+    func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void)
+
+    // Data calls (A26). Not main-bound; each is a direct call into the public API.
+    func setUserIdentifier(_ identifier: String?)
+    func getUserIdentifier() -> String?
+    func clearUserIdentifier()
+    /// false = the SDK answered NO.
+    func setAttribute(_ name: String, value: Any) -> Bool
+    func getAttribute(_ name: String) -> Any?
+    func clearAttribute(_ name: String) -> Bool
+    func clearAllAttributes() -> Bool
+    func getAllAttributes() -> [String: Any]?
+    func event(_ name: String, params: [String: Any]?)
+    func trace(_ name: String, value: Any)
+
+    // Error calls (A27). The SDK files the report asynchronously; none of these is main-bound.
+    func logException(name: String, reason: String, options: [String: Any]?)
+    func logUnhandledException(name: String, reason: String)
+    /// Does not return when the SDK crashes the process.
+    func testCrash()
 }
 
 protocol BreadcrumbFactory {
@@ -46,6 +67,28 @@ struct RealDriver: SDKDriver {
     func stop(completion: @escaping () -> Void) {
         Bugsee.stop { completion() }
     }
+
+    func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
+        Bugsee.deleteCollectedDataOnDevice(includingIntermediate: includingIntermediate, includingBundles: includingBundles) { completion($0) }
+    }
+
+    func setUserIdentifier(_ identifier: String?) { Bugsee.setUserIdentifier(identifier) }
+    func getUserIdentifier() -> String? { Bugsee.getUserIdentifier() }
+    func clearUserIdentifier() { Bugsee.clearUserIdentifier() }
+    func setAttribute(_ name: String, value: Any) -> Bool { Bugsee.setAttribute(name, value: value) }
+    func getAttribute(_ name: String) -> Any? { Bugsee.getAttribute(name) }
+    func clearAttribute(_ name: String) -> Bool { Bugsee.clearAttribute(name) }
+    func clearAllAttributes() -> Bool { Bugsee.clearAllAttributes() }
+    func getAllAttributes() -> [String: Any]? { Bugsee.getAllAttributes() }
+    func event(_ name: String, params: [String: Any]?) { Bugsee.event(name, params: params) }
+    func trace(_ name: String, value: Any) { Bugsee.trace(name, value: value) }
+    func logException(name: String, reason: String, options: [String: Any]?) {
+        Bugsee.logException(name: name, reason: reason, options: options, completion: nil)
+    }
+    func logUnhandledException(name: String, reason: String) {
+        Bugsee.logUnhandledException(name: name, reason: reason, completion: nil)
+    }
+    func testCrash() { Bugsee.testCrash() }
 }
 
 /// Mints breadcrumbs with the SDK's public exchange factory.

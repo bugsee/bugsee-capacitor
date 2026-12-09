@@ -73,6 +73,31 @@ final class FakeDriver: SDKDriver {
         XCTAssertTrue(Thread.isMainThread)
         if completeStop { completion() }
     }
+
+    private(set) var deletes: [(intermediate: Bool, bundles: Bool, onMain: Bool)] = []
+    var deleteResult = true
+    var completeDelete = true
+    let data = DataCallLog()
+    func setUserIdentifier(_ identifier: String?) { data.setUserIdentifier(identifier) }
+    func getUserIdentifier() -> String? { data.getUserIdentifier() }
+    func clearUserIdentifier() { data.clearUserIdentifier() }
+    func setAttribute(_ name: String, value: Any) -> Bool { data.setAttribute(name, value) }
+    func getAttribute(_ name: String) -> Any? { data.getAttribute(name) }
+    func clearAttribute(_ name: String) -> Bool { data.clearAttribute(name) }
+    func clearAllAttributes() -> Bool { data.clearAllAttributes() }
+    func getAllAttributes() -> [String: Any]? { data.getAllAttributes() }
+    func event(_ name: String, params: [String: Any]?) { data.event(name, params) }
+    func trace(_ name: String, value: Any) { data.trace(name, value) }
+    let errors = ErrorCallLog()
+    func logException(name: String, reason: String, options: [String: Any]?) { errors.log(name, reason, options) }
+    func logUnhandledException(name: String, reason: String) { errors.unhandled(name, reason) }
+    func testCrash() { errors.crash() }
+    /// How many times the SDK calls the completion (a misbehaving SDK may call it twice).
+    var deleteCallbacks = 1
+    func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
+        lock.lock(); deletes.append((includingIntermediate, includingBundles, Thread.isMainThread)); lock.unlock()
+        if completeDelete { for _ in 0..<deleteCallbacks { completion(deleteResult) } }
+    }
 }
 
 final class FakeGeometry: SurfaceGeometrySource {
@@ -163,5 +188,60 @@ final class AsyncRegistrar: WrapperRegistrar {
         let ch = FakeChannel()
         lock.lock(); channels.append(ch); lock.unlock()
         queue.asyncAfter(deadline: .now() + delay) { w.onWrapperChannelAvailable?(ch) }
+    }
+}
+
+/// Records the data calls (A26) the fake driver receives.
+final class DataCallLog {
+    private let lock = NSLock()
+    private(set) var userIdentifier: String?
+    private(set) var userIdentifierSets: [String] = []
+    private(set) var userIdentifierGets = 0
+    private(set) var userIdentifierClears = 0
+    private(set) var attributeSets: [(name: String, value: Any)] = []
+    private(set) var attributeGets: [String] = []
+    private(set) var attributeClears: [String] = []
+    private(set) var clearAlls = 0
+    private(set) var getAlls = 0
+    private(set) var events: [(name: String, params: [String: Any]?)] = []
+    private(set) var traces: [(name: String, value: Any)] = []
+    var setAttributeResult = true
+    var clearAttributeResult = true
+    var clearAllResult = true
+    var storedAttributes: [String: Any] = [:]
+    var allAttributes: [String: Any]?
+
+    func setUserIdentifier(_ v: String?) { lock.lock(); userIdentifier = v; if let v = v { userIdentifierSets.append(v) }; lock.unlock() }
+    func getUserIdentifier() -> String? { lock.lock(); defer { lock.unlock() }; userIdentifierGets += 1; return userIdentifier }
+    func clearUserIdentifier() { lock.lock(); userIdentifierClears += 1; userIdentifier = nil; lock.unlock() }
+    func setAttribute(_ n: String, _ v: Any) -> Bool { lock.lock(); defer { lock.unlock() }; attributeSets.append((n, v)); return setAttributeResult }
+    func getAttribute(_ n: String) -> Any? { lock.lock(); defer { lock.unlock() }; attributeGets.append(n); return storedAttributes[n] }
+    func clearAttribute(_ n: String) -> Bool { lock.lock(); defer { lock.unlock() }; attributeClears.append(n); return clearAttributeResult }
+    func clearAllAttributes() -> Bool { lock.lock(); defer { lock.unlock() }; clearAlls += 1; return clearAllResult }
+    func getAllAttributes() -> [String: Any]? { lock.lock(); defer { lock.unlock() }; getAlls += 1; return allAttributes }
+    func event(_ n: String, _ p: [String: Any]?) { lock.lock(); events.append((n, p)); lock.unlock() }
+    func trace(_ n: String, _ v: Any) { lock.lock(); traces.append((n, v)); lock.unlock() }
+}
+
+/// Records the error calls (A27) the fake driver receives.
+final class ErrorCallLog {
+    private let lock = NSLock()
+    private(set) var handled: [(name: String, reason: String, options: [String: Any]?)] = []
+    private(set) var unhandledCalls: [(name: String, reason: String)] = []
+    private(set) var crashes = 0
+    func log(_ n: String, _ r: String, _ o: [String: Any]?) { lock.lock(); handled.append((n, r, o)); lock.unlock() }
+    func unhandled(_ n: String, _ r: String) { lock.lock(); unhandledCalls.append((n, r)); lock.unlock() }
+    func crash() { lock.lock(); crashes += 1; lock.unlock() }
+}
+
+/// The wire kind of a value handed to the SDK: string, bool, int (64-bit) or double.
+func kind(_ v: Any) -> String {
+    if v is String { return "string" }
+    guard let n = v as? NSNumber else { return "other" }
+    if JSONPayload.isBool(n) { return "bool" }
+    switch String(cString: n.objCType) {
+    case "q", "i", "l", "s", "c": return "int"
+    case "d", "f": return "double"
+    default: return "other"
     }
 }

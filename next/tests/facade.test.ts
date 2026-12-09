@@ -1,0 +1,269 @@
+// The customer-facing launch path (phase 2, P2-1): option gate, startup hold, stop/relaunch, platforms without a native SDK.
+import { describe, expect, it } from 'vitest';
+import { createBugsee } from '../packages/plugin/src/bugsee';
+import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
+
+const TOKEN = '00000000-0000-4000-8000-000000000000';
+const win = { devicePixelRatio: 3, visualViewport: { scale: 1 } };
+
+function setup(platform: string = 'android', extra: { ready?: () => Promise<void> } = {}) {
+  const mock = new MockBridge();
+  const lines: string[] = [];
+  const bugsee = createBugsee({ bridge: mock.bridge, platform, window: win, sink: (l) => lines.push(l), ...extra });
+  return { mock, bugsee, lines };
+}
+const order = (mock: MockBridge) => mock.calls.map((c) => c.method);
+
+describe('Bugsee.launch', () => {
+  it('sends the token and the gated options as JSON, after the runtime is wired', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN, { 'com.bugsee.option.capture.logs': false });
+    const call = mock.named('launch')[0]!.args as { token: string; optionsJson: string };
+    expect(call.token).toBe(TOKEN);
+    expect(JSON.parse(call.optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': false });
+    expect(order(mock).indexOf('setWrapperInfo')).toBeLessThan(order(mock).indexOf('launch'));
+    expect(order(mock).indexOf('addListener')).toBeLessThan(order(mock).indexOf('launch'));
+  });
+
+  it('rejects an empty or non-string token without touching native', async () => {
+    const { mock, bugsee } = setup();
+    for (const bad of ['', '   ', 5, null, undefined]) {
+      await expect(bugsee.launch(bad as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    }
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it('rejects a wrong-typed option and never calls native launch', async () => {
+    const { mock, bugsee } = setup();
+    await expect(bugsee.launch(TOKEN, { 'com.bugsee.option.capture.logs': 'yes' })).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    expect(mock.named('launch')).toHaveLength(0);
+  });
+
+  it('drops unknown keys, names them (never their values) in one diagnostic, and still launches', async () => {
+    const { mock, bugsee, lines } = setup();
+    await bugsee.launch(TOKEN, { ShakeToReport: 'secret-value', 'com.bugsee.option.capture.logs': true });
+    expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': true });
+    const line = lines.find((l) => l.includes('ShakeToReport'));
+    expect(line).toBeDefined();
+    expect(lines.join('\n')).not.toContain('secret-value');
+  });
+
+  it('does not release the Android startup hold until the page has settled, and not before native launch', async () => {
+    const gate = deferred<void>();
+    const { mock, bugsee } = setup('android', { ready: () => gate.promise });
+    const done = bugsee.launch(TOKEN);
+    await flushMicrotasks();
+    expect(mock.named('launch')).toHaveLength(1);
+    expect(mock.named('wrapperReady')).toHaveLength(0);
+    gate.resolve();
+    await flushMicrotasks();
+    await done;
+    expect(mock.named('wrapperReady')).toHaveLength(1);
+    expect(order(mock).indexOf('launch')).toBeLessThan(order(mock).indexOf('wrapperReady'));
+  });
+
+  it('a native launch failure rejects with its code, releases no hold, and can be retried', async () => {
+    const { mock, bugsee } = setup();
+    mock.rejects['launch'] = { code: 'bugsee.launch.failed', message: 'native text that must not leak' };
+    await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    expect(mock.named('wrapperReady')).toHaveLength(0);
+    delete mock.rejects['launch'];
+    await bugsee.launch(TOKEN);
+    expect(mock.named('wrapperReady')).toHaveLength(1);
+  });
+
+  it('concurrent launches share one native launch', async () => {
+    const { mock, bugsee } = setup();
+    await Promise.all([bugsee.launch(TOKEN), bugsee.launch(TOKEN)]);
+    expect(mock.named('launch')).toHaveLength(1);
+  });
+
+  it('on a platform without a native SDK it resolves without touching native and warns once', async () => {
+    const { mock, bugsee, lines } = setup('web');
+    await bugsee.launch(TOKEN);
+    await bugsee.launch(TOKEN);
+    expect(mock.calls).toHaveLength(0);
+    expect(lines.filter((l) => l.includes('unsupported'))).toHaveLength(1);
+  });
+});
+
+describe('Bugsee.stop and relaunch', () => {
+  it('stop calls native stop, and a later launch gets a fresh runtime', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    await bugsee.stop();
+    expect(mock.named('stop')).toHaveLength(1);
+    await bugsee.launch(TOKEN);
+    expect(mock.named('launch')).toHaveLength(2);
+    expect(mock.named('wrapperReady')).toHaveLength(2);
+  });
+
+  it('stop before any launch is a no-op', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.stop();
+    expect(mock.calls).toHaveLength(0);
+  });
+});
+
+describe('Bugsee.deleteCollectedDataOnDevice', () => {
+  const sent = (mock: MockBridge) => mock.named('deleteCollectedDataOnDevice').map((c) => c.args);
+
+  it('defaults to keeping intermediate data and bundles, and works without a running SDK', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.deleteCollectedDataOnDevice();
+    expect(sent(mock)).toEqual([{ includingIntermediate: false, includingBundles: false }]);
+  });
+  it('passes both flags', async () => {
+    const { mock, bugsee } = setup('ios');
+    await bugsee.deleteCollectedDataOnDevice({ includingIntermediate: true, includingBundles: true });
+    expect(sent(mock)).toEqual([{ includingIntermediate: true, includingBundles: true }]);
+  });
+  it('rejects a non-boolean flag before native', async () => {
+    const { mock, bugsee } = setup();
+    for (const bad of [{ includingIntermediate: 'yes' }, { includingBundles: 1 }, null]) {
+      await expect(bugsee.deleteCollectedDataOnDevice(bad as never)).rejects.toMatchObject({ code: 'bugsee.deleteCollectedData.invalid' });
+    }
+    expect(sent(mock)).toHaveLength(0);
+  });
+  it('a refusal by the SDK (still running, a bundle in use) rejects with the code only', async () => {
+    const { mock, bugsee } = setup();
+    mock.rejects['deleteCollectedDataOnDevice'] = { code: 'bugsee.deleteCollectedData.failed', message: 'native text' };
+    await expect(bugsee.deleteCollectedDataOnDevice()).rejects.toMatchObject({ code: 'bugsee.deleteCollectedData.failed' });
+  });
+  it('after stop() it still reaches native', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    await bugsee.stop();
+    await bugsee.deleteCollectedDataOnDevice({ includingBundles: true });
+    expect(sent(mock)).toEqual([{ includingIntermediate: false, includingBundles: true }]);
+  });
+  it('on a platform without a native SDK it resolves without touching native', async () => {
+    const { mock, bugsee } = setup('web');
+    await bugsee.deleteCollectedDataOnDevice();
+    expect(mock.calls).toHaveLength(0);
+  });
+});
+
+describe('user identifier', () => {
+  it('sets, reads and clears through native, with the identifier as given', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.setUserIdentifier('user@example.test');
+    expect(mock.named('setUserIdentifier')[0]!.args).toEqual({ identifier: 'user@example.test' });
+    mock.userIdentifier = 'user@example.test';
+    expect(await bugsee.getUserIdentifier()).toBe('user@example.test');
+    await bugsee.clearUserIdentifier();
+    expect(mock.named('clearUserIdentifier')).toHaveLength(1);
+  });
+  it('reads null when none is set', async () => {
+    const { bugsee } = setup();
+    expect(await bugsee.getUserIdentifier()).toBeNull();
+  });
+  it('rejects an empty or non-string identifier before native', async () => {
+    const { mock, bugsee } = setup();
+    for (const bad of ['', 5, null, undefined]) {
+      await expect(bugsee.setUserIdentifier(bad as never)).rejects.toMatchObject({ code: 'bugsee.setUserIdentifier.invalid' });
+    }
+    expect(mock.named('setUserIdentifier')).toHaveLength(0);
+  });
+});
+
+describe('attributes', () => {
+  it('sends the name and the value as JSON text, for each scalar type', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.setAttribute('plan', 'pro');
+    await bugsee.setAttribute('seats', 12);
+    await bugsee.setAttribute('beta', false);
+    expect(mock.named('setAttribute').map((c) => c.args)).toEqual([
+      { name: 'plan', json: '"pro"' },
+      { name: 'seats', json: '12' },
+      { name: 'beta', json: 'false' },
+    ]);
+  });
+  it('rejects a bad name or a value that is not a string, finite number or boolean', async () => {
+    const { mock, bugsee } = setup();
+    for (const [name, value] of [['', 'x'], [5, 'x'], ['n', NaN], ['n', Infinity], ['n', null], ['n', {}], ['n', [1]], ['n', undefined]] as const) {
+      await expect(bugsee.setAttribute(name as never, value as never)).rejects.toMatchObject({ code: 'bugsee.setAttribute.invalid' });
+    }
+    expect(mock.named('setAttribute')).toHaveLength(0);
+  });
+  it('reads one attribute or null, and all of them', async () => {
+    const { mock, bugsee } = setup();
+    mock.attributeJson = '12';
+    expect(await bugsee.getAttribute('seats')).toBe(12);
+    expect(mock.named('getAttribute')[0]!.args).toEqual({ name: 'seats' });
+    mock.attributeJson = null;
+    expect(await bugsee.getAttribute('seats')).toBeNull();
+    mock.allAttributesJson = '{"plan":"pro","beta":true}';
+    expect(await bugsee.getAllAttributes()).toEqual({ plan: 'pro', beta: true });
+  });
+  it('treats an unreadable or non-scalar native answer as absent, never as data', async () => {
+    const { mock, bugsee } = setup();
+    mock.attributeJson = '{"a":1}';
+    expect(await bugsee.getAttribute('x')).toBeNull();
+    mock.attributeJson = 'not json';
+    expect(await bugsee.getAttribute('x')).toBeNull();
+    mock.allAttributesJson = '[1]';
+    expect(await bugsee.getAllAttributes()).toEqual({});
+    mock.allAttributesJson = '{"ok":1,"bad":{"x":1}}';
+    expect(await bugsee.getAllAttributes()).toEqual({ ok: 1 });
+  });
+  it('clears one or all', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.clearAttribute('plan');
+    await bugsee.clearAllAttributes();
+    expect(mock.named('clearAttribute')[0]!.args).toEqual({ name: 'plan' });
+    expect(mock.named('clearAllAttributes')).toHaveLength(1);
+    await expect(bugsee.clearAttribute('')).rejects.toMatchObject({ code: 'bugsee.clearAttribute.invalid' });
+  });
+});
+
+describe('events and traces', () => {
+  it('sends an event with and without parameters', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.event('checkout');
+    await bugsee.event('purchase', { sku: 'a1', qty: 2, gift: true });
+    expect(mock.named('event').map((c) => c.args)).toEqual([
+      { name: 'checkout', paramsJson: null },
+      { name: 'purchase', paramsJson: '{"sku":"a1","qty":2,"gift":true}' },
+    ]);
+  });
+  it('rejects a bad event name or parameters that are not flat scalars', async () => {
+    const { mock, bugsee } = setup();
+    await expect(bugsee.event('')).rejects.toMatchObject({ code: 'bugsee.event.invalid' });
+    for (const bad of [{ a: { b: 1 } }, { a: [1] }, { a: null }, { a: NaN }, [1], 'x']) {
+      await expect(bugsee.event('e', bad as never)).rejects.toMatchObject({ code: 'bugsee.event.invalid' });
+    }
+    expect(mock.named('event')).toHaveLength(0);
+  });
+  it('sends a trace value as JSON text and rejects a non-scalar', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.trace('memory', 120.5);
+    await bugsee.trace('screen', 'home');
+    expect(mock.named('trace').map((c) => c.args)).toEqual([{ name: 'memory', json: '120.5' }, { name: 'screen', json: '"home"' }]);
+    await expect(bugsee.trace('x', {} as never)).rejects.toMatchObject({ code: 'bugsee.trace.invalid' });
+    await expect(bugsee.trace('', 1)).rejects.toMatchObject({ code: 'bugsee.trace.invalid' });
+  });
+});
+
+describe('data calls on every path', () => {
+  it('a native failure rejects with its code only', async () => {
+    const { mock, bugsee } = setup();
+    mock.rejects['setAttribute'] = { code: 'bugsee.setAttribute.failed', message: 'native text' };
+    await expect(bugsee.setAttribute('a', 'b')).rejects.toMatchObject({ code: 'bugsee.setAttribute.failed', message: 'bugsee.setAttribute.failed' });
+  });
+  it('on a platform without a native SDK every call resolves without touching native (getters answer empty)', async () => {
+    const { mock, bugsee } = setup('web');
+    await bugsee.setUserIdentifier('u');
+    await bugsee.setAttribute('a', 1);
+    await bugsee.event('e');
+    await bugsee.trace('t', 1);
+    expect(await bugsee.getUserIdentifier()).toBeNull();
+    expect(await bugsee.getAttribute('a')).toBeNull();
+    expect(await bugsee.getAllAttributes()).toEqual({});
+    expect(mock.calls).toHaveLength(0);
+  });
+  it('validation still applies on a platform without a native SDK', async () => {
+    const { bugsee } = setup('web');
+    await expect(bugsee.setAttribute('', 1)).rejects.toMatchObject({ code: 'bugsee.setAttribute.invalid' });
+  });
+});

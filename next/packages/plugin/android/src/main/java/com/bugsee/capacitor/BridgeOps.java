@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.Serializable;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -25,6 +26,40 @@ final class BridgeOps {
         void launch(Context context, String token, Map<String, Serializable> options, Callback1<Boolean> done);
 
         void stop(Runnable done);
+
+        /** The SDK must be stopped first; it answers false (and deletes nothing) otherwise. */
+        void deleteCollectedData(boolean includingIntermediate, boolean includingBundles, Callback1<Boolean> done);
+
+        // The data calls (A26). Synchronous, called on the plugin thread; any exception is a failure.
+        void setUserIdentifier(String identifier);
+
+        String getUserIdentifier();
+
+        void clearUserIdentifier();
+
+        void setAttribute(String name, Serializable value);
+
+        Object getAttribute(String name);
+
+        Map<String, ?> getAllAttributes();
+
+        void clearAttribute(String name);
+
+        void clearAllAttributes();
+
+        void event(String name, HashMap<String, Object> params);
+
+        void trace(String name, Object value);
+
+        // The error calls (A27). Synchronous, called on the plugin thread; any exception is a failure.
+        void logException(Throwable throwable);
+
+        void logException(Throwable throwable, String domain, int skipFrames);
+
+        void logUnhandledException(Throwable throwable);
+
+        /** Crashes the process on success. */
+        void testCrash();
     }
 
     interface Done {
@@ -121,6 +156,247 @@ final class BridgeOps {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
         }
+    }
+
+    /** Deletes what the SDK collected on disk. `true` from the SDK is ok; anything else (SDK still running, a bundle in use) is failed. */
+    void deleteCollectedData(final Object includingIntermediate, final Object includingBundles, final Done done) {
+        if (!(includingIntermediate instanceof Boolean) || !(includingBundles instanceof Boolean)) {
+            done.done(Outcome.fail(Outcome.Reason.INVALID));
+            return;
+        }
+        final AtomicBoolean answered = new AtomicBoolean();
+        try {
+            sdk.deleteCollectedData((Boolean) includingIntermediate, (Boolean) includingBundles, ok -> {
+                if (answered.compareAndSet(false, true)) {
+                    done.done(Boolean.TRUE.equals(ok) ? Outcome.ok() : Outcome.fail(Outcome.Reason.FAILED));
+                }
+            });
+        } catch (final Throwable t) {
+            Diag.failure("deleteCollectedData", t.getClass());
+            if (answered.compareAndSet(false, true)) {
+                done.done(Outcome.fail(Outcome.Reason.FAILED));
+            }
+        }
+    }
+
+    // ---- data calls (A26) ---------------------------------------------------------------------------
+
+    /** One SDK call that may throw; its outcome is code-only. */
+    private interface SdkCall {
+        Outcome run();
+    }
+
+    private static Outcome guarded(final String operation, final SdkCall call) {
+        try {
+            return call.run();
+        } catch (final Throwable t) {
+            Diag.failure(operation, t.getClass());
+            return Outcome.fail(Outcome.Reason.FAILED);
+        }
+    }
+
+    Outcome setUserIdentifier(final Object identifier) {
+        if (!(identifier instanceof String) || ((String) identifier).isEmpty()) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("setUserIdentifier", () -> {
+            sdk.setUserIdentifier((String) identifier);
+            return Outcome.ok();
+        });
+    }
+
+    Outcome getUserIdentifier() {
+        return guarded("getUserIdentifier", () -> Outcome.with("identifier", sdk.getUserIdentifier()));
+    }
+
+    Outcome clearUserIdentifier() {
+        return guarded("clearUserIdentifier", () -> {
+            sdk.clearUserIdentifier();
+            return Outcome.ok();
+        });
+    }
+
+    private static boolean validName(final Object name) {
+        return name instanceof String && !((String) name).isEmpty();
+    }
+
+    Outcome setAttribute(final Object name, final Object json) {
+        final Object value = validName(name) ? ScalarJson.parseScalar(json) : null;
+        if (value == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("setAttribute", () -> {
+            sdk.setAttribute((String) name, (Serializable) value);
+            return Outcome.ok();
+        });
+    }
+
+    /** The JSON text of the scalar attribute; null (JSON null) when it is absent or not a scalar. */
+    Outcome getAttribute(final Object name) {
+        if (!validName(name)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("getAttribute", () -> Outcome.with("json", ScalarJson.toText(sdk.getAttribute((String) name))));
+    }
+
+    /** A JSON object text of the scalar attributes; a non-scalar value is left out. */
+    Outcome getAllAttributes() {
+        return guarded("getAllAttributes", () -> Outcome.with("json", ScalarJson.toObjectText(sdk.getAllAttributes())));
+    }
+
+    Outcome clearAttribute(final Object name) {
+        if (!validName(name)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("clearAttribute", () -> {
+            sdk.clearAttribute((String) name);
+            return Outcome.ok();
+        });
+    }
+
+    Outcome clearAllAttributes() {
+        return guarded("clearAllAttributes", () -> {
+            sdk.clearAllAttributes();
+            return Outcome.ok();
+        });
+    }
+
+    /** {@code paramsJson} is null (JSON null included) for no parameters, else the JSON text of a flat object of scalars. */
+    Outcome event(final Object name, final Object paramsJson) {
+        if (!validName(name)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        HashMap<String, Object> params = null;
+        if (paramsJson != null && !JSONObject.NULL.equals(paramsJson)) {
+            final LinkedHashMap<String, Object> parsed = ScalarJson.parseFlatObject(paramsJson);
+            if (parsed == null) {
+                return Outcome.fail(Outcome.Reason.INVALID);
+            }
+            params = new HashMap<>(parsed);
+        }
+        final HashMap<String, Object> forwarded = params;
+        return guarded("event", () -> {
+            sdk.event((String) name, forwarded);
+            return Outcome.ok();
+        });
+    }
+
+    Outcome trace(final Object name, final Object json) {
+        final Object value = validName(name) ? ScalarJson.parseScalar(json) : null;
+        if (value == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("trace", () -> {
+            sdk.trace((String) name, value);
+            return Outcome.ok();
+        });
+    }
+
+    // ---- error calls (A27) ----------------------------------------------------------------------------
+
+    /** At most this many frames reach the SDK; extra ones are dropped, not an error. */
+    static final int MAX_FRAMES = 64;
+
+    /** The parsed A27 payload. */
+    private static final class ErrorReport {
+        JsException throwable;
+        String domain;
+        Integer skipFrames;
+    }
+
+    private static Integer smallInt(final Object value) {
+        final Long l = PayloadJson.integral(value);
+        return l == null || l < Integer.MIN_VALUE || l > Integer.MAX_VALUE ? null : l.intValue();
+    }
+
+    private static String lastSegment(final String file) {
+        final int cut = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+        final String name = file.substring(cut + 1);
+        return name.isEmpty() ? null : name;
+    }
+
+    /** Strict parse of the payload; null for anything that is not exactly the documented shape. */
+    private static ErrorReport parseError(final Object json) {
+        final JSONObject o = PayloadJson.parseObject(json);
+        if (o == null) {
+            return null;
+        }
+        final String name = PayloadJson.string(o, "name");
+        final String message = PayloadJson.string(o, "message");
+        final Object rawFrames = o.opt("frames");
+        if (name == null || message == null || !(rawFrames instanceof JSONArray)) {
+            return null;
+        }
+        final ErrorReport report = new ErrorReport();
+        if (o.has("domain")) {
+            report.domain = PayloadJson.string(o, "domain");
+            if (report.domain == null) {
+                return null;
+            }
+        }
+        if (o.has("skipFrames")) {
+            report.skipFrames = smallInt(o.opt("skipFrames"));
+            if (report.skipFrames == null || report.skipFrames < 0) {
+                return null;
+            }
+        }
+        final JSONArray list = (JSONArray) rawFrames;
+        final java.util.List<StackTraceElement> elements = new java.util.ArrayList<>();
+        for (int i = 0; i < list.length(); i++) {
+            final Object item = list.opt(i);
+            if (!(item instanceof JSONObject)) {
+                return null;
+            }
+            final JSONObject f = (JSONObject) item;
+            final String function = PayloadJson.string(f, "function");
+            final String file = PayloadJson.string(f, "file");
+            final Integer line = smallInt(f.opt("line"));
+            final Integer column = smallInt(f.opt("column"));
+            if (function == null || file == null || line == null || column == null) {
+                return null;
+            }
+            if (elements.size() < MAX_FRAMES) {
+                elements.add(new StackTraceElement(file, function.isEmpty() ? "<anonymous>" : function,
+                        lastSegment(file), line > 0 ? line : -1));
+            }
+        }
+        report.throwable = new JsException(name, message, elements.toArray(new StackTraceElement[0]));
+        return report;
+    }
+
+    Outcome logException(final Object json) {
+        final ErrorReport report = parseError(json);
+        if (report == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("logException", () -> {
+            if (report.domain == null && report.skipFrames == null) {
+                sdk.logException(report.throwable);
+            } else {
+                sdk.logException(report.throwable, report.domain, report.skipFrames == null ? 0 : report.skipFrames);
+            }
+            return Outcome.ok();
+        });
+    }
+
+    /** domain and skipFrames have no counterpart on the SDK's unhandled variant and are ignored. */
+    Outcome logUnhandledException(final Object json) {
+        final ErrorReport report = parseError(json);
+        if (report == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("logUnhandledException", () -> {
+            sdk.logUnhandledException(report.throwable);
+            return Outcome.ok();
+        });
+    }
+
+    /** The SDK crashes the process on success; it answers only if the SDK returns. */
+    Outcome testNativeCrash() {
+        return guarded("testNativeCrash", () -> {
+            sdk.testCrash();
+            return Outcome.ok();
+        });
     }
 
     // ---- data replies -----------------------------------------------------------------------------

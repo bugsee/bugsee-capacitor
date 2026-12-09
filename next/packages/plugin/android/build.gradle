@@ -48,7 +48,7 @@ repositories {
 
 dependencies {
     implementation project(':capacitor-android')
-    implementation "com.bugsee:bugsee-android:7.6.1"
+    implementation "com.bugsee:bugsee-android:7.7.0"
     // Native crash capture is a SEPARATE artefact.
-    implementation "com.bugsee:bugsee-android-ndk:7.6.1"
+    implementation "com.bugsee:bugsee-android-ndk:7.7.0"
 }

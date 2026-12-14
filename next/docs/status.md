@@ -1,6 +1,40 @@
-# Status of the next-generation Bugsee Capacitor SDK (as of 2026-11-30)
+# Status of the next-generation Bugsee Capacitor SDK (as of 2026-12-14)
 
-Delivered as a stack of six pull requests (merge in order): 1 workspace, pin file and bridge contract; 2 JS core; 3 privacy core; 4 Android plugin; 5 iOS plugin; 6 runtime wiring, cross-package tests, CI and these docs. No test launches the real SDK or contacts a Bugsee endpoint. The legacy SDK at the repository root is untouched.
+Delivered as a stack of seven pull requests (merge in order): 1 workspace, pin file and bridge contract (#10); 2 JS core (#11); 3 privacy core (#12); 4 Android plugin (#13); 5 iOS plugin (#14); 6 runtime wiring, cross-package tests, CI and docs (#15); 7 phase 2 facade and Playground (#16). All are open; none is merged. No test launches the real SDK or contacts a Bugsee endpoint. The legacy SDK at the repository root is untouched.
+
+## Progress snapshot (2026-12-14)
+
+**Phase 2 plan** (customer-facing layer plus the Playground sample app), by step:
+
+| Step | Scope | State |
+|---|---|---|
+| P2-0 | Gap audit of the customer calls (`gap-audit.md`, pinned by a test) | done, in #16 |
+| P2-1 | Facade: launch, stop, status, typed option gate, startup hold after page settle; Playground Setup with paste or QR | done, in #16 |
+| P2-2 | Data (A26), errors (A27), capture, `deleteCollectedDataOnDevice` (A25); Playground Capture, Data and Errors tabs | done on TS, Android and iOS, in #16 |
+| SDK adoption | Android 7.7.0 and iOS 7.2.0 (pins, manifests, checksum) | done, in #16 |
+| P2-3 | Privacy: `Bugsee.secure()`, `<bugsee-secure>`, blackout, secure activities; Privacy tab | not started |
+| P2-4 | Reports and feedback: upload, createReport, dialog, report handler, attachments; Reports tab and demo shop | not started |
+| P2-5 | Performance spans, DOM view-hierarchy walker; Perf tab; run through `VALIDATION.md` | not started |
+| P2-6 | Web platform (no-op with one warning), packaging, docs, migration notes | not started |
+| Also open | Typed launch-options editor in Setup (needed for `VALIDATION.md` row 24); Home tab; console capture | not started |
+
+**Test counts on the #16 head** (run locally): 1285 vitest tests in 31 files, 204 iOS XCTest tests, the Android Gradle harness green, 36 Playground unit tests, raw-message scanner 0 findings. The Playground built for Android (APK) and the iOS simulator locally.
+
+**State of #16 on GitHub:**
+- CI: `js`, `android`, `playground-android`, the Claude review and CodeRabbit are green. `ios` is red: three failures, all in `RectangleTests` (`testAFailedProvisionalNavigationLeavesTheOldPageAndTheGenerationAlone` timed out after 45 s; `testAnIframeDocumentIsNotAPageStart` reports 0 page starts where 1 is expected). They are real-WKWebView navigation tests, they passed locally and are untouched by #16, so a slow hosted runner is the likely cause. **Not yet investigated or re-run.**
+- Review findings not yet fixed:
+  1. (P2) A launch that fails after native launch succeeded (in `ready()` or `releaseStartupHold`) leaves the SDK running; `stop()` is then a no-op and a retry launches natively twice.
+  2. (P2) iOS `Int64(line)` and `Int64(column)` in `BridgeCore.swift` trap on a finite number outside the Int64 range, so a stack frame with a 20-digit line number would crash the app from the error path. Android rejects the same payload.
+  3. (P3) `launch()` during a pending `stop()` races the native stop.
+  4. The PR text mentions `relaunch`, but the facade has none (`stop()` then `launch()`).
+  5. 19 CodeRabbit inline comments (facade, data, errors, Playground, Android bridge) are not triaged yet.
+- Findings 1 to 3 each need a failing test first.
+
+**Not verified.** Nothing has run on a device, against a real token, or against the real SDK launched. `examples/playground/VALIDATION.md` (30 rows) is a manual checklist nobody has run. The `playground-android` CI job ran once and passed; there is no iOS Playground job.
+
+**Known limitation (iOS).** The SDK has no public way to attach JavaScript frames to a logged exception, so JS errors may group by the native stack on iOS (see Known minors).
+
+**Next, in order:** fix the three review findings test-first and triage the CodeRabbit comments; re-run the `ios` job; then P2-3 privacy. Pushing and merging need the owner's go-ahead each time.
 
 ## What exists
 Phase 1, wrapper layer only: `next/packages/plugin/` = JS core (identity, lifecycle, channel, JS filters, data requests), privacy core (secure regions, report values, option/enum tables and the registry that gates customer input, safety helpers, the raw-message scanner in `next/tools/privacy`), Android native plugin with the early-registration provider, iOS native plugin with SPM and a CocoaPods path, the runtime wiring (`src/runtime.ts`), the pin file `next/versions.json` with its drift guard, and cross-package tests. Contract and decision history: `bridge-contract.md`. Measured bridge behaviour: `bridge-semantics.md`.

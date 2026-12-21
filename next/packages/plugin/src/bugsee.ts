@@ -49,6 +49,7 @@ export interface BugseeDeps {
   readonly bridge?: BugseeWrapperBridge;
   /** `android`, `ios`, or anything else (no native SDK: launch resolves without doing anything). Default: `Capacitor.getPlatform()`. */
   readonly platform?: string;
+  /** Where the page scale is read from (A8). Default: the global window when the host has one. */
   readonly window?: ViewportWindowLike;
   readonly sink?: DiagnosticSink;
   /** Where window `error` and `unhandledrejection` are listened for after launch. Default: `globalThis` when it can listen. */

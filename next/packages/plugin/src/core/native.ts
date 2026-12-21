@@ -1,0 +1,36 @@
+// The ONE place core calls registerPlugin. Rejects from the web implementation carry only a code.
+import { registerPlugin } from '@capacitor/core';
+import { PLUGIN_NAME, type BugseeWrapperBridge, type ListenerHandle } from './bridge.js';
+import { BugseeError, codeFor } from './errors.js';
+
+/** Bridge used where there is no native side (browser, tests of the web build): every call is unavailable. */
+export function createUnavailableBridge(): BugseeWrapperBridge {
+  const unavailable = (operation: string) => (): Promise<never> =>
+    Promise.reject(new BugseeError(codeFor(operation, 'unavailable')));
+  const noHandle: ListenerHandle = { remove: () => Promise.resolve() };
+  return {
+    setWrapperInfo: unavailable('setWrapperInfo'),
+    getStatus: unavailable('getStatus'),
+    launch: unavailable('launch'),
+    stop: unavailable('stop'),
+    channelLog: unavailable('channelLog'),
+    channelNetworkEvent: unavailable('channelNetworkEvent'),
+    channelBreadcrumb: unavailable('channelBreadcrumb'),
+    channelNow: unavailable('channelNow'),
+    publishSecureRectangles: unavailable('publishSecureRectangles'),
+    releaseSecureSurface: unavailable('releaseSecureSurface'),
+    wrapperReady: unavailable('wrapperReady'),
+    dataReply: unavailable('dataReply'),
+    addListener: () => Promise.resolve(noHandle), // lifecycle, pageChanged, dataRequest: never fire without native
+  };
+}
+
+let cached: BugseeWrapperBridge | undefined;
+
+/** Lazily registers the native plugin (no import-time side effect) and memoises the proxy. */
+export function nativeBridge(): BugseeWrapperBridge {
+  if (!cached) {
+    cached = registerPlugin<BugseeWrapperBridge>(PLUGIN_NAME, { web: () => createUnavailableBridge() });
+  }
+  return cached;
+}

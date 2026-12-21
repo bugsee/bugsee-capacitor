@@ -274,6 +274,18 @@ public class ChannelBridgeTest {
     }
 
     @Test
+    public void aBreadcrumbTimestampThatIsNotANumberIsInvalid() {
+        for (final String bad : new String[] {"\"100\"", "true", "[1]", "{}"}) {
+            assertEquals(bad, Outcome.Reason.INVALID, bridge.breadcrumb(CRUMB + ",\"timestamp\":" + bad + "}").reason);
+        }
+        verify(channel, never()).addBreadcrumb(any(), anyBoolean());
+        final Breadcrumb crumb = mock(Breadcrumb.class);
+        when(factory.createBreadcrumb(anyLong(), any(), any(), any(), any(), any())).thenReturn(crumb);
+        assertTrue("null means absent", bridge.breadcrumb(CRUMB + ",\"timestamp\":null}").isOk());
+        verify(factory).createBreadcrumb(eq(777L), any(), any(), any(), any(), any());
+    }
+
+    @Test
     public void breadcrumbValidation() {
         assertEquals(Outcome.Reason.INVALID, bridge.breadcrumb("nope").reason);
         assertEquals(Outcome.Reason.INVALID, bridge.breadcrumb(null).reason);

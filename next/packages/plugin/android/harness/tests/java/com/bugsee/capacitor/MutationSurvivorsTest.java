@@ -211,6 +211,17 @@ public class MutationSurvivorsTest {
             public void trace(final String name, final Object value) {}
 
             @Override
+            public void startBlackout() {}
+
+            @Override
+            public void endBlackout() {}
+
+            @Override
+            public boolean isBlackout() {
+                return false;
+            }
+
+            @Override
             public void logException(final Throwable throwable) {}
 
             @Override

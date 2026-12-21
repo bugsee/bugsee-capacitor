@@ -35,6 +35,7 @@ function expectSurface(what: string, actual: string[], expected: string[]): void
 
 const ROOT_VALUES = ['Bugsee', 'BugseeError', 'LIFECYCLE_EVENT_NAMES', 'LogLevel'];
 const ROOT_TYPES = [
+  'BlackoutApi',
   'BreadcrumbEventData',
   'BreadcrumbFilter',
   'BreadcrumbInput',

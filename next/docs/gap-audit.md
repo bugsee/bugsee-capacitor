@@ -7,7 +7,7 @@ and later steps have shipped more than the notes record (see `status.md`).
 ## Bridged today (phase 1)
 
 <!-- bridged:start -->
-`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
 `publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
 <!-- bridged:end -->
 
@@ -26,7 +26,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Lifecycle | `getLaunchOptions` | J | the wrapper remembers the options it sent |
 | Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A28) |
 | Privacy | `setSecureRectangles`, secure DOM elements | B | registry exists; DOM tracker is JS (P2-3) |
-| Privacy | `startBlackout`, `endBlackout`, `isBlackout` | N | |
+| Privacy | `startBlackout`, `endBlackout`, `isBlackout` | B | added (contract A34); allowed before launch, SDK ends it on stop |
 | Privacy | `addSecureActivity` family (Android) | N | Android only; iOS resolves a no-op |
 | Capture | `log`, `addNetworkEvent`, `addBreadcrumb` | B | channel exists |
 | Capture | console capture, `setLogFilter`, `setNetworkFilter`, `setBreadcrumbFilter` | J | filters run in JS (phase 1 filters) |

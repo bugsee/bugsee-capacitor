@@ -73,3 +73,12 @@ The not-launched and web no-ops (resolve, nothing native, one diagnostic) are co
 | L2 | Is the SDK launched? | `isLaunched: true (status: launched)` while running |
 | L3 | Stop from Setup, Show what was heard, Is the SDK launched? | `status stopped` appears once (`status stopping` usually precedes it); `isLaunched: false` |
 | L4 | Launch again | The same listeners still hear the new session (no second Start listening needed) |
+
+## Privacy tab (works with or without a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| 31 | Start blackout, Read blackout | `on`; the recording of the next seconds shows black frames and no touches, logs still arrive |
+| 32 | End blackout, Read blackout | `off`; capture resumes |
+| 33 | Before launching: Start blackout, then Launch | Read blackout shows `on` right after launch; the first frames of the session are black |
+| 34 | Start blackout while launched, Stop, Read blackout | `off` (stopping ends a blackout); Launch again and Read blackout shows `off` until Start is pressed again |

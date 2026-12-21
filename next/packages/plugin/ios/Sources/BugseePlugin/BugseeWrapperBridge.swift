@@ -36,6 +36,9 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clearAllAttributes", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "event", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "trace", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startBlackout", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "endBlackout", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "isBlackout", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "logException", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "logUnhandledException", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "testNativeCrash", returnType: CAPPluginReturnPromise),
@@ -161,6 +164,18 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func trace(_ call: CAPPluginCall) {
         finish(call, core.trace(name: call.getValue("name"), json: call.getValue("json")))
+    }
+
+    @objc func startBlackout(_ call: CAPPluginCall) {
+        core.startBlackout { r in Self.finish(call, r) }
+    }
+
+    @objc func endBlackout(_ call: CAPPluginCall) {
+        core.endBlackout { r in Self.finish(call, r) }
+    }
+
+    @objc func isBlackout(_ call: CAPPluginCall) {
+        core.isBlackout { r in Self.finish(call, r) }
     }
 
     @objc func logException(_ call: CAPPluginCall) {

@@ -251,6 +251,26 @@ final class BridgeCore {
         return .success([:])
     }
 
+    // MARK: blackout (A34)
+
+    /// The SDK's blackout calls cannot fail, so these always resolve. Each runs on main, in call order with `launch` and `stop`
+    /// (a `startBlackout` made before `launch` must reach the SDK before the launch does). `completion` runs inside the hop.
+    /// The SDK itself ends a blackout when a launched SDK stops; the wrapper adds nothing to `stop`.
+    func startBlackout(completion: @escaping (BridgeResult) -> Void) {
+        let driver = self.driver
+        Self.onMain { driver.startBlackout(); completion(.success([:])) }
+    }
+
+    func endBlackout(completion: @escaping (BridgeResult) -> Void) {
+        let driver = self.driver
+        Self.onMain { driver.endBlackout(); completion(.success([:])) }
+    }
+
+    func isBlackout(completion: @escaping (BridgeResult) -> Void) {
+        let driver = self.driver
+        Self.onMain { completion(.success(["blackout": driver.isBlackout()])) }
+    }
+
     // MARK: errors (A30)
 
     /// At most this many frames are written into the reason text, and the whole reason is capped.

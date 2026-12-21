@@ -51,6 +51,8 @@ export class MockBridge {
   userIdentifier: string | null = null;
   attributeJson: string | null = null;
   allAttributesJson = '{}';
+  /** What isBlackout answers (any value, so a test can send a malformed answer). */
+  blackoutAnswer: unknown = false;
 
   private answer(method: string, args: unknown, value: unknown): Promise<unknown> {
     this.calls.push({ method, args });
@@ -86,6 +88,9 @@ export class MockBridge {
       upload: rec('upload'),
       showReportDialog: rec('showReportDialog'),
       trace: rec('trace'),
+      startBlackout: rec('startBlackout'),
+      endBlackout: rec('endBlackout'),
+      isBlackout: (args: unknown) => this.answer('isBlackout', args, { blackout: this.blackoutAnswer }),
       getUserIdentifier: (args: unknown) => this.answer('getUserIdentifier', args, { identifier: this.userIdentifier }),
       getAttribute: (args: unknown) => this.answer('getAttribute', args, { json: this.attributeJson }),
       getAllAttributes: (args: unknown) => this.answer('getAllAttributes', args, { json: this.allAttributesJson }),

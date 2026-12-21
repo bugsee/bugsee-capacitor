@@ -30,6 +30,12 @@ protocol SDKDriver {
     func event(_ name: String, params: [String: Any]?)
     func trace(_ name: String, value: Any)
 
+    // Blackout (A34). Called on the main thread: a blackout made before launch must be applied in the order the calls were made,
+    // and `launch` and `stop` run on main. The SDK honours the state before launch and ends it on a stop of a launched SDK.
+    func startBlackout()
+    func endBlackout()
+    func isBlackout() -> Bool
+
     // Error calls (A30). The SDK files the report asynchronously; none of these is main-bound.
     func logException(name: String, reason: String, options: [String: Any]?)
     func logUnhandledException(name: String, reason: String)
@@ -89,6 +95,9 @@ struct RealDriver: SDKDriver {
     func getAllAttributes() -> [String: Any]? { Bugsee.getAllAttributes() }
     func event(_ name: String, params: [String: Any]?) { Bugsee.event(name, params: params) }
     func trace(_ name: String, value: Any) { Bugsee.trace(name, value: value) }
+    func startBlackout() { Bugsee.startBlackout() }
+    func endBlackout() { Bugsee.endBlackout() }
+    func isBlackout() -> Bool { Bugsee.isBlackout() }
     func logException(name: String, reason: String, options: [String: Any]?) {
         Bugsee.logException(name: name, reason: reason, options: options, completion: nil)
     }

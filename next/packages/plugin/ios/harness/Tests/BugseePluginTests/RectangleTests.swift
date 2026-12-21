@@ -772,6 +772,7 @@ final class RectangleTests: XCTestCase {
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), retryBase: 0.002, onPageStart: {})
         let anim = CABasicAnimation(keyPath: "opacity"); anim.fromValue = 1; anim.toValue = 0.9; anim.duration = 100; anim.repeatCount = .infinity
         window.layer.add(anim, forKey: "persist")
+        s.setActive(true)   // retries only run while tracking is on
         s.sample()
         XCTAssertNil(s.geometry(forSurface: "main"), "an in-flight animation has no stable origin")
         let wait1 = expectation(description: "retries run out"); DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { wait1.fulfill() }
@@ -783,6 +784,26 @@ final class RectangleTests: XCTestCase {
         window.layer.removeAllAnimations(); s.sample()
         XCTAssertNotNil(s.geometry(forSurface: "main"), "recovers when the animation ends")
         XCTAssertEqual(s.retryCount, 0)
+        s.setActive(false); spinMain(0.01)
+    }
+
+    func testAQueuedAnimationRetryStopsOnceTrackingIsInactive() throws {
+        let (window, wv) = makeWebView()
+        // Default backoff (50 ms doubling, capped at 500 ms): the whole chain lasts seconds, so it is
+        // certainly still running when tracking stops right after the first sample.
+        let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: {})
+        let anim = CABasicAnimation(keyPath: "opacity"); anim.fromValue = 1; anim.toValue = 0.9; anim.duration = 100; anim.repeatCount = .infinity
+        window.layer.add(anim, forKey: "persist")
+        s.setActive(true); spinMain(0.01)
+        XCTAssertTrue(s.observerInstalled)
+        XCTAssertGreaterThanOrEqual(s.retryCount, 1, "the activation sampled during the animation and queued a retry")
+        s.setActive(false); spinMain(0.01)
+        XCTAssertFalse(s.observerInstalled)
+        let atStop = s.retryCount
+        XCTAssertLessThan(atStop, 12, "precondition: the retry chain was still running when tracking stopped")
+        spinMain(1.5)
+        XCTAssertEqual(s.retryCount, atStop, "an inactive sampler does not keep sampling on queued retries")
+        window.layer.removeAllAnimations()
     }
 
     func testNeverSampledFallbackIsTheSceneOrScreenNotTheLastResort() {

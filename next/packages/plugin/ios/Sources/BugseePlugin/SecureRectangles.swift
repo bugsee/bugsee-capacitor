@@ -502,8 +502,12 @@ final class WebViewSampler: SurfaceGeometrySource {
         let delay = min(retryBase * pow(2.0, Double(retryCount)), retryBase * 10)
         retryCount += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.retryPending = false
-            self?.sample()
+            guard let self = self else { return }
+            self.retryPending = false
+            // Tracking may have stopped while the retry was queued: an inactive sampler does not
+            // sample (an SDK pull still refreshes, and reactivation samples again).
+            self.lock.lock(); let active = self.desiredActive; self.lock.unlock()
+            if active { self.sample() }
         }
     }
 

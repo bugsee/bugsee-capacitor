@@ -94,9 +94,14 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi {
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
    * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
    * `await stop()` and then call launch(). A launch called while stop() is still running waits for it.
+   *
+   * If an earlier native stop failed, the SDK is still running: launch() first tries that stop again (shared with any concurrent
+   * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (normally
+   * `bugsee.stop.failed`) and native launch is not called, so the SDK is never started over a running one. The stop's code is used
+   * rather than `bugsee.launch.failed` because stopping is what has to succeed before a retry.
    */
   launch(token: string, options?: LaunchOptions): Promise<void>;
-  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() tries again. */
+  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch()) tries again. */
   stop(): Promise<void>;
   /**
    * Deletes the data the SDK collected on the device. The SDK must be stopped first (`await Bugsee.stop()`); otherwise, or when a bundle is
@@ -173,6 +178,35 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
   const data = createDataApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
 
+  const stop = (): Promise<void> => {
+    const prior = stopping;
+    // The launch this stop ends is the one current NOW; a launch() called later is queued behind this stop and must survive it.
+    const pending = launching;
+    const body = (async (): Promise<void> => {
+      if (prior) await prior.catch(() => undefined);
+      if (pending) await pending.catch(() => undefined);
+      removeCapture?.();
+      removeCapture = undefined;
+      const rt = runtime;
+      if (launching === pending) launching = undefined;
+      runtime = undefined;
+      if (!rt && !nativeActive) return;
+      try {
+        await (deps.bridge ?? nativeBridge()).stop({});
+        nativeActive = false;
+      } finally {
+        await rt?.stop();
+      }
+    })();
+    stopping = body;
+    const clear = (): void => {
+      if (stopping === body) stopping = undefined;
+      if (launchingAfter === body) launchingAfter = undefined; // that launch no longer waits on a stop: later launches share it
+    };
+    body.then(clear, clear);
+    return body;
+  };
+
   const invalid = (op: string): BugseeError => new BugseeError(`bugsee.${op}.invalid`);
 
   return {
@@ -210,9 +244,23 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         warnedUnsupported = true;
         return Promise.resolve();
       }
-      const prior = stopping;
+      let prior = stopping;
       if (launching && launchingAfter === prior) return launching;
-      const attempt = prior ? prior.catch(() => undefined).then(() => run(token, options)) : run(token, options);
+      // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
+      // through stop() itself so concurrent calls keep sharing one native stop.
+      if (!prior && nativeActive) prior = stop();
+      const attempt = prior
+        ? prior.then(
+            () => run(token, options),
+            (caught: unknown) => {
+              // The stop failed and native still runs: launching now would start the SDK over the running one.
+              if (!nativeActive) return run(token, options);
+              const code = codeOf(caught, 'stop');
+              diag(sink, `launch ${code}`);
+              throw new BugseeError(code);
+            },
+          )
+        : run(token, options);
       launching = attempt;
       launchingAfter = prior;
       attempt.catch(() => {
@@ -220,34 +268,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       });
       return attempt;
     },
-    stop() {
-      const prior = stopping;
-      // The launch this stop ends is the one current NOW; a launch() called later is queued behind this stop and must survive it.
-      const pending = launching;
-      const body = (async (): Promise<void> => {
-        if (prior) await prior.catch(() => undefined);
-        if (pending) await pending.catch(() => undefined);
-        removeCapture?.();
-        removeCapture = undefined;
-        const rt = runtime;
-        if (launching === pending) launching = undefined;
-        runtime = undefined;
-        if (!rt && !nativeActive) return;
-        try {
-          await (deps.bridge ?? nativeBridge()).stop({});
-          nativeActive = false;
-        } finally {
-          await rt?.stop();
-        }
-      })();
-      stopping = body;
-      const clear = (): void => {
-        if (stopping === body) stopping = undefined;
-        if (launchingAfter === body) launchingAfter = undefined; // that launch no longer waits on a stop: later launches share it
-      };
-      body.then(clear, clear);
-      return body;
-    },
+    stop,
     async deleteCollectedDataOnDevice(options) {
       const intermediate = options?.includingIntermediate ?? false;
       const bundles = options?.includingBundles ?? false;

@@ -35,6 +35,7 @@ Not built (later phases): privacy helpers, reports and feedback UI, performance 
 
 ## Review fixes (PR 16)
 - Facade: a failure after native launch (page-ready, startup-hold release) now stops native too; `stop()` tracks whether native is running, so a failed native stop can be retried; concurrent stops share one native stop and a launch called during a stop waits for it. The crash-capture decision is read once, before any await.
+- Facade: a launch after a failed native stop first retries that stop (shared with any concurrent `stop()`); if it fails again, or a stop the launch was queued behind fails, `launch()` rejects with the stop's code and native launch is not called, so the SDK is never started over a running one. Playground: after a failed Stop, Save / Scan / Launch stay disabled until a Stop succeeds.
 - Errors: stack parsing has length caps (64 KB per stack, 2048 characters per line), maps a line or column outside 32 bits to 0, and no longer turns a blank V8 line into a frame. iOS rejects a non-integral or out-of-32-bit frame position as `invalid` (it trapped before), as Android does. Android `testNativeCrash` now really crashes (scheduled on the main looper instead of being caught and rejected `failed`).
 - Data: attribute, event and trace JSON goes through `toJsonText` (lone surrogates replaced); a throwing getter in event params rejects `bugsee.event.invalid`.
 - Android allow-list regenerated for 7.7.0 (`detect.exit.memory_limit`, and the deprecated `capture.webview.domain-allowlist`).

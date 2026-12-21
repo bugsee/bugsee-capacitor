@@ -123,7 +123,10 @@ final class IdentityTests: XCTestCase {
         let rig = Rig()
         rig.geometry.geometries["main"] = SurfaceGeometry(origin: .zero, screenScale: 1, screenSize: CGSize(width: 390, height: 844))
         XCTAssertSuccess(rig.core.publishSecureRectangles(json: json(["surface": "main", "page": 1, "dpr": 1, "viewportScale": 1, "rects": [[10, 10, 20, 20]]])))
-        XCTAssertSuccess(rig.core.setWrapperInfo(json: json(["type": "capacitor", "version": "9"])))
+        let before = rig.registrar.lastWrapper
+        // type/version are native constants (ignored from JS): only a build/context change is a new identity.
+        XCTAssertSuccess(rig.core.setWrapperInfo(json: json(["build": "replacement"])))
+        XCTAssertFalse(rig.registrar.lastWrapper === before, "the adapter was really replaced")
         let data = rig.registrar.lastWrapper!.secureRectangles?(forDisplay: 0)
         XCTAssertEqual(ints(data!), [1, 1, 10, 10, 20, 20])
     }

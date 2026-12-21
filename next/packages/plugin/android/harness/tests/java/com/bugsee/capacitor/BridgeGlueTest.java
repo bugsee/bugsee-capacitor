@@ -101,6 +101,7 @@ public class BridgeGlueTest {
     }
 
     private final List<String> errorCalls = new ArrayList<>();
+    private final List<Runnable> posted = new ArrayList<>();
 
     private void error(final String call) {
         errorCalls.add(call);
@@ -208,7 +209,7 @@ public class BridgeGlueTest {
             public void testCrash() {
                 error("testCrash");
             }
-        });
+        }, posted::add);
         glue = new BridgeGlue(runtime, ops, host);
         glue.onLoad();
         runtime.registry.register(WrapperIdentity.initial());
@@ -777,6 +778,8 @@ public class BridgeGlueTest {
         glue.logUnhandledException(c);
         final FakeCall d = new FakeCall();
         glue.testNativeCrash(d);
+        assertEquals(1, posted.size());
+        posted.get(0).run();
         for (final FakeCall call : new FakeCall[] {a, b, c, d}) {
             assertEquals(1, call.resolves);
             assertEquals(0, call.resolveWiths);
@@ -808,11 +811,24 @@ public class BridgeGlueTest {
         glue.logException(a);
         final FakeCall b = new FakeCall().with("json", ERR_JSON);
         glue.logUnhandledException(b);
-        final FakeCall c = new FakeCall();
-        glue.testNativeCrash(c);
         assertEquals(java.util.Arrays.asList("bugsee.logException.failed"), a.rejects);
         assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.failed"), b.rejects);
-        assertEquals(java.util.Arrays.asList("bugsee.testNativeCrash.failed"), c.rejects);
-        assertEquals(0, a.resolves + b.resolves + c.resolves);
+        assertEquals(0, a.resolves + b.resolves);
+    }
+
+    @Test
+    public void testNativeCrashResolvesAndTheSdkThrowIsNotSwallowed() {
+        throwOnData = true;
+        final FakeCall c = new FakeCall();
+        glue.testNativeCrash(c);
+        assertEquals(1, c.resolves);
+        assertTrue(c.rejects.isEmpty());
+        assertEquals(1, posted.size());
+        try {
+            posted.get(0).run();
+            org.junit.Assert.fail("the SDK's test crash must escape");
+        } catch (final IllegalStateException expected) {
+            assertEquals(java.util.Arrays.asList("testCrash"), errorCalls);
+        }
     }
 }

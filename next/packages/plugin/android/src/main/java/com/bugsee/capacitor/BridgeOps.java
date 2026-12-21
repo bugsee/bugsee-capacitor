@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -69,11 +70,26 @@ final class BridgeOps {
     private final WrapperRuntime runtime;
     private final ChannelBridge channel;
     private final SdkPort sdk;
+    /** Where the test crash runs: outside any catch, so the SDK's throw reaches the thread's uncaught handler. */
+    private final Executor uncaught;
 
     BridgeOps(final WrapperRuntime runtime, final ChannelBridge channel, final SdkPort sdk) {
+        this(runtime, channel, sdk, new MainLooperExecutor());
+    }
+
+    BridgeOps(final WrapperRuntime runtime, final ChannelBridge channel, final SdkPort sdk, final Executor uncaught) {
         this.runtime = runtime;
         this.channel = channel;
         this.sdk = sdk;
+        this.uncaught = uncaught;
+    }
+
+    /** Posts to the main looper; the Handler is made on first use. */
+    static final class MainLooperExecutor implements Executor {
+        @Override
+        public void execute(final Runnable task) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(task);
+        }
     }
 
     ChannelBridge channel() {
@@ -391,12 +407,19 @@ final class BridgeOps {
         });
     }
 
-    /** The SDK crashes the process on success; it answers only if the SDK returns. */
+    /**
+     * Schedules the SDK's test crash and resolves. The SDK call throws on purpose, so it must not run inside {@link #guarded}
+     * (which would turn the crash into a failed reject): it runs as its own task on the main looper, where nothing catches it.
+     * Fails code-only only if the task cannot be scheduled.
+     */
     Outcome testNativeCrash() {
-        return guarded("testNativeCrash", () -> {
-            sdk.testCrash();
-            return Outcome.ok();
-        });
+        try {
+            uncaught.execute(sdk::testCrash);
+        } catch (final Throwable t) {
+            Diag.failure("testNativeCrash", t.getClass());
+            return Outcome.fail(Outcome.Reason.FAILED);
+        }
+        return Outcome.ok();
     }
 
     // ---- data replies -----------------------------------------------------------------------------

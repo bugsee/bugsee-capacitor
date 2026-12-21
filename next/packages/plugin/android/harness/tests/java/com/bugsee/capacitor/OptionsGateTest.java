@@ -1,0 +1,147 @@
+package com.bugsee.capacitor;
+
+import com.bugsee.library.contracts.options.NdkOptions;
+import com.bugsee.library.contracts.options.Options;
+
+import org.junit.Test;
+
+import java.io.Serializable;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+/** The launch-option allow-list: self-contained shape checks, an ABI check against the AAR, and the gate rules. */
+public class OptionsGateTest {
+    private static final String CRASH = NdkOptions.CrashSignals;
+    private static final java.util.Set<String> TYPES =
+            new HashSet<>(Arrays.asList("boolean", "int", "float", "string", "enum"));
+    /** A synthetic internal key: the gate must reject the marker generically, whatever the name. */
+    private static final String SYNTHETIC_HIDDEN = "com.bugsee.option.$$internal-example";
+
+    @Test
+    public void theAllowListHasTheExpectedShape() {
+        assertEquals("entry count is pinned: a change must be a deliberate regeneration", 80, GeneratedOptions.ENTRIES.length);
+        final Set<String> seen = new HashSet<>();
+        String previous = "";
+        for (final String[] e : GeneratedOptions.ENTRIES) {
+            assertEquals(3, e.length);
+            assertTrue(e[0], e[0].startsWith(LaunchOptions.KEY_PREFIX));
+            assertFalse("no internal keys in the list: " + e[0], e[0].contains(LaunchOptions.HIDDEN_MARKER));
+            assertTrue(e[0], seen.add(e[0]));
+            assertTrue("sorted: " + e[0], e[0].compareTo(previous) > 0);
+            previous = e[0];
+            assertTrue(e[0] + " type " + e[1], TYPES.contains(e[1]));
+            assertEquals("only enums carry constant names: " + e[0], "enum".equals(e[1]), !e[2].isEmpty());
+        }
+        assertTrue(seen.contains(CRASH));
+    }
+
+    @Test
+    public void everyAllowedKeyIsAConstantOfThePinnedArtefacts() throws Exception {
+        final Set<String> sdkKeys = new HashSet<>();
+        for (final Class<?> c : new Class<?>[] {Options.class, NdkOptions.class}) {
+            for (final Field f : c.getFields()) {
+                if (Modifier.isStatic(f.getModifiers()) && f.getType() == String.class) {
+                    sdkKeys.add((String) f.get(null));
+                }
+            }
+        }
+        for (final String[] e : GeneratedOptions.ENTRIES) {
+            assertTrue(e[0] + " is not an SDK constant in the pinned AAR", sdkKeys.contains(e[0]));
+        }
+    }
+
+    @Test
+    public void internalKeysAreRejectedGenericallyAndForeignKeysAreNotAllowed() {
+        assertFalse(LaunchOptions.isAllowed(SYNTHETIC_HIDDEN));
+        assertFalse(LaunchOptions.isAllowed("com.bugsee.option.x$$y"));
+        assertFalse(LaunchOptions.isAllowed(null));
+        assertFalse(LaunchOptions.isAllowed("not.a.bugsee.key"));
+        assertFalse(LaunchOptions.isAllowed("com.bugsee.option.detect.memory_leaks"));
+        assertTrue(LaunchOptions.isAllowed(CRASH));
+        assertTrue(LaunchOptions.isAllowed("com.bugsee.option.detect.crash-ndk"));
+    }
+
+    private static Map<String, Serializable> parse(final String body) {
+        return LaunchOptions.parse("{\"" + CRASH + "\":128" + (body.isEmpty() ? "" : "," + body) + "}");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void theInternalMarkerRuleHoldsEvenIfAnInternalKeyEverReachedTheList() throws Exception {
+        final Field f = LaunchOptions.class.getDeclaredField("ALLOWED");
+        f.setAccessible(true);
+        final Map<String, String[]> allowed = (Map<String, String[]>) f.get(null);
+        allowed.put(SYNTHETIC_HIDDEN, new String[] {"string", ""});
+        try {
+            assertFalse(LaunchOptions.isAllowed(SYNTHETIC_HIDDEN));
+            final Map<String, Serializable> parsed = LaunchOptions.parse("{\"" + CRASH + "\":1,\"" + SYNTHETIC_HIDDEN + "\":\"x\"}");
+            assertFalse(parsed.containsKey(SYNTHETIC_HIDDEN));
+        } finally {
+            allowed.remove(SYNTHETIC_HIDDEN);
+        }
+    }
+
+    @Test
+    public void aLaunchPayloadCarryingAnInternalKeyDropsItAndKeepsTheRest() {
+        final Map<String, Serializable> map = LaunchOptions.parse("{\"" + CRASH + "\":128,\"" + SYNTHETIC_HIDDEN + "\":\"x\"}");
+        assertNotNull(map);
+        assertFalse(map.containsKey(SYNTHETIC_HIDDEN));
+        assertEquals(1, map.size());
+    }
+
+    @Test
+    public void aFloatOptionThatOverflowsFloatIsRejectedNotForwardedAsInfinity() {
+        assertNull(parse("\"com.bugsee.option.capture.screenshot.scale\":1e300"));
+        assertNull(parse("\"com.bugsee.option.capture.screenshot.scale\":-1e300"));
+        assertEquals(Float.valueOf(0.5f), parse("\"com.bugsee.option.capture.screenshot.scale\":0.5")
+                .get("com.bugsee.option.capture.screenshot.scale"));
+    }
+
+    @Test
+    public void typesAreChecked() {
+        assertNotNull(parse("\"com.bugsee.option.capture.logs\":true"));
+        assertNull(parse("\"com.bugsee.option.capture.logs\":\"true\""));
+        assertNull(parse("\"com.bugsee.option.capture.logs\":1"));
+        assertNull(parse("\"com.bugsee.option.config.duration\":1.5"));
+        assertNull(parse("\"com.bugsee.option.config.duration\":9999999999"));
+        assertEquals(Integer.valueOf(30), parse("\"com.bugsee.option.config.duration\":30").get("com.bugsee.option.config.duration"));
+        assertEquals(Float.valueOf(0.5f), parse("\"com.bugsee.option.capture.video.scale\":0.5").get("com.bugsee.option.capture.video.scale"));
+        assertNull(parse("\"com.bugsee.option.capture.video.scale\":\"x\""));
+        assertEquals("abc", parse("\"com.bugsee.option.performance.upload-mode\":\"abc\"").get("com.bugsee.option.performance.upload-mode"));
+        assertNull(parse("\"com.bugsee.option.performance.upload-mode\":5"));
+    }
+
+    @Test
+    public void enumsAreForwardedAsTheirConstantNamesAndOnlyKnownNamesPass() {
+        assertEquals("High", parse("\"com.bugsee.option.capture.video.frame-rate\":\"High\"").get("com.bugsee.option.capture.video.frame-rate"));
+        assertNull(parse("\"com.bugsee.option.capture.video.frame-rate\":\"Turbo\""));
+        assertNull(parse("\"com.bugsee.option.capture.video.frame-rate\":3"));
+        assertNull(parse("\"com.bugsee.option.capture.video.frame-rate\":\"high\""));
+    }
+
+    @Test
+    public void jsonNullForAnOptionalKeyMeansUnsetAndIsDropped() {
+        final Map<String, Serializable> map = parse("\"com.bugsee.option.capture.logs\":null");
+        assertNotNull(map);
+        assertFalse(map.containsKey("com.bugsee.option.capture.logs"));
+        assertEquals(Integer.valueOf(128), map.get(CRASH));
+    }
+
+    @Test
+    public void crashSignalsMustBeAnInteger() {
+        assertNull(LaunchOptions.parse("{\"" + CRASH + "\":\"all\"}"));
+        assertNull(LaunchOptions.parse("{\"" + CRASH + "\":1.5}"));
+        assertNull(LaunchOptions.parse("{}"));
+        assertNull(LaunchOptions.parse(null));
+    }
+}

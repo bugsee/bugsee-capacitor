@@ -1,0 +1,4 @@
+.cap/
+local.properties
+build/
+.gradle/

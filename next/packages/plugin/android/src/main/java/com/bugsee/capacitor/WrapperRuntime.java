@@ -1,0 +1,37 @@
+package com.bugsee.capacitor;
+
+import com.bugsee.library.Bugsee;
+
+/**
+ * Process-wide state the wrapper needs, held OUTSIDE any wrapper object: the
+ * wrapper is replaced on every identity refinement; secure rectangles, pending data requests and
+ * the stored channel must survive that.
+ */
+final class WrapperRuntime {
+    final EmitterHub hub;
+    final DataRequestBroker data;
+    final SecureRectangleStore secure;
+    final WrapperRegistry registry;
+    final DisplayEnvironment environment;
+
+    WrapperRuntime(final DisplayEnvironment environment, final WrapperRegistry.Sink sink) {
+        this.environment = environment;
+        this.hub = new EmitterHub();
+        this.data = new DataRequestBroker(hub);
+        this.secure = new SecureRectangleStore(environment);
+        this.registry = new WrapperRegistry(sink, identity -> new CapacitorWrapper(identity, this));
+    }
+
+    private static final class Holder {
+        static final AndroidDisplayEnvironment ENVIRONMENT = new AndroidDisplayEnvironment(new AndroidUiThread());
+        static final WrapperRuntime INSTANCE = new WrapperRuntime(ENVIRONMENT, Bugsee::setWrapper);
+    }
+
+    static WrapperRuntime get() {
+        return Holder.INSTANCE;
+    }
+
+    static AndroidDisplayEnvironment androidEnvironment() {
+        return Holder.ENVIRONMENT;
+    }
+}

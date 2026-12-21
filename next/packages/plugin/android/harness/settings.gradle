@@ -1,0 +1,21 @@
+// Harness: builds and tests ../ (the published library) against the pinned Maven artefacts.
+// Not published (package.json "files" lists only android/src/main/ and android/build.gradle).
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'bugsee-capacitor-android-harness'
+
+// A copy of @capacitor/android 6.2.4's `capacitor` module, made by setup.sh (git-ignored).
+include ':capacitor-android'
+project(':capacitor-android').projectDir = new File(settingsDir, '.cap/capacitor')
+
+include ':bugsee-plugin'
+project(':bugsee-plugin').projectDir = new File(settingsDir, '..')
+
+include ':app'
+project(':app').projectDir = new File(settingsDir, 'app')

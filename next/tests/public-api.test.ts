@@ -1,4 +1,4 @@
-// Pins the public API of `bugsee-capacitor` (the Flutter wrapper does the same with public_api_test.dart). The root export is one
+// Pins the public API of `bugsee-capacitor`. The root export is one
 // explicit list in src/index.ts; adding or removing a name is a deliberate API change that must edit this list in the same PR.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -11,12 +11,13 @@ const src = resolve(__dirname, '../packages/plugin/src');
 /** Every name the module's `export { }` / `export type { }` clauses list (types are erased at runtime, so read the source). */
 function declared(file: string, kind: 'value' | 'type'): string[] {
   const text = readFileSync(join(src, file), 'utf8').replace(/\/\/.*$/gm, '');
-  expect(text, `${file} must list its exports explicitly (no export *)`).not.toMatch(/export\s*\*/);
+  expect(text, `${file} must list its exports explicitly (no export *)`).not.toMatch(/export\s+(type\s+)?\*/);
+  expect(text.replace(/export\s+(type\s+)?\{[^}]*\}(\s*from\s*'[^']*')?;?/g, ''), `${file} may only contain export clauses and imports, no declarations`).not.toMatch(/\bexport\b/);
   const names: string[] = [];
   for (const m of text.matchAll(/export\s+(type\s+)?\{([^}]*)\}/g)) {
     if ((m[1] !== undefined) !== (kind === 'type')) continue;
     for (const part of m[2]!.split(',')) {
-      const name = part.trim().split(/\s+as\s+/).pop()!;
+      const name = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!;
       if (name) names.push(name);
     }
   }

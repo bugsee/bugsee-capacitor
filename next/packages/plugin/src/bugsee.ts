@@ -25,7 +25,7 @@ export type LaunchOptions = Record<string, unknown>;
 
 /** Log levels for `Bugsee.log`. */
 export const LogLevel = LOG_LEVEL;
-export type LogLevelValue = (typeof LOG_LEVEL)[keyof typeof LOG_LEVEL];
+export type LogLevelValue = (typeof LogLevel)[keyof typeof LogLevel];
 
 export type LogFilter = EventFilter<LogEventData>;
 export type NetworkFilter = EventFilter<NetworkEventData>;

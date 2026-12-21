@@ -71,6 +71,9 @@ function convertOption(rel, o) {
   for (const f of Object.keys(o)) if (!known.has(f)) fail(`${rel}: option ${o.key} has an unrecognised field "${f}"`);
   if (typeof o.key !== 'string' || !TYPES.has(o.type)) fail(`${rel}: bad option ${JSON.stringify(o.key)} type ${String(o.type)}`);
   if (!/^[A-Za-z0-9._$-]+$/.test(o.key)) fail(`${rel}: key ${JSON.stringify(o.key)} has characters outside [A-Za-z0-9._$-]`);
+  if (typeof o.module !== 'string' || typeof o.hidden !== 'boolean') fail(`${rel}: option ${o.key} lacks a module or a boolean hidden flag`);
+  if (o.enum !== undefined && (typeof o.enum.name !== 'string' || typeof o.enum.values !== 'object' || o.enum.values === null)) fail(`${rel}: ${o.key} has a malformed enum table`);
+  for (const n of Object.keys(o.enum?.values ?? {})) if (!/^[A-Za-z0-9_]+$/.test(n)) fail(`${rel}: enum constant ${JSON.stringify(n)} of ${o.key} has characters outside [A-Za-z0-9_]`);
   const d = o.default;
   const okDefault = {
     boolean: typeof d === 'boolean',
@@ -90,6 +93,9 @@ function convertOption(rel, o) {
 export function generate() {
   const pins = readPins();
   const cfg = JSON.parse(readFileSync(join(HERE, 'enum-constants.json'), 'utf8'));
+  const allowed = { android: ['allowListExcludesModules', 'omitEnums', 'extraEnumTables'], ios: ['constantPrefix', 'omitEnums', 'extraEnumValues', 'extraEnumTables'] };
+  for (const k of Object.keys(cfg)) if (k !== '$comment' && !PLATFORMS.includes(k)) fail(`enum-constants.json: unknown section ${k}`);
+  for (const p of PLATFORMS) for (const k of Object.keys(cfg[p])) if (!allowed[p].includes(k)) fail(`enum-constants.json: unknown key ${p}.${k}`);
   const options = { $comment: COMMENT, sdkVersions: pins };
   const enums = { $comment: COMMENT, sdkVersions: pins };
   const javaRows = [];

@@ -2,7 +2,8 @@
 // Refreshes the committed option-manifest fixtures from the network (the only step that needs it). Reads the pinned versions from
 // versions.json, downloads https://download.bugsee.com/sdk/options/<platform>/<version>.json (override the base with
 // BUGSEE_OPTIONS_MANIFEST_BASE), replaces the fixtures and checksums.json, and then regenerates the tables. A manifest that cannot be
-// fetched fails: this script never leaves a fixture it did not read.
+// fetched or identified fails before any fixture is replaced. If the new manifests then fail the generator's own rules, the fixtures
+// are already replaced: review them with git and fix or revert.
 //
 //   node tools/options/refresh-fixtures.mjs
 import { createHash } from 'node:crypto';

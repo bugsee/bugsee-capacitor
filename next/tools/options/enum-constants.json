@@ -1,5 +1,5 @@
 {
-  "": "Inputs the published option manifests do not carry. The manifests list only the enums that options reference; the wrapper also exposes the public constant tables below. Edit only when the SDK's public headers or API documentation change.",
+  "$comment": "Inputs the published option manifests do not carry. The manifests list only the enums that options reference; the wrapper also exposes the public constant tables below. Edit only when the SDK's public headers or API documentation change.",
   "android": {
     "allowListExcludesModules": [
       "bugsee-android-leak"

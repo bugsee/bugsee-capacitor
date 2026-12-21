@@ -70,7 +70,7 @@ export interface LifecycleApi {
   /**
    * Calls `listener` for every SDK lifecycle event, in arrival order, from the moment the wrapper starts listening (inside `launch()`).
    * Delivery starts at launch: events from before a listener was added are NOT replayed to it (on the first launch, events native
-   * held before the wrapper attached are delivered to the listeners registered when the wrapper attaches (inside `launch()`); relaunches usually get no such backlog).
+   * held before the wrapper attached are delivered to the listeners registered when the wrapper attaches (inside `launch()`); a relaunch on the same native plugin gets none, but an Android plugin recreation can buffer again and an iOS event queued before a stop may still arrive in the next run).
    * The cleanup after a failed launch detaches listeners before native stops, so events from that stop are not delivered. A listener
    * removed by an earlier listener during a dispatch still receives that event. Listeners survive `stop()` and a later `launch()`.
    * A throwing or rejecting listener is isolated: other listeners and the SDK are unaffected. On a platform without a native

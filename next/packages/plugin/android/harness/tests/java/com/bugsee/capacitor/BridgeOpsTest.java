@@ -32,6 +32,12 @@ public class BridgeOpsTest {
         Map<String, Serializable> options;
         Boolean result = Boolean.TRUE;
         boolean throwOnLaunch;
+        /** When set, launch keeps its completion and calls nothing (an asynchronous completion). */
+        boolean deferLaunch;
+        Callback1<Boolean> pendingLaunch;
+        /** When set, stop keeps its completion and calls nothing. */
+        boolean deferStop;
+        Runnable pendingStop;
 
         @Override
         public void launch(final Context context, final String t, final Map<String, Serializable> o, final Callback1<Boolean> done) {
@@ -41,19 +47,51 @@ public class BridgeOpsTest {
             }
             token = t;
             options = o;
+            if (deferLaunch) {
+                pendingLaunch = done;
+                return;
+            }
             done.run(result);
         }
 
         @Override
         public void stop(final Runnable done) {
             stops++;
+            if (deferStop) {
+                pendingStop = done;
+                return;
+            }
             done.run();
+        }
+    }
+
+    /** Manual clock: tasks run only when a test fires them. */
+    private static final class ManualScheduler implements BridgeOps.Scheduler {
+        final List<Runnable> tasks = new ArrayList<>();
+        final List<Long> delays = new ArrayList<>();
+        int cancels;
+
+        @Override
+        public Runnable schedule(final Runnable task, final long delayMs) {
+            tasks.add(task);
+            delays.add(delayMs);
+            return () -> {
+                cancels++;
+                tasks.remove(task);
+            };
+        }
+
+        void fireAll() {
+            for (final Runnable task : new ArrayList<>(tasks)) {
+                task.run();
+            }
         }
     }
 
     private FakeSdk sdk;
     private WrapperRuntime runtime;
     private FakeLifecycle lifecycle;
+    private ManualScheduler scheduler;
     private BridgeOps ops;
 
     @Before
@@ -61,7 +99,8 @@ public class BridgeOpsTest {
         sdk = new FakeSdk();
         runtime = TestSupport.runtime(new FakeEnv(), sdk);
         lifecycle = new FakeLifecycle();
-        ops = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> null), lifecycle);
+        scheduler = new ManualScheduler();
+        ops = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> null), lifecycle, scheduler);
     }
 
     private Outcome launch(final Object token, final Object optionsJson) {
@@ -127,12 +166,72 @@ public class BridgeOpsTest {
     }
 
     @Test
+    public void launchResolvesOkOnSubmissionWhenTheSdkCompletesLater() {
+        lifecycle.deferLaunch = true;
+        final List<Outcome> out = new ArrayList<>();
+        ops.launch(org.mockito.Mockito.mock(Context.class), "T", "{\"" + CRASH + "\":128}", out::add);
+        assertEquals("answered before the SDK completes (A27)", 1, out.size());
+        assertTrue(out.get(0).isOk());
+        lifecycle.pendingLaunch.run(Boolean.FALSE); // a later failure cannot reject
+        assertEquals(1, out.size());
+        assertTrue(out.get(0).isOk());
+    }
+
+    @Test
     public void stopResolvesWhenTheSdkCompletes() {
         final List<Outcome> out = new ArrayList<>();
         ops.stop(out::add);
         assertEquals(1, out.size());
         assertTrue(out.get(0).isOk());
         assertEquals(1, lifecycle.stops);
+    }
+
+    @Test
+    public void stopWithoutACompletionFailsAfterTenSecondsAndALateCompletionIsIgnored() {
+        lifecycle.deferStop = true;
+        final List<Outcome> out = new ArrayList<>();
+        ops.stop(out::add);
+        assertTrue("nothing yet", out.isEmpty());
+        assertEquals(java.util.Collections.singletonList(10_000L), scheduler.delays);
+        scheduler.fireAll();
+        assertEquals(1, out.size());
+        assertEquals("bugsee.stop.failed", Outcome.code("stop", out.get(0).reason));
+        lifecycle.pendingStop.run(); // late completion
+        assertEquals("still exactly one answer", 1, out.size());
+        assertEquals(Outcome.Reason.FAILED, out.get(0).reason);
+    }
+
+    @Test
+    public void stopCompletingBeforeTheDeadlineIsOkAndCancelsIt() {
+        lifecycle.deferStop = true;
+        final List<Outcome> out = new ArrayList<>();
+        ops.stop(out::add);
+        lifecycle.pendingStop.run();
+        assertEquals(1, out.size());
+        assertTrue(out.get(0).isOk());
+        assertEquals(1, scheduler.cancels);
+        scheduler.fireAll();
+        assertEquals(1, out.size());
+        assertTrue(out.get(0).isOk());
+    }
+
+    @Test
+    public void aStopThatThrowsFailsAtOnceAndCancelsTheDeadline() {
+        final BridgeOps throwing = new BridgeOps(runtime, null, new BridgeOps.SdkPort() {
+            @Override
+            public void launch(final Context c, final String t, final Map<String, Serializable> o, final Callback1<Boolean> d) {}
+
+            @Override
+            public void stop(final Runnable done) {
+                throw new IllegalStateException("native text");
+            }
+        }, scheduler);
+        final List<Outcome> out = new ArrayList<>();
+        throwing.stop(out::add);
+        assertEquals(1, out.size());
+        assertEquals(Outcome.Reason.FAILED, out.get(0).reason);
+        assertEquals(1, scheduler.cancels);
+        assertTrue(scheduler.tasks.isEmpty());
     }
 
     @Test
@@ -315,9 +414,14 @@ public class BridgeOpsTest {
     @Test
     public void overflowIsAcceptedAndServedFailClosed() {
         for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
-            assertTrue(ops.publishSecureRectangles(pubJsonOnPage("s" + i, 1)).isOk());
+            assertTrue(ops.publishSecureRectangles(
+                    "{\"surface\":\"s" + i + "\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[]}").isOk());
         }
+        assertEquals("the regular lanes are full but empty: nothing is served", java.util.Collections.singletonList(0), servedBody());
         assertTrue(ops.publishSecureRectangles(pubJsonOnPage("one-too-many", 1)).isOk());
+        final int extent = SecureRectangleStore.FALLBACK_EXTENT;
+        assertEquals("the surface beyond the cap is served as one fail-closed rectangle",
+                java.util.Arrays.asList(1, 0, 0, extent, extent), servedBody());
     }
 
     private static List<Integer> toList(final int[] buffer, final int from) {

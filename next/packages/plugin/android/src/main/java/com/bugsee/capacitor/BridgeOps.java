@@ -31,14 +31,48 @@ final class BridgeOps {
         void done(Outcome outcome);
     }
 
+    /** Delayed tasks, as a seam so deadlines are testable without waiting. */
+    interface Scheduler {
+        /** Runs {@code task} once after {@code delayMs}; the returned runnable cancels it. */
+        Runnable schedule(Runnable task, long delayMs);
+    }
+
+    /** A17: {@code stop} rejects {@code failed} when the SDK has not completed within this time. */
+    static final long STOP_DEADLINE_MS = 10_000L;
+
     private final WrapperRuntime runtime;
     private final ChannelBridge channel;
     private final SdkPort sdk;
+    private final Scheduler scheduler;
 
     BridgeOps(final WrapperRuntime runtime, final ChannelBridge channel, final SdkPort sdk) {
+        this(runtime, channel, sdk, DeadlineThread.INSTANCE);
+    }
+
+    BridgeOps(final WrapperRuntime runtime, final ChannelBridge channel, final SdkPort sdk, final Scheduler scheduler) {
         this.runtime = runtime;
         this.channel = channel;
         this.sdk = sdk;
+        this.scheduler = scheduler;
+    }
+
+    /** One shared daemon thread for deadlines; it never keeps the process alive. */
+    private static final class DeadlineThread implements Scheduler {
+        static final DeadlineThread INSTANCE = new DeadlineThread();
+
+        private final java.util.concurrent.ScheduledExecutorService executor =
+                java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                    final Thread thread = new Thread(r, "bugsee-capacitor-deadline");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+
+        @Override
+        public Runnable schedule(final Runnable task, final long delayMs) {
+            final java.util.concurrent.ScheduledFuture<?> future =
+                    executor.schedule(task, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return () -> future.cancel(false);
+        }
     }
 
     ChannelBridge channel() {
@@ -92,10 +126,14 @@ final class BridgeOps {
             done.done(Outcome.fail(Outcome.Reason.FAILED));
             return;
         }
+        // A27: only a refusal the SDK makes synchronously (inside sdk.launch) rejects. A completion that
+        // arrives after sdk.launch returned is ignored: the promise has already resolved ok, and the
+        // lifecycle events report what happened.
         final AtomicBoolean answered = new AtomicBoolean();
+        final AtomicBoolean inCall = new AtomicBoolean(true);
         try {
             sdk.launch(context, (String) token, options, ok -> {
-                if (answered.compareAndSet(false, true)) {
+                if (inCall.get() && answered.compareAndSet(false, true)) {
                     done.done(Boolean.TRUE.equals(ok) ? Outcome.ok() : Outcome.fail(Outcome.Reason.FAILED));
                 }
             });
@@ -104,20 +142,33 @@ final class BridgeOps {
             if (answered.compareAndSet(false, true)) {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
+        } finally {
+            inCall.set(false);
+        }
+        if (answered.compareAndSet(false, true)) {
+            done.done(Outcome.ok()); // submitted, no synchronous refusal
         }
     }
 
     void stop(final Done done) {
         final AtomicBoolean answered = new AtomicBoolean();
+        // A17: no completion within 10 s rejects failed; a later completion is then ignored.
+        final Runnable cancelDeadline = scheduler.schedule(() -> {
+            if (answered.compareAndSet(false, true)) {
+                done.done(Outcome.fail(Outcome.Reason.FAILED));
+            }
+        }, STOP_DEADLINE_MS);
         try {
             sdk.stop(() -> {
                 if (answered.compareAndSet(false, true)) {
+                    cancelDeadline.run();
                     done.done(Outcome.ok());
                 }
             });
         } catch (final Throwable t) {
             Diag.failure("stop", t.getClass());
             if (answered.compareAndSet(false, true)) {
+                cancelDeadline.run();
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
         }

@@ -40,6 +40,8 @@ export class MockBridge {
   addListenerErrorFor: Record<string, unknown> = {};
   /** Each addListener call takes the next gate (if any) and resolves only when it is released. */
   gates: Array<Deferred<void>> = [];
+  /** When set, every handle.remove() resolves only once this gate is released (counted when it completes). */
+  removeGate: Deferred<void> | undefined;
   /** What getStatus answers; a function can return a promise to control timing. */
   /** The page generation getStatus answers with (A21). */
   nativePage: unknown = 1;
@@ -92,8 +94,12 @@ export class MockBridge {
           (this.listeners[name] ??= []).push(listener);
           return {
             remove: () => {
-              this.removed += 1;
-              this.listeners[name] = (this.listeners[name] ?? []).filter((l) => l !== listener);
+              const done = (): void => {
+                this.removed += 1;
+                this.listeners[name] = (this.listeners[name] ?? []).filter((l) => l !== listener);
+              };
+              if (this.removeGate) return this.removeGate.promise.then(done);
+              done();
               return Promise.resolve();
             },
           };

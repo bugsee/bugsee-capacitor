@@ -49,7 +49,11 @@ export interface Runtime {
    * Rejects `bugsee.runtime.invalid` and NEVER calls `wrapperReady` if the runtime is stopped before or while it waits.
    */
   releaseStartupHold(): Promise<void>;
-  /** Unsubscribes, disposes the registry (timer, pending publishes, waiters) and the channel, stops the listeners. Idempotent. */
+  /**
+   * Unsubscribes, disposes the registry (timer, pending publishes, waiters) and the channel, stops the listeners.
+   * Idempotent: every call returns the same teardown and resolves once it completed. The native listener removals run
+   * together and best effort: one failing never keeps the other from running.
+   */
   stop(): Promise<void>;
 }
 
@@ -88,6 +92,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
   let failedAttempts = 0;
   let releasing: Promise<void> | undefined;
   let offPageChanged: (() => void) | undefined;
+  let stopping: Promise<void> | undefined;
   const stopped = (): boolean => state === 'stopped';
   const invalid = (): BugseeError => new BugseeError('bugsee.runtime.invalid');
 
@@ -162,15 +167,18 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
       });
       return attempt;
     },
-    async stop() {
-      if (stopped()) return;
+    stop() {
+      if (stopping) return stopping;
+      // Terminal state is set synchronously, before any await, so a start() racing this call sees it at once.
       state = 'stopped';
-      offPageChanged?.();
-      offPageChanged = undefined;
-      registry.dispose();
-      channel.dispose();
-      await dataRequests.stop();
-      await hub.stop();
+      stopping = (async () => {
+        offPageChanged?.();
+        offPageChanged = undefined;
+        registry.dispose();
+        channel.dispose();
+        await Promise.allSettled([dataRequests.stop(), hub.stop()]);
+      })();
+      return stopping;
     },
   };
 }

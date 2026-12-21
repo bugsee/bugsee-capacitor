@@ -2,7 +2,7 @@
 // Covers the seams between the packages (A1/A8/A21/A22), which no single package test can see.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRuntime } from '../packages/plugin/src/runtime';
-import { MockBridge, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
+import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 
 const win = { devicePixelRatio: 3, visualViewport: { scale: 1 } };
 const STALE = { code: 'bugsee.publishSecureRectangles.stale' };
@@ -324,6 +324,26 @@ describe('createRuntime lifecycle (review: stop/start symmetry)', () => {
     expect(methods.lastIndexOf('publishSecureRectangles')).toBeLessThan(methods.indexOf('wrapperReady'));
     expect(publishes(mock).at(-1)).toMatchObject({ page: 2 });
     await rt.stop();
+  });
+
+  it('a second stop() resolves only once the teardown of the first has completed (one shared teardown)', async () => {
+    const { mock, rt } = setup();
+    await rt.start();
+    const gate = deferred<void>();
+    mock.removeGate = gate;
+    let firstDone = false;
+    let secondDone = false;
+    const first = rt.stop().then(() => (firstDone = true));
+    const second = rt.stop().then(() => (secondDone = true));
+    await settle(100);
+    expect(secondDone).toBe(false); // the native handles are still being removed
+    expect(firstDone).toBe(false);
+    expect(mock.removed).toBe(0);
+    gate.resolve();
+    await Promise.all([first, second]);
+    expect(mock.removed).toBe(3); // lifecycle, pageChanged and dataRequest handles
+    await rt.stop(); // a later call after completion resolves at once
+    expect(mock.removed).toBe(3);
   });
 
   it('a failed start() followed by stop() stays terminal: no retry afterwards', async () => {

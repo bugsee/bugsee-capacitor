@@ -20,6 +20,8 @@ import { createDataApi } from './data.js';
 import type { DataApi } from './data.js';
 import { createReportApi } from './reports.js';
 import type { ReportApi } from './reports.js';
+import { createLifecycleApi } from './lifecycle-api.js';
+import type { LifecycleApi } from './lifecycle-api.js';
 import { createRuntime } from './runtime.js';
 import type { Runtime } from './runtime.js';
 
@@ -86,7 +88,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, LifecycleApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
@@ -113,7 +115,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi {
    * in use, it rejects `bugsee.deleteCollectedData.failed` and nothing is deleted. Crashes not yet reported are kept.
    */
   deleteCollectedDataOnDevice(options?: DeleteOptions): Promise<void>;
-  /** Last status derived from native events; undefined before a launch. */
+  /** Last status derived from native events; undefined before a launch, after a failed launch, and once a stop has cleared the runtime. */
   getStatus(): SdkStatus | undefined;
 }
 
@@ -133,6 +135,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let launchingAfter: Promise<void> | undefined;
   let warnedUnsupported = false;
   let removeCapture: (() => void) | undefined;
+  // Detaches the current runtime's hub from the customer's lifecycle listeners (after that runtime is stopped).
+  let detachLifecycle: (() => void) | undefined;
   const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
 
   const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
@@ -159,11 +163,15 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
     runtime = rt;
+    let launchCalled = false;
     rt.filters.set('log', filterChoice.log);
     rt.filters.set('network', filterChoice.network);
     rt.filters.set('breadcrumb', filterChoice.breadcrumb);
+    const detach = lifecycle.attach(rt.hub);
+    detachLifecycle = detach;
     try {
       await rt.start();
+      launchCalled = true;
       await bridge.launch({ token, optionsJson });
       nativeActive = true;
       await ready();
@@ -178,15 +186,22 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       removeCapture?.();
       removeCapture = undefined;
       await rt.stop().catch(() => undefined);
+      detach();
+      if (detachLifecycle === detach) detachLifecycle = undefined;
       // Native accepted the launch but a later step failed: stop native too, so the SDK is not left running unseen.
       // If that stop fails, nativeActive stays true and a later stop() tries again.
       if (nativeActive) {
         await bridge.stop({}).then(
           () => {
             nativeActive = false;
+            lifecycle.ended();
           },
           () => undefined,
         );
+      } else if (launchCalled) {
+        // native refused the launch we asked for: status listeners must not stay on `launching`. A `launched` seeded from an SDK that
+        // was already running, or a failure before native launch was called, does not say the SDK stopped, so those are left alone.
+        lifecycle.ended('launching');
       }
       const code = codeOf(caught, 'launch');
       diag(sink, `launch ${code}`);
@@ -204,6 +219,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...(sink ? { sink } : {}),
   });
 
+  const lifecycle = createLifecycleApi({ platform, supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}), status: () => runtime?.hub.status });
+
   const stop = (): Promise<void> => {
     const prior = stopping;
     // The launch this stop ends is the one current NOW; a launch() called later is queued behind this stop and must survive it.
@@ -214,14 +231,20 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       removeCapture?.();
       removeCapture = undefined;
       const rt = runtime;
+      const detach = detachLifecycle;
+      detachLifecycle = undefined;
       if (launching === pending) launching = undefined;
       runtime = undefined;
       if (!rt && !nativeActive) return;
+      let nativeStopped = false;
       try {
         await (deps.bridge ?? nativeBridge()).stop({});
         nativeActive = false;
+        nativeStopped = true;
       } finally {
-        await rt?.stop();
+        await rt?.stop().catch(() => undefined);
+        detach?.();
+        if (nativeStopped) lifecycle.ended();
       }
     })();
     stopping = body;
@@ -239,6 +262,9 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...data,
     ...errors,
     ...reports,
+    onLifecycleEvent: lifecycle.onLifecycleEvent,
+    onStatusChange: lifecycle.onStatusChange,
+    isLaunched: lifecycle.isLaunched,
     async log(message, level = LOG_LEVEL.Info) {
       if (typeof message !== 'string' || !LOG_LEVEL_VALUES.has(level)) throw invalid('log');
       await runtime?.channel.log({ message, level });

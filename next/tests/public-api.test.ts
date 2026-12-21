@@ -33,7 +33,7 @@ function expectSurface(what: string, actual: string[], expected: string[]): void
   expect(added.length + removed.length, msg).toBe(0);
 }
 
-const ROOT_VALUES = ['Bugsee', 'BugseeError', 'LogLevel'];
+const ROOT_VALUES = ['Bugsee', 'BugseeError', 'LIFECYCLE_EVENT_NAMES', 'LogLevel'];
 const ROOT_TYPES = [
   'BreadcrumbEventData',
   'BreadcrumbFilter',
@@ -49,6 +49,8 @@ const ROOT_TYPES = [
   'ExceptionOptions',
   'FilterDecision',
   'LaunchOptions',
+  'LifecycleApi',
+  'LifecycleEventName',
   'LogEventData',
   'LogFilter',
   'LogLevelValue',
@@ -57,7 +59,11 @@ const ROOT_TYPES = [
   'ReportApi',
   'ReportDialogOptions',
   'Scalar',
+  'SdkLifecycleEvent',
+  'SdkLifecycleListener',
   'SdkStatus',
+  'StatusChangeListener',
+  'Subscription',
   'UploadOptions',
 ];
 const TESTING_VALUES = ['createBugsee'];

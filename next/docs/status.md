@@ -13,6 +13,7 @@ Delivered as a stack of seven pull requests, merged into `main` in order: 1 work
 | P2-2 | Data (A29), errors (A30), capture, `deleteCollectedDataOnDevice` (A28); Playground Capture, Data and Errors tabs | done on TS, Android and iOS (#16) |
 | SDK adoption | Android 7.7.0 and iOS 7.2.0 (pins, manifests, checksum) | done (#16) |
 | Launch options in Setup | Explicit crash-signals choice, crash-detection and breadcrumb toggles (stored) | done (#16 review fixes); a full typed options editor is still open |
+| Lifecycle API | `onLifecycleEvent`, `onStatusChange`, `isLaunched` on the facade (A33, #48); Playground Lifecycle tab | done (TS only; no new native method) |
 | P2-3 | Privacy: `Bugsee.secure()`, `<bugsee-secure>`, blackout, secure activities; Privacy tab | not started |
 | P2-4 | Reports and feedback: upload, createReport, dialog, report handler, attachments; Reports tab and demo shop | `upload` and `showReportDialog` done on TS, Android, iOS and the Playground (A31); createReport, report handler and attachments not started |
 | P2-5 | Performance spans, DOM view-hierarchy walker; Perf tab; run through `VALIDATION.md` | not started |
@@ -35,7 +36,7 @@ Delivered as a stack of seven pull requests, merged into `main` in order: 1 work
 ## What exists
 Phase 1, wrapper layer only: `next/packages/plugin/` = JS core (identity, lifecycle, channel, JS filters, data requests), privacy core (secure regions, report values, option/enum tables and the registry that gates customer input, safety helpers, the raw-message scanner in `next/tools/privacy`), Android native plugin with the early-registration provider, iOS native plugin with SPM and a CocoaPods path, the runtime wiring (`src/runtime.ts`), the pin file `next/versions.json` with its drift guard, and cross-package tests. Contract and decision history: `bridge-contract.md`. Measured bridge behaviour: `bridge-semantics.md`.
 
-Phase 2 (in progress): the `Bugsee` facade (launch/stop/status, data, errors, capture) and the Playground sample app in `next/examples/playground`; see `gap-audit.md` for what is bridged. Adopted SDKs: Android 7.7.0, iOS 7.2.0.
+Phase 2 (in progress): the `Bugsee` facade (launch/stop/status, data, errors, capture, lifecycle observation) and the Playground sample app in `next/examples/playground`; see `gap-audit.md` for what is bridged. Adopted SDKs: Android 7.7.0, iOS 7.2.0.
 
 Not built (later phases): privacy helpers, created reports and the report handler (`upload` and `showReportDialog` exist), performance spans, DOM view-hierarchy (`vh`) walker, symbol upload, build integrations, report proxy (report handlers only pass through and always complete).
 

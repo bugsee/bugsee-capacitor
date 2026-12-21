@@ -1,11 +1,12 @@
 // The public API of `bugsee-capacitor`: ONE explicit list, no `export *`. Anything not named here is internal (runtime, bridge,
-// registry, option helpers, constants) and stays reachable only by source path inside this package.
-// Rule (docs/design.md, "Public API surface"): export a name only if a customer needs it to call or type the facade. Adding a
+// registry, option helpers, constants other than `LIFECYCLE_EVENT_NAMES`) and stays reachable only by source path inside this package.
+// Rule (docs/design.md, "Public API surface"): export a name only if a customer needs it to call or type the facade, or to match on what the facade reports (the one constant, LIFECYCLE_EVENT_NAMES). Adding a
 // facade method means adding the types its signature uses here, and the names to tests/public-api.test.ts in the same PR.
 // Test-only factories live in the `bugsee-capacitor/testing` subpath (src/testing.ts), never here.
 
 // Values.
 export { Bugsee, LogLevel } from './bugsee.js';
+export { LIFECYCLE_EVENT_NAMES } from './lifecycle-api.js';
 export { BugseeError } from './core/index.js';
 
 // Facade types (every type that appears in a facade method signature).
@@ -23,3 +24,4 @@ export type {
   SdkStatus,
 } from './core/index.js';
 export type { ReportApi, ReportDialogOptions, UploadOptions } from './reports.js';
+export type { LifecycleApi, LifecycleEventName, SdkLifecycleEvent, SdkLifecycleListener, StatusChangeListener, Subscription } from './lifecycle-api.js';

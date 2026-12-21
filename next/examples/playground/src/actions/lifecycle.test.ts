@@ -1,0 +1,44 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { lifecycleActions, type LifecycleHarness } from './lifecycle';
+import { checkCatalogue } from './types';
+
+function fake() {
+  const lifecycle: Array<(e: { name: string; data: string | null }) => void> = [];
+  const status: Array<(s: never) => void> = [];
+  let launched = false;
+  const api: LifecycleHarness = {
+    onLifecycleEvent: (l) => (lifecycle.push(l), { remove: () => void (lifecycle.includes(l) && lifecycle.splice(lifecycle.indexOf(l), 1)) }),
+    onStatusChange: (l) => (status.push(l as never), { remove: () => void (status.includes(l as never) && status.splice(status.indexOf(l as never), 1)) }),
+    isLaunched: () => launched,
+    getStatus: () => (launched ? 'launched' : undefined),
+  };
+  return { api, lifecycle, status, setLaunched: (v: boolean) => void (launched = v) };
+}
+const run = (id: string, api: LifecycleHarness) => lifecycleActions.find((a) => a.id === id)!.run(api);
+
+describe('lifecycle actions', () => {
+  beforeEach(async () => {
+    await run('listen', fake().api); // the module keeps what it heard: start every test from an empty record
+    await run('unlisten', fake().api);
+  });
+  it('are a well-formed catalogue', () => {
+    expect(checkCatalogue(lifecycleActions)).toEqual([]);
+  });
+  it('records events and statuses after Start listening, and stops on Stop listening', async () => {
+    const f = fake();
+    expect(await run('heard', f.api)).toBe('nothing yet');
+    await run('listen', f.api);
+    f.status.forEach((l) => l('launched' as never)); // the hub tells status listeners first
+    f.lifecycle.forEach((l) => l({ name: 'Launched', data: null }));
+    expect(await run('heard', f.api)).toBe('status launched\nevent Launched');
+    await run('unlisten', f.api);
+    expect(f.lifecycle).toHaveLength(0);
+    expect(f.status).toHaveLength(0);
+  });
+  it('reports isLaunched with the status', async () => {
+    const f = fake();
+    expect(await run('is-launched', f.api)).toBe('isLaunched: false (status: unknown)');
+    f.setLaunched(true);
+    expect(await run('is-launched', f.api)).toBe('isLaunched: true (status: launched)');
+  });
+});

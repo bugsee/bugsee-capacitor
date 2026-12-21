@@ -136,7 +136,7 @@ struct RealDriver: SDKDriver {
         case .plain:
             Bugsee.upload(summary: summary, description: description)
         default:
-            // Labels without a severity need the severity spelled out: the four-argument form would set none.
+            // No overload takes labels without a severity, so the default severity is spelled out.
             Bugsee.upload(summary: summary, description: description, severity: Self.level(severity), labels: labels)
         }
     }

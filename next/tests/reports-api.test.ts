@@ -115,10 +115,12 @@ describe('Bugsee.upload', () => {
     expect(mock.calls).toHaveLength(0);
     expect(lines).toEqual(['bugsee: upload skipped: not launched']);
     await expect(bugsee.upload('s', 'd', { severity: 9 })).rejects.toMatchObject({ code: 'bugsee.upload.invalid' });
-    const l = await launched();
+    const afterLines: string[] = [];
+    const l = await launched('android', (line) => afterLines.push(line));
     await l.bugsee.stop();
     await l.bugsee.upload('s', 'd');
     expect(l.mock.named('upload')).toHaveLength(0);
+    expect(afterLines).toEqual(['bugsee: upload skipped: not launched']);
   });
   it('on a platform without a native SDK it validates, then does nothing with one diagnostic', async () => {
     const lines: string[] = [];
@@ -179,7 +181,6 @@ describe('Bugsee.showReportDialog', () => {
     const lines: string[] = [];
     const mock = new MockBridge();
     const gate = deferred<void>();
-    mock.gates = [];
     const real = mock.bridge.launch.bind(mock.bridge);
     mock.bridge.launch = async (o) => {
       await gate.promise;
@@ -204,5 +205,59 @@ describe('Bugsee.showReportDialog', () => {
     await expect(bugsee.stop()).rejects.toBeTruthy();
     await bugsee.upload('s', 'd');
     expect(mock.named('upload')).toHaveLength(1);
+  });
+  it('while a stop is in flight it still reaches native; once the stop succeeded it is skipped; a relaunch re-enables it', async () => {
+    const { mock, bugsee } = await launched();
+    const gate = deferred<void>();
+    const realStop = mock.bridge.stop.bind(mock.bridge);
+    mock.bridge.stop = async (o) => {
+      await gate.promise;
+      return realStop(o);
+    };
+    const stopping = bugsee.stop();
+    await flushMicrotasks();
+    await bugsee.upload('during', 'd');
+    expect(mock.named('upload')).toHaveLength(1);
+    gate.resolve();
+    await stopping;
+    await bugsee.upload('after', 'd');
+    expect(mock.named('upload')).toHaveLength(1);
+    mock.bridge.stop = realStop;
+    await bugsee.launch(TOKEN);
+    await bugsee.upload('again', 'd');
+    expect(mock.named('upload')).toHaveLength(2);
+  });
+  it('a launch that fails after native launched: skipped when the cleanup stop succeeds, forwarded when it fails', async () => {
+    for (const stopFails of [false, true]) {
+      const mock = new MockBridge();
+      if (stopFails) mock.rejects['stop'] = new Error('x');
+      const bugsee = createBugsee({
+        bridge: mock.bridge,
+        platform: 'android',
+        window: { devicePixelRatio: 1, visualViewport: { scale: 1 } },
+        ready: () => Promise.reject(new Error('page never settled')),
+        eventTarget: { addEventListener() {}, removeEventListener() {} },
+      });
+      await expect(bugsee.launch(TOKEN)).rejects.toBeTruthy();
+      await bugsee.upload('s', 'd');
+      expect(mock.named('upload'), `stopFails=${stopFails}`).toHaveLength(stopFails ? 1 : 0);
+    }
+  });
+  it('a call that lands after native launched but before launch() resolves is forwarded', async () => {
+    const mock = new MockBridge();
+    const gate = deferred<void>();
+    const bugsee = createBugsee({
+      bridge: mock.bridge,
+      platform: 'ios',
+      window: { devicePixelRatio: 1, visualViewport: { scale: 1 } },
+      ready: () => gate.promise,
+      eventTarget: { addEventListener() {}, removeEventListener() {} },
+    });
+    const launching = bugsee.launch(TOKEN);
+    await flushMicrotasks();
+    await bugsee.upload('s', 'd');
+    expect(mock.named('upload')).toHaveLength(1);
+    gate.resolve();
+    await launching;
   });
 });

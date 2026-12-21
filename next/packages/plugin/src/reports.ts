@@ -28,15 +28,15 @@ export interface ReportApi {
    * Files a report at once, without any UI, from what the SDK has captured. `summary` must be a string (empty is accepted);
    * `description` defaults to an empty string.
    *
-   * Before `launch()` has succeeded and after `stop()` it validates, then resolves and does nothing (one diagnostic). On a platform without a native
+   * Until a native launch has succeeded, and once a native stop has succeeded, it validates, then resolves and does nothing (one diagnostic). On a platform without a native
    * SDK (the browser) it validates, then does nothing. Rejects `bugsee.upload.invalid` for a bad argument and `bugsee.upload.failed`
    * when native could not hand the report to the SDK; resolving means the SDK accepted it, not that it reached the server.
    */
   upload(summary: string, description?: string, options?: UploadOptions): Promise<void>;
   /**
    * Opens the SDK's report dialog, optionally pre-filled, on the UI thread. It resolves once the dialog has been asked for, not when
-   * the user closes it. Before `launch()`, after `stop()`, and on a platform without a native SDK it validates, then resolves and does
-   * nothing (one diagnostic). Rejects `bugsee.showReportDialog.invalid` for a bad argument.
+   * the user closes it. Until a native launch has succeeded, once a native stop has succeeded, and on a platform without a native SDK it validates, then resolves and does
+   * nothing (one diagnostic). Rejects `bugsee.showReportDialog.invalid` for a bad argument and `bugsee.showReportDialog.failed` when native could not ask the SDK (Android only).
    */
   showReportDialog(options?: ReportDialogOptions): Promise<void>;
 }

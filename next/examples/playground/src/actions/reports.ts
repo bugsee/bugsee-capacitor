@@ -15,7 +15,7 @@ export const reportActions: ReadonlyArray<Action<ReportApi>> = [
     id: 'upload-no-video',
     title: 'Upload a report without the video',
     call: "Bugsee.upload('Playground report, no video', 'The video is left out', { videoIncluded: false })",
-    expect: 'A report appears with its logs and events but no video; the report says the video was left out by the app.',
+    expect: 'A report appears with its logs and events but without the video.',
     run: async (api) => (await api.upload('Playground report, no video', 'The video is left out', { videoIncluded: false }), done()),
   },
   {

@@ -87,4 +87,9 @@ describe('public API surface', () => {
     const pkg = JSON.parse(readFileSync(join(src, '../package.json'), 'utf8'));
     expect(Object.keys(pkg.exports).sort()).toEqual(['.', './testing']);
   });
+  it('the facade instance carries the report methods', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.upload).toBe('function');
+    expect(typeof facade.showReportDialog).toBe('function');
+  });
 });

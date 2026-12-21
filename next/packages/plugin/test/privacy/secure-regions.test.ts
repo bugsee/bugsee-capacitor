@@ -60,6 +60,8 @@ class FakePublisher implements SecurePublisher {
 }
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+/** The end of the current task: one microtask turn, so the tracker's coalesced mount publish lands (no timer, no promise settles). */
+const endOfTask = (): Promise<void> => Promise.resolve();
 const R = (l: number, t: number, r: number, b: number): Rect => [l, t, r, b];
 
 const UNSETTLED_TICKS = UNSETTLED_MS / 100;
@@ -472,10 +474,11 @@ function setup(opts: { intervalMs?: number } = {}) {
 }
 
 describe('tracker: measurement timing', () => {
-  it('measures at track() and again before the first paint', () => {
+  it('measures at track() and again before the first paint', async () => {
     const { p, sch, tracker } = setup();
     const el: El = { rect: R(0, 0, 10, 10) };
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     expect(p.last()).toEqual([[0, 0, 10, 10]]);
     expect(sch.paints).toHaveLength(1);
     el.rect = R(0, 5, 10, 15); // layout settled before the paint
@@ -483,10 +486,11 @@ describe('tracker: measurement timing', () => {
     expect(p.last()).toEqual([[0, 5, 10, 15]]);
   });
 
-  it('re-measures on the timer with no layout event, at <= 100 ms', () => {
+  it('re-measures on the timer with no layout event, at <= 100 ms', async () => {
     const { p, sch, tracker } = setup();
     const el: El = { rect: R(0, 0, 10, 10) };
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     expect([...sch.intervals.values()].map((i) => i.ms)).toEqual([MAX_INTERVAL_MS]);
     el.rect = R(0, 40, 10, 50); // an ancestor scrolled; no event fired
     sch.tick();
@@ -495,10 +499,11 @@ describe('tracker: measurement timing', () => {
     expect(p.publishes).toHaveLength(2); // an unchanged tick publishes nothing
   });
 
-  it('clamps the interval into [MIN, MAX]', () => {
+  it('clamps the interval into [MIN, MAX]', async () => {
     for (const [asked, expected] of [[500, MAX_INTERVAL_MS], [1, MIN_INTERVAL_MS], [50, 50], [NaN, MAX_INTERVAL_MS], [undefined, MAX_INTERVAL_MS]] as const) {
       const { sch, tracker } = setup({ intervalMs: asked as number });
       tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+      await endOfTask();
       expect([...sch.intervals.values()].map((i) => i.ms)).toEqual([expected]);
     }
   });
@@ -507,6 +512,7 @@ describe('tracker: measurement timing', () => {
     const { sch, tracker } = setup();
     const h1 = tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
     const h2 = tracker.track({ rect: R(2, 2, 3, 3) }, { surface: 's' });
+    await endOfTask();
     expect(sch.intervals.size).toBe(1);
     expect(sch.viewport.size).toBe(1);
     h1.dispose();
@@ -517,20 +523,22 @@ describe('tracker: measurement timing', () => {
     expect(sch.intervals.size).toBe(0);
     expect(sch.viewport.size).toBe(0);
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    await endOfTask();
     expect(sch.intervals.size).toBe(1);
   });
 
-  it('scroll / resize events re-measure immediately (scroll-aware)', () => {
+  it('scroll / resize events re-measure immediately (scroll-aware)', async () => {
     const { p, sch, tracker } = setup();
     const el: El = { rect: R(0, 100, 50, 150) };
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     el.rect = R(0, 60, 50, 110);
     sch.scroll();
     sch.paint(); // the re-measure is coalesced into the next animation frame
     expect(p.last()).toEqual([[0, 60, 50, 110]]);
   });
 
-  it('a scroll storm coalesces into ONE measureAll per animation frame', () => {
+  it('a scroll storm coalesces into ONE measureAll per animation frame', async () => {
     const { sch } = setup();
     let measures = 0;
     const t2 = new SecureRegionTracker<El>({
@@ -539,6 +547,7 @@ describe('tracker: measurement timing', () => {
       measure: () => { measures++; return R(0, 0, 1, 1); },
     });
     t2.track({ rect: null }, { surface: 'x' });
+    await endOfTask();
     sch.paint(); // drain the first-paint measure
     const base = measures;
     for (let i = 0; i < 50; i++) sch.scroll();
@@ -551,7 +560,7 @@ describe('tracker: measurement timing', () => {
     expect(measures).toBe(base + 2); // and a later storm schedules a new frame
   });
 
-  it('a throwing beforePaint during a scroll falls back to measuring now and does not throw', () => {
+  it('a throwing beforePaint during a scroll falls back to measuring now and does not throw', async () => {
     const p = new FakePublisher();
     let calls = 0;
     const viewport = new Set<() => void>();
@@ -566,12 +575,13 @@ describe('tracker: measurement timing', () => {
       },
     });
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     el.rect = R(0, 9, 1, 10);
     expect(() => viewport.forEach((f) => f())).not.toThrow();
     expect(p.last()).toEqual([[0, 9, 1, 10]]);
   });
 
-  it('a throwing scheduler does not throw out of track()', () => {
+  it('a throwing scheduler does not throw out of track()', async () => {
     const p = new FakePublisher();
     const logs: string[] = [];
     const tracker = new SecureRegionTracker<El>({
@@ -584,16 +594,83 @@ describe('tracker: measurement timing', () => {
       },
     });
     expect(() => tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' })).not.toThrow();
+    await endOfTask();
     expect(p.last()).toEqual([[0, 0, 1, 1]]); // the synchronous measurement still protected it
     expect(logs.length).toBeGreaterThan(0);
   });
 });
 
+describe('tracker: mounts in one task coalesce into one publish (PR #12 review)', () => {
+  it('50 synchronous track() calls on one surface publish ONCE, carrying all 50 rects', async () => {
+    const { p, tracker } = setup();
+    for (let i = 0; i < 50; i++) tracker.track({ rect: R(0, i * 10, 10, i * 10 + 5) }, { surface: 's' });
+    await flush();
+    expect(p.publishes).toHaveLength(1);
+    expect(p.last()).toHaveLength(50);
+  });
+  it('the coalesced publish lands in a microtask: before the next beforePaint callback and before any macrotask', async () => {
+    const { p, sch, tracker } = setup();
+    let atPaint = -1;
+    sch.beforePaint(() => (atPaint = p.publishes.length));
+    tracker.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
+    tracker.track({ rect: R(0, 20, 10, 30) }, { surface: 's' });
+    await Promise.resolve(); // one microtask turn: no timer, no frame
+    expect(p.publishes).toHaveLength(1);
+    expect(p.last()).toEqual([[0, 0, 10, 10], [0, 20, 10, 30]]);
+    sch.paint();
+    expect(atPaint).toBe(1);
+  });
+  it('a later task opens a new batch (one publish per task, not one ever)', async () => {
+    const { p, tracker } = setup();
+    tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    await flush();
+    tracker.track({ rect: R(2, 2, 3, 3) }, { surface: 's' });
+    tracker.track({ rect: R(4, 4, 5, 5) }, { surface: 's' });
+    await flush();
+    expect(p.publishes).toHaveLength(2);
+    expect(p.last()).toEqual([[0, 0, 1, 1], [2, 2, 3, 3], [4, 4, 5, 5]]);
+  });
+  it('tracker.dispose() inside the window closes the batch at once; nothing is left open on the registry', async () => {
+    const { p, reg, tracker } = setup();
+    tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    tracker.dispose();
+    expect(p.publishes).toHaveLength(1); // the batch closed and flushed (an empty first publish)
+    expect(p.last()).toEqual([]);
+    await flush();
+    reg.set('s', 0, 'imperative', [R(7, 7, 8, 8)]);
+    expect(p.last()).toEqual([[7, 7, 8, 8]]); // the registry is not stuck in a batch
+  });
+  it('registry.deferFlush(): holds every flush until closed; the closer is idempotent; a disposed registry returns a no-op', () => {
+    const p = new FakePublisher();
+    const reg = mkReg(p);
+    const close = reg.deferFlush();
+    reg.set('s', 0, 'a', [R(0, 0, 1, 1)]);
+    reg.set('s', 0, 'b', [R(2, 2, 3, 3)]);
+    expect(p.publishes).toHaveLength(0);
+    close();
+    close();
+    expect(p.publishes).toHaveLength(1);
+    reg.set('s', 0, 'c', [R(4, 4, 5, 5)]);
+    expect(p.publishes).toHaveLength(2); // a second close() did not unbalance the depth
+    reg.dispose();
+    expect(() => reg.deferFlush()()).not.toThrow();
+  });
+  it('a registry without deferFlush (a test double) still publishes per track()', () => {
+    const p = new FakePublisher();
+    const reg = mkReg(p);
+    const bare = new Proxy(reg, { get: (t, k) => (k === 'deferFlush' ? undefined : (Reflect.get(t, k) as unknown)) });
+    const tracker = new SecureRegionTracker<El>({ registry: bare, scheduler: new FakeScheduler(), measure: (e) => e.rect });
+    tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    expect(p.last()).toEqual([[0, 0, 1, 1]]);
+  });
+});
+
 describe('tracker: fail closed', () => {
-  it('keeps the LAST published rectangle when measure throws, logs once with the class only', () => {
+  it('keeps the LAST published rectangle when measure throws, logs once with the class only', async () => {
     const { p, sch, logs, tracker } = setup();
     const el: El = { rect: R(0, 0, 10, 10) };
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     el.throws = true;
     for (let i = 0; i < 5; i++) expect(() => sch.tick()).not.toThrow();
     expect(p.publishes).toHaveLength(1);
@@ -613,50 +690,55 @@ describe('tracker: fail closed', () => {
     ['wrong shape', [1, 2, 3] as unknown as Rect],
     ['string coordinate', ['0', 0, 1, 1] as unknown as Rect],
     ['array with a bad member', [R(0, 0, 1, 1), R(NaN, 0, 1, 1)] as unknown as Rect[]],
-  ])('an unusable result (%s) keeps the last rectangle', (_n, bad) => {
+  ])('an unusable result (%s) keeps the last rectangle', async (_n, bad) => {
     const { p, sch, tracker } = setup();
     const el: El = { rect: R(0, 0, 10, 10) };
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     el.rect = bad as never;
     sch.tick();
     expect(p.publishes).toHaveLength(1);
     expect(p.last()).toEqual([[0, 0, 10, 10]]);
   });
 
-  it('a failing element does not stop its neighbours from updating', () => {
+  it('a failing element does not stop its neighbours from updating', async () => {
     const { p, sch, tracker } = setup();
     const a: El = { rect: R(0, 0, 10, 10) };
     const b: El = { rect: R(20, 20, 30, 30) };
     tracker.track(a, { surface: 's' });
     tracker.track(b, { surface: 's' });
+    await endOfTask();
     a.throws = true;
     b.rect = R(20, 25, 30, 35);
     sch.tick();
     expect(p.last()).toEqual([[0, 0, 10, 10], [20, 25, 30, 35]]);
   });
 
-  it('a first measurement that fails publishes nothing for that element and recovers on the next tick', () => {
+  it('a first measurement that fails publishes nothing for that element and recovers on the next tick', async () => {
     const { p, sch, tracker } = setup();
     const el: El = { rect: R(0, 0, 1, 1), throws: true };
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     expect(p.publishes).toHaveLength(0);
     el.throws = false;
     sch.tick();
     expect(p.last()).toEqual([[0, 0, 1, 1]]);
   });
 
-  it('a publisher that throws never escapes the tracker, and the timer retries it', () => {
+  it('a publisher that throws never escapes the tracker, and the timer retries it', async () => {
     const { p, sch, tracker } = setup();
     p.throwNext = 1;
     expect(() => tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' })).not.toThrow();
+    await endOfTask();
     sch.tick();
     expect(p.last()).toEqual([[0, 0, 1, 1]]);
   });
 
-  it('never throws on invalid track arguments', () => {
+  it('never throws on invalid track arguments', async () => {
     const { p, logs, tracker } = setup();
     for (const [surface, display] of [['', 0], [undefined, 0], ['s', -1], ['s', 0.5]] as const) {
       const h = tracker.track({ rect: R(0, 0, 1, 1) }, { surface: surface as never, display });
+      await endOfTask();
       expect(() => h.remeasure()).not.toThrow();
       expect(() => h.dispose()).not.toThrow();
     }
@@ -666,10 +748,11 @@ describe('tracker: fail closed', () => {
 });
 
 describe('tracker: hidden and zero-size elements', () => {
-  it('an empty result or a zero-size rect contributes nothing, and removes a previous rectangle', () => {
+  it('an empty result or a zero-size rect contributes nothing, and removes a previous rectangle', async () => {
     const { p, sch, tracker } = setup();
     const el: El = { rect: R(0, 0, 10, 10) };
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     el.rect = [];
     sch.tick();
     expect(p.last()).toEqual([]);
@@ -680,25 +763,28 @@ describe('tracker: hidden and zero-size elements', () => {
     sch.tick();
     expect(p.last()).toEqual([[0, 0, 10, 10]]);
   });
-  it('a hidden element at first measurement still triggers the all-clear first publish', () => {
+  it('a hidden element at first measurement still triggers the all-clear first publish', async () => {
     const { p, tracker } = setup();
     tracker.track({ rect: [] }, { surface: 's' });
+    await endOfTask();
     expect(p.publishes).toMatchObject([{ surface: 's', display: 0, rects: [] }]);
   });
-  it('an element with several boxes (a wrapped inline) contributes all of them', () => {
+  it('an element with several boxes (a wrapped inline) contributes all of them', async () => {
     const { p, tracker } = setup();
     tracker.track({ rect: [R(0, 0, 10, 10), R(0, 10, 4, 20)] }, { surface: 's' });
+    await endOfTask();
     expect(p.last()).toEqual([[0, 0, 10, 10], [0, 10, 4, 20]]);
   });
 });
 
 describe('tracker: disposal and surfaces', () => {
-  it('dispose removes only that element and is idempotent; further ticks do not resurrect it', () => {
+  it('dispose removes only that element and is idempotent; further ticks do not resurrect it', async () => {
     const { p, sch, tracker } = setup();
     const a: El = { rect: R(0, 0, 10, 10) };
     const b: El = { rect: R(20, 20, 30, 30) };
     const ha = tracker.track(a, { surface: 's' });
     tracker.track(b, { surface: 's' });
+    await endOfTask();
     ha.dispose();
     ha.dispose();
     expect(p.last()).toEqual([[20, 20, 30, 30]]);
@@ -708,9 +794,10 @@ describe('tracker: disposal and surfaces', () => {
     expect(p.last()).toEqual([[20, 20, 30, 30]]);
     expect(sch.cancelledPaints).toBeGreaterThanOrEqual(1);
   });
-  it('a paint callback scheduled before dispose does not publish after it', () => {
+  it('a paint callback scheduled before dispose does not publish after it', async () => {
     const { p, sch, tracker } = setup();
     const h = tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    await endOfTask();
     const pending = [...sch.paints];
     h.dispose();
     const before = p.publishes.length;
@@ -721,6 +808,7 @@ describe('tracker: disposal and surfaces', () => {
     const { p, sch, tracker } = setup();
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 'main' });
     tracker.track({ rect: R(5, 5, 6, 6) }, { surface: 'modal' });
+    await endOfTask();
     expect(p.last('main')).toEqual([[0, 0, 1, 1]]);
     expect(p.last('modal')).toEqual([[5, 5, 6, 6]]);
     tracker.releaseSurface('modal');
@@ -736,18 +824,20 @@ describe('tracker: disposal and surfaces', () => {
     sch.tick();
     expect(sch.intervals.size).toBe(0);
   });
-  it('the same element tracked on two surfaces/displays is two owners', () => {
+  it('the same element tracked on two surfaces/displays is two owners', async () => {
     const { p, tracker } = setup();
     const el: El = { rect: R(0, 0, 1, 1) };
     tracker.track(el, { surface: 'a' });
     tracker.track(el, { surface: 'b', display: 1 });
+    await endOfTask();
     expect(p.last('a', 0)).toEqual([[0, 0, 1, 1]]);
     expect(p.last('b', 1)).toEqual([[0, 0, 1, 1]]);
   });
-  it('two elements with identical rects: disposing one keeps the region (no republish at all)', () => {
+  it('two elements with identical rects: disposing one keeps the region (no republish at all)', async () => {
     const { p, tracker } = setup();
     const h1 = tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    await endOfTask();
     const n = p.publishes.length;
     h1.dispose();
     expect(p.publishes).toHaveLength(n);
@@ -756,6 +846,7 @@ describe('tracker: disposal and surfaces', () => {
     const { p, sch, tracker } = setup();
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 'a' });
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 'b' });
+    await endOfTask();
     tracker.dispose();
     tracker.dispose();
     expect(p.releases).toEqual([]);
@@ -766,6 +857,7 @@ describe('tracker: disposal and surfaces', () => {
     expect(sch.intervals.size).toBe(0);
     const n = p.publishes.length;
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 'a' });
+    await endOfTask();
     expect(p.publishes).toHaveLength(n);
   });
 });
@@ -780,7 +872,7 @@ describe('tracker: production adapters', () => {
   it('domMeasure throws (so the tracker fails closed) on a non-finite coordinate', () => {
     expect(() => domMeasure({ getBoundingClientRect: () => ({ left: NaN, top: 0, right: 1, bottom: 1 }) })).toThrow(CodeOnlyError);
   });
-  it('end to end with domMeasure: a scroll moves the published rect', () => {
+  it('end to end with domMeasure: a scroll moves the published rect', async () => {
     const p = new FakePublisher();
     const sch = new FakeScheduler();
     const reg = mkReg(p);
@@ -788,6 +880,7 @@ describe('tracker: production adapters', () => {
     const el = { isConnected: true, getBoundingClientRect: () => ({ left: 0, top, right: 50, bottom: top + 20 }) };
     const tracker = new SecureRegionTracker({ registry: reg, scheduler: sch, measure: domMeasure });
     tracker.track(el, { surface: 's' });
+    await endOfTask();
     top = 80.5;
     sch.tick();
     expect(p.last()).toEqual([[0, 80.5, 50, 100.5]]);
@@ -816,25 +909,27 @@ describe('tracker: production adapters', () => {
 });
 
 describe('A15: a tracker removes ONLY its own items (MAJOR-1)', () => {
-  it('manual (imperative) owner + tracker: tracker.dispose() leaves the manual rectangle published and the surface unreleased', () => {
+  it('manual (imperative) owner + tracker: tracker.dispose() leaves the manual rectangle published and the surface unreleased', async () => {
     const { p, reg, tracker } = setup();
     reg.set('s', 0, 'manual', [R(100, 100, 200, 200)]);
     tracker.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
+    await endOfTask();
     expect(p.last()).toEqual([[0, 0, 10, 10], [100, 100, 200, 200]]);
     tracker.dispose();
     expect(p.last()).toEqual([[100, 100, 200, 200]]);
     expect(p.releases).toEqual([]);
     expect(reg.union('s')).toEqual([[100, 100, 200, 200]]);
   });
-  it('manual owner + tracker: tracker.releaseSurface() leaves the manual rectangle too', () => {
+  it('manual owner + tracker: tracker.releaseSurface() leaves the manual rectangle too', async () => {
     const { p, reg, tracker } = setup();
     reg.set('s', 0, 'manual', [R(100, 100, 200, 200)]);
     tracker.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
+    await endOfTask();
     tracker.releaseSurface('s');
     expect(p.last()).toEqual([[100, 100, 200, 200]]);
     expect(p.releases).toEqual([]);
   });
-  it('two trackers on one surface: disposing one keeps the other tracker\'s rectangles', () => {
+  it('two trackers on one surface: disposing one keeps the other tracker\'s rectangles', async () => {
     const p = new FakePublisher();
     const reg = mkReg(p);
     const mk = () => new SecureRegionTracker<El>({ registry: reg, scheduler: new FakeScheduler(), measure: (el) => el.rect });
@@ -842,15 +937,17 @@ describe('A15: a tracker removes ONLY its own items (MAJOR-1)', () => {
     const t2 = mk();
     t1.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
     t2.track({ rect: R(50, 50, 60, 60) }, { surface: 's' });
+    await endOfTask();
     t1.dispose();
     expect(p.last()).toEqual([[50, 50, 60, 60]]);
     expect(p.releases).toEqual([]);
     t2.releaseSurface('s');
     expect(p.last()).toEqual([]);
   });
-  it('only an explicit registry.releaseSurface releases a surface', () => {
+  it('only an explicit registry.releaseSurface releases a surface', async () => {
     const { p, reg, tracker } = setup();
     tracker.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
+    await endOfTask();
     reg.releaseSurface('s');
     expect(p.releases).toEqual(['s']);
     tracker.dispose();
@@ -862,6 +959,7 @@ describe('retry keeps going while something is unconfirmed (MAJOR-6)', () => {
   it('the final all-clear that native rejects keeps the timer alive and is retried until accepted, then the timer stops', async () => {
     const { p, sch, tracker } = setup();
     const h = tracker.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
+    await endOfTask();
     await flush();
     p.rejectNext = 1;
     h.dispose(); // the empty union is sent and rejected
@@ -879,6 +977,7 @@ describe('retry keeps going while something is unconfirmed (MAJOR-6)', () => {
   it('a failed release is retried by the tracker timer after the tracker is disposed', async () => {
     const { p, reg, sch, tracker } = setup();
     tracker.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
+    await endOfTask();
     await flush();
     p.releaseRejects = 1;
     reg.releaseSurface('s');
@@ -895,6 +994,7 @@ describe('retry keeps going while something is unconfirmed (MAJOR-6)', () => {
   it('an unconfirmed lane keeps the timer even when nothing else is pending (sync throw on the all-clear)', async () => {
     const { p, sch, tracker } = setup();
     const h = tracker.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
+    await endOfTask();
     p.throwNext = 1;
     h.dispose();
     expect(sch.intervals.size).toBe(1);
@@ -993,6 +1093,7 @@ describe('A15: invalidateAll and confirmed', () => {
   it('the tracker timer re-publishes after invalidateAll', async () => {
     const { p, reg, sch, tracker } = setup();
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    await endOfTask();
     await flush();
     sch.tick();
     const n = p.publishes.length;
@@ -1401,13 +1502,14 @@ describe('A21: the page token', () => {
 });
 
 describe('retry timing is elapsed time, not the number of retry() calls (reviewer minor 2)', () => {
-  it('five trackers ticking at once do not shorten the unsettled-send timeout (it is ~5 s, not ~1.1 s)', () => {
+  it('five trackers ticking at once do not shorten the unsettled-send timeout (it is ~5 s, not ~1.1 s)', async () => {
     const clock = { t: 0 };
     let sends = 0;
     const reg = new SecureRegionRegistry({ publishSecureRectangles: () => { sends++; return new Promise(() => undefined); }, releaseSecureSurface: () => undefined }, new FixedPages(1), { now: () => clock.t });
     const schs = Array.from({ length: 5 }, () => new FakeScheduler());
     const trackers = schs.map((sch) => new SecureRegionTracker<El>({ registry: reg, scheduler: sch, measure: (e) => e.rect }));
     trackers.forEach((t, i) => t.track({ rect: R(0, 0, i + 1, 1) }, { surface: `s${i}` }));
+    await endOfTask();
     expect(sends).toBe(5);
     for (let i = 0; i < 11; i++) {
       clock.t += 100; // ~1.1 s
@@ -1609,6 +1711,7 @@ describe('declare, own retry timer, tracker timer lifetime', () => {
     const reg = mkReg({ publishSecureRectangles: () => new Promise<void>((r) => resolvers.push(r)), releaseSecureSurface: () => undefined });
     const tracker = new SecureRegionTracker<El>({ registry: reg, scheduler: sch, measure: (e) => e.rect });
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    await endOfTask();
     tracker.dispose();
     expect(sch.viewport.size).toBe(0);
     expect(sch.intervals.size).toBe(1); // the registry's, because a send is in flight
@@ -1623,6 +1726,7 @@ describe('declare, own retry timer, tracker timer lifetime', () => {
     const reg = mkReg(p);
     const tracker = new SecureRegionTracker<El>({ registry: reg, scheduler: sch, measure: (e) => e.rect });
     tracker.track({ rect: R(0, 0, 10, 10) }, { surface: 's' });
+    await endOfTask();
     await flush();
     p.rejectNext = 1;
     tracker.dispose();
@@ -1637,19 +1741,20 @@ describe('declare, own retry timer, tracker timer lifetime', () => {
     expect(sch.intervals.size).toBe(0);
     expect(reg.needsRetry()).toBe(false);
   });
-  it('a registry given its own scheduler wins over an adopted one; only one timer runs when a tracker is active', () => {
+  it('a registry given its own scheduler wins over an adopted one; only one timer runs when a tracker is active', async () => {
     const own = new FakeScheduler();
     const trackerSch = new FakeScheduler();
     const reg = mkReg({ publishSecureRectangles: () => new Promise(() => undefined), releaseSecureSurface: () => undefined }, { scheduler: own });
     const tracker = new SecureRegionTracker<El>({ registry: reg, scheduler: trackerSch, measure: (e) => e.rect });
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    await endOfTask();
     expect(trackerSch.intervals.size).toBe(1);
     expect(own.intervals.size).toBe(0); // the tracker's timer retries; the registry does not double it
     tracker.dispose();
     expect(trackerSch.intervals.size).toBe(0);
     expect(own.intervals.size).toBe(1); // handed back to the registry's own timer
   });
-  it('a scheduler that runs beforePaint synchronously does not leave the scroll handler stuck', () => {
+  it('a scheduler that runs beforePaint synchronously does not leave the scroll handler stuck', async () => {
     const p = new FakePublisher();
     const viewport = new Set<() => void>();
     let measures = 0;
@@ -1663,6 +1768,7 @@ describe('declare, own retry timer, tracker timer lifetime', () => {
       },
     });
     tracker.track({ rect: null }, { surface: 's' });
+    await endOfTask();
     const base = measures;
     viewport.forEach((f) => f());
     expect(measures).toBe(base + 1);
@@ -1889,6 +1995,18 @@ describe('R4 minors: handlePageChanged, adoptScheduler hygiene', () => {
     for (let i = 0; i <= UNSETTLED_TICKS; i++) reg.retry(); // past the unsettled window
     await reg.handlePageChanged();
     expect(calls).toBe(2); // not swallowed forever by the hung refresh
+  });
+  it('a hung page-change refresh is abandoned by the registry\'s OWN timer: the caller\'s promise settles with nothing else ticking', async () => {
+    const sch = new FakeScheduler();
+    const pages: PageTokenSource = { page: () => 1, refreshPage: () => new Promise<number | undefined>(() => undefined) };
+    const reg = mkReg(new FakePublisher(), { scheduler: sch }, pages);
+    let settled = false;
+    void reg.handlePageChanged().then(() => (settled = true));
+    await flush();
+    expect(sch.intervals.size).toBe(1); // a pending refresh needs the timer
+    expect(settled).toBe(false);
+    for (let i = 0; i <= UNSETTLED_TICKS + 1; i++) { sch.tick(); await flush(); }
+    expect(settled).toBe(true);
   });
   it('abandoning a hung page-change refresh re-asserts the lanes with no further page change', async () => {
     const pub = new FakePublisher();
@@ -2228,6 +2346,7 @@ describe('registry.dispose() (runtime teardown)', () => {
     const reg = mkReg({ publishSecureRectangles: () => new Promise(() => undefined), releaseSecureSurface: () => undefined });
     const tracker = new SecureRegionTracker<El>({ registry: reg, scheduler: sch, measure: (e) => e.rect });
     tracker.track({ rect: R(0, 0, 1, 1) }, { surface: 's' });
+    await endOfTask();
     tracker.dispose(); // hands the timer over to the registry (a send is in flight)
     expect(sch.intervals.size).toBe(1);
     reg.dispose();
@@ -2313,6 +2432,7 @@ describe('registry.dispose() (runtime teardown)', () => {
     const tracker = new SecureRegionTracker<El>({ registry: reg, scheduler: sch, measure: (e) => e.rect });
     const el: El = { rect: R(0, 0, 1, 1) };
     const h = tracker.track(el, { surface: 's' });
+    await endOfTask();
     await flush();
     const n = p.publishes.length;
     reg.dispose();

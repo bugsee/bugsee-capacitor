@@ -28,6 +28,14 @@ describe('capture actions', () => {
       expect(action.call, action.id).toContain(first === 'fetchDemo' ? 'fetch(' : `${first}(`);
     }
   });
+  it('the network event uses a stage from the contract wire set (native rejects anything else)', async () => {
+    const STAGES = ['before', 'complete', 'redirect', 'error', 'abort', 'timing', 'websocket'];
+    const { api, calls } = fake();
+    await byId('network').run(api);
+    const event = calls[0]![1] as { stage: string };
+    expect(STAGES).toContain(event.stage);
+    expect(byId('network').call).toContain(`stage: '${event.stage}'`);
+  });
   it('sends one log line per level', async () => {
     const { api, calls } = fake();
     for (const id of ['log-error', 'log-warning', 'log-info', 'log-debug']) await byId(id).run(api);

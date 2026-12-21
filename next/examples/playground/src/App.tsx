@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Bugsee } from 'bugsee-capacitor';
 import { ActionList } from './ActionList';
 import { dataActions } from './actions/data';
@@ -7,6 +8,7 @@ import { captureActions } from './actions/capture';
 import { Scanner } from './Scanner';
 import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
+import { BREADCRUMBS, CRASH_SIGNALS, DETECT_CRASH, SIGNAL_CHOICES, chosenSignals, planLaunch, withOption, type LaunchOptions } from './lib/launch-options';
 
 type Launch = 'not launched' | 'launching' | 'launched' | 'failed';
 
@@ -18,11 +20,26 @@ export function App() {
   const [auto, setAuto] = useState(false);
   const [launch, setLaunch] = useState<Launch>('not launched');
   const [tab, setTab] = useState<'setup' | 'capture' | 'data' | 'errors'>('setup');
+  const [options, setOptions] = useState<LaunchOptions>({});
+  // While launching or launched the SDK keeps the token and options it started with: Stop first to change them.
+  const busy = launch === 'launching' || launch === 'launched';
+
+  const changeOption = (key: string, value: unknown) => {
+    const next = withOption(options, key, value);
+    setOptions(next);
+    void session.saveOptions(next);
+  };
 
   const doLaunch = async (t: string) => {
+    const plan = planLaunch((await session.load()).options, Capacitor.isNativePlatform());
+    if (!plan.ok) {
+      setLaunch('not launched');
+      setMessage(plan.message);
+      return;
+    }
     setLaunch('launching');
     try {
-      await Bugsee.launch(t, await session.load().then((s) => s.options));
+      await Bugsee.launch(t, plan.options);
       setLaunch('launched');
     } catch (e) {
       setLaunch('failed');
@@ -34,11 +51,13 @@ export function App() {
     void session.load().then((s) => {
       setToken(s.token);
       setAuto(s.autoLaunch);
+      setOptions(s.options);
       if (s.token && s.autoLaunch) void doLaunch(s.token);
     });
   }, []);
 
   const accept = async (result: ReturnType<typeof parsePastedToken>) => {
+    if (busy) return setMessage('Stop Bugsee first: a running session keeps the token it was launched with.');
     if (!result.ok) return setMessage('Not a Bugsee app token');
     await session.saveToken(result.token);
     setToken(result.token);
@@ -92,10 +111,50 @@ export function App() {
         style={{ width: '100%', padding: 8, boxSizing: 'border-box' }}
       />
       <p>
-        <button onClick={() => void accept(parsePastedToken(draft))}>Save pasted token</button>{' '}
-        <button onClick={() => setScanning((s) => !s)}>{scanning ? 'Stop scanning' : 'Scan QR'}</button>
+        <button disabled={busy} onClick={() => void accept(parsePastedToken(draft))}>Save pasted token</button>{' '}
+        <button disabled={busy} onClick={() => setScanning((s) => !s)}>{scanning ? 'Stop scanning' : 'Scan QR'}</button>
+        {busy && ' (Stop Bugsee to change the token)'}
       </p>
-      {scanning && <Scanner onText={(t) => void accept(parseQrPayload(t))} onUnavailable={() => setScanning(false)} />}
+      {scanning && (
+        <Scanner
+          onText={(t) => void accept(parseQrPayload(t))}
+          onUnavailable={() => {
+            setScanning(false);
+            setMessage('Camera not available. Paste the token instead.');
+          }}
+        />
+      )}
+      <fieldset>
+        <legend>Launch options (used at the next launch: Stop, then Launch)</legend>
+        <p>
+          <label>
+            Crash signals (required, the SDK has no default yet):{' '}
+            <select
+              value={chosenSignals(options) === undefined ? '' : String(chosenSignals(options))}
+              onChange={(e) => changeOption(CRASH_SIGNALS, e.target.value === '' ? undefined : Number(e.target.value))}
+            >
+              <option value="">Not chosen</option>
+              {SIGNAL_CHOICES.map((c) => (
+                <option key={c.value} value={String(c.value)}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>{' '}
+          <button onClick={() => changeOption(CRASH_SIGNALS, SIGNAL_CHOICES[0]!.value)}>Use all six signals</button>
+        </p>
+        <p>
+          <label>
+            <input type="checkbox" checked={options[DETECT_CRASH] !== false} onChange={(e) => changeOption(DETECT_CRASH, e.target.checked)} /> Crash
+            detection (native crashes and uncaught JavaScript errors)
+          </label>
+        </p>
+        <p>
+          <label>
+            <input type="checkbox" checked={options[BREADCRUMBS] === true} onChange={(e) => changeOption(BREADCRUMBS, e.target.checked)} /> Breadcrumbs
+          </label>
+        </p>
+      </fieldset>
       <p>
         <label>
           <input
@@ -110,12 +169,20 @@ export function App() {
         </label>
       </p>
       <p>
-        <button disabled={!token || launch === 'launching'} onClick={() => token && void doLaunch(token)}>
+        <button disabled={!token || busy} onClick={() => token && void doLaunch(token)}>
           Launch Bugsee
         </button>{' '}
         <button
-          disabled={launch !== 'launched'}
-          onClick={() => void Bugsee.stop().then(() => setLaunch('not launched'))}
+          disabled={launch !== 'launched' && launch !== 'failed'}
+          onClick={() =>
+            void Bugsee.stop().then(
+              () => setLaunch('not launched'),
+              (e: unknown) => {
+                setLaunch('failed');
+                setMessage(`Stop failed: ${(e as { code?: string }).code ?? 'unknown'}. Press Stop to try again.`);
+              },
+            )
+          }
         >
           Stop
         </button>{' '}

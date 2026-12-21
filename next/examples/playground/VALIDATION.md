@@ -8,8 +8,11 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 2 | Setup | Paste a malformed value, Save | "Not a Bugsee app token"; nothing stored |
 | 3 | Setup | Scan the dashboard QR | "Token saved on this device."; last four characters shown |
 | 4 | Setup | Scan a QR of anything else | "Not a Bugsee app token" |
-| 5 | Setup | Deny the camera permission | Falls back to paste with a message |
-| 6 | Setup | Launch Bugsee | Status becomes "launched"; the session appears in the dashboard |
+| 5 | Setup | Deny the camera permission | Falls back to paste with "Camera not available. Paste the token instead." |
+| 5a | Setup | Fresh install: Launch Bugsee without choosing crash signals | Nothing launches; "Choose the crash signals in Setup before launching" |
+| 5b | Setup | Choose crash signals ("Use all six signals"), restart the app | The choice is still selected |
+| 6 | Setup | Launch Bugsee (crash signals chosen) | Status becomes "launched"; the session appears in the dashboard |
+| 6a | Setup | While launched | Save, Scan and Launch are disabled ("Stop Bugsee to change the token") |
 | 7 | Setup | Stop | Status "not launched" |
 | 8 | Setup | Launch automatically, restart the app | Launches without a tap |
 | 9 | Setup | Forget token | Token and auto-launch cleared |
@@ -37,7 +40,7 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 21 | Log an unhandled exception | A crash-type report |
 | 22 | Throw an uncaught JavaScript error | App keeps running; a report for `Uncaught demo error` |
 | 23 | Reject a promise nobody handles | App keeps running; a report for `Unhandled rejection demo` |
-| 24 | Launch with crash detection off, repeat 22 and 23 | No report |
+| 24 | Untick Crash detection in Setup, Stop, Launch, repeat 22 and 23 | No report |
 | 25 | Crash the app natively (confirm dialog first) | App closes; after the next launch (auto-launch on) a native crash report appears |
 
 ## Capture tab (needs a launched session)
@@ -45,7 +48,7 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | # | Action | Expected |
 |---|---|---|
 | 26 | Log at Error, Warning, Info, Debug | Four lines in the session log at the matching levels |
-| 27 | Add a breadcrumb (launch with breadcrumbs on) | Breadcrumb "Opened the cart" in category ui |
+| 27 | Tick Breadcrumbs in Setup, Stop, Launch, add a breadcrumb | Breadcrumb "Opened the cart" in category ui |
 | 28 | Add a network event | A GET to the example URL appears |
 | 29 | Make a real web request | The request and a 200 response appear (captured for the web view by the SDK) |
 | 30 | Redact "secret", then log a line containing it | The line arrives as `******`; after Remove the filter it arrives unchanged |

@@ -35,9 +35,9 @@ export const captureActions: ReadonlyArray<Action<CaptureHarness>> = [
   {
     id: 'network',
     title: 'Add a network event',
-    call: "Bugsee.addNetworkEvent({ stage: 'request', method: 'GET', url: 'https://api.example.test/cart' })",
+    call: "Bugsee.addNetworkEvent({ stage: 'before', method: 'GET', url: 'https://api.example.test/cart' })",
     expect: 'The session shows a GET to api.example.test/cart.',
-    run: async (api) => (await api.addNetworkEvent({ stage: 'request', method: 'GET', url: 'https://api.example.test/cart' }), done()),
+    run: async (api) => (await api.addNetworkEvent({ stage: 'before', method: 'GET', url: 'https://api.example.test/cart' }), done()),
   },
   {
     id: 'fetch',

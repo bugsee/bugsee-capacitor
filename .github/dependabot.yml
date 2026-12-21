@@ -8,6 +8,16 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Deliberate floors (version updates only; security updates still arrive):
+    # the plugin compiles against the oldest supported Capacitor (peer >=6), its emitted .d.ts targets TypeScript 5,
+    # and @types/node follows engines.node (>=22.12). Move these by decision, not by bot.
+    ignore:
+      - dependency-name: "@capacitor/core"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       next-security:
         applies-to: security-updates
@@ -22,6 +32,25 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Planned upgrades, not bot-driven: Capacitor 9 (capacitor-swift-pm has no 9.x tag yet, so the iOS build would
+    # break), React 19 and Vite 8. Version updates only; security updates still arrive.
+    ignore:
+      - dependency-name: "@capacitor/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/plugin-react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       playground-security:
         applies-to: security-updates

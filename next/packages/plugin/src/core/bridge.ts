@@ -53,7 +53,7 @@ export interface BugseeWrapperBridge {
   channelNow(options: Record<string, never>): Promise<{ ms: number }>;
 
   publishSecureRectangles(options: { json: string }): Promise<Empty>;
-  releaseSecureSurface(options: { surface: string }): Promise<Empty>;
+  releaseSecureSurface(options: { surface: string; page?: number }): Promise<Empty>;
   wrapperReady(options: Record<string, never>): Promise<Empty>;
 
   dataReply(options: { id: string; hasPayload: boolean; payload: string }): Promise<Empty>;

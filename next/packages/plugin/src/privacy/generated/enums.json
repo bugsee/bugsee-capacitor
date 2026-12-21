@@ -1,0 +1,133 @@
+{
+  "$comment": "Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.",
+  "sdkVersions": {
+    "android": "7.6.1",
+    "ios": "7.1.0"
+  },
+  "android": {
+    "BreadcrumbLevel": {
+      "DEBUG": 1,
+      "ERROR": 4,
+      "FATAL": 5,
+      "INFO": 2,
+      "WARNING": 3
+    },
+    "CrashSignals": {
+      "ABRT": 1,
+      "ALL": 63,
+      "BUS": 4,
+      "DEFAULT": 128,
+      "FPE": 16,
+      "ILL": 8,
+      "NONE": 0,
+      "SEGV": 2,
+      "TRAP": 32
+    },
+    "FrameRate": {
+      "High": 3,
+      "Low": 1,
+      "Medium": 2,
+      "Raw": 4
+    },
+    "IssueSeverity": {
+      "Blocker": 5,
+      "Critical": 4,
+      "High": 3,
+      "Medium": 2,
+      "VeryLow": 1
+    },
+    "LogLevel": {
+      "Debug": 4,
+      "Error": 1,
+      "Info": 3,
+      "Verbose": 5,
+      "Warning": 2
+    },
+    "LogSource": {
+      "Bugsee": 4,
+      "Custom": 98,
+      "Internal": 99,
+      "LogCat": 3,
+      "StdErr": 2,
+      "StdOut": 1,
+      "Unknown": 0,
+      "WebView": 5
+    },
+    "MemoryLeakMode": {
+      "DEEP_DEBUG_ONLY": "DeepDebugOnly",
+      "DEEP_EVERYWHERE": "DeepEverywhere",
+      "FAST": "Fast"
+    },
+    "VideoMode": {
+      "DirectBuffers": 21,
+      "Fullscreen": 20,
+      "None": 0,
+      "V1": 1,
+      "V2": 2
+    },
+    "VideoQuality": {
+      "Default": 0,
+      "High": 2,
+      "Medium": 1
+    }
+  },
+  "ios": {
+    "BGSLogEventSource": {
+      "BGSLogEventSourceBugsee": 4,
+      "BGSLogEventSourceCustom": 98,
+      "BGSLogEventSourceInternal": 99,
+      "BGSLogEventSourceOSLog": 3,
+      "BGSLogEventSourceStdErr": 2,
+      "BGSLogEventSourceStdOut": 1,
+      "BGSLogEventSourceUnknown": 0,
+      "BGSLogEventSourceWebView": 5
+    },
+    "BugseeCrashHandlerType": {
+      "BugseeCrashHandlerTypeBSD": 1,
+      "BugseeCrashHandlerTypeMach": 2,
+      "BugseeCrashHandlerTypeMachAndBSD": 3
+    },
+    "BugseeCrashSignals": {
+      "BugseeCrashSignalABRT": 1,
+      "BugseeCrashSignalBUS": 4,
+      "BugseeCrashSignalFPE": 16,
+      "BugseeCrashSignalILL": 8,
+      "BugseeCrashSignalSEGV": 2,
+      "BugseeCrashSignalTRAP": 32,
+      "BugseeCrashSignalsAll": 63,
+      "BugseeCrashSignalsDefault": 128,
+      "BugseeCrashSignalsNone": 0
+    },
+    "BugseeFrameRate": {
+      "BugseeFrameRateHigh": 3,
+      "BugseeFrameRateLow": 1,
+      "BugseeFrameRateMedium": 2
+    },
+    "BugseeLogLevel": {
+      "BugseeLogLevelDebug": 4,
+      "BugseeLogLevelError": 1,
+      "BugseeLogLevelInfo": 3,
+      "BugseeLogLevelInvalid": 0,
+      "BugseeLogLevelVerbose": 5,
+      "BugseeLogLevelWarning": 2
+    },
+    "BugseeSeverityLevel": {
+      "BugseeSeverityBlocker": 5,
+      "BugseeSeverityCritical": 4,
+      "BugseeSeverityHigh": 3,
+      "BugseeSeverityLow": 1,
+      "BugseeSeverityMedium": 2
+    },
+    "BugseeStyle": {
+      "BugseeStyleBasedOnStatusBar": 2,
+      "BugseeStyleDusk": 1,
+      "BugseeStyleLight": 0,
+      "BugseeStyleSystem": 3
+    },
+    "BugseeVideoQuality": {
+      "BugseeVideoQualityDefault": 0,
+      "BugseeVideoQualityHigh": 2,
+      "BugseeVideoQualityMedium": 1
+    }
+  }
+}

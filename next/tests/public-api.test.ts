@@ -15,10 +15,10 @@ function declared(file: string, kind: 'value' | 'type'): string[] {
   expect(text.replace(/export\s+(type\s+)?\{[^}]*\}(\s*from\s*'[^']*')?;?/g, ''), `${file} may only contain export clauses and imports, no declarations`).not.toMatch(/\bexport\b/);
   const names: string[] = [];
   for (const m of text.matchAll(/export\s+(type\s+)?\{([^}]*)\}/g)) {
-    if ((m[1] !== undefined) !== (kind === 'type')) continue;
     for (const part of m[2]!.split(',')) {
+      const inline = /^type\s+/.test(part.trim());
       const name = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!;
-      if (name) names.push(name);
+      if (name && (m[1] !== undefined || inline) === (kind === 'type')) names.push(name);
     }
   }
   return names.sort();
@@ -72,6 +72,7 @@ describe('public API surface', () => {
   });
   it('the testing subpath is exactly the pinned list', () => {
     expectSurface('The runtime exports of bugsee-capacitor/testing', Object.keys(testing).sort(), TESTING_VALUES);
+    expect(declared('testing.ts', 'value')).toEqual([...TESTING_VALUES].sort());
     expectSurface('The type exports of bugsee-capacitor/testing', declared('testing.ts', 'type'), TESTING_TYPES);
   });
   it('internals are not reachable from the root', () => {

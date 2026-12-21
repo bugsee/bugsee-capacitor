@@ -869,6 +869,27 @@ final class RectangleTests: XCTestCase {
         _ = window
     }
 
+    func testRebindingAWebViewAfterAnotherDoesNotAddASecondCommitScript() throws {
+        let (windowA, a) = makeWebView()
+        let (windowB, b) = makeWebView()
+        var current = a
+        var starts = 0
+        let s = WebViewSampler(webView: { current }, mapper: mapper(offset: .zero, screen: screen), onPageStart: { starts += 1 })
+        func commitScripts(_ wv: WKWebView) -> Int {
+            wv.configuration.userContentController.userScripts.filter { $0.source.contains(WebViewSampler.commitHandlerName) }.count
+        }
+        s.sample()
+        s.sample()                      // A -> A: unchanged
+        XCTAssertEqual(commitScripts(a), 1)
+        current = b; s.sample()
+        current = a; s.sample()         // A -> B -> A
+        XCTAssertEqual(commitScripts(a), 1, "A already carries the document-start script")
+        XCTAssertEqual(commitScripts(b), 1)
+        loaded(a, "<html><body>one</body></html>")
+        XCTAssertEqual(starts, 1, "one commit = one page start")
+        _ = (windowA, windowB)
+    }
+
     func testSameDocumentNavigationDoesNotStartAPage() throws {
         let (_, wv) = makeWebView()
         var starts = 0

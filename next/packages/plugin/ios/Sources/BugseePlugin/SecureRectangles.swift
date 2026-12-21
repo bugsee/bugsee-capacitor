@@ -370,6 +370,9 @@ final class WebViewSampler: SurfaceGeometrySource {
     private var snapshot: SurfaceGeometry?
     private var screenSize: CGSize = .zero
     private var hooked: WeakBox?
+    /// Controllers that already carry the document-start script (main thread only): rebinding a web
+    /// view after another (A, B, A) must not add a second one, or every commit would count twice.
+    private let scripted = NSHashTable<WKUserContentController>.weakObjects()
     private var runLoopObserver: CFRunLoopObserver?
     private var desiredActive = false
     /// Run-loop observers currently installed by ALL samplers (leak seam for tests).
@@ -547,6 +550,8 @@ final class WebViewSampler: SurfaceGeometrySource {
         // (pageshow with persisted): no new document, but the JS runtime of an old page is back.
         let post = "window.webkit.messageHandlers.\(Self.commitHandlerName).postMessage"
         let source = "\(post)(0); window.addEventListener('pageshow', function (e) { if (e.persisted) { \(post)(1); } });"
+        guard !scripted.contains(ucc) else { return }
+        scripted.add(ucc)
         ucc.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
     }
 

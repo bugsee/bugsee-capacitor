@@ -1,18 +1,48 @@
-# Status of the next-generation Bugsee Capacitor SDK (as of 2026-11-30)
+# Status of the next-generation Bugsee Capacitor SDK (as of 2026-12-21)
 
-Delivered as a stack of six pull requests (merge in order): 1 workspace, pin file and bridge contract; 2 JS core; 3 privacy core; 4 Android plugin; 5 iOS plugin; 6 runtime wiring, cross-package tests, CI and these docs. No test launches the real SDK or contacts a Bugsee endpoint. The legacy SDK at the repository root is untouched.
+Delivered as a stack of seven pull requests, merged into `main` in order: 1 workspace, pin file and bridge contract (#10); 2 JS core (#11); 3 privacy core (#12); 4 Android plugin (#13); 5 iOS plugin (#14); 6 runtime wiring, cross-package tests, CI and docs (#15); 7 phase 2 facade and Playground (#16). No test launches the real SDK or contacts a Bugsee endpoint. The legacy SDK at the repository root is untouched.
+
+## Progress snapshot (2026-12-21)
+
+**Phase 2 plan** (customer-facing layer plus the Playground sample app), by step:
+
+| Step | Scope | State |
+|---|---|---|
+| P2-0 | Gap audit of the customer calls (`gap-audit.md`, pinned by a test) | done (#16) |
+| P2-1 | Facade: launch, stop, status, typed option gate, startup hold after page settle; Playground Setup with paste or QR | done (#16) |
+| P2-2 | Data (A29), errors (A30), capture, `deleteCollectedDataOnDevice` (A28); Playground Capture, Data and Errors tabs | done on TS, Android and iOS (#16) |
+| SDK adoption | Android 7.7.0 and iOS 7.2.0 (pins, manifests, checksum) | done (#16) |
+| Launch options in Setup | Explicit crash-signals choice, crash-detection and breadcrumb toggles (stored) | done (#16 review fixes); a full typed options editor is still open |
+| P2-3 | Privacy: `Bugsee.secure()`, `<bugsee-secure>`, blackout, secure activities; Privacy tab | not started |
+| P2-4 | Reports and feedback: upload, createReport, dialog, report handler, attachments; Reports tab and demo shop | not started |
+| P2-5 | Performance spans, DOM view-hierarchy walker; Perf tab; run through `VALIDATION.md` | not started |
+| P2-6 | Web platform (no-op with one warning), packaging, docs, migration notes | not started |
+| Also open | Home tab; console capture | not started |
+
+**Review round (2026-12-21).** Every open review thread on #10 to #16 was triaged against the code and either fixed test-first, answered with the evidence that it was already fixed, or answered with the reason it is not a defect. Fixes, by PR:
+- #12: a hung page-change refresh is abandoned by the registry's own timer; the `track()` calls of one task coalesce into one publish.
+- #13 (Android): launch resolves unless the SDK refuses synchronously (A27); stop fails after 10 s without completion (A17); commit-mode navigation is robust to a foreign or replaced web view client and keeps the old page's rectangles until the commit; `responseCode` and breadcrumb `timestamp` validation match iOS; secure rectangles are served from one immutable snapshot computed under the serve lock; `viewportScale` must be 1 within 1e-6 (A8); the lifecycle drain is owner-aware.
+- #14 (iOS): queued animation retries stop once tracking is inactive; launch is refused if the options cannot be built; the stop deadline starts at the call; any ancestor scale, rotation or mirror fails closed (only a pure translation converts; the tolerance needs a device check); the commit script is added once per content controller; WebKit navigation tests no longer depend on runner networking.
+- #15: `stop()` shares one teardown; the runtime reads the page scale from the global window when no window is passed (the default `Bugsee` instance masked the whole display before); `releaseStartupHold()` re-confirms `main` after a page change; CI pins Xcode 26.3, matches the simulator runtime to the SDK, pre-boots it, uploads the result bundle on failure, keeps `main` runs, and has a manual trigger; vitest resolves `bugsee-capacitor` to the workspace source.
+- #16: see "Review fixes (PR 16)" below; also, a `launch()` called during a `stop()` starts again after that stop, a `launch()` after a failed native stop retries the stop first, and global error capture is throttled (identical reports within 2 s dropped, at most 10 per second).
+
+**Verified on the merged head** (run locally): vitest 33 files, 1335 tests (including the Playground's); `tsc -b` clean; Android harness 275 JVM tests plus the merged-manifest check; iOS harness 209 tests on a simulator plus the SPM compile; raw-message scanner 0 findings. GitHub CI (`next-ci`: js, android, ios, playground-android) is green on the final heads of #15 and #16. One `ios` run on #15 hit a one-minute main-thread stall on the hosted runner in a test that does no work (`ScreenMappers.real(UIView())`), during WebKit process start-up, and passed on re-run: hosted-runner WebKit start-up remains a flake risk.
+
+**Not verified.** Nothing has run on a device, against a real token, or against the real SDK launched. `examples/playground/VALIDATION.md` is a manual checklist nobody has run. There is no iOS Playground CI job.
+
+**Next, in order:** a device run of `VALIDATION.md` on Android and iOS; then P2-3 privacy.
 
 ## What exists
 Phase 1, wrapper layer only: `next/packages/plugin/` = JS core (identity, lifecycle, channel, JS filters, data requests), privacy core (secure regions, report values, option/enum tables and the registry that gates customer input, safety helpers, the raw-message scanner in `next/tools/privacy`), Android native plugin with the early-registration provider, iOS native plugin with SPM and a CocoaPods path, the runtime wiring (`src/runtime.ts`), the pin file `next/versions.json` with its drift guard, and cross-package tests. Contract and decision history: `bridge-contract.md`. Measured bridge behaviour: `bridge-semantics.md`.
 
-Phase 2 (in progress, local branch): the `Bugsee` facade (launch/stop/status, data, errors, capture) and the Playground sample app in `next/examples/playground`; see `gap-audit.md` for what is bridged. Adopted SDKs: Android 7.7.0, iOS 7.2.0.
+Phase 2 (in progress): the `Bugsee` facade (launch/stop/status, data, errors, capture) and the Playground sample app in `next/examples/playground`; see `gap-audit.md` for what is bridged. Adopted SDKs: Android 7.7.0, iOS 7.2.0.
 
 Not built (later phases): privacy helpers, reports and feedback UI, performance spans, DOM view-hierarchy (`vh`) walker, symbol upload, build integrations, report proxy (report handlers only pass through and always complete).
 
 ## Verified (what was actually run)
-- `cd next && npm ci && npx vitest run`: 32 files, 1313 tests (including the Playground's unit tests) (pin guard, cross-package tests over TS / Android / iOS, runtime integration tests over an in-memory bridge, the raw-message scanner over the package). `npx tsc -b packages/plugin` is clean. Each drift guard was shown failing by mutating the copies it compares.
+- `cd next && npm ci && npx vitest run`: 33 files, 1335 tests (including the Playground's unit tests) (pin guard, cross-package tests over TS / Android / iOS, runtime integration tests over an in-memory bridge, the raw-message scanner over the package). `npx tsc -b packages/plugin` is clean. Each drift guard was shown failing by mutating the copies it compares.
 - Android: `./gradlew harnessCheck` (JVM tests against the pinned 7.7.0 artefacts plus a merged-manifest check: provider at initOrder 200, hold set, NDK provider present). JDK 17, Gradle 8.2.1 wrapper (checksum verified).
-- iOS: `xcodebuild test` on an iOS 18.5 simulator (205 tests, including real WKWebView page-start and bfcache tests), SPM builds against capacitor-swift-pm 6.2.4 and 8.6.3, and a real `cap sync` plus build of a bare Capacitor 6.2.4 app through the CocoaPods path (the podspec downloads the pinned zip and verifies its SHA-256).
+- iOS: `xcodebuild test` on an iPhone simulator (209 tests, including real WKWebView page-start and bfcache tests), SPM builds against capacitor-swift-pm 6.2.4 and 8.6.3, and a real `cap sync` plus build of a bare Capacitor 6.2.4 app through the CocoaPods path (the podspec downloads the pinned zip and verifies its SHA-256).
 - Capacitor floor: a bare Capacitor 6.2.4 app builds on Node 18 (Android, JDK 17) and with a current Xcode (iOS simulator, deployment target raised to 15).
 - Bridge behaviour measured on an iOS 18.5 simulator and an Android API 33 emulator, Capacitor 6.2.4 and 8.6.3 (`bridge-semantics.md`): nested nulls are kept on both; integers are exact to 2^53; a lone surrogate passes through plain strings on both, but `\ud800` in JSON text fails the native JSON parse on iOS only, so replacing lone surrogates before `JSON.stringify` is required; void and returning plugin calls ran in program order on both.
 - CI (`.github/workflows/next-ci.yml`): vitest, `tsc` and the raw-message scanner; the Android Gradle harness; the iOS XCTest harness plus an SPM compile.
@@ -52,8 +82,8 @@ Not built (later phases): privacy helpers, reports and feedback UI, performance 
 - Android assumes the Capacitor WebView does not restore from bfcache (documented, unverified). Unknown or internal launch option keys: Android drops them, iOS rejects the launch (JS gates first).
 - Scanner: shipped `.gradle` and `.podspec` files are an explicit allow-listed gap (build-time scripts); a few idiom classes are listed in its header.
 - The Android harness commits the Gradle wrapper jar (checksum verified).
-- Android: if host code replaces the Capacitor web view client AFTER a navigation started while the commit hook was active, no commit signal arrives for that navigation and the previous document's masks can stay until the next page start. The page listener itself is re-registered after Capacitor's builder replaces its list (tested with a fake bridge that models the order, not on a device). Needs a device check.
+- Android: a web view client replaced after a navigation started in commit mode is handled by recording a pending commit and bumping at page load (A25); this relies on `onPageCommitVisible` arriving before `onPageFinished`, which is tested with fakes only. The page listener is re-registered after Capacitor's builder replaces its list (fake bridge, not a device). Needs a device check.
 - Android: after the Capacitor activity is destroyed the `main` lane stays in the store with no sample, so native serves a full-display rectangle for the rest of the process (over-masking of any native screens still recorded). This is deliberate: dropping the lane would leave the recreated activity's web view unmasked between its load and its first page commit. A destroy-aware design needs a device check.
-- Privacy: `track()` measures each element immediately and publishes per element, so mounting N secure elements in one tick makes up to N publishes; the registry does not yet coalesce sends while one is in flight. Performance follow-up before the tracker is wired by the customer layer.
+- Privacy: the `track()` calls of one task coalesce into one publish, but the registry does not yet coalesce sends while one is in flight. Performance follow-up before the tracker is wired by the customer layer.
 - Page token is per generation, not per document (residual risk, A25): on Android API 22 the bump happens at `onPageStarted`, and an old document still running after the new one commits (a frozen bfcache page, a `beforeunload` handler) can publish with the new token. Long-term fix: a per-document nonce injected at document start, returned by `getStatus` and carried by every publish; native rejects `stale` on a mismatch.
 - Release of a non-`main` surface carries an optional `page`; a release without it keeps the plain behaviour (an old page's late release without a token is not detectable).

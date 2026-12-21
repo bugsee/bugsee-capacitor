@@ -239,6 +239,8 @@ describe('Bugsee.showReportDialog', () => {
         eventTarget: { addEventListener() {}, removeEventListener() {} },
       });
       await expect(bugsee.launch(TOKEN)).rejects.toBeTruthy();
+      expect(mock.named('launch'), `stopFails=${stopFails}`).toHaveLength(1);
+      expect(mock.named('stop'), `stopFails=${stopFails}`).toHaveLength(1);
       await bugsee.upload('s', 'd');
       expect(mock.named('upload'), `stopFails=${stopFails}`).toHaveLength(stopFails ? 1 : 0);
     }

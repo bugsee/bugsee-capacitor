@@ -152,7 +152,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (jsCrash) {
         const target = deps.eventTarget ?? (typeof (globalThis as { addEventListener?: unknown }).addEventListener === 'function' ? (globalThis as unknown as EventTargetLike) : undefined);
         removeCapture?.();
-        removeCapture = target ? installGlobalCapture(target, (thrown) => errors.logUnhandledException(thrown)) : undefined;
+        removeCapture = target ? installGlobalCapture(target, (thrown) => errors.logUnhandledException(thrown), sink ? { sink } : {}) : undefined;
       }
     } catch (caught) {
       runtime = undefined;

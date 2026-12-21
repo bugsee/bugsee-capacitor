@@ -1,6 +1,6 @@
 // Customer error reporting (phase 2, P2-2): stack parsing, payloads, logException, global capture.
-import { describe, expect, it } from 'vitest';
-import { buildPayload, parseStack } from '../packages/plugin/src/errors';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildPayload, installGlobalCapture, parseStack } from '../packages/plugin/src/errors';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import { MockBridge } from '../packages/plugin/test/core/mock-bridge';
 
@@ -210,5 +210,105 @@ describe('global error capture', () => {
     win.fire('error', { error: new Error('x') });
     await flush();
     expect(true).toBe(true);
+  });
+});
+
+describe('global error capture is throttled', () => {
+  function captured(clock: { t: number }) {
+    const win = new FakeWindow();
+    const reported: unknown[] = [];
+    const lines: string[] = [];
+    const remove = installGlobalCapture(win, (thrown) => (reported.push(thrown), Promise.resolve()), { now: () => clock.t, sink: (l) => lines.push(l) });
+    return { win, reported, lines, remove };
+  }
+  // The same error from the same place: a render loop throwing every frame.
+  const loopError = (): Error => {
+    const e = new Error('tick failed');
+    e.stack = 'Error: tick failed\n    at render (https://app.example.test/assets/index.js:10:15)';
+    return e;
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('100 identical errors within one second are reported once', () => {
+    const clock = { t: 1000 };
+    const { win, reported } = captured(clock);
+    for (let i = 0; i < 100; i += 1) {
+      win.fire('error', { error: loopError() });
+      clock.t += 10;
+    }
+    expect(reported).toHaveLength(1);
+  });
+
+  it('an identical error is reported again once two seconds have passed since it was last reported', () => {
+    const clock = { t: 1000 };
+    const { win, reported } = captured(clock);
+    win.fire('error', { error: loopError() });
+    clock.t += 1999;
+    win.fire('error', { error: loopError() });
+    expect(reported).toHaveLength(1);
+    clock.t += 1;
+    win.fire('error', { error: loopError() });
+    expect(reported).toHaveLength(2);
+  });
+
+  it('the same message from another place is not a duplicate', () => {
+    const clock = { t: 1000 };
+    const { win, reported } = captured(clock);
+    const other = loopError();
+    other.stack = 'Error: tick failed\n    at paint (https://app.example.test/assets/index.js:99:1)';
+    win.fire('error', { error: loopError() });
+    win.fire('unhandledrejection', { reason: other });
+    expect(reported).toHaveLength(2);
+  });
+
+  it('50 distinct errors in one burst send 10; after the window more are allowed', () => {
+    const clock = { t: 1000 };
+    const { win, reported } = captured(clock);
+    for (let i = 0; i < 50; i += 1) win.fire('error', { error: new Error(`distinct ${i}`) });
+    expect(reported).toHaveLength(10);
+    clock.t += 500;
+    win.fire('unhandledrejection', { reason: new Error('still inside the window') });
+    expect(reported).toHaveLength(10);
+    clock.t += 500;
+    for (let i = 0; i < 5; i += 1) win.fire('error', { error: new Error(`later ${i}`) });
+    expect(reported).toHaveLength(15);
+  });
+
+  it('emits one code-only diagnostic per window that dropped reports, with the count', () => {
+    vi.useFakeTimers();
+    const clock = { t: 1000 };
+    const { win, lines } = captured(clock);
+    for (let i = 0; i < 30; i += 1) win.fire('error', { error: new Error(`secret text ${i}`) });
+    expect(lines).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(lines).toEqual(['bugsee: globalCapture dropped 20']);
+    clock.t += 1000;
+    for (let i = 0; i < 12; i += 1) win.fire('error', { error: new Error(`again ${i}`) });
+    vi.advanceTimersByTime(1000);
+    expect(lines).toEqual(['bugsee: globalCapture dropped 20', 'bugsee: globalCapture dropped 2']);
+    expect(lines.join('\n')).not.toContain('secret');
+  });
+
+  it('removing the capture reports what was dropped so far and cancels the timer', () => {
+    vi.useFakeTimers();
+    const clock = { t: 1000 };
+    const { win, lines, remove } = captured(clock);
+    for (let i = 0; i < 3; i += 1) win.fire('error', { error: loopError() });
+    remove();
+    expect(lines).toEqual(['bugsee: globalCapture dropped 2']);
+    vi.advanceTimersByTime(5000);
+    expect(lines).toHaveLength(1);
+  });
+
+  it('customer logException and logUnhandledException calls are never throttled', async () => {
+    const mock = new MockBridge();
+    const win = new FakeWindow();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', window: win, eventTarget: win, ready: () => Promise.resolve() });
+    await bugsee.launch(TOKEN);
+    for (let i = 0; i < 100; i += 1) win.fire('error', { error: loopError() });
+    for (let i = 0; i < 30; i += 1) await bugsee.logException(loopError());
+    for (let i = 0; i < 30; i += 1) await bugsee.logUnhandledException(loopError());
+    expect(mock.named('logException')).toHaveLength(30);
+    expect(mock.named('logUnhandledException')).toHaveLength(31);
   });
 });

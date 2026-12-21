@@ -60,8 +60,8 @@ final class SecureRectangleStore {
      * surface fail closed: that is deliberate and must be documented for customers.
      */
     static final double DENSITY_TOLERANCE = 0.005;
-    /** Tolerance for "viewportScale == 1" (a float from visualViewport.scale). */
-    static final double SCALE_EPSILON = 1e-3;
+    /** Tolerance for "viewportScale == 1" (A8): float noise only, so any real zoom fails closed. */
+    static final double SCALE_EPSILON = 1e-6;
 
     /** One surface. Immutable. {@code css} is flat [l, t, r, b, ...]. */
     static final class Lane {

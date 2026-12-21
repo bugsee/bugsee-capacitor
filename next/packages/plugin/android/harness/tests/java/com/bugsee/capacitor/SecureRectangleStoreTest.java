@@ -68,7 +68,17 @@ public class SecureRectangleStoreTest {
         assertArrayEquals(new int[] {1, 0, 0, 1000, 2000}, body(store.serve(0)));
         pub("main", 2, 1.0, 1, 1, 2, 2); // back to a good publish
         assertArrayEquals(new int[] {1, 2, 2, 4, 4}, body(store.serve(0)));
-        pub("main", 2, 1.0004, 1, 1, 2, 2); // float noise around 1 is not a zoom
+        pub("main", 2, 1.0 + 1e-7, 1, 1, 2, 2); // float noise around 1 is not a zoom (A8: within 1e-6)
+        assertArrayEquals(new int[] {1, 2, 2, 4, 4}, body(store.serve(0)));
+    }
+
+    @Test
+    public void aViewportScaleJustAboveOneFailsClosed() {
+        for (final double vs : new double[] {1.0005, 0.9995, 1.0 + 2e-6}) {
+            pub("main", 2, vs, 1, 1, 2, 2);
+            assertArrayEquals("viewportScale " + vs, new int[] {1, 0, 0, 1000, 2000}, body(store.serve(0)));
+        }
+        pub("main", 2, 1.0, 1, 1, 2, 2);
         assertArrayEquals(new int[] {1, 2, 2, 4, 4}, body(store.serve(0)));
     }
 

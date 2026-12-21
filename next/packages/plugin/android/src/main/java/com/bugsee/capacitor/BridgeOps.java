@@ -92,10 +92,14 @@ final class BridgeOps {
             done.done(Outcome.fail(Outcome.Reason.FAILED));
             return;
         }
+        // A27: only a refusal the SDK makes synchronously (inside sdk.launch) rejects. A completion that
+        // arrives after sdk.launch returned is ignored: the promise has already resolved ok, and the
+        // lifecycle events report what happened.
         final AtomicBoolean answered = new AtomicBoolean();
+        final AtomicBoolean inCall = new AtomicBoolean(true);
         try {
             sdk.launch(context, (String) token, options, ok -> {
-                if (answered.compareAndSet(false, true)) {
+                if (inCall.get() && answered.compareAndSet(false, true)) {
                     done.done(Boolean.TRUE.equals(ok) ? Outcome.ok() : Outcome.fail(Outcome.Reason.FAILED));
                 }
             });
@@ -104,6 +108,11 @@ final class BridgeOps {
             if (answered.compareAndSet(false, true)) {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
+        } finally {
+            inCall.set(false);
+        }
+        if (answered.compareAndSet(false, true)) {
+            done.done(Outcome.ok()); // submitted, no synchronous refusal
         }
     }
 

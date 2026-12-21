@@ -32,6 +32,12 @@ public class BridgeOpsTest {
         Map<String, Serializable> options;
         Boolean result = Boolean.TRUE;
         boolean throwOnLaunch;
+        /** When set, launch keeps its completion and calls nothing (an asynchronous completion). */
+        boolean deferLaunch;
+        Callback1<Boolean> pendingLaunch;
+        /** When set, stop keeps its completion and calls nothing. */
+        boolean deferStop;
+        Runnable pendingStop;
 
         @Override
         public void launch(final Context context, final String t, final Map<String, Serializable> o, final Callback1<Boolean> done) {
@@ -41,12 +47,20 @@ public class BridgeOpsTest {
             }
             token = t;
             options = o;
+            if (deferLaunch) {
+                pendingLaunch = done;
+                return;
+            }
             done.run(result);
         }
 
         @Override
         public void stop(final Runnable done) {
             stops++;
+            if (deferStop) {
+                pendingStop = done;
+                return;
+            }
             done.run();
         }
     }
@@ -124,6 +138,18 @@ public class BridgeOpsTest {
         lifecycle.result = Boolean.TRUE;
         lifecycle.throwOnLaunch = true;
         assertEquals(Outcome.Reason.FAILED, launch("T", "{\"" + CRASH + "\":128}").reason);
+    }
+
+    @Test
+    public void launchResolvesOkOnSubmissionWhenTheSdkCompletesLater() {
+        lifecycle.deferLaunch = true;
+        final List<Outcome> out = new ArrayList<>();
+        ops.launch(org.mockito.Mockito.mock(Context.class), "T", "{\"" + CRASH + "\":128}", out::add);
+        assertEquals("answered before the SDK completes (A27)", 1, out.size());
+        assertTrue(out.get(0).isOk());
+        lifecycle.pendingLaunch.run(Boolean.FALSE); // a later failure cannot reject
+        assertEquals(1, out.size());
+        assertTrue(out.get(0).isOk());
     }
 
     @Test

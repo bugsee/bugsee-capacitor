@@ -256,6 +256,48 @@ public class SecureRectangleStoreTest {
     }
 
     @Test
+    public void overlappingPullsNeverCommitAnOlderBodyUnderAHigherVersion() throws Exception {
+        final DisplayEnvironment.SurfaceSample sample = new DisplayEnvironment.SurfaceSample(0, 0, 0, 1000, 2000, 1.0);
+        final java.util.concurrent.CountDownLatch aInside = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch releaseA = new java.util.concurrent.CountDownLatch(1);
+        final Thread[] a = new Thread[1];
+        final DisplayEnvironment blocking = new DisplayEnvironment() {
+            @Override
+            public SurfaceSample surfaceSample(final String surface) {
+                if (Thread.currentThread() == a[0] && aInside.getCount() > 0) {
+                    aInside.countDown(); // A has read the OLD state and is measuring it
+                    try {
+                        releaseA.await();
+                    } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return sample;
+            }
+
+            @Override
+            public void requestResample() {
+            }
+        };
+        final SecureRectangleStore racy = new SecureRectangleStore(blocking);
+        racy.publish(1, "main", 1, 1, new double[] {1, 1, 2, 2});
+        final int[][] results = new int[2][];
+        a[0] = new Thread(() -> results[0] = racy.serve(0));
+        a[0].start();
+        assertTrue(aInside.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        racy.publish(1, "main", 1, 1, new double[] {3, 3, 4, 4});
+        final Thread b = new Thread(() -> results[1] = racy.serve(0));
+        b.start();
+        b.join(500); // without ordering, B commits first here
+        releaseA.countDown();
+        a[0].join(5000);
+        b.join(5000);
+        final int[] newest = results[0][0] > results[1][0] ? results[0] : results[1];
+        assertArrayEquals("the highest version carries the newest geometry", new int[] {1, 3, 3, 4, 4}, body(newest));
+        assertArrayEquals(new int[] {1, 3, 3, 4, 4}, body(racy.serve(0)));
+    }
+
+    @Test
     public void releasingTrackedOverflowNamesKeepsFailClosedWhileAnUntrackedSurfaceExists() {
         for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
             pub("s" + i, 1, 1);

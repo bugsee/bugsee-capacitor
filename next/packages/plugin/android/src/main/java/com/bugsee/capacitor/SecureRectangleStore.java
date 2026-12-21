@@ -321,8 +321,10 @@ final class SecureRectangleStore {
         } catch (final Throwable t) {
             Diag.failure("secureRectangles.resample", t.getClass());
         }
-        final int[] body = computeBody(display);
         synchronized (serveLock) {
+            // Computed under the lock so versions follow compute order: an overlapping pull can never commit
+            // an older body under a higher version. Measuring only reads the environment's volatile samples.
+            final int[] body = computeBody(display);
             final Served last = served.get(display);
             if (last != null && Arrays.equals(last.body, body)) {
                 return withVersion(last.version, last.body);

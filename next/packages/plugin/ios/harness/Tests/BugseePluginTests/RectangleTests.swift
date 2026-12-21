@@ -772,6 +772,25 @@ final class RectangleTests: XCTestCase {
         XCTAssertNotNil(s.geometry(forSurface: "main"), "a pure translation is still accepted")
     }
 
+    /// A scale the size probe cannot see within half a point still moves a far edge: at 257/256 a
+    /// protected edge at x=320 lands near 321.25 pt while the mask would stop at 320.
+    func testATinyAncestorScaleFailsClosedButTranslationAndIdentityConvert() throws {
+        let (window, wv) = makeWebView()
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        wv.superview?.addSubview(container)
+        container.addSubview(wv)
+        let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: {})
+        s.sample()
+        XCTAssertEqual(s.geometry(forSurface: "main")?.origin, CGPoint(x: 0, y: 88), "identity")
+        container.transform = CGAffineTransform(scaleX: 257.0 / 256.0, y: 257.0 / 256.0); s.sample()
+        XCTAssertNil(s.geometry(forSurface: "main"), "a scaled ancestor is unmodeled geometry: fail closed")
+        container.transform = CGAffineTransform(translationX: 37.25, y: -12.5); s.sample()
+        XCTAssertEqual(s.geometry(forSurface: "main")?.origin, CGPoint(x: 37.25, y: 75.5), "a pure translation still converts")
+        container.transform = .identity; s.sample()
+        XCTAssertEqual(s.geometry(forSurface: "main")?.origin, CGPoint(x: 0, y: 88))
+        _ = window
+    }
+
     func testAPersistentAnimationFailsClosedAndTheRetryTimerIsBounded() throws {
         let (window, wv) = makeWebView()
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), retryBase: 0.002, onPageStart: {})

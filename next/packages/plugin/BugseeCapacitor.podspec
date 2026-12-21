@@ -29,7 +29,7 @@ Pod::Spec.new do |s|
   s.license = { :type => 'Commercial', :text => 'SEE LICENSE IN LICENSE' }
   s.author = 'Bugsee'
   s.ios.deployment_target = '15.0'
-  s.source = { :http => 'https://download.bugsee.com/sdk/ios/spm/Bugsee-7.1.0.zip', :sha256 => 'ab519c2448cace511456bcdef2b5b3ad5abc02d1336b4c9c59d8b404ea1731ff' }
+  s.source = { :http => 'https://download.bugsee.com/sdk/ios/spm/Bugsee-7.2.0.zip', :sha256 => 'c165a6f1281eb22d2a3a1d9eae5d2847ddbea56415da994ebf73474c9669d949' }
 
   # ---- fetch + verify the xcframework (development-pod workaround) ----
   # Every failure raises Pod::Informative with a LITERAL message: never a raw Errno or Ruby error

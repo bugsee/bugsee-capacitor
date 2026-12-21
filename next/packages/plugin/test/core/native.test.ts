@@ -39,6 +39,12 @@ describe('native bridge registration', () => {
     await expect(h.remove()).resolves.toBeUndefined();
   });
 
+  it('the web implementation of deleteCollectedDataOnDevice rejects with the operation code the native side uses', async () => {
+    const { createUnavailableBridge } = await import('../../src/core/native');
+    const err = (await createUnavailableBridge().deleteCollectedDataOnDevice({ includingIntermediate: true, includingBundles: true }).catch((e) => e)) as { code: string };
+    expect(err.code).toBe('bugsee.deleteCollectedData.unavailable');
+  });
+
   it('only native.ts imports @capacitor/core', async () => {
     const { readdirSync, readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');

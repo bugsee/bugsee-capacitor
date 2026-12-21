@@ -5,12 +5,14 @@ Delivered as a stack of six pull requests (merge in order): 1 workspace, pin fil
 ## What exists
 Phase 1, wrapper layer only: `next/packages/plugin/` = JS core (identity, lifecycle, channel, JS filters, data requests), privacy core (secure regions, report values, option/enum tables and the registry that gates customer input, safety helpers, the raw-message scanner in `next/tools/privacy`), Android native plugin with the early-registration provider, iOS native plugin with SPM and a CocoaPods path, the runtime wiring (`src/runtime.ts`), the pin file `next/versions.json` with its drift guard, and cross-package tests. Contract and decision history: `bridge-contract.md`. Measured bridge behaviour: `bridge-semantics.md`.
 
-Not built (later phases): customer-facing API, DOM view-hierarchy (`vh`) walker, symbol upload, build integrations, report proxy (report handlers only pass through and always complete).
+Phase 2 (in progress, local branch): the `Bugsee` facade (launch/stop/status, data, errors, capture) and the Playground sample app in `next/examples/playground`; see `gap-audit.md` for what is bridged. Adopted SDKs: Android 7.7.0, iOS 7.2.0.
+
+Not built (later phases): privacy helpers, reports and feedback UI, performance spans, DOM view-hierarchy (`vh`) walker, symbol upload, build integrations, report proxy (report handlers only pass through and always complete).
 
 ## Verified (what was actually run)
-- `cd next && npm ci && npx vitest run`: 19 files, 1151 tests (pin guard, cross-package tests over TS / Android / iOS, runtime integration tests over an in-memory bridge, the raw-message scanner over the package). `npx tsc -b packages/plugin` is clean. Each drift guard was shown failing by mutating the copies it compares.
-- Android: `./gradlew harnessCheck` (JVM tests against the pinned 7.6.1 artefacts plus a merged-manifest check: provider at initOrder 200, hold set, NDK provider present). JDK 17, Gradle 8.2.1 wrapper (checksum verified).
-- iOS: `xcodebuild test` on an iOS 18.5 simulator (150 tests, including real WKWebView page-start and bfcache tests), SPM builds against capacitor-swift-pm 6.2.4 and 8.6.3, and a real `cap sync` plus build of a bare Capacitor 6.2.4 app through the CocoaPods path (the podspec downloads the pinned zip and verifies its SHA-256).
+- `cd next && npm ci && npx vitest run`: 32 files, 1313 tests (including the Playground's unit tests) (pin guard, cross-package tests over TS / Android / iOS, runtime integration tests over an in-memory bridge, the raw-message scanner over the package). `npx tsc -b packages/plugin` is clean. Each drift guard was shown failing by mutating the copies it compares.
+- Android: `./gradlew harnessCheck` (JVM tests against the pinned 7.7.0 artefacts plus a merged-manifest check: provider at initOrder 200, hold set, NDK provider present). JDK 17, Gradle 8.2.1 wrapper (checksum verified).
+- iOS: `xcodebuild test` on an iOS 18.5 simulator (205 tests, including real WKWebView page-start and bfcache tests), SPM builds against capacitor-swift-pm 6.2.4 and 8.6.3, and a real `cap sync` plus build of a bare Capacitor 6.2.4 app through the CocoaPods path (the podspec downloads the pinned zip and verifies its SHA-256).
 - Capacitor floor: a bare Capacitor 6.2.4 app builds on Node 18 (Android, JDK 17) and with a current Xcode (iOS simulator, deployment target raised to 15).
 - Bridge behaviour measured on an iOS 18.5 simulator and an Android API 33 emulator, Capacitor 6.2.4 and 8.6.3 (`bridge-semantics.md`): nested nulls are kept on both; integers are exact to 2^53; a lone surrogate passes through plain strings on both, but `\ud800` in JSON text fails the native JSON parse on iOS only, so replacing lone surrogates before `JSON.stringify` is required; void and returning plugin calls ran in program order on both.
 - CI (`.github/workflows/next-ci.yml`): vitest, `tsc` and the raw-message scanner; the Android Gradle harness; the iOS XCTest harness plus an SPM compile.
@@ -21,7 +23,7 @@ Not built (later phases): customer-facing API, DOM view-hierarchy (`vh`) walker,
 - Android with the Bugsee Gradle plugin 4.1.1 applied in a real app (provider survival was only inspected statically in the published plugin jar).
 - iPad Split View / Stage Manager / external displays, keyboard visual-viewport offset, bfcache on Android, renderer loss without a reload, display density overrides (Android fails closed on a dpr/density mismatch over 0.5%), content insets (iOS fails closed).
 - The podspec path only ran inside `cap sync` of a Capacitor 6 app; `pod lint` and a published-pod flow were not tried.
-- The option and enum tables are committed data generated from the pinned SDK artefacts; no regeneration check lives in this repository.
+- The option and enum tables are committed data generated from the pinned SDK artefacts; no regeneration check lives in this repository. The Android allow-list (`GeneratedOptions.java`) is checked against the pinned AAR's public option constants in both directions and against `options.json` by a cross test.
 
 ## Open owner decisions
 1. Default `capture.crash-signals` mask for a WebView host and the wrapper type string (provisional `capacitor`). `launch` rejects `bugsee.launch.invalid` without an explicit mask: nothing is invented.
@@ -31,7 +33,19 @@ Not built (later phases): customer-facing API, DOM view-hierarchy (`vh`) walker,
 5. `releaseStartupHold()` (Android startup hold) is NOT called automatically: the customer-facing layer must call it once the page's secure components have registered, or Android stays blacked out (fail closed).
 6. Attachment policy: the wrapper enforces 5 attachments of 3 MB each on its own path. Confirmed by the owner.
 
+## Review fixes (PR 16)
+- Facade: a failure after native launch (page-ready, startup-hold release) now stops native too; `stop()` tracks whether native is running, so a failed native stop can be retried; concurrent stops share one native stop and a launch called during a stop waits for it. The crash-capture decision is read once, before any await.
+- Facade: a launch after a failed native stop first retries that stop (shared with any concurrent `stop()`); if it fails again, or a stop the launch was queued behind fails, `launch()` rejects with the stop's code and native launch is not called, so the SDK is never started over a running one. Playground: after a failed Stop, Save / Scan / Launch stay disabled until a Stop succeeds.
+- Errors: stack parsing has length caps (64 KB per stack, 2048 characters per line), maps a line or column outside 32 bits to 0, and no longer turns a blank V8 line into a frame. iOS rejects a non-integral or out-of-32-bit frame position as `invalid` (it trapped before), as Android does. Android `testNativeCrash` now really crashes (scheduled on the main looper instead of being caught and rejected `failed`).
+- Errors: global capture (window `error`, unhandled rejections) is throttled: an identical error (name, message, top frame) is dropped for 2 s, at most 10 captured reports go out per rolling 1 s, and one count-only sink diagnostic is emitted per window that dropped something. The customer's own `logException` / `logUnhandledException` calls are not throttled (contract A30).
+- Data: attribute, event and trace JSON goes through `toJsonText` (lone surrogates replaced); a throwing getter in event params rejects `bugsee.event.invalid`.
+- Android allow-list regenerated for 7.7.0 (`detect.exit.memory_limit`, and the deprecated `capture.webview.domain-allowlist`).
+- Playground: Setup has an explicit crash-signals choice and crash-detection / breadcrumb toggles (stored); launch is blocked until a mask is chosen; browser launch is a reported no-op; token changes are disabled while launched; stop failures are shown; the scanner releases a late camera stream.
+- Contract: the phase-2 amendments that reused A25-A27 are now A28-A30.
+
 ## Known minors left open
+- `launch()` after the SDK stopped on its own (for example a later native failure, contract A27) returns the cached result of the earlier launch and does nothing. Call `stop()` and then `launch()` to start again. Documented on `launch()`; behaviour unchanged.
+- iOS: the SDK has no public way to attach JavaScript frames to a logged exception, so `logException` passes the message plus the first ten frames as reason text and the SDK records the native call stack. Issues for JavaScript errors may therefore group by that native stack on iOS (Android attaches the parsed frames). iOS also has no `failed` path for these calls (the SDK API cannot throw).
 - iOS: no test pins that the `removeAllListeners` override clears the plugin's own listener registry.
 - iOS: a stale publish creates a `main` placeholder lane marked unknown; the contract should say whether the placeholder is created or only an existing `main` lane is marked.
 - Privacy: a registry used with only imperative rectangles (no tracker) notices a page-scale change only on its next flush (the Android density cross-check is the backstop).

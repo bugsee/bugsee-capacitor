@@ -13,7 +13,7 @@ let package = Package(
     products: [.library(name: "BugseeCapacitor", targets: ["BugseePlugin"])],
     dependencies: [
         .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", "6.0.0"..<"9.0.0"),
-        .package(url: "https://github.com/bugsee/spm", exact: "7.1.0")
+        .package(url: "https://github.com/bugsee/spm", exact: "7.2.0")
     ],
     targets: [
         .target(

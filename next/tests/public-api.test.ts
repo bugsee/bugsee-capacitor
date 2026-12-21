@@ -54,8 +54,11 @@ const ROOT_TYPES = [
   'LogLevelValue',
   'NetworkEventData',
   'NetworkFilter',
+  'ReportApi',
+  'ReportDialogOptions',
   'Scalar',
   'SdkStatus',
+  'UploadOptions',
 ];
 const TESTING_VALUES = ['createBugsee'];
 const TESTING_TYPES = ['BugseeDeps', 'BugseeWrapperBridge', 'DiagnosticSink'];
@@ -83,5 +86,10 @@ describe('public API surface', () => {
   it('package.json exposes exactly the root and ./testing subpaths', () => {
     const pkg = JSON.parse(readFileSync(join(src, '../package.json'), 'utf8'));
     expect(Object.keys(pkg.exports).sort()).toEqual(['.', './testing']);
+  });
+  it('the facade instance carries the report methods', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.upload).toBe('function');
+    expect(typeof facade.showReportDialog).toBe('function');
   });
 });

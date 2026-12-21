@@ -64,6 +64,14 @@ export interface BugseeWrapperBridge {
   /** Crashes the app on purpose (the SDK's test crash). Resolves only if the SDK refuses. */
   testNativeCrash(options: Record<string, never>): Promise<Empty>;
 
+  /**
+   * A31: files a report with no UI. `severity` is null (the SDK default) or an integer 1..5; `labelsJson` is null or the JSON text of an
+   * array of strings. Native validates again (`bugsee.upload.invalid`) and rejects `bugsee.upload.failed` when the SDK throws.
+   */
+  upload(options: { summary: string; description: string; severity: number | null; labelsJson: string | null; videoIncluded: boolean }): Promise<Empty>;
+  /** A31: opens the report dialog on the UI thread; a null field is left to the SDK (iOS sends an empty string for a missing summary or description next to a given field, A31). */
+  showReportDialog(options: { summary: string | null; description: string | null; severity: number | null; labelsJson: string | null }): Promise<Empty>;
+
   channelLog(options: {
     tag: string;
     message: string;

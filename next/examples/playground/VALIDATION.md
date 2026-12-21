@@ -52,3 +52,15 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 28 | Add a network event | A GET to the example URL appears |
 | 29 | Make a real web request | The request and a 200 response appear (captured for the web view by the SDK) |
 | 30 | Redact "secret", then log a line containing it | The line arrives as `******`; after Remove the filter it arrives unchanged |
+
+## Reports tab (needs a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| R1 | Upload a report now | A report "Playground report" with severity 3 and labels `playground`, `demo`; no UI appears |
+| R2 | Upload a report without the video | A report with logs and events and no video |
+| R3 | Open the report dialog | The SDK dialog opens on top of the app with empty fields; closing it files nothing |
+| R4 | Open the report dialog, pre-filled | Summary, description, severity 4 and label `playground` are filled in |
+| R5 | Upload with a bad severity | The row shows `bugsee.upload.invalid`; no report |
+
+The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts`; the Reports tab is only enabled while launched.

@@ -35,6 +35,11 @@ protocol SDKDriver {
     func logUnhandledException(name: String, reason: String)
     /// Does not return when the SDK crashes the process.
     func testCrash()
+
+    // Report calls (A31). Both are called on the main thread. `severity` is nil (the SDK's default bug priority) or 1...5.
+    func upload(summary: String, description: String, severity: Int?, labels: [String]?, videoIncluded: Bool)
+    /// A nil summary or description leaves the dialog's field alone.
+    func showReportDialog(summary: String?, description: String?, severity: Int?, labels: [String]?)
 }
 
 protocol BreadcrumbFactory {
@@ -91,6 +96,62 @@ struct RealDriver: SDKDriver {
         Bugsee.logUnhandledException(name: name, reason: reason, completion: nil)
     }
     func testCrash() { Bugsee.testCrash() }
+
+    /// Which SDK overload a report call uses (decided in one place so a test can pin it).
+    enum Variant: Equatable { case plain, withSeverity, withOptions, noArguments, textOnly }
+
+    static func uploadVariant(severity: Int?, labels: [String]?, videoIncluded: Bool) -> Variant {
+        if !videoIncluded { return .withOptions }
+        return severity == nil && labels == nil ? .plain : .withSeverity
+    }
+
+    static func dialogVariant(summary: String?, description: String?, severity: Int?, labels: [String]?) -> Variant {
+        if summary == nil && description == nil && severity == nil && labels == nil { return .noArguments }
+        return severity == nil && labels == nil ? .textOnly : .withSeverity
+    }
+
+    /// The SDK's severity values are 1 (low) to 5 (blocker); High is the default of the default-bug-priority option.
+    static let highSeverity: UInt = 3
+
+    /// The severity the SDK applies to a report that names none: the launch option for the default bug priority (an integer 1...5), else High.
+    static func defaultSeverity(launchOptions: [String: Any]) -> UInt {
+        if let raw = launchOptions[BugseeOptionReportingDefaultBugPriority] as? NSNumber, !JSONPayload.isBool(raw),
+           raw.doubleValue == raw.doubleValue.rounded(), raw.intValue >= 1, raw.intValue <= 5 {
+            return UInt(raw.intValue)
+        }
+        return highSeverity
+    }
+
+    /// `severity` is validated to 1...5 before it gets here, and the default is read within the same range.
+    private static func level(_ severity: Int?) -> BugseeSeverityLevel {
+        BugseeSeverityLevel(rawValue: severity.map { UInt($0) } ?? defaultSeverity(launchOptions: Bugsee.getLaunchOptions()))
+    }
+
+    func upload(summary: String, description: String, severity: Int?, labels: [String]?, videoIncluded: Bool) {
+        switch Self.uploadVariant(severity: severity, labels: labels, videoIncluded: videoIncluded) {
+        case .withOptions:
+            // The per-call option of SDK 7.2.0: this report is made without the video. The options variant takes a severity.
+            Bugsee.upload(summary: summary, description: description, severity: Self.level(severity), labels: labels,
+                          options: [BugseeReportOptionVideoIncluded: false])
+        case .plain:
+            Bugsee.upload(summary: summary, description: description)
+        default:
+            // No overload takes labels without a severity, so the default severity is spelled out.
+            Bugsee.upload(summary: summary, description: description, severity: Self.level(severity), labels: labels)
+        }
+    }
+
+    /// A summary or description left out next to a given field is sent as "" (the SDK's dialog takes no null).
+    func showReportDialog(summary: String?, description: String?, severity: Int?, labels: [String]?) {
+        switch Self.dialogVariant(summary: summary, description: description, severity: severity, labels: labels) {
+        case .noArguments:
+            Bugsee.showReportDialog()
+        case .textOnly:
+            Bugsee.showReportDialog(summary: summary ?? "", description: description ?? "")
+        default:
+            Bugsee.showReportDialog(summary: summary ?? "", description: description ?? "", severity: Self.level(severity), labels: labels)
+        }
+    }
 }
 
 /// Mints breadcrumbs with the SDK's public exchange factory.

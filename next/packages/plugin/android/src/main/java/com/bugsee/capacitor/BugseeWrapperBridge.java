@@ -4,6 +4,7 @@ import android.content.Context;
 
 import com.bugsee.library.Bugsee;
 import com.bugsee.library.contracts.common.Callback1;
+import com.bugsee.library.contracts.options.IssueSeverity;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -13,7 +14,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONObject;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -117,6 +120,24 @@ public class BugseeWrapperBridge extends Plugin {
                 @Override
                 public void trace(final String name, final Object value) {
                     Bugsee.trace(name, value);
+                }
+
+                @Override
+                public void upload(final String summary, final String description, final IssueSeverity severity,
+                                   final List<String> labels, final boolean videoIncluded) {
+                    final Map<String, Object> options = BridgeOps.uploadOptions(videoIncluded);
+                    if (options == null) {
+                        Bugsee.upload(summary, description, severity, labels);
+                    } else {
+                        // The per-call option of SDK 7.7.0: this report is made without the video.
+                        Bugsee.upload(summary, description, severity, labels, options);
+                    }
+                }
+
+                @Override
+                public void showReportDialog(final String summary, final String description, final IssueSeverity severity,
+                                             final ArrayList<String> labels) {
+                    Bugsee.showReportDialog(summary, description, severity, labels);
                 }
             }),
             new BridgeGlue.Host() {
@@ -305,6 +326,18 @@ public class BugseeWrapperBridge extends Plugin {
     public void testNativeCrash(final PluginCall call) {
         ensurePageListener();
         glue.testNativeCrash(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void upload(final PluginCall call) {
+        ensurePageListener();
+        glue.upload(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void showReportDialog(final PluginCall call) {
+        ensurePageListener();
+        glue.showReportDialog(new CallAdapter(call));
     }
 
     @PluginMethod

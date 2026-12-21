@@ -7,7 +7,7 @@ here is implemented yet; this document sizes the work and fixes the order.
 ## Bridged today (phase 1)
 
 <!-- bridged:start -->
-`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
 `publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
 <!-- bridged:end -->
 
@@ -37,7 +37,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Data | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier` | N | |
 | Data | attributes (set, get, getAll, clear, clearAll) | N | |
 | Data | `event`, `trace` | N | |
-| Reports | `upload`, `showReportDialog` | N | |
+| Reports | `upload`, `showReportDialog` | B | added (contract A31); not-launched calls resolve and do nothing |
 | Reports | `createReport` and the created-report handle | N | attachments keep the 5 x 3 MB limit |
 | Reports | `setReportHandler` | N | native to JS round trip, completes on a deadline; contract text says pass-through only today |
 | Performance | `startTransaction`, `startSpan`, `getActiveSpan`, span methods | N | handle-based; native owns the span objects |
@@ -52,7 +52,7 @@ Grouped so each group is one PR with Android and iOS tests written first:
 2. **Errors** (P2-2): `logException`, `logUnhandledException`, `testNativeCrash`.
 3. **Privacy** (P2-3): `startBlackout`, `endBlackout`, `isBlackout`, `addSecureActivity`, `removeSecureActivity`,
    `isSecureActivity`.
-4. **Reports** (P2-4): `upload`, `showReportDialog`, `createReport` and handle methods, report-handler phases.
+4. **Reports** (P2-4): `upload`, `showReportDialog` (done, A31), `createReport` and handle methods, report-handler phases.
 5. **Spans** (P2-5): span start, child, attribute, status, finish.
 6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A28).
 

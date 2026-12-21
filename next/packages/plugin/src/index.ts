@@ -22,3 +22,4 @@ export type {
   NetworkEventData,
   SdkStatus,
 } from './core/index.js';
+export type { ReportApi, ReportDialogOptions, UploadOptions } from './reports.js';

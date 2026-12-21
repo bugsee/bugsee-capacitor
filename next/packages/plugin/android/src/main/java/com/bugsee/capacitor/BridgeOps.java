@@ -3,15 +3,18 @@ package com.bugsee.capacitor;
 import android.content.Context;
 
 import com.bugsee.library.contracts.common.Callback1;
+import com.bugsee.library.contracts.options.IssueSeverity;
 import com.bugsee.library.contracts.internal.BugseeWrapperChannel;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -61,6 +64,13 @@ final class BridgeOps {
 
         /** Crashes the process on success. */
         void testCrash();
+
+        // The report calls (A31). Any exception is a failure. A null severity or label list is the SDK's default.
+        /** Files a report with no UI; called on the plugin thread. */
+        void upload(String summary, String description, IssueSeverity severity, List<String> labels, boolean videoIncluded);
+
+        /** Opens the dialog; called on the main thread. A null summary or description is passed on as null (iOS sends an empty string, A31). */
+        void showReportDialog(String summary, String description, IssueSeverity severity, ArrayList<String> labels);
     }
 
     interface Done {
@@ -79,7 +89,10 @@ final class BridgeOps {
     private final WrapperRuntime runtime;
     private final ChannelBridge channel;
     private final SdkPort sdk;
-    /** Where the test crash runs: outside any catch, so the SDK's throw reaches the thread's uncaught handler. */
+    /**
+     * The main looper. The test crash runs there outside any catch, so the SDK's throw reaches the thread's uncaught handler (A30);
+     * the report dialog is shown from there (A31).
+     */
     private final Executor uncaught;
     private final Scheduler scheduler;
 
@@ -108,7 +121,10 @@ final class BridgeOps {
     static final class MainLooperExecutor implements Executor {
         @Override
         public void execute(final Runnable task) {
-            new android.os.Handler(android.os.Looper.getMainLooper()).post(task);
+            if (!new android.os.Handler(android.os.Looper.getMainLooper()).post(task)) {
+                // A quitting looper drops the task: refuse, so the caller answers `failed` instead of never answering.
+                throw new java.util.concurrent.RejectedExecutionException();
+            }
         }
     }
 
@@ -476,6 +492,97 @@ final class BridgeOps {
             return Outcome.fail(Outcome.Reason.FAILED);
         }
         return Outcome.ok();
+    }
+
+    // ---- report calls (A31) ---------------------------------------------------------------------------
+
+    /** The severities both platforms share (the SDK's 1..5); anything else is invalid. */
+    static final int SEVERITY_MIN = 1;
+    static final int SEVERITY_MAX = 5;
+
+    /** The parsed shared fields of a report call; {@code ok} is false for anything outside the documented shape. */
+    private static final class ReportFields {
+        boolean ok;
+        IssueSeverity severity;
+        ArrayList<String> labels;
+    }
+
+    private static ReportFields reportFields(final Object severity, final Object labelsJson) {
+        final ReportFields fields = new ReportFields();
+        if (severity != null && !JSONObject.NULL.equals(severity)) {
+            final Long level = severity instanceof Number ? PayloadJson.integral(severity) : null;
+            if (level == null || level < SEVERITY_MIN || level > SEVERITY_MAX) {
+                return fields;
+            }
+            fields.severity = IssueSeverity.fromIntValue(level.intValue());
+        }
+        if (labelsJson != null && !JSONObject.NULL.equals(labelsJson)) {
+            final ArrayList<String> labels = ScalarJson.parseStringArray(labelsJson);
+            if (labels == null) {
+                return fields;
+            }
+            fields.labels = labels;
+        }
+        fields.ok = true;
+        return fields;
+    }
+
+    /** The SDK's per-call options for a report: null (all defaults), or the video left out. */
+    static Map<String, Object> uploadOptions(final boolean videoIncluded) {
+        if (videoIncluded) {
+            return null;
+        }
+        final Map<String, Object> options = new HashMap<>(2);
+        options.put(com.bugsee.library.contracts.options.ReportOptions.VideoIncluded, Boolean.FALSE);
+        return options;
+    }
+
+    /** Files a report: {@code summary} and {@code description} are strings (empty is fine), {@code videoIncluded} a real boolean. */
+    Outcome upload(final Object summary, final Object description, final Object severity, final Object labelsJson,
+            final Object videoIncluded) {
+        final ReportFields fields = reportFields(severity, labelsJson);
+        if (!(summary instanceof String) || !(description instanceof String) || !(videoIncluded instanceof Boolean) || !fields.ok) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("upload", () -> {
+            sdk.upload((String) summary, (String) description, fields.severity, fields.labels, (Boolean) videoIncluded);
+            return Outcome.ok();
+        });
+    }
+
+    /**
+     * Opens the report dialog from the main looper and answers once the SDK call returned (or threw). {@code summary} and
+     * {@code description} are null (JSON null included) or strings. The task is the only place the SDK is called, so a payload that
+     * is not valid never reaches the main looper.
+     */
+    void showReportDialog(final Object summary, final Object description, final Object severity, final Object labelsJson,
+            final Done done) {
+        final boolean summaryOk = summary == null || JSONObject.NULL.equals(summary) || summary instanceof String;
+        final boolean descriptionOk = description == null || JSONObject.NULL.equals(description) || description instanceof String;
+        final ReportFields fields = reportFields(severity, labelsJson);
+        if (!summaryOk || !descriptionOk || !fields.ok) {
+            done.done(Outcome.fail(Outcome.Reason.INVALID));
+            return;
+        }
+        final String summaryText = summary instanceof String ? (String) summary : null;
+        final String descriptionText = description instanceof String ? (String) description : null;
+        final AtomicBoolean answered = new AtomicBoolean();
+        try {
+            uncaught.execute(() -> {
+                final Outcome outcome = guarded("showReportDialog", () -> {
+                    sdk.showReportDialog(summaryText, descriptionText, fields.severity, fields.labels);
+                    return Outcome.ok();
+                });
+                if (answered.compareAndSet(false, true)) {
+                    done.done(outcome);
+                }
+            });
+        } catch (final Throwable t) {
+            Diag.failure("showReportDialog", t.getClass());
+            if (answered.compareAndSet(false, true)) {
+                done.done(Outcome.fail(Outcome.Reason.FAILED));
+            }
+        }
     }
 
     // ---- data replies -----------------------------------------------------------------------------

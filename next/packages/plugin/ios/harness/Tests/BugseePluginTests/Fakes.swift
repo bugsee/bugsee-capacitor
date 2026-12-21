@@ -92,6 +92,13 @@ final class FakeDriver: SDKDriver {
     func logException(name: String, reason: String, options: [String: Any]?) { errors.log(name, reason, options) }
     func logUnhandledException(name: String, reason: String) { errors.unhandled(name, reason) }
     func testCrash() { errors.crash() }
+    let reports = ReportCallLog()
+    func upload(summary: String, description: String, severity: Int?, labels: [String]?, videoIncluded: Bool) {
+        reports.upload(summary, description, severity, labels, videoIncluded)
+    }
+    func showReportDialog(summary: String?, description: String?, severity: Int?, labels: [String]?) {
+        reports.dialog(summary, description, severity, labels)
+    }
     /// How many times the SDK calls the completion (a misbehaving SDK may call it twice).
     var deleteCallbacks = 1
     func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
@@ -245,5 +252,20 @@ func kind(_ v: Any) -> String {
     case "q", "i", "l", "s", "c": return "int"
     case "d", "f": return "double"
     default: return "other"
+    }
+}
+
+/// Records the report calls (A31) and the thread each ran on.
+final class ReportCallLog {
+    struct Upload { let summary: String; let description: String; let severity: Int?; let labels: [String]?; let video: Bool; let onMain: Bool }
+    struct Dialog { let summary: String?; let description: String?; let severity: Int?; let labels: [String]?; let onMain: Bool }
+    private let lock = NSLock()
+    private(set) var uploads: [Upload] = []
+    private(set) var dialogs: [Dialog] = []
+    func upload(_ s: String, _ d: String, _ sev: Int?, _ l: [String]?, _ v: Bool) {
+        lock.lock(); uploads.append(Upload(summary: s, description: d, severity: sev, labels: l, video: v, onMain: Thread.isMainThread)); lock.unlock()
+    }
+    func dialog(_ s: String?, _ d: String?, _ sev: Int?, _ l: [String]?) {
+        lock.lock(); dialogs.append(Dialog(summary: s, description: d, severity: sev, labels: l, onMain: Thread.isMainThread)); lock.unlock()
     }
 }

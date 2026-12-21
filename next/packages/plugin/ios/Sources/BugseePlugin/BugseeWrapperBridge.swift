@@ -39,6 +39,8 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "logException", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "logUnhandledException", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "testNativeCrash", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "upload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "showReportDialog", returnType: CAPPluginReturnPromise),
     ]
 
     private var core: BridgeCore { BridgeRuntime.shared.core }
@@ -171,6 +173,16 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func testNativeCrash(_ call: CAPPluginCall) {
         finish(call, core.testNativeCrash())
+    }
+
+    @objc func upload(_ call: CAPPluginCall) {
+        core.upload(summary: call.getValue("summary"), description: call.getValue("description"), severity: call.getValue("severity"),
+                    labelsJson: call.getValue("labelsJson"), videoIncluded: call.getValue("videoIncluded")) { r in Self.finish(call, r) }
+    }
+
+    @objc func showReportDialog(_ call: CAPPluginCall) {
+        core.showReportDialog(summary: call.getValue("summary"), description: call.getValue("description"), severity: call.getValue("severity"),
+                              labelsJson: call.getValue("labelsJson")) { r in Self.finish(call, r) }
     }
 
     @objc func channelLog(_ call: CAPPluginCall) {

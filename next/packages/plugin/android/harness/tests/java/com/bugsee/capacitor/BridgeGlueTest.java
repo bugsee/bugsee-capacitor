@@ -103,6 +103,15 @@ public class BridgeGlueTest {
     private final List<String> errorCalls = new ArrayList<>();
     private final List<Runnable> posted = new ArrayList<>();
 
+    private final List<String> reportCalls = new ArrayList<>();
+
+    private void report(final String call) {
+        reportCalls.add(call);
+        if (throwOnData) {
+            throw new IllegalStateException("secret native text");
+        }
+    }
+
     private void error(final String call) {
         errorCalls.add(call);
         if (throwOnData) {
@@ -208,6 +217,20 @@ public class BridgeGlueTest {
             @Override
             public void testCrash() {
                 error("testCrash");
+            }
+
+            @Override
+            public void upload(final String summary, final String description,
+                               final com.bugsee.library.contracts.options.IssueSeverity severity, final List<String> labels,
+                               final boolean videoIncluded) {
+                report("upload:" + summary + "|" + description + "|" + severity + "|" + labels + "|" + videoIncluded);
+            }
+
+            @Override
+            public void showReportDialog(final String summary, final String description,
+                                         final com.bugsee.library.contracts.options.IssueSeverity severity,
+                                         final ArrayList<String> labels) {
+                report("showReportDialog:" + summary + "|" + description + "|" + severity + "|" + labels);
             }
         }, (java.util.concurrent.Executor) posted::add);
         glue = new BridgeGlue(runtime, ops, host);
@@ -940,5 +963,67 @@ public class BridgeGlueTest {
         } catch (final IllegalStateException expected) {
             assertEquals(java.util.Arrays.asList("testCrash"), errorCalls);
         }
+    }
+
+    // ---- report calls (A31) ----
+
+    @Test
+    public void uploadReadsItsFieldsAndResolvesWithNothing() {
+        final FakeCall c = new FakeCall().with("summary", "s").with("description", "d").with("severity", 4)
+                .with("labelsJson", "[\"a\",\"b\"]").with("videoIncluded", false);
+        glue.upload(c);
+        assertEquals(1, c.resolves);
+        assertEquals(0, c.resolveWiths);
+        assertTrue(c.rejects.isEmpty());
+        assertEquals(java.util.Collections.singletonList("upload:s|d|Critical|[a, b]|false"), reportCalls);
+    }
+
+    @Test
+    public void uploadWithoutSeverityOrLabelsPassesNullsToTheSdk() {
+        final FakeCall c = new FakeCall().with("summary", "").with("description", "").with("videoIncluded", true);
+        glue.upload(c);
+        assertEquals(1, c.resolves);
+        assertEquals(java.util.Collections.singletonList("upload:||null|null|true"), reportCalls);
+    }
+
+    @Test
+    public void uploadRejectsInvalidAndFailedWithTheCodeOnly() {
+        final FakeCall bad = new FakeCall().with("summary", "s").with("description", "d").with("severity", 9).with("videoIncluded", true);
+        glue.upload(bad);
+        assertEquals(java.util.Collections.singletonList("bugsee.upload.invalid"), bad.rejects);
+        assertTrue(reportCalls.isEmpty());
+        throwOnData = true;
+        final FakeCall boom = new FakeCall().with("summary", "s").with("description", "d").with("videoIncluded", true);
+        glue.upload(boom);
+        assertEquals(java.util.Collections.singletonList("bugsee.upload.failed"), boom.rejects);
+        assertEquals(0, boom.resolves);
+    }
+
+    @Test
+    public void showReportDialogRunsOnTheMainExecutorAndResolvesAfterTheSdkCall() {
+        final FakeCall c = new FakeCall().with("summary", "s").with("description", org.json.JSONObject.NULL).with("severity", 2)
+                .with("labelsJson", "[\"x\"]");
+        glue.showReportDialog(c);
+        assertTrue("nothing runs on the calling thread", reportCalls.isEmpty());
+        assertEquals(0, c.resolves);
+        assertEquals(1, posted.size());
+        posted.get(0).run();
+        assertEquals(java.util.Collections.singletonList("showReportDialog:s|null|Medium|[x]"), reportCalls);
+        assertEquals(1, c.resolves);
+        assertTrue(c.rejects.isEmpty());
+    }
+
+    @Test
+    public void showReportDialogRejectsInvalidWithoutPostingAndFailedWhenTheSdkThrows() {
+        final FakeCall bad = new FakeCall().with("summary", 5);
+        glue.showReportDialog(bad);
+        assertEquals(java.util.Collections.singletonList("bugsee.showReportDialog.invalid"), bad.rejects);
+        assertTrue(posted.isEmpty());
+        throwOnData = true;
+        final FakeCall boom = new FakeCall();
+        glue.showReportDialog(boom);
+        posted.get(0).run();
+        assertEquals(java.util.Collections.singletonList("bugsee.showReportDialog.failed"), boom.rejects);
+        assertEquals(0, boom.resolves);
     }
 }

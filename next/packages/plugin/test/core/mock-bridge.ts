@@ -83,6 +83,8 @@ export class MockBridge {
       logException: rec('logException'),
       logUnhandledException: rec('logUnhandledException'),
       testNativeCrash: rec('testNativeCrash'),
+      upload: rec('upload'),
+      showReportDialog: rec('showReportDialog'),
       trace: rec('trace'),
       getUserIdentifier: (args: unknown) => this.answer('getUserIdentifier', args, { identifier: this.userIdentifier }),
       getAttribute: (args: unknown) => this.answer('getAttribute', args, { json: this.attributeJson }),

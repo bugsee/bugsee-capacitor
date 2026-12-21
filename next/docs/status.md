@@ -14,7 +14,7 @@ Delivered as a stack of seven pull requests, merged into `main` in order: 1 work
 | SDK adoption | Android 7.7.0 and iOS 7.2.0 (pins, manifests, checksum) | done (#16) |
 | Launch options in Setup | Explicit crash-signals choice, crash-detection and breadcrumb toggles (stored) | done (#16 review fixes); a full typed options editor is still open |
 | P2-3 | Privacy: `Bugsee.secure()`, `<bugsee-secure>`, blackout, secure activities; Privacy tab | not started |
-| P2-4 | Reports and feedback: upload, createReport, dialog, report handler, attachments; Reports tab and demo shop | not started |
+| P2-4 | Reports and feedback: upload, createReport, dialog, report handler, attachments; Reports tab and demo shop | `upload` and `showReportDialog` done on TS, Android, iOS and the Playground (A31); createReport, report handler and attachments not started |
 | P2-5 | Performance spans, DOM view-hierarchy walker; Perf tab; run through `VALIDATION.md` | not started |
 | P2-6 | Web platform (no-op with one warning), packaging, docs, migration notes | not started |
 | Also open | Home tab; console capture | not started |
@@ -26,7 +26,7 @@ Delivered as a stack of seven pull requests, merged into `main` in order: 1 work
 - #15: `stop()` shares one teardown; the runtime reads the page scale from the global window when no window is passed (the default `Bugsee` instance masked the whole display before); `releaseStartupHold()` re-confirms `main` after a page change; CI pins Xcode 26.3, matches the simulator runtime to the SDK, pre-boots it, uploads the result bundle on failure, keeps `main` runs, and has a manual trigger; vitest resolves `bugsee-capacitor` to the workspace source.
 - #16: see "Review fixes (PR 16)" below; also, a `launch()` called during a `stop()` starts again after that stop, a `launch()` after a failed native stop retries the stop first, and global error capture is throttled (identical reports within 2 s dropped, at most 10 per second).
 
-**Verified on the merged head** (run locally): vitest 33 files, 1335 tests (including the Playground's); `tsc -b` clean; Android harness 275 JVM tests plus the merged-manifest check; iOS harness 209 tests on a simulator plus the SPM compile; raw-message scanner 0 findings. GitHub CI (`next-ci`: js, android, ios, playground-android) is green on the final heads of #15 and #16. One `ios` run on #15 hit a one-minute main-thread stall on the hosted runner in a test that does no work (`ScreenMappers.real(UIView())`), during WebKit process start-up, and passed on re-run: hosted-runner WebKit start-up remains a flake risk.
+**Verified on the reports branch (#43), on top of the merged #15 and #16 heads** (run locally): vitest 37 files, 1403 tests (including the Playground's); `tsc -b` clean; Android harness 290 JVM tests plus the merged-manifest check; iOS harness 219 tests on a simulator plus the SPM compile; raw-message scanner 0 findings. GitHub CI (`next-ci`: js, android, ios, playground-android) is green on the final heads of #15 and #16. One `ios` run on #15 hit a one-minute main-thread stall on the hosted runner in a test that does no work (`ScreenMappers.real(UIView())`), during WebKit process start-up, and passed on re-run: hosted-runner WebKit start-up remains a flake risk.
 
 **Not verified.** Nothing has run on a device, against a real token, or against the real SDK launched. `examples/playground/VALIDATION.md` is a manual checklist nobody has run. There is no iOS Playground CI job.
 
@@ -37,12 +37,12 @@ Phase 1, wrapper layer only: `next/packages/plugin/` = JS core (identity, lifecy
 
 Phase 2 (in progress): the `Bugsee` facade (launch/stop/status, data, errors, capture) and the Playground sample app in `next/examples/playground`; see `gap-audit.md` for what is bridged. Adopted SDKs: Android 7.7.0, iOS 7.2.0.
 
-Not built (later phases): privacy helpers, reports and feedback UI, performance spans, DOM view-hierarchy (`vh`) walker, symbol upload, build integrations, report proxy (report handlers only pass through and always complete).
+Not built (later phases): privacy helpers, created reports and the report handler (`upload` and `showReportDialog` exist), performance spans, DOM view-hierarchy (`vh`) walker, symbol upload, build integrations, report proxy (report handlers only pass through and always complete).
 
 ## Verified (what was actually run)
-- `cd next && npm ci && npx vitest run`: 33 files, 1335 tests (including the Playground's unit tests) (pin guard, cross-package tests over TS / Android / iOS, runtime integration tests over an in-memory bridge, the raw-message scanner over the package). `npx tsc -b packages/plugin` is clean. Each drift guard was shown failing by mutating the copies it compares.
+- `cd next && npm ci && npx vitest run`: 37 files, 1403 tests (including the Playground's unit tests) (pin guard, cross-package tests over TS / Android / iOS, runtime integration tests over an in-memory bridge, the raw-message scanner over the package). `npx tsc -b packages/plugin` is clean. Each drift guard was shown failing by mutating the copies it compares.
 - Android: `./gradlew harnessCheck` (JVM tests against the pinned 7.7.0 artefacts plus a merged-manifest check: provider at initOrder 200, hold set, NDK provider present). JDK 17, Gradle 8.2.1 wrapper (checksum verified).
-- iOS: `xcodebuild test` on an iPhone simulator (209 tests, including real WKWebView page-start and bfcache tests), SPM builds against capacitor-swift-pm 6.2.4 and 8.6.3, and a real `cap sync` plus build of a bare Capacitor 6.2.4 app through the CocoaPods path (the podspec downloads the pinned zip and verifies its SHA-256).
+- iOS: `xcodebuild test` on an iPhone simulator (219 tests, including real WKWebView page-start and bfcache tests), SPM builds against capacitor-swift-pm 6.2.4 and 8.6.3, and a real `cap sync` plus build of a bare Capacitor 6.2.4 app through the CocoaPods path (the podspec downloads the pinned zip and verifies its SHA-256).
 - Capacitor floor: a bare Capacitor 6.2.4 app builds on Node 18 (Android, JDK 17) and with a current Xcode (iOS simulator, deployment target raised to 15).
 - Bridge behaviour measured on an iOS 18.5 simulator and an Android API 33 emulator, Capacitor 6.2.4 and 8.6.3 (`bridge-semantics.md`): nested nulls are kept on both; integers are exact to 2^53; a lone surrogate passes through plain strings on both, but `\ud800` in JSON text fails the native JSON parse on iOS only, so replacing lone surrogates before `JSON.stringify` is required; void and returning plugin calls ran in program order on both.
 - CI (`.github/workflows/next-ci.yml`): vitest, `tsc` and the raw-message scanner; the Android Gradle harness; the iOS XCTest harness plus an SPM compile.

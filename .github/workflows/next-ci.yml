@@ -1,10 +1,11 @@
 name: next CI
 
-# Verifies the next-generation SDK under next/. Three independent jobs:
+# Verifies the next-generation SDK under next/. Independent jobs:
 #   js       vitest (pin guard, cross-package tests, integration tests), tsc, the raw-message scanner
 #   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + merged-manifest check)
 #   ios      XCTest harness on a simulator + an SPM compile of the plugin
 #   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
+#   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK
 # No test launches the real SDK or contacts a Bugsee endpoint.
 
 on:
@@ -185,3 +186,41 @@ jobs:
           node scripts/prepare-native.mjs android
           echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
           (cd android && ./gradlew assembleDebug --console=plain)
+
+  playground-ios:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      # Pinned, same as the ios job.
+      XCODE_APP: /Applications/Xcode_26.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.12"
+      - name: Select the pinned Xcode
+        run: |
+          set -euo pipefail
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "::error::$XCODE_APP is not installed on this runner image; update XCODE_APP. Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --prefix examples/playground
+        working-directory: next
+      - name: Typecheck the app
+        working-directory: next/examples/playground
+        run: npx tsc --noEmit
+      - name: Generate the iOS project and build it unsigned for the simulator
+        working-directory: next/examples/playground
+        run: |
+          set -euo pipefail
+          node scripts/prepare-native.mjs ios
+          cd ios/App
+          xcodebuild build -project App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO

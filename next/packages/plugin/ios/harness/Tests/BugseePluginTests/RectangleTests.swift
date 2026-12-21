@@ -18,6 +18,14 @@ final class RectangleTests: XCTestCase {
         wv.navigationDelegate = nil
     }
 
+    /// The WebKit tests chain up to three 45 s navigation waits and a 20 s script wait (back/forward cache: 155 s worst case),
+    /// more than the 60 s default allowance CI passes. They get the CI maximum (180 s), so a slow navigation fails with its own
+    /// wait's message instead of being killed by the allowance first.
+    override func setUp() {
+        super.setUp()
+        executionTimeAllowance = 180
+    }
+
     private func geo(_ ox: Double = 0, _ oy: Double = 0, screen: Double = 1, w: Double = 390, h: Double = 844) -> SurfaceGeometry {
         SurfaceGeometry(origin: CGPoint(x: ox, y: oy), screenScale: screen, screenSize: CGSize(width: w, height: h))
     }

@@ -20,10 +20,11 @@ export interface RuntimeOptions {
   /** Diagnostic lines: an operation name or an error CLASS only. Default: silent. */
   readonly sink?: DiagnosticSink;
   /**
-   * The window the page scale is read from (A8: `devicePixelRatio`, `visualViewport.scale`). Without one the registry
-   * sends no scale, and native serves the whole display masked (fail closed): never guess 1.
+   * The window the page scale is read from (A8: `devicePixelRatio`, `visualViewport.scale`). Default: the global window when the
+   * host has one (a browser or web view). `null`, or a host with no window, means no scale is sent and native serves the whole
+   * display masked (fail closed): the scale is never guessed as 1.
    */
-  readonly window?: ViewportWindowLike;
+  readonly window?: ViewportWindowLike | null;
   readonly registry?: Omit<RegistryOptions, 'log' | 'viewport'>;
 }
 
@@ -40,6 +41,8 @@ export interface Runtime {
    * `bugsee.runtime.invalid` (create a new runtime instead): `stop()` disposes the secure-region registry for good.
    * A `start()` that REJECTED (for example the plugin was not registered yet at early boot) leaves nothing behind and may be
    * called again: a retry re-runs the layers, which are idempotent.
+   * The `facts` of the FIRST call win: while a start is in flight or after it succeeded, a later call returns that start and its
+   * `facts` are ignored (they are not refined into the native identity). Only a retry after a rejected start uses new `facts`.
    */
   start(facts?: IdentityFacts): Promise<void>;
   /**
@@ -49,7 +52,11 @@ export interface Runtime {
    * Rejects `bugsee.runtime.invalid` and NEVER calls `wrapperReady` if the runtime is stopped before or while it waits.
    */
   releaseStartupHold(): Promise<void>;
-  /** Unsubscribes, disposes the registry (timer, pending publishes, waiters) and the channel, stops the listeners. Idempotent. */
+  /**
+   * Unsubscribes, disposes the registry (timer, pending publishes, waiters) and the channel, stops the listeners.
+   * Idempotent: every call returns the same teardown and resolves once it completed. The native listener removals run
+   * together and best effort: one failing never keeps the other from running.
+   */
   stop(): Promise<void>;
 }
 
@@ -67,7 +74,14 @@ const defaultScheduler = {
   },
 };
 
+/** The host's global window, when it has one (a browser or web view reports a numeric devicePixelRatio). */
+function globalWindow(): ViewportWindowLike | undefined {
+  const g = globalThis as { devicePixelRatio?: unknown };
+  return typeof g.devicePixelRatio === 'number' ? (globalThis as ViewportWindowLike) : undefined;
+}
+
 export function createRuntime(options: RuntimeOptions = {}): Runtime {
+  const viewportWindow = options.window === undefined ? globalWindow() : options.window ?? undefined;
   const bridge = options.bridge ?? nativeBridge();
   const sink = options.sink;
   const hub = new LifecycleHub(bridge, sink);
@@ -79,7 +93,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
     // An explicit `scheduler: undefined` must not remove the retry timer (the registry's re-sends depend on it): the default stays.
     scheduler: options.registry?.scheduler ?? defaultScheduler,
     ...(sink ? { log: sink } : {}),
-    ...(options.window ? { viewport: browserViewport(options.window) } : {}),
+    ...(viewportWindow ? { viewport: browserViewport(viewportWindow) } : {}),
   });
   type State = 'new' | 'running' | 'stopped';
   let state: State = 'new';
@@ -88,6 +102,11 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
   let failedAttempts = 0;
   let releasing: Promise<void> | undefined;
   let offPageChanged: (() => void) | undefined;
+  let stopping: Promise<void> | undefined;
+  // Counts page changes, so a hold release can tell that the page moved on while it waited for main to be confirmed.
+  let pageChanges = 0;
+  // The registry's handling of the latest page change (token refresh, then invalidation); it never rejects.
+  let pageChangeHandled: Promise<void> = Promise.resolve();
   const stopped = (): boolean => state === 'stopped';
   const invalid = (): BugseeError => new BugseeError('bugsee.runtime.invalid');
 
@@ -106,7 +125,11 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
         try {
           // A22: a page change invalidates what native holds for the surface; refresh the token FIRST, then republish.
           offPageChanged = hub.onPageChanged(() => {
-            void registry.handlePageChanged();
+            pageChanges += 1;
+            pageChangeHandled = Promise.resolve(registry.handlePageChanged()).then(
+              () => undefined,
+              () => undefined,
+            );
           });
           await refineIdentity(bridge, safety, facts, sink);
           if (stopped()) throw invalid();
@@ -146,14 +169,23 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
       if (stopped() || !started) return Promise.reject(invalid());
       if (releasing) return releasing;
       const attempt = (async () => {
-        registry.declare('main');
-        try {
-          await registry.confirmed('main');
-        } catch {
-          // the registry was disposed while we waited (stop()): the hold is not released from a stopped runtime
-          throw invalid();
+        // Re-confirm until main was confirmed with no page change during the wait: a confirmation from the previous page must not
+        // lift the hold while the new page's set is not yet accepted.
+        for (;;) {
+          const seen = pageChanges;
+          // A page change still being handled has not invalidated main yet: confirming now would reuse the old page's confirmation.
+          await pageChangeHandled;
+          if (stopped()) throw invalid();
+          registry.declare('main');
+          try {
+            await registry.confirmed('main');
+          } catch {
+            // the registry was disposed while we waited (stop()): the hold is not released from a stopped runtime
+            throw invalid();
+          }
+          if (stopped()) throw invalid();
+          if (pageChanges === seen) break;
         }
-        if (stopped()) throw invalid();
         await bridge.wrapperReady({});
       })();
       releasing = attempt;
@@ -162,15 +194,18 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
       });
       return attempt;
     },
-    async stop() {
-      if (stopped()) return;
+    stop() {
+      if (stopping) return stopping;
+      // Terminal state is set synchronously, before any await, so a start() racing this call sees it at once.
       state = 'stopped';
-      offPageChanged?.();
-      offPageChanged = undefined;
-      registry.dispose();
-      channel.dispose();
-      await dataRequests.stop();
-      await hub.stop();
+      stopping = (async () => {
+        offPageChanged?.();
+        offPageChanged = undefined;
+        registry.dispose();
+        channel.dispose();
+        await Promise.allSettled([dataRequests.stop(), hub.stop()]);
+      })();
+      return stopping;
     },
   };
 }

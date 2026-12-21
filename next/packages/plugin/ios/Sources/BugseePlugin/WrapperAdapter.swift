@@ -143,6 +143,12 @@ final class LifecycleForwarder {
         queue.async { self.deliver(name, text) }
     }
 
+    /// Tests only: returns once every block queued on the forwarder queue so far has run.
+    func flushForTesting() { queue.sync {} }
+
+    /// Tests only: the number of events waiting for a first listener, read on the forwarder queue.
+    var bufferedCountForTesting: Int { queue.sync { buffer.count } }
+
     /// The first JS `lifecycle` listener attached: drain in order.
     func listenerAttached() {
         queue.async { self.everAttached = true; self.drain() }

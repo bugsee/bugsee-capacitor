@@ -1,4 +1,4 @@
-// Customer error reporting (contract A27): JS errors become a name, a message and parsed frames that native reports through the SDK's
+// Customer error reporting (contract A30): JS errors become a name, a message and parsed frames that native reports through the SDK's
 // exception API. Nothing here reads a native message; a hostile error object (throwing getters) never breaks the caller.
 import { BugseeError, codeOf } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';
@@ -31,22 +31,34 @@ export const MAX_MESSAGE = 4096;
 const MAX_NAME = 256;
 const MAX_DOMAIN = 256;
 
+/** Only this much of a stack is inspected, and longer lines are skipped: the frame patterns backtrack on long non-matching input. */
+export const MAX_STACK_TEXT = 64 * 1024;
+export const MAX_FRAME_LINE = 2048;
+const MAX_INT32 = 0x7fffffff;
+
 const V8_FRAME = /^\s*at (?:(.*?) \()?(.+?):(\d+):(\d+)\)?\s*$/;
 const LOCATION_FRAME = /^(?:(.*?)@)?(.+?):(\d+):(\d+)\s*$/;
 
+/** A line or column native can hold (a 32-bit integer); anything else becomes 0 (unknown) so the report is still sent. */
+function position(digits: string | undefined): number {
+  const n = Number(digits);
+  return Number.isSafeInteger(n) && n <= MAX_INT32 ? n : 0;
+}
+
 function frameFrom(m: RegExpExecArray): Frame {
-  return { function: m[1] ?? '', file: m[2] ?? '', line: Number(m[3]), column: Number(m[4]) };
+  return { function: m[1] ?? '', file: m[2] ?? '', line: position(m[3]), column: position(m[4]) };
 }
 
 /** Frames of a V8 (`at f (file:1:2)`) or JavaScriptCore / SpiderMonkey (`f@file:1:2`) stack, at most MAX_FRAMES. Never throws. */
 export function parseStack(stack: unknown): Frame[] {
   if (typeof stack !== 'string' || stack === '') return [];
-  const lines = stack.split('\n');
+  const lines = (stack.length > MAX_STACK_TEXT ? stack.slice(0, MAX_STACK_TEXT) : stack).split('\n').filter((l) => l.length <= MAX_FRAME_LINE);
   const v8 = lines.some((l) => /^\s*at /.test(l));
   const out: Frame[] = [];
   for (const line of lines) {
     if (out.length >= MAX_FRAMES) break;
-    const m = (v8 ? (/^\s*at /.test(line) ? V8_FRAME : /$^/) : LOCATION_FRAME).exec(line);
+    const pattern = v8 ? (/^\s*at /.test(line) ? V8_FRAME : undefined) : LOCATION_FRAME;
+    const m = pattern?.exec(line);
     if (m) out.push(frameFrom(m));
   }
   return out;

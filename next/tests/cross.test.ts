@@ -159,3 +159,53 @@ describe('the phase 2 gap audit lists exactly the bridge methods that exist toda
     expect(found).toEqual(methods);
   });
 });
+
+describe('Android option allow-list (GeneratedOptions.java) agrees with the option registry (options.json)', () => {
+  // Keys the registry knows for Android that are not public constants of the SDK's Options/NdkOptions classes, which is what the
+  // Java allow-list holds (OptionsGateTest checks the list against the pinned AAR in both directions). Any other registry key
+  // missing from the Java list means GeneratedOptions.java was not regenerated.
+  const NOT_OPTION_CONSTANTS = [
+    'com.bugsee.option.detect.memory_leaks',
+    'com.bugsee.option.detect.memory_leaks.deep_sample_rate',
+    'com.bugsee.option.detect.memory_leaks.mode',
+    'com.bugsee.option.detect.thread_leaks',
+  ];
+  const registry = JSON.parse(read('src/privacy/generated/options.json')) as {
+    android: { options: Array<{ key: string; type: string; enum?: { values: Record<string, unknown> } }> };
+  };
+  const entries = [...read(`${javaDir}/GeneratedOptions.java`).matchAll(/\{"([^"]+)", "([^"]+)", "([^"]*)"\}/g)].map((m) => ({
+    key: m[1] as string,
+    type: m[2] as string,
+    names: m[3] as string,
+  }));
+  const byKey = new Map(registry.android.options.map((o) => [o.key, o]));
+
+  it('the Java list is found', () => expect(entries.length).toBeGreaterThan(50));
+  it('every Java entry is a registry key with the same type and enum names', () => {
+    for (const e of entries) {
+      const ts = byKey.get(e.key);
+      expect(ts, e.key).toBeDefined();
+      expect(e.type, e.key).toBe(ts!.type);
+      if (e.type === 'enum') expect(e.names.split('|').sort(), e.key).toEqual(Object.keys(ts!.enum!.values).sort());
+    }
+  });
+  it('every registry key is in the Java list, except the named non-constants', () => {
+    const java = new Set(entries.map((e) => e.key));
+    const missing = registry.android.options.map((o) => o.key).filter((k) => !java.has(k));
+    expect(missing.sort()).toEqual([...NOT_OPTION_CONSTANTS].sort());
+  });
+});
+
+describe('bridge-contract.md amendment numbers', () => {
+  // An amendment is a paragraph starting "**A<n>." or a heading "## A<n>."; addenda ("**A14 addendum") and the
+  // parenthesised clarification headers ("**A17 (", "**A19 (") are not new numbers.
+  const numbers = [...contract.matchAll(/^(?:\*\*|## )A(\d+)\./gm)].map((m) => Number(m[1]));
+  it('each number is used once', () => {
+    const dup = numbers.filter((n, i) => numbers.indexOf(n) !== i);
+    expect(dup).toEqual([]);
+  });
+  it('the summary names the full range', () => {
+    const max = Math.max(...numbers, 17, 19, 24);
+    expect(contract).toContain(`(A1-A${max})`);
+  });
+});

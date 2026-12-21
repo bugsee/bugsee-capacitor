@@ -146,8 +146,12 @@ final class PluginTests: XCTestCase {
         let w = BridgeRuntime.shared.state.registry.current!
         defer { Bugsee.setWrapper(nil) }
         for n in ["Launching", "Launched"] { w.onLifecycleEvent("com.bugsee.lifecycle." + n, data: nil) }
-        Thread.sleep(forTimeInterval: 0.5)   // let the forwarder queue take both before a listener exists
+        // both events must sit in the buffer BEFORE a listener exists (otherwise they could be delivered live afterwards and the
+        // order assertions below would pass without any buffering)
+        let forwarder = BridgeRuntime.shared.state.lifecycle
+        forwarder.flushForTesting()
         XCTAssertFalse(plugin.hasListeners("lifecycle"))
+        XCTAssertEqual(forwarder.bufferedCountForTesting, 2)
 
         var names: [String] = []
         let lock = NSLock()

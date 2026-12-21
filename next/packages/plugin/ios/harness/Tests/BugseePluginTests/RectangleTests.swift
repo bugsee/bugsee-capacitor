@@ -4,18 +4,39 @@ import WebKit
 import XCTest
 
 final class RectangleTests: XCTestCase {
-    /// The first WKWebView of a process pays for launching the WebContent process, which on a loaded hosted runner can exceed a
-    /// single test's time allowance. Pay it once here, bounded, so no test carries it. A timeout is not a failure of this setup.
+    /// Bound of the class warm-up below.
+    private static let warmUpBound: TimeInterval = 120
+    /// Set when the warm-up load did not finish within its bound; the first test that creates a web view reports it once.
+    private static var warmUpTimedOut = false
+    private static var warmUpReported = false
+
+    /// The first WKWebView of a process pays for launching the WebContent process, which on a loaded hosted runner (or a simulator
+    /// that has just booted) can exceed a single test's time allowance. Pay it once here, bounded, in a visible window like the
+    /// tests' web views, so no test carries it. A timeout does not skip anything: the first WebKit test reports it (see makeWebView)
+    /// so its own wait timing out is not mistaken for a defect of the code under test.
     override class func setUp() {
         super.setUp()
-        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let vc = UIViewController(); window.rootViewController = vc; window.isHidden = false
+        let wv = WKWebView(frame: CGRect(x: 0, y: 88, width: 390, height: 700))
+        vc.view.addSubview(wv)
         var finished = false
         let nav = NavWaiter(onFinish: { finished = true }, onFail: { finished = true })
         wv.navigationDelegate = nav
         wv.loadHTMLString("<html></html>", baseURL: nil)
-        let end = Date().addingTimeInterval(120)
+        let end = Date().addingTimeInterval(warmUpBound)
         while !finished && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        warmUpTimedOut = !finished
         wv.navigationDelegate = nil
+        window.isHidden = true
+    }
+
+    /// The WebKit tests chain up to three 45 s navigation waits and a 20 s script wait (back/forward cache: 155 s worst case),
+    /// more than the 60 s default allowance CI passes. They get the CI maximum (180 s), so a slow navigation fails with its own
+    /// wait's message instead of being killed by the allowance first.
+    override func setUp() {
+        super.setUp()
+        executionTimeAllowance = 180
     }
 
     private func geo(_ ox: Double = 0, _ oy: Double = 0, screen: Double = 1, w: Double = 390, h: Double = 844) -> SurfaceGeometry {
@@ -660,10 +681,19 @@ final class RectangleTests: XCTestCase {
         }
     }
 
-    private func makeWebView(y: CGFloat = 88) -> (UIWindow, WKWebView) {
+    /// Every test web view gets its own non-persistent data store, so one test's networking state
+    /// (or a stalled load) cannot leak into the next one's.
+    private func makeWebView(y: CGFloat = 88, configure: (WKWebViewConfiguration) -> Void = { _ in }) -> (UIWindow, WKWebView) {
+        if Self.warmUpTimedOut && !Self.warmUpReported {
+            Self.warmUpReported = true
+            XCTFail("WebKit never became ready during the class warm-up (no load finished within \(Self.warmUpBound) s): a timeout below is the environment, not the code under test")
+        }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let vc = UIViewController(); window.rootViewController = vc; window.isHidden = false
-        let wv = WKWebView(frame: CGRect(x: 0, y: y, width: 390, height: 700))
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        configure(config)
+        let wv = WKWebView(frame: CGRect(x: 0, y: y, width: 390, height: 700), configuration: config)
         wv.scrollView.contentInsetAdjustmentBehavior = .never
         vc.view.addSubview(wv)
         return (window, wv)
@@ -786,6 +816,7 @@ final class RectangleTests: XCTestCase {
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), retryBase: 0.002, onPageStart: {})
         let anim = CABasicAnimation(keyPath: "opacity"); anim.fromValue = 1; anim.toValue = 0.9; anim.duration = 100; anim.repeatCount = .infinity
         window.layer.add(anim, forKey: "persist")
+        s.setActive(true)   // retries only run while tracking is on
         s.sample()
         XCTAssertNil(s.geometry(forSurface: "main"), "an in-flight animation has no stable origin")
         let wait1 = expectation(description: "retries run out"); DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { wait1.fulfill() }
@@ -797,6 +828,26 @@ final class RectangleTests: XCTestCase {
         window.layer.removeAllAnimations(); s.sample()
         XCTAssertNotNil(s.geometry(forSurface: "main"), "recovers when the animation ends")
         XCTAssertEqual(s.retryCount, 0)
+        s.setActive(false); spinMain(0.01)
+    }
+
+    func testAQueuedAnimationRetryStopsOnceTrackingIsInactive() throws {
+        let (window, wv) = makeWebView()
+        // Default backoff (50 ms doubling, capped at 500 ms): the whole chain lasts seconds, so it is
+        // certainly still running when tracking stops right after the first sample.
+        let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: {})
+        let anim = CABasicAnimation(keyPath: "opacity"); anim.fromValue = 1; anim.toValue = 0.9; anim.duration = 100; anim.repeatCount = .infinity
+        window.layer.add(anim, forKey: "persist")
+        s.setActive(true); spinMain(0.01)
+        XCTAssertTrue(s.observerInstalled)
+        XCTAssertGreaterThanOrEqual(s.retryCount, 1, "the activation sampled during the animation and queued a retry")
+        s.setActive(false); spinMain(0.01)
+        XCTAssertFalse(s.observerInstalled)
+        let atStop = s.retryCount
+        XCTAssertLessThan(atStop, 12, "precondition: the retry chain was still running when tracking stopped")
+        spinMain(1.5)
+        XCTAssertEqual(s.retryCount, atStop, "an inactive sampler does not keep sampling on queued retries")
+        window.layer.removeAllAnimations()
     }
 
     func testNeverSampledFallbackIsTheSceneOrScreenNotTheLastResort() {
@@ -855,17 +906,26 @@ final class RectangleTests: XCTestCase {
     }
 
     func testAFailedProvisionalNavigationLeavesTheOldPageAndTheGenerationAlone() throws {
-        let (_, wv) = makeWebView()
+        // The failing load is served in-process by a scheme handler that fails every task at once: no socket,
+        // no networking process, so the provisional failure is deterministic on any runner.
+        let (_, wv) = makeWebView { $0.setURLSchemeHandler(FailingSchemeHandler(), forURLScheme: FailingSchemeHandler.scheme) }
         var starts = 0
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: { starts += 1 })
         s.sample()
         loaded(wv, "<html><body>one</body></html>")
         XCTAssertEqual(starts, 1)
-        let failed = XCTestExpectation(description: "provisional failure")
-        let nav = NavWaiter(onFinish: {}, onFail: { failed.fulfill() })
+        let settled = XCTestExpectation(description: "provisional failure")
+        settled.assertForOverFulfill = false
+        var unexpected: String?
+        func fail(_ why: String) { if unexpected == nil { unexpected = why }; settled.fulfill() }
+        let nav = NavWaiter(onFinish: { fail("the failing navigation finished") }, onFail: { settled.fulfill() })
+        nav.onCommit = { fail("the failing navigation committed") }
+        nav.onFailAfterCommit = { fail("the navigation failed after committing: \($0)") }
+        nav.onTerminate = { fail("the web content process terminated") }
         wv.navigationDelegate = nav
-        wv.load(URLRequest(url: URL(string: "http://127.0.0.1:59999/")!))   // closed port: refused (port 9 is a WebKit restricted port and commits about:blank)
-        wait(for: [failed], timeout: 45)
+        wv.load(URLRequest(url: URL(string: "\(FailingSchemeHandler.scheme)://host/page")!))
+        wait(for: [settled], timeout: 30)
+        if let why = unexpected { XCTFail(why) }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(starts, 1, "no commit, no page start")
         _ = nav
@@ -877,14 +937,21 @@ final class RectangleTests: XCTestCase {
         var starts = 0
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: { starts += 1 })
         s.sample()
-        // Not `loaded(...)`: a hosted runner never reports didFinish for a document with srcdoc iframes. Drive the test from the
-        // page-start count instead: wait (bounded) for the main document's commit, then give the child frames time to commit.
+        // Test-only probe in its own content world, in EVERY frame: each document reports once when it has loaded.
+        // Waiting for main + both iframes proves the child documents really exist before the count is checked
+        // (not `loaded(...)`: a hosted runner may never report didFinish for a document with srcdoc iframes).
+        let probe = FrameProbe(), world = WKContentWorld.world(name: "bugsee-test-frame-probe")
+        let ucc = wv.configuration.userContentController
+        ucc.add(probe, contentWorld: world, name: FrameProbe.name)
+        ucc.addUserScript(WKUserScript(source: "window.webkit.messageHandlers.\(FrameProbe.name).postMessage(window === window.top)",
+                                       injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: world))
+        defer { ucc.removeScriptMessageHandler(forName: FrameProbe.name, contentWorld: world) }
         wv.loadHTMLString("<html><body><iframe srcdoc='<p>child</p>'></iframe><iframe srcdoc='<p>child2</p>'></iframe></body></html>", baseURL: nil)
         let deadline = Date().addingTimeInterval(30)
-        while starts < 1 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-        XCTAssertEqual(starts, 1, "the main document's commit is a page start")
-        RunLoop.main.run(until: Date().addingTimeInterval(2))
-        XCTAssertEqual(starts, 1, "only the main frame's document counts")
+        while (probe.mains < 1 || probe.children < 2) && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertEqual(probe.mains, 1, "the main document loaded")
+        XCTAssertEqual(probe.children, 2, "both iframe documents loaded")
+        XCTAssertEqual(starts, 1, "only the main frame's document is a page start")
     }
 
     // MAJOR-1: restoring a page from the back/forward cache is a page start (probe R5)
@@ -980,7 +1047,32 @@ final class InterfaceSpaceFake: NSObject, UICoordinateSpace {
 final class NavWaiter: NSObject, WKNavigationDelegate {
     let onFinish: () -> Void
     let onFail: () -> Void
+    /// Optional: lets a test fail at once on an event it does not expect instead of waiting for a timeout.
+    var onCommit: (() -> Void)?
+    var onFailAfterCommit: ((Error) -> Void)?
+    var onTerminate: (() -> Void)?
     init(onFinish: @escaping () -> Void, onFail: @escaping () -> Void = {}) { self.onFinish = onFinish; self.onFail = onFail }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { onCommit?() }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onFinish() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { onFail() }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { onFailAfterCommit?(error) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { onTerminate?() }
+}
+
+/// Serves a test scheme whose every load fails before any response: a provisional failure with no socket.
+final class FailingSchemeHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "bugsee-test-fail"
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        urlSchemeTask.didFailWithError(URLError(.cannotConnectToHost))
+    }
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
+/// Counts the per-frame probe posts (main thread).
+final class FrameProbe: NSObject, WKScriptMessageHandler {
+    static let name = "bugseeTestFrameProbe"
+    private(set) var mains = 0, children = 0
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        if (message.body as? Bool) == true { mains += 1 } else { children += 1 }
+    }
 }

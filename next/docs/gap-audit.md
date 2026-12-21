@@ -24,7 +24,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Lifecycle | `relaunch` | J | `stop` then `launch`; no new native method |
 | Lifecycle | `onStatusChange`, `onLifecycleEvent` | B | `lifecycle` event already emitted |
 | Lifecycle | `getLaunchOptions` | J | the wrapper remembers the options it sent |
-| Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A25) |
+| Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A28) |
 | Privacy | `setSecureRectangles`, secure DOM elements | B | registry exists; DOM tracker is JS (P2-3) |
 | Privacy | `startBlackout`, `endBlackout`, `isBlackout` | N | |
 | Privacy | `addSecureActivity` family (Android) | N | Android only; iOS resolves a no-op |
@@ -43,7 +43,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Performance | `startTransaction`, `startSpan`, `getActiveSpan`, span methods | N | handle-based; native owns the span objects |
 | View hierarchy | `captureViewHierarchy` | N | the DOM walk is JS (P2-5), the transport is a data request that already exists |
 
-## Native methods to add (proposed contract amendment A25)
+## Native methods to add (proposed contract amendment A28)
 
 Grouped so each group is one PR with Android and iOS tests written first:
 
@@ -54,7 +54,7 @@ Grouped so each group is one PR with Android and iOS tests written first:
    `isSecureActivity`.
 4. **Reports** (P2-4): `upload`, `showReportDialog`, `createReport` and handle methods, report-handler phases.
 5. **Spans** (P2-5): span start, child, attribute, status, finish.
-6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A25).
+6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A28).
 
 Dependency on the SDKs: every N call must be implemented through the public SDK API only. If a call has no public API
 on one platform, the facade rejects with a documented `unsupported` code rather than approximating.

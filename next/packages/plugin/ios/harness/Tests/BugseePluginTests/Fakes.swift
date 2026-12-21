@@ -179,19 +179,21 @@ extension BridgeCore {
 final class AsyncRegistrar: WrapperRegistrar {
     let queue = DispatchQueue(label: "async-announce")
     var delay: TimeInterval = 0.3
-    private(set) var channels: [FakeChannel] = []
+    private var minted: [FakeChannel] = []
     private let lock = NSLock()
     private var last: BugseeWrapper?
+    /// Channels handed out so far, oldest first (read under the lock: setWrapper may run on any thread).
+    var channels: [FakeChannel] { lock.lock(); defer { lock.unlock() }; return minted }
     func setWrapper(_ wrapper: BugseeWrapper?) {
         guard let w = wrapper else { return }
         lock.lock(); if last === w { lock.unlock(); return }; last = w; lock.unlock()
         let ch = FakeChannel()
-        lock.lock(); channels.append(ch); lock.unlock()
+        lock.lock(); minted.append(ch); lock.unlock()
         queue.asyncAfter(deadline: .now() + delay) { w.onWrapperChannelAvailable?(ch) }
     }
 }
 
-/// Records the data calls (A26) the fake driver receives.
+/// Records the data calls (A29) the fake driver receives.
 final class DataCallLog {
     private let lock = NSLock()
     private(set) var userIdentifier: String?
@@ -223,7 +225,7 @@ final class DataCallLog {
     func trace(_ n: String, _ v: Any) { lock.lock(); traces.append((n, v)); lock.unlock() }
 }
 
-/// Records the error calls (A27) the fake driver receives.
+/// Records the error calls (A30) the fake driver receives.
 final class ErrorCallLog {
     private let lock = NSLock()
     private(set) var handled: [(name: String, reason: String, options: [String: Any]?)] = []

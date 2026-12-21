@@ -66,6 +66,6 @@ final class PageListenerRegistration {
         }
         target.remove(listener);
         target.add(listener);
-        glue.onPageStarted(); // no-op with the commit hook; otherwise the start lost with the old list
+        glue.onMissedPageStart(); // no-op with the commit hook; otherwise the start lost with the old list
     }
 }

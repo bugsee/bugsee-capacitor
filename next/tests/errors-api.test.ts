@@ -34,6 +34,29 @@ describe('parseStack', () => {
     const many = Array.from({ length: 200 }, (_, i) => `    at f${i} (a.js:${i + 1}:1)`).join('\n');
     expect(parseStack(many)).toHaveLength(64);
   });
+  it('maps a line or column outside the 32-bit integer range to 0 instead of passing it on', () => {
+    expect(parseStack('    at f (x.js:99999999999999999999:1)')).toEqual([{ function: 'f', file: 'x.js', line: 0, column: 1 }]);
+    expect(parseStack('    at f (x.js:7:2147483648)')).toEqual([{ function: 'f', file: 'x.js', line: 7, column: 0 }]);
+    expect(parseStack('f@x.js:2147483647:3')).toEqual([{ function: 'f', file: 'x.js', line: 2147483647, column: 3 }]);
+  });
+  it('a blank line in a V8 stack is not a frame', () => {
+    expect(parseStack('Error: x\n\n    at f (a.js:1:2)\n')).toEqual([{ function: 'f', file: 'a.js', line: 1, column: 2 }]);
+  });
+  it('skips a frame line longer than the per-line cap', () => {
+    const long = `    at f (${'a'.repeat(3000)}.js:1:1)`;
+    expect(parseStack(long)).toEqual([]);
+    expect(parseStack(`f@${'a'.repeat(3000)}.js:1:1`)).toEqual([]);
+  });
+  it('only looks at the start of a huge stack and stays fast on a pathological line', () => {
+    const hostile = `    at ${'('.repeat(1_000_000)}`;
+    const t0 = Date.now();
+    expect(parseStack(hostile)).toEqual([]);
+    expect(parseStack('x'.repeat(1_000_000) + ':1:1')).toEqual([]);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    const frame = '    at f (a.js:1:1)';
+    const beyond = `${'\n'.repeat(70_000)}${frame}`;
+    expect(parseStack(`garbage\n    at g (b.js:2:2)${beyond}`)).toEqual([{ function: 'g', file: 'b.js', line: 2, column: 2 }]);
+  });
 });
 
 describe('buildPayload', () => {

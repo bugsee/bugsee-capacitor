@@ -2,7 +2,7 @@
 // Covers the seams between the packages (A1/A8/A21/A22), which no single package test can see.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRuntime } from '../packages/plugin/src/runtime';
-import { MockBridge, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
+import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 
 const win = { devicePixelRatio: 3, visualViewport: { scale: 1 } };
 const STALE = { code: 'bugsee.publishSecureRectangles.stale' };
@@ -77,6 +77,37 @@ describe('createRuntime wiring', () => {
     await rt.stop();
   });
 
+  it('with no window option in a browser host the global window is used: the default runtime publishes a real scale', async () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    vi.stubGlobal('visualViewport', { scale: 1 });
+    try {
+      const mock = new MockBridge();
+      const rt = createRuntime({ bridge: mock.bridge });
+      await rt.start();
+      rt.registry.set('main', 0, 'owner', [[0, 0, 5, 5]]);
+      await settle(200);
+      expect(publishes(mock).pop()).toMatchObject({ dpr: 2, viewportScale: 1 });
+      await rt.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('window: null opts out of the global window even in a browser host (scale crosses as null, fail closed)', async () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    try {
+      const mock = new MockBridge();
+      const rt = createRuntime({ bridge: mock.bridge, window: null });
+      await rt.start();
+      rt.registry.set('main', 0, 'owner', [[0, 0, 5, 5]]);
+      await settle(200);
+      expect(publishes(mock).pop()).toMatchObject({ dpr: null, viewportScale: null });
+      await rt.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('pageChanged: the token is refreshed first, then the lane republishes with the NEW page (A22)', async () => {
     const { mock, rt } = setup();
     await rt.start();
@@ -123,6 +154,30 @@ describe('createRuntime wiring', () => {
     expect(mock.named('wrapperReady')).toHaveLength(1);
     const order = mock.calls.map((c) => c.method);
     expect(order.indexOf('publishSecureRectangles')).toBeLessThan(order.indexOf('wrapperReady'));
+    await rt.stop();
+  });
+
+  it('releaseStartupHold(): a page change right after main was confirmed re-confirms on the new page before wrapperReady', async () => {
+    const { mock, rt } = setup();
+    await rt.start();
+    rt.registry.set('main', 0, 'owner', [[0, 0, 10, 10]]);
+    // The page changes in the gap between the confirmation of page 1 and the hold release.
+    let changed = false;
+    void rt.registry.confirmed('main').then(() => {
+      if (changed) return;
+      changed = true;
+      mock.nativePage = 2;
+      mock.emitPageChanged({ page: 2 });
+    });
+    const done = rt.releaseStartupHold();
+    await settle(1000);
+    await done;
+    expect(changed).toBe(true);
+    const order = mock.calls.map((c) => c.method);
+    const ready = order.indexOf('wrapperReady');
+    expect(ready).toBeGreaterThan(-1);
+    const before = mock.calls.slice(0, ready).filter((c) => c.method === 'publishSecureRectangles');
+    expect(JSON.parse((before[before.length - 1]!.args as { json: string }).json)).toMatchObject({ page: 2 });
     await rt.stop();
   });
 
@@ -324,6 +379,26 @@ describe('createRuntime lifecycle (review: stop/start symmetry)', () => {
     expect(methods.lastIndexOf('publishSecureRectangles')).toBeLessThan(methods.indexOf('wrapperReady'));
     expect(publishes(mock).at(-1)).toMatchObject({ page: 2 });
     await rt.stop();
+  });
+
+  it('a second stop() resolves only once the teardown of the first has completed (one shared teardown)', async () => {
+    const { mock, rt } = setup();
+    await rt.start();
+    const gate = deferred<void>();
+    mock.removeGate = gate;
+    let firstDone = false;
+    let secondDone = false;
+    const first = rt.stop().then(() => (firstDone = true));
+    const second = rt.stop().then(() => (secondDone = true));
+    await settle(100);
+    expect(secondDone).toBe(false); // the native handles are still being removed
+    expect(firstDone).toBe(false);
+    expect(mock.removed).toBe(0);
+    gate.resolve();
+    await Promise.all([first, second]);
+    expect(mock.removed).toBe(3); // lifecycle, pageChanged and dataRequest handles
+    await rt.stop(); // a later call after completion resolves at once
+    expect(mock.removed).toBe(3);
   });
 
   it('a failed start() followed by stop() stays terminal: no retry afterwards', async () => {

@@ -29,6 +29,12 @@ final class PageListener extends WebViewListener {
         glue.onPageStarted();
     }
 
+    /** Capacitor's {@code onPageFinished} hook (progress 100). */
+    @Override
+    public void onPageLoaded(final WebView webView) {
+        glue.onPageLoaded();
+    }
+
     @Override
     public boolean onRenderProcessGone(final WebView webView, final RenderProcessGoneDetail detail) {
         glue.onRendererGone();

@@ -162,6 +162,38 @@ public class ChannelBridgeTest {
     }
 
     @Test
+    public void responseCodeOutsideTheContractRangeIsInvalidNotNarrowed() {
+        for (final String bad : new String[] {
+                "{\"stage\":\"complete\",\"responseCode\":4294967496}", // would narrow to 200
+                "{\"stage\":\"complete\",\"responseCode\":2147483648}",
+                "{\"stage\":\"complete\",\"responseCode\":-1}",
+                "{\"stage\":\"complete\",\"responseCode\":1}",
+                "{\"stage\":\"complete\",\"responseCode\":99}",
+                "{\"stage\":\"complete\",\"responseCode\":600}",
+                "{\"stage\":\"complete\",\"responseCode\":200.5}"}) {
+            assertEquals(bad, Outcome.Reason.INVALID, bridge.networkEvent(bad).reason);
+        }
+        verify(channel, never()).addNetworkEvent(any(), anyBoolean());
+    }
+
+    @Test
+    public void responseCodeInRangeIsForwardedAndAbsentIsZero() {
+        final NetworkEvent event = mock(NetworkEvent.class);
+        when(factory.createNetworkEvent(anyLong(), any(), any(), any(), any(), any(), any(), any(), anyLong(), anyInt(),
+                any(), anyInt(), any(), any(), any(), any())).thenReturn(event);
+        for (final int code : new int[] {0, 100, 200, 599}) {
+            assertTrue(bridge.networkEvent("{\"stage\":\"complete\",\"responseCode\":" + code + "}").isOk());
+        }
+        assertTrue(bridge.networkEvent("{\"stage\":\"complete\"}").isOk());
+        verify(factory, org.mockito.Mockito.times(2)).createNetworkEvent(anyLong(), any(), any(), any(), any(), any(), any(), any(),
+                anyLong(), anyInt(), any(), eq(0), any(), any(), any(), any());
+        verify(factory).createNetworkEvent(anyLong(), any(), any(), any(), any(), any(), any(), any(),
+                anyLong(), anyInt(), any(), eq(200), any(), any(), any(), any());
+        verify(factory).createNetworkEvent(anyLong(), any(), any(), any(), any(), any(), any(), any(),
+                anyLong(), anyInt(), any(), eq(599), any(), any(), any(), any());
+    }
+
+    @Test
     public void theShippedBodyAbsenceReasonConstantIsTheFiveContractNames() {
         assertEquals(new java.util.TreeSet<>(java.util.Arrays.asList(
                 "no_data", "size_too_large", "unsupported_content_type", "no_content_type", "cant_read_data")),
@@ -239,6 +271,18 @@ public class ChannelBridgeTest {
         assertTrue(bridge.breadcrumb(CRUMB + ",\"timestamp\":100}").isOk());
         verify(factory, org.mockito.Mockito.times(5)).createBreadcrumb(eq(777L), any(), any(), any(), any(), any());
         verify(factory).createBreadcrumb(eq(100L), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    public void aBreadcrumbTimestampThatIsNotANumberIsInvalid() {
+        for (final String bad : new String[] {"\"100\"", "true", "[1]", "{}"}) {
+            assertEquals(bad, Outcome.Reason.INVALID, bridge.breadcrumb(CRUMB + ",\"timestamp\":" + bad + "}").reason);
+        }
+        verify(channel, never()).addBreadcrumb(any(), anyBoolean());
+        final Breadcrumb crumb = mock(Breadcrumb.class);
+        when(factory.createBreadcrumb(anyLong(), any(), any(), any(), any(), any())).thenReturn(crumb);
+        assertTrue("null means absent", bridge.breadcrumb(CRUMB + ",\"timestamp\":null}").isOk());
+        verify(factory).createBreadcrumb(eq(777L), any(), any(), any(), any(), any());
     }
 
     @Test

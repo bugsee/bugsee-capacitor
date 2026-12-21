@@ -67,7 +67,7 @@ final class BridgeGlue implements EventEmitter {
      */
     void onListenerAdded(final String eventName) {
         if (EmitterHub.EVENT_LIFECYCLE.equals(eventName)) {
-            runtime.hub.lifecycleListenerAttached();
+            runtime.hub.lifecycleListenerAttached(this);
         }
     }
 
@@ -116,7 +116,31 @@ final class BridgeGlue implements EventEmitter {
      * {@code event.persisted} calling into native) which calls this method, as iOS does.
      */
     private void startNewPage() {
+        pendingCommit.set(false);
         emitPageChanged(runtime.secure.startNewPage());
+    }
+
+    /** Set (UI thread) while our commit-capable client is dispatching a navigation start. */
+    private volatile boolean commitClientStarting;
+    /** A commit-mode start was seen and its commit has not arrived yet. */
+    private final java.util.concurrent.atomic.AtomicBoolean pendingCommit = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** From {@link CommitAwareWebViewClient#onPageStarted}: brackets its dispatch to the page listener. */
+    void commitClientStarting(final boolean starting) {
+        commitClientStarting = starting;
+    }
+
+    /**
+     * The commit hook went away after a commit-mode start (the client was replaced before the commit):
+     * no commit will arrive, so bump now. Called from the page-finished hook and, as a backstop, before
+     * each publish (the publish then goes stale and JS refreshes its token).
+     */
+    private boolean bumpIfCommitLost() {
+        if (pendingCommit.get() && !commitActive() && pendingCommit.compareAndSet(true, false)) {
+            startNewPage();
+            return true;
+        }
+        return false;
     }
 
     /** A22/A26: tell JS listeners (if any) which page generation is current. */
@@ -143,17 +167,44 @@ final class BridgeGlue implements EventEmitter {
     }
 
     /**
-     * A10, A21, A25: navigation start (a no-op when the commit hook is installed). Only fires if the host's WebViewClient extends
+     * A10, A21, A25: navigation start. Only fires if the host's WebViewClient extends
      * Capacitor's {@code BridgeWebViewClient} (a host that replaces it loses this hook; the SDK
      * pull then still fails closed on a detached view, but a reload of an attached view is not
-     * seen). The page generation is incremented and the main surface becomes unknown.
+     * seen). The page generation is incremented and the main surface becomes unknown, unless the
+     * start was dispatched by our commit-capable client (then the commit bumps).
      */
     void onPageStarted() {
-        if (!commitActive()) {
-            startNewPage(); // fallback (API 22 / customised client): weaker mode, see setCommitHook
+        if (!(commitClientStarting && commitActive())) {
+            // fallback (API 22 / customised client / a client set directly on the WebView): weaker mode, see setCommitHook
+            startNewPage();
+            return;
         }
-        // With the commit hook, navigation start changes NOTHING: the old document is still shown and
-        // its rectangles are still correct; a navigation that never commits changes nothing at all.
+        // Commit mode: the old document is still shown and its rectangles are still correct. Its main
+        // rectangles stay served until the commit, even if the new document publishes first.
+        pendingCommit.set(true);
+        runtime.secure.carryOverMain();
+    }
+
+    /** A navigation start that may have been lost before the page listener was registered (no client to ask). */
+    void onMissedPageStart() {
+        if (!commitActive()) {
+            startNewPage();
+        }
+    }
+
+    /**
+     * Capacitor's page-finished hook. After a commit-mode start with no commit yet: if the commit hook
+     * is gone, bump now; otherwise the navigation did not commit and the old document's copy is dropped.
+     * ASSUMPTION (UNVERIFIED on device): {@code onPageCommitVisible} precedes {@code onPageFinished} for
+     * a committed navigation. If it does not, the copy is dropped early and the commit still bumps.
+     */
+    void onPageLoaded() {
+        if (bumpIfCommitLost()) {
+            return;
+        }
+        if (pendingCommit.compareAndSet(true, false)) {
+            runtime.secure.dropMainCarryOver();
+        }
     }
 
     /** A10, A21: WebView renderer loss (same hook requirement as {@link #onPageStarted()}); also a new page generation. */
@@ -211,7 +262,7 @@ final class BridgeGlue implements EventEmitter {
                 outcome -> respond(call, "deleteCollectedData", outcome));
     }
 
-    // ---- data calls (A26) ---------------------------------------------------------------------------
+    // ---- data calls (A29) ---------------------------------------------------------------------------
 
     void setUserIdentifier(final Call call) {
         respond(call, "setUserIdentifier", ops.setUserIdentifier(call.opt("identifier")));
@@ -253,7 +304,7 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "trace", ops.trace(call.opt("name"), call.opt("json")));
     }
 
-    // ---- error calls (A27) --------------------------------------------------------------------------
+    // ---- error calls (A30) --------------------------------------------------------------------------
 
     void logException(final Call call) {
         respond(call, "logException", ops.logException(call.opt("json")));
@@ -297,6 +348,7 @@ final class BridgeGlue implements EventEmitter {
     }
 
     void publishSecureRectangles(final Call call) {
+        bumpIfCommitLost();
         final Outcome outcome = ops.publishSecureRectangles(call.opt("json"));
         respond(call, "publishSecureRectangles", outcome);
         if (outcome.staleMain) {

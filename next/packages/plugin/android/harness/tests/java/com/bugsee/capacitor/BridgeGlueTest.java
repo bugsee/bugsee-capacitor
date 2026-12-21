@@ -101,6 +101,7 @@ public class BridgeGlueTest {
     }
 
     private final List<String> errorCalls = new ArrayList<>();
+    private final List<Runnable> posted = new ArrayList<>();
 
     private void error(final String call) {
         errorCalls.add(call);
@@ -208,7 +209,7 @@ public class BridgeGlueTest {
             public void testCrash() {
                 error("testCrash");
             }
-        });
+        }, (java.util.concurrent.Executor) posted::add);
         glue = new BridgeGlue(runtime, ops, host);
         glue.onLoad();
         runtime.registry.register(WrapperIdentity.initial());
@@ -442,7 +443,7 @@ public class BridgeGlueTest {
         final FakeCall first = new FakeCall().with("json", pub(1));
         glue.publishSecureRectangles(first);
         assertEquals(1, first.resolves);
-        glue.onPageStarted(); // the old document is still displayed
+        startThroughOurClient(); // the old document is still displayed
         assertEquals("no bump", 1, runtime.secure.page());
         assertEquals("main is not marked unknown: the old rectangles are still correct", java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
         assertTrue("and nothing is emitted", host.events.isEmpty());
@@ -456,7 +457,7 @@ public class BridgeGlueTest {
         glue.setCommitHook(true);
         host.listeners.add("pageChanged");
         glue.publishSecureRectangles(new FakeCall().with("json", pub(1)));
-        glue.onPageStarted();
+        startThroughOurClient();
         glue.onDocumentCommitted();
         assertEquals(2, runtime.secure.page());
         assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
@@ -490,14 +491,14 @@ public class BridgeGlueTest {
     public void aClientReplacedAfterLoadMakesNavigationStartBumpAgainAndAReinstalledOneStopsIt() {
         final boolean[] ours = {true};
         glue.setCommitProbe(() -> ours[0]);
-        glue.onPageStarted();
+        startThroughOurClient();
         assertEquals("our client is current: navigation start is a no-op", 1, runtime.secure.page());
         ours[0] = false; // another plugin called bridge.setWebViewClient(...)
         glue.onPageStarted();
         assertEquals("no commit callback can arrive any more: fall back to the page start", 2, runtime.secure.page());
         assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
         ours[0] = true; // re-installed
-        glue.onPageStarted();
+        startThroughOurClient();
         assertEquals(2, runtime.secure.page());
         glue.onDocumentCommitted();
         assertEquals("a commit-capable client bumps exactly once, at commit", 3, runtime.secure.page());
@@ -523,6 +524,111 @@ public class BridgeGlueTest {
         assertFalse(CommitAwareWebViewClient.isActive(null, 34));
     }
 
+    /** A navigation start dispatched by OUR client: Capacitor's BridgeWebViewClient forwards it to the page listener. */
+    private void startThroughOurClient() {
+        ourClient().onPageStarted(null, null, null);
+    }
+
+    private CommitAwareWebViewClient ourClient() {
+        return new CommitAwareWebViewClient(com.getcapacitor.BridgeTestAccess.bridgeWithListeners(
+                java.util.Collections.singletonList(new PageListener(glue))), glue);
+    }
+
+    @Test
+    public void aStartFromAForeignClientBumpsEvenWhenTheCachedClientIsOurs() {
+        // A host called webView.setWebViewClient(...) directly: Capacitor's cached client is still ours, so the probe
+        // says active, but no commit will ever arrive. The start reaches the page listener without our client.
+        glue.setCommitHook(true);
+        host.listeners.add("pageChanged");
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(1)));
+        new PageListener(glue).onPageStarted(null);
+        assertEquals(2, runtime.secure.page());
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+        assertEquals(java.util.Collections.singletonList("pageChanged"), host.events);
+    }
+
+    @Test
+    public void aStartThroughOurClientDoesNotBumpAndItsCommitBumpsOnce() {
+        glue.setCommitHook(true);
+        final CommitAwareWebViewClient client = ourClient();
+        client.onPageStarted(null, null, null);
+        assertEquals(1, runtime.secure.page());
+        client.onPageCommitVisible(null, null);
+        assertEquals(2, runtime.secure.page());
+        new PageListener(glue).onPageLoaded(null);
+        assertEquals("the finished load after a commit changes nothing", 2, runtime.secure.page());
+    }
+
+    @Test
+    public void aClientReplacedBetweenStartAndCommitBumpsWhenTheLoadFinishes() {
+        final boolean[] ours = {true};
+        glue.setCommitProbe(() -> ours[0]);
+        host.listeners.add("pageChanged");
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(1)));
+        startThroughOurClient();
+        ours[0] = false; // replaced before the commit: the commit callback will never come
+        new PageListener(glue).onPageLoaded(null);
+        assertEquals(2, runtime.secure.page());
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+        assertEquals(java.util.Collections.singletonList("pageChanged"), host.events);
+        new PageListener(glue).onPageLoaded(null);
+        assertEquals("once", 2, runtime.secure.page());
+    }
+
+    @Test
+    public void aClientReplacedBetweenStartAndCommitMakesTheNextPublishStale() {
+        final boolean[] ours = {true};
+        glue.setCommitProbe(() -> ours[0]);
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(1)));
+        startThroughOurClient();
+        ours[0] = false;
+        final FakeCall publish = new FakeCall().with("json", pub(1)); // before onPageFinished
+        glue.publishSecureRectangles(publish);
+        assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.stale"), publish.rejects);
+        assertEquals(2, runtime.secure.page());
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+    }
+
+    @Test
+    public void theOldDocumentsMainRectanglesStayServedUntilTheCommit() {
+        glue.setCommitHook(true);
+        glue.publishSecureRectangles(new FakeCall().with("json", rects(1, "[[0,0,10,10]]")));
+        final CommitAwareWebViewClient client = ourClient();
+        client.onPageStarted(null, null, null);
+        // the new document's script runs before its first frame and publishes with the token it read (still 1)
+        final FakeCall early = new FakeCall().with("json", rects(1, "[]"));
+        glue.publishSecureRectangles(early);
+        assertEquals(1, early.resolves);
+        assertEquals("the old frame is still painted: its rectangle stays masked",
+                java.util.Arrays.asList(1, 0, 0, 10, 10), tail(runtime.secure.serve(0)));
+        client.onPageCommitVisible(null, null);
+        assertEquals(java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
+    }
+
+    @Test
+    public void theOldDocumentsCopyIsServedAlongsideTheNewPublish() {
+        glue.setCommitHook(true);
+        glue.publishSecureRectangles(new FakeCall().with("json", rects(1, "[[0,0,10,10]]")));
+        startThroughOurClient();
+        glue.publishSecureRectangles(new FakeCall().with("json", rects(1, "[[20,20,30,30]]")));
+        assertEquals(java.util.Arrays.asList(2, 20, 20, 30, 30, 0, 0, 10, 10), tail(runtime.secure.serve(0)));
+    }
+
+    @Test
+    public void aNavigationThatNeverCommitsDropsTheOldCopyWhenTheLoadFinishes() {
+        glue.setCommitHook(true);
+        glue.publishSecureRectangles(new FakeCall().with("json", rects(1, "[[0,0,10,10]]")));
+        startThroughOurClient();
+        glue.publishSecureRectangles(new FakeCall().with("json", rects(1, "[]")));
+        new PageListener(glue).onPageLoaded(null);
+        assertEquals(1, runtime.secure.page());
+        assertEquals(java.util.Collections.singletonList(0), tail(runtime.secure.serve(0)));
+    }
+
+    private static String rects(final int page, final String rects) {
+        return "{\"surface\":\"main\",\"page\":" + page + ",\"dpr\":1,\"viewportScale\":1,\"rects\":" + rects + "}";
+    }
+
     @Test
     public void theCommitClientCallsTheGlue() {
         glue.setCommitHook(true);
@@ -537,6 +643,8 @@ public class BridgeGlueTest {
         glue.setCommitHook(true);
         glue.onDocumentCommitted();
         glue.onDocumentCommitted();
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(3))); // the current page's narrow set
+        assertEquals(java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
         host.listeners.add("pageChanged");
         final FakeCall stale = new FakeCall().with("json", pub(1));
         glue.publishSecureRectangles(stale);
@@ -551,6 +659,8 @@ public class BridgeGlueTest {
         glue.setCommitHook(true);
         glue.onDocumentCommitted();
         glue.onDocumentCommitted(); // current generation 3
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(3))); // the current page's narrow set
+        assertEquals(java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
         host.listeners.add("pageChanged");
         host.events.clear();
         // the old document (token 1) sends a malformed publish: main is unknown and the current page must be told to republish
@@ -559,6 +669,7 @@ public class BridgeGlueTest {
         assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.invalid"), bad.rejects);
         assertEquals(java.util.Collections.singletonList("pageChanged"), host.events);
         assertEquals(3, host.payloads.get(0).get("page"));
+        assertEquals("the narrow set is replaced by display bounds", java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
     }
 
     @Test
@@ -653,7 +764,7 @@ public class BridgeGlueTest {
         return out;
     }
 
-    // ---- data calls (A26) ----
+    // ---- data calls (A29) ----
 
     @Test
     public void userIdentifierCallsReadTheirFieldsAndResolveWithTheIdentifier() {
@@ -763,7 +874,7 @@ public class BridgeGlueTest {
         }
     }
 
-    // ---- error calls (A27) ----
+    // ---- error calls (A30) ----
 
     private static final String ERR_JSON = "{\"name\":\"E\",\"message\":\"m\",\"frames\":[]}";
 
@@ -777,6 +888,8 @@ public class BridgeGlueTest {
         glue.logUnhandledException(c);
         final FakeCall d = new FakeCall();
         glue.testNativeCrash(d);
+        assertEquals(1, posted.size());
+        posted.get(0).run();
         for (final FakeCall call : new FakeCall[] {a, b, c, d}) {
             assertEquals(1, call.resolves);
             assertEquals(0, call.resolveWiths);
@@ -808,11 +921,24 @@ public class BridgeGlueTest {
         glue.logException(a);
         final FakeCall b = new FakeCall().with("json", ERR_JSON);
         glue.logUnhandledException(b);
-        final FakeCall c = new FakeCall();
-        glue.testNativeCrash(c);
         assertEquals(java.util.Arrays.asList("bugsee.logException.failed"), a.rejects);
         assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.failed"), b.rejects);
-        assertEquals(java.util.Arrays.asList("bugsee.testNativeCrash.failed"), c.rejects);
-        assertEquals(0, a.resolves + b.resolves + c.resolves);
+        assertEquals(0, a.resolves + b.resolves);
+    }
+
+    @Test
+    public void testNativeCrashResolvesAndTheSdkThrowIsNotSwallowed() {
+        throwOnData = true;
+        final FakeCall c = new FakeCall();
+        glue.testNativeCrash(c);
+        assertEquals(1, c.resolves);
+        assertTrue(c.rejects.isEmpty());
+        assertEquals(1, posted.size());
+        try {
+            posted.get(0).run();
+            org.junit.Assert.fail("the SDK's test crash must escape");
+        } catch (final IllegalStateException expected) {
+            assertEquals(java.util.Arrays.asList("testCrash"), errorCalls);
+        }
     }
 }

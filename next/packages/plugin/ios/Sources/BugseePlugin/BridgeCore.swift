@@ -178,7 +178,7 @@ final class BridgeCore {
         }
     }
 
-    // MARK: data calls (A26): direct SDK calls, answered once by returning
+    // MARK: data calls (A29): direct SDK calls, answered once by returning
 
     func setUserIdentifier(identifier: Any?) -> BridgeResult {
         guard let id = identifier as? String, !id.isEmpty else { return .failure(.invalid("setUserIdentifier")) }
@@ -250,7 +250,7 @@ final class BridgeCore {
         return .success([:])
     }
 
-    // MARK: errors (A27)
+    // MARK: errors (A30)
 
     /// At most this many frames are written into the reason text, and the whole reason is capped.
     static let reasonFrames = 10
@@ -272,8 +272,8 @@ final class BridgeCore {
         for (index, entry) in frames.enumerated() {
             guard let f = entry as? [String: Any],
                   let function = JSONPayload.string(f, "function"), let file = JSONPayload.string(f, "file"),
-                  let line = JSONPayload.number(f, "line"), let column = JSONPayload.number(f, "column") else { return nil }
-            if index < reasonFrames { lines.append("\(function) (\(file):\(Int64(line)):\(Int64(column)))") }
+                  let line = Self.int32(f, "line"), let column = Self.int32(f, "column") else { return nil }
+            if index < reasonFrames { lines.append("\(function) (\(file):\(line):\(column))") }
         }
         var options: [String: Any] = [:]
         if let raw = JSONPayload.value(obj, "domain") {
@@ -286,6 +286,12 @@ final class BridgeCore {
         }
         return ErrorReport(name: name, summary: String(lines.joined(separator: "\n").prefix(reasonLimit)),
                            options: options.isEmpty ? nil : options)
+    }
+
+    /// An integral number inside the 32-bit range (as on Android), else nil. Never converts an unchecked Double.
+    private static func int32(_ dict: [String: Any], _ key: String) -> Int32? {
+        guard let d = JSONPayload.number(dict, key) else { return nil }
+        return Int32(exactly: d)
     }
 
     func logException(json: Any?) -> BridgeResult {

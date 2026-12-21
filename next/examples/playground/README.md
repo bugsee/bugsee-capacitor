@@ -18,7 +18,9 @@ Android needs JDK 21 and Capacitor 8's Android toolchain; iOS needs a current Xc
 1. In the Bugsee dashboard, open your application and choose **Show as QR code** for the platform you are running.
 2. In the app, **Setup** > **Scan QR**. Only the dashboard's own payload (`BGSAPT:<uuid>`) is accepted; anything else shows "Not a Bugsee app token".
 3. Or paste the token. The token is stored on the device only (never in the repo, the web bundle or CI).
-4. Tick **Launch automatically on the next start** if you want crash reports to be sent after a restart.
+4. Under **Launch options**, choose the **Crash signals** mask (or press **Use all six signals**). The SDK has no default mask yet, so
+   Launch stays blocked until you choose one. Crash detection and breadcrumbs can be toggled there too; changes apply at the next launch.
+5. Tick **Launch automatically on the next start** if you want crash reports to be sent after a restart.
 
 Without a token the app still runs and says "Bugsee not launched". If the camera is unavailable, paste the token instead.
 

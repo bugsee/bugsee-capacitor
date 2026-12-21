@@ -60,8 +60,8 @@ final class SecureRectangleStore {
      * surface fail closed: that is deliberate and must be documented for customers.
      */
     static final double DENSITY_TOLERANCE = 0.005;
-    /** Tolerance for "viewportScale == 1" (a float from visualViewport.scale). */
-    static final double SCALE_EPSILON = 1e-3;
+    /** Tolerance for "viewportScale == 1" (A8): float noise only, so any real zoom fails closed. */
+    static final double SCALE_EPSILON = 1e-6;
 
     /** One surface. Immutable. {@code css} is flat [l, t, r, b, ...]. */
     static final class Lane {
@@ -77,6 +77,37 @@ final class SecureRectangleStore {
             this.dpr = dpr;
             this.viewportScale = viewportScale;
             this.unknown = unknown;
+        }
+    }
+
+    /**
+     * Everything {@link #computeBody} reads, as ONE immutable value behind one volatile, so a pull never
+     * combines the lane map of one write with the overflow flag of another. Written only under {@link #writeLock}.
+     */
+    private static final class State {
+        static final State EMPTY = new State(Collections.<String, Lane>emptyMap(), false, null);
+
+        final Map<String, Lane> lanes;
+        final boolean overflowing;
+        /** See {@link #carryOverMain}; null when there is none. */
+        final Lane carryOver;
+
+        State(final Map<String, Lane> lanes, final boolean overflowing, final Lane carryOver) {
+            this.lanes = lanes;
+            this.overflowing = overflowing;
+            this.carryOver = carryOver;
+        }
+
+        State withLanes(final Map<String, Lane> next) {
+            return new State(Collections.unmodifiableMap(next), overflowing, carryOver);
+        }
+
+        State withOverflowing(final boolean value) {
+            return new State(lanes, value, carryOver);
+        }
+
+        State withCarryOver(final Lane value) {
+            return new State(lanes, overflowing, value);
         }
     }
 
@@ -96,12 +127,11 @@ final class SecureRectangleStore {
     private int page = 1;
     /** Test seam: runs inside the lock right after the page check and before the write. Null in production. */
     volatile Runnable afterPageCheckHook;
-    private volatile Map<String, Lane> lanes = Collections.emptyMap();
+    private volatile State state = State.EMPTY;
     /** Surfaces that did not fit under the lane cap: served as one fail-closed rectangle, never as nothing. */
     private final java.util.Set<String> overflow = new java.util.LinkedHashSet<>();
     /** Set when a surface was accepted at the cap without its name being stored: the overflow set alone cannot tell it is gone. */
     private boolean saturated;
-    private volatile boolean overflowing;
     private final Object serveLock = new Object();
     private final Map<Integer, Served> served = new HashMap<>();
 
@@ -130,20 +160,20 @@ final class SecureRectangleStore {
             if (hook != null) {
                 hook.run();
             }
-            if (!MAIN_SURFACE.equals(surface) && !lanes.containsKey(surface) && otherLanes() >= MAX_LANES) {
+            final State current = state;
+            if (!MAIN_SURFACE.equals(surface) && !current.lanes.containsKey(surface) && otherLanes(current.lanes) >= MAX_LANES) {
                 if (overflow.size() < MAX_OVERFLOW_TRACKED) {
                     overflow.add(surface);
                 } else if (!overflow.contains(surface)) {
                     saturated = true;
                 }
-                overflowing = true;
+                state = current.withOverflowing(true);
                 return PublishResult.ACCEPTED;
             }
             overflow.remove(surface);
-            overflowing = saturated || !overflow.isEmpty();
-            final Map<String, Lane> next = new TreeMap<>(lanes);
+            final Map<String, Lane> next = new TreeMap<>(current.lanes);
             next.put(surface, new Lane(surface, css.clone(), dpr, viewportScale, false));
-            lanes = Collections.unmodifiableMap(next);
+            state = current.withLanes(next).withOverflowing(saturated || !overflow.isEmpty());
             return PublishResult.ACCEPTED;
         }
     }
@@ -158,7 +188,7 @@ final class SecureRectangleStore {
      */
     void failClosedAfterInvalid(final long publishPage, final String surface) {
         synchronized (writeLock) {
-            if (MAIN_SURFACE.equals(surface) || lanes.containsKey(surface)) {
+            if (MAIN_SURFACE.equals(surface) || state.lanes.containsKey(surface)) {
                 markUnknownLocked(surface);
             }
         }
@@ -185,15 +215,38 @@ final class SecureRectangleStore {
             page++;
             final Map<String, Lane> next = new TreeMap<>();
             next.put(MAIN_SURFACE, new Lane(MAIN_SURFACE, new double[0], Double.NaN, Double.NaN, true));
-            lanes = Collections.unmodifiableMap(next);
             overflow.clear();
             saturated = false;
-            overflowing = false;
+            state = new State(Collections.unmodifiableMap(next), false, null);
             return page;
         }
     }
 
-    private int otherLanes() {
+    /**
+     * A25, commit mode: a navigation started and the old document is still shown. Keeps serving a copy of
+     * main's current lane, in addition to the live lanes, until the next {@link #startNewPage} (the commit)
+     * or {@link #dropMainCarryOver}. A second start before that keeps the first copy (the old frame is
+     * still the one painted). The old document stays painted until the new one commits, but the new
+     * document's script can publish (with the still-current token) before that; the copy keeps the old
+     * rectangles masked meanwhile. Extra masking only.
+     */
+    void carryOverMain() {
+        synchronized (writeLock) {
+            final State current = state;
+            if (current.carryOver == null) {
+                state = current.withCarryOver(current.lanes.get(MAIN_SURFACE));
+            }
+        }
+    }
+
+    /** The navigation ended without a commit: the copy taken by {@link #carryOverMain} is no longer needed. */
+    void dropMainCarryOver() {
+        synchronized (writeLock) {
+            state = state.withCarryOver(null);
+        }
+    }
+
+    private static int otherLanes(final Map<String, Lane> lanes) {
         int n = 0;
         for (final String key : lanes.keySet()) {
             if (!MAIN_SURFACE.equals(key)) {
@@ -226,12 +279,13 @@ final class SecureRectangleStore {
                 return;
             }
             overflow.remove(surface);
-            overflowing = saturated || !overflow.isEmpty();
-            if (lanes.containsKey(surface)) {
-                final Map<String, Lane> next = new TreeMap<>(lanes);
-                next.remove(surface);
-                lanes = Collections.unmodifiableMap(next);
+            State next = state.withOverflowing(saturated || !overflow.isEmpty());
+            if (next.lanes.containsKey(surface)) {
+                final Map<String, Lane> lanes = new TreeMap<>(next.lanes);
+                lanes.remove(surface);
+                next = next.withLanes(lanes);
             }
+            state = next;
         }
     }
 
@@ -247,13 +301,14 @@ final class SecureRectangleStore {
     }
 
     private void markUnknownLocked(final String surface) {
-        final Map<String, Lane> next = new TreeMap<>(lanes);
+        final State current = state;
+        final Map<String, Lane> next = new TreeMap<>(current.lanes);
         next.put(surface, new Lane(surface, new double[0], Double.NaN, Double.NaN, true));
-        lanes = Collections.unmodifiableMap(next);
+        state = current.withLanes(next);
     }
 
     int laneCount() {
-        return lanes.size();
+        return state.lanes.size();
     }
 
     /**
@@ -266,8 +321,10 @@ final class SecureRectangleStore {
         } catch (final Throwable t) {
             Diag.failure("secureRectangles.resample", t.getClass());
         }
-        final int[] body = computeBody(display);
         synchronized (serveLock) {
+            // Computed under the lock so versions follow compute order: an overlapping pull can never commit
+            // an older body under a higher version. Measuring only reads the environment's volatile samples.
+            final int[] body = computeBody(display);
             final Served last = served.get(display);
             if (last != null && Arrays.equals(last.body, body)) {
                 return withVersion(last.version, last.body);
@@ -287,22 +344,15 @@ final class SecureRectangleStore {
     // body = [count, l, t, r, b, ...]
     private int[] computeBody(final int display) {
         final List<int[]> out = new ArrayList<>();
-        for (final Lane lane : lanes.values()) {
-            if (lane.css.length == 0 && !lane.unknown) {
-                continue;
-            }
-            try {
-                final DisplayEnvironment.SurfaceSample sample = environment.surfaceSample(lane.surface);
-                if (sample != null && sample.display != display) {
-                    continue; // this lane lives on another display
-                }
-                appendLane(lane, sample, out);
-            } catch (final Throwable t) {
-                Diag.failure("secureRectangles.lane", t.getClass());
-                out.add(failClosed(null));
-            }
+        final State current = state; // read ONCE: lanes, overflow and the carried-over copy belong together
+        for (final Lane lane : current.lanes.values()) {
+            serveLane(lane, display, out);
         }
-        if (overflowing) {
+        final Lane copy = current.carryOver;
+        if (copy != null && copy != current.lanes.get(MAIN_SURFACE)) { // not yet replaced: already served above
+            serveLane(copy, display, out);
+        }
+        if (current.overflowing) {
             out.add(failClosed(null)); // surfaces beyond the cap: one fail-closed rectangle
         }
         final int[] body = new int[1 + out.size() * 4];
@@ -311,6 +361,22 @@ final class SecureRectangleStore {
             System.arraycopy(out.get(i), 0, body, 1 + i * 4, 4);
         }
         return body;
+    }
+
+    private void serveLane(final Lane lane, final int display, final List<int[]> out) {
+        if (lane.css.length == 0 && !lane.unknown) {
+            return;
+        }
+        try {
+            final DisplayEnvironment.SurfaceSample sample = environment.surfaceSample(lane.surface);
+            if (sample != null && sample.display != display) {
+                return; // this lane lives on another display
+            }
+            appendLane(lane, sample, out);
+        } catch (final Throwable t) {
+            Diag.failure("secureRectangles.lane", t.getClass());
+            out.add(failClosed(null));
+        }
     }
 
     private static void appendLane(final Lane lane, final DisplayEnvironment.SurfaceSample sample, final List<int[]> out) {

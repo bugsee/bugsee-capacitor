@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
+import type { Deferred } from '../packages/plugin/test/core/mock-bridge';
 
 const TOKEN = '00000000-0000-4000-8000-000000000000';
 const win = { devicePixelRatio: 3, visualViewport: { scale: 1 } };
@@ -265,5 +266,189 @@ describe('data calls on every path', () => {
   it('validation still applies on a platform without a native SDK', async () => {
     const { bugsee } = setup('web');
     await expect(bugsee.setAttribute('', 1)).rejects.toMatchObject({ code: 'bugsee.setAttribute.invalid' });
+  });
+});
+
+describe('Bugsee lifecycle: native state survives JS failures', () => {
+  const holdStop = (mock: MockBridge) => {
+    const gates: Array<Deferred<void>> = [];
+    const b = mock.bridge as unknown as { stop: (a: unknown) => Promise<unknown> };
+    b.stop = (args: unknown) => {
+      mock.calls.push({ method: 'stop', args });
+      const g = deferred<void>();
+      gates.push(g);
+      return g.promise.then(() => ({}));
+    };
+    return gates;
+  };
+
+  it('a failure after native launch (ready() rejects) stops native and stays retryable', async () => {
+    let fail = true;
+    const { mock, bugsee } = setup('android', { ready: () => (fail ? Promise.reject(new Error('x')) : Promise.resolve()) });
+    await expect(bugsee.launch(TOKEN)).rejects.toBeDefined();
+    expect(mock.named('stop')).toHaveLength(1);
+    fail = false;
+    await bugsee.launch(TOKEN);
+    expect(mock.named('launch')).toHaveLength(2);
+    const o = order(mock);
+    expect(o.indexOf('stop')).toBeLessThan(o.lastIndexOf('launch'));
+  });
+
+  it('a failed startup-hold release after native launch stops native; a retry launches once more', async () => {
+    const { mock, bugsee } = setup();
+    mock.rejects['wrapperReady'] = { code: 'bugsee.wrapperReady.failed' };
+    await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.wrapperReady.failed' });
+    expect(mock.named('stop')).toHaveLength(1);
+    delete mock.rejects['wrapperReady'];
+    await bugsee.launch(TOKEN);
+    expect(mock.named('launch')).toHaveLength(2);
+  });
+
+  it('when both the hold release and the cleanup stop fail, a later stop() still reaches native', async () => {
+    const { mock, bugsee } = setup();
+    mock.rejects['wrapperReady'] = { code: 'bugsee.wrapperReady.failed' };
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.wrapperReady.failed' });
+    delete mock.rejects['stop'];
+    await bugsee.stop();
+    expect(mock.named('stop')).toHaveLength(2);
+  });
+
+  it('a native launch failure does not call native stop', async () => {
+    const { mock, bugsee } = setup();
+    mock.rejects['launch'] = { code: 'bugsee.launch.failed' };
+    await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    await bugsee.stop();
+    expect(mock.named('stop')).toHaveLength(0);
+  });
+
+  it('launch during a pending stop waits for native stop', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    const gates = holdStop(mock);
+    const s = bugsee.stop();
+    await flushMicrotasks();
+    const l = bugsee.launch(TOKEN);
+    await flushMicrotasks();
+    expect(mock.named('launch')).toHaveLength(1);
+    gates[0]!.resolve();
+    await s;
+    await l;
+    expect(mock.named('launch')).toHaveLength(2);
+    const o = order(mock);
+    expect(o.indexOf('stop')).toBeLessThan(o.lastIndexOf('launch'));
+  });
+
+  it('launch called while stop() waits on an earlier pending launch starts again after that stop', async () => {
+    const gate = deferred<void>();
+    let holdReady = true;
+    const { mock, bugsee } = setup('android', { ready: () => (holdReady ? gate.promise : Promise.resolve()) });
+    const l1 = bugsee.launch(TOKEN);
+    await flushMicrotasks();
+    const s = bugsee.stop();
+    const l2 = bugsee.launch(TOKEN);
+    expect(l2).not.toBe(l1);
+    holdReady = false;
+    gate.resolve();
+    await l1;
+    await s;
+    await l2;
+    expect(order(mock).filter((m) => m === 'launch' || m === 'stop')).toEqual(['launch', 'stop', 'launch']);
+    // the SDK is running: a later launch() shares the result, a later stop() reaches native
+    await bugsee.launch(TOKEN);
+    expect(mock.named('launch')).toHaveLength(2);
+    await bugsee.stop();
+    expect(mock.named('stop')).toHaveLength(2);
+  });
+
+  it('two launches during one stop share one native launch after it', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    const gates = holdStop(mock);
+    const s = bugsee.stop();
+    const a = bugsee.launch(TOKEN);
+    const b = bugsee.launch(TOKEN);
+    expect(b).toBe(a);
+    await flushMicrotasks();
+    expect(mock.named('launch')).toHaveLength(1);
+    gates[0]!.resolve();
+    await s;
+    await a;
+    expect(mock.named('launch')).toHaveLength(2);
+  });
+
+  it('concurrent stops share one native stop and both resolve only after it', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    const gates = holdStop(mock);
+    let s2Done = false;
+    const s1 = bugsee.stop();
+    await flushMicrotasks();
+    const s2 = bugsee.stop().then(() => {
+      s2Done = true;
+    });
+    await flushMicrotasks();
+    expect(s2Done).toBe(false);
+    gates[0]!.resolve();
+    await Promise.all([s1, s2]);
+    expect(s2Done).toBe(true);
+    expect(mock.named('stop')).toHaveLength(1);
+  });
+
+  it('a failed native stop leaves the SDK stoppable: the next stop() calls native again', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    await expect(bugsee.stop()).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
+    delete mock.rejects['stop'];
+    await bugsee.stop();
+    expect(mock.named('stop')).toHaveLength(2);
+  });
+
+  it('reads detect.crash once, before any await, so a later mutation does not change the decision', async () => {
+    const gate = deferred<void>();
+    const added: string[] = [];
+    const eventTarget = { addEventListener: (n: string) => void added.push(n), removeEventListener: () => undefined };
+    const mock = new MockBridge();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', window: win, eventTarget, ready: () => gate.promise });
+    const options: Record<string, unknown> = { 'com.bugsee.option.detect.crash': true };
+    const done = bugsee.launch(TOKEN, options);
+    await flushMicrotasks();
+    options['com.bugsee.option.detect.crash'] = false;
+    gate.resolve();
+    await done;
+    expect(added.length).toBeGreaterThan(0);
+  });
+});
+
+describe('data payloads are surrogate-safe and code-only', () => {
+  it('replaces lone surrogates in attribute, event and trace JSON', async () => {
+    const { mock, bugsee } = setup('ios');
+    await bugsee.setAttribute('t', 'a\ud800');
+    await bugsee.event('e', { ['k\udc00']: 'v\ud800' });
+    await bugsee.trace('t', 'x\udfff');
+    expect((mock.named('setAttribute')[0]!.args as { json: string }).json).toBe('"a\ufffd"');
+    expect((mock.named('event')[0]!.args as { paramsJson: string }).paramsJson).toBe('{"k\ufffd":"v\ufffd"}');
+    expect((mock.named('trace')[0]!.args as { json: string }).json).toBe('"x\ufffd"');
+  });
+
+  it('a throwing getter in event params rejects bugsee.event.invalid with nothing of the thrown error', async () => {
+    const { mock, bugsee } = setup();
+    const params = {
+      get x(): string {
+        throw new Error('secret');
+      },
+    };
+    const err = await bugsee.event('e', params as never).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'bugsee.event.invalid' });
+    expect(JSON.stringify(err) + String(err) + String((err as Error).message)).not.toContain('secret');
+    expect(mock.named('event')).toHaveLength(0);
+  });
+
+  it('a throwing Proxy as event params rejects bugsee.event.invalid', async () => {
+    const { mock, bugsee } = setup();
+    const params = new Proxy({}, { ownKeys: () => { throw new Error('secret'); } });
+    await expect(bugsee.event('e', params as never)).rejects.toMatchObject({ code: 'bugsee.event.invalid' });
+    expect(mock.named('event')).toHaveLength(0);
   });
 });

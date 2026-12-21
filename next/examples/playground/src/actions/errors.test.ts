@@ -26,6 +26,11 @@ describe('error actions', () => {
       expect(action.call, action.id).toContain(`${shown}(`);
     }
   });
+  it('the thrown-string expectation does not promise "no frames" (iOS records the native stack)', () => {
+    const text = byId('handled-string').expect;
+    expect(text).toContain('no JavaScript frames');
+    expect(text).not.toMatch(/with no frames/);
+  });
   it('a handled exception is a real Error with a stack, and carries a domain', async () => {
     const { api, calls } = fake();
     await byId('handled').run(api);

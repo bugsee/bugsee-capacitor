@@ -29,6 +29,22 @@ final class CommitAwareWebViewClient extends BridgeWebViewClient {
         return sdkInt >= 23 && current instanceof CommitAwareWebViewClient;
     }
 
+    /**
+     * Marks the start as dispatched by THIS client while Capacitor forwards it to the page listener: only
+     * then will a commit follow. A start that reaches the listener without passing here comes from a
+     * client installed directly on the WebView (Capacitor's cached client may still be ours), so the glue
+     * bumps at once.
+     */
+    @Override
+    public void onPageStarted(final WebView view, final String url, final android.graphics.Bitmap favicon) {
+        glue.commitClientStarting(true);
+        try {
+            super.onPageStarted(view, url, favicon);
+        } finally {
+            glue.commitClientStarting(false);
+        }
+    }
+
     @Override
     public void onPageCommitVisible(final WebView view, final String url) {
         super.onPageCommitVisible(view, url);

@@ -17,10 +17,12 @@ on:
     paths:
       - "next/**"
       - ".github/workflows/next-ci.yml"
+  workflow_dispatch:
 
 concurrency:
   group: next-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Only a newer push to the same pull request supersedes a run; every main push keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -88,18 +90,70 @@ jobs:
   ios:
     runs-on: macos-15
     timeout-minutes: 45
+    env:
+      # Pinned: the image carries several Xcodes and its default may not target the newest simulator runtime installed.
+      XCODE_APP: /Applications/Xcode_26.3.app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: XCTest harness on an iPhone simulator
-        working-directory: next/packages/plugin/ios/harness
+      - name: Select the pinned Xcode
         run: |
           set -euo pipefail
-          UDID="$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r,v in sorted(d.items(), reverse=True) if 'iOS' in r for x in v if 'iPhone' in x['name']))")"
-          echo "simulator: $UDID"
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "::error::$XCODE_APP is not installed on this runner image; update XCODE_APP. Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+      - name: Boot an iPhone simulator whose runtime matches the selected SDK
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          UDID="$(SDK="$SDK" python3 - <<'PY'
+          import json, os, subprocess, sys
+          sdk = os.environ["SDK"]
+          def ver(s):
+              return tuple(int(p) for p in s.split(".") if p.isdigit())
+          def simctl(*args):
+              return json.loads(subprocess.check_output(["xcrun", "simctl", "list", "-j", *args]))
+          runtimes = [r for r in simctl("runtimes")["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
+          devices = simctl("devices", "available")["devices"]
+          def iphones(r):
+              return [d for d in devices.get(r["identifier"], []) if d["name"].startswith("iPhone")]
+          want = ver(sdk)
+          exact = [r for r in runtimes if ver(r["version"])[:2] == want[:2] and iphones(r)]
+          same_major = sorted((r for r in runtimes if ver(r["version"])[:1] == want[:1] and iphones(r)),
+                              key=lambda r: ver(r["version"]), reverse=True)
+          picked = (exact or same_major or [None])[0]
+          if picked is None:
+              sys.exit(f"no available iPhone simulator on an iOS {want[0]}.x runtime (SDK {sdk}); runtimes: "
+                       + ", ".join(r["version"] for r in runtimes))
+          device = iphones(picked)[0]
+          print(f"SDK {sdk}: picked {device['name']} on iOS {picked['version']} ({'exact' if exact else 'same major'})", file=sys.stderr)
+          print(device["udid"])
+          PY
+          )"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || echo "simctl boot returned non-zero (already booted?); bootstatus decides"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: XCTest harness on the simulator
+        working-directory: next/packages/plugin/ios/harness
+        # Allowances: every single wait in the harness (longest 45 s) is under the 60 s default, so a stuck wait fails with its own
+        # message. Tests that chain several long waits (the WebKit tests, 155 s worst case) raise executionTimeAllowance to the
+        # 180 s maximum themselves. XCTest rounds allowances up to whole minutes.
+        run: |
+          set -euo pipefail
           xcodebuild test -scheme BugseeHarness-Package \
             -destination "platform=iOS Simulator,id=$UDID" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 20 -maximum-test-execution-time-allowance 40 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180 \
             -resultBundlePath "$RUNNER_TEMP/harness.xcresult"
+      - name: Upload the test result bundle
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-harness-xcresult
+          path: ${{ runner.temp }}/harness.xcresult
+          if-no-files-found: ignore
       - name: SPM compile of the plugin (as an SPM host such as Capacitor 7/8 sees it)
         working-directory: next/packages/plugin
         run: xcodebuild build -scheme BugseeCapacitor -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO

@@ -22,7 +22,7 @@ export const errorActions: ReadonlyArray<Action<ErrorsApi>> = [
     id: 'handled-string',
     title: 'Log a thrown string',
     call: "Bugsee.logException('Something was thrown as a string')",
-    expect: 'A report appears whose message is the string, with no frames.',
+    expect: 'A report appears whose message is the string, with no JavaScript frames (iOS still records the native stack).',
     run: async (api) => (await api.logException('Something was thrown as a string'), done()),
   },
   {

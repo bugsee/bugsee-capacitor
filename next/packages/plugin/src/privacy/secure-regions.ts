@@ -9,7 +9,9 @@
 // RESIDUAL EXPOSURE WINDOW, recorded and accepted. No client-side timer closes these completely:
 //  1. Between mount and the first successful measurement nothing is published for that element. The first measurement is taken
 //     synchronously in `track()` and again before the next paint, so the window is normally zero frames but is unbounded if every
-//     measurement throws (the element then stays unprotected; the failure is logged once).
+//     measurement throws (the element then stays unprotected; the failure is logged once). The publish of that first measurement
+//     is held to the end of the current task (a microtask), so N mounts in one task cross as ONE publish; microtasks run before
+//     the next paint, so this adds no frame.
 //  2. After the first publish, a region that moves is exposed for up to one re-measure interval (<= 100 ms, MAX_INTERVAL_MS) plus
 //     the SDK's own pull lag (it pulls roughly every 100 ms), i.e. up to about 200 ms during a fast scroll. Scroll and resize events
 //     trigger an immediate re-measure, which shortens but does not remove the window: a scroll the page does not report (compositor
@@ -302,6 +304,22 @@ export class SecureRegionRegistry {
       this.batchDepth--;
       this.flushIfIdle();
     }
+  }
+
+  /**
+   * Open a batch that spans calls: every flush is held until the returned closer runs (it is idempotent). Used by the tracker to
+   * coalesce the `track()` calls of one task into one publish. On a disposed registry it opens nothing and returns a no-op.
+   */
+  deferFlush(): () => void {
+    if (this.disposed) return () => undefined;
+    this.batchDepth++;
+    let open = true;
+    return () => {
+      if (!open) return;
+      open = false;
+      this.batchDepth--;
+      if (!this.disposed) this.flushIfIdle();
+    };
   }
 
   /**
@@ -879,6 +897,8 @@ export class SecureRegionTracker<E = unknown> {
   private cancelFramePending: (() => void) | undefined;
   private framePending = false;
   private readonly touched = new Set<string>();
+  /** Closer of the registry batch opened by the first `track()` of the current task; closed in a microtask (or by dispose()). */
+  private closeMountBatch: (() => void) | undefined;
 
   constructor(opts: TrackerOptions<E>) {
     this.registry = opts.registry;
@@ -905,6 +925,7 @@ export class SecureRegionTracker<E = unknown> {
     this.surfaces.add(item.surface);
     this.touched.add(item.surface);
     this.ensureRunning();
+    this.openMountBatch();
     this.measureItem(item);
     let cancelPaint: (() => void) | undefined;
     try {
@@ -967,7 +988,39 @@ export class SecureRegionTracker<E = unknown> {
       this.safely(() => this.registry.removeOwner(item.surface, item.id, item.display));
     }
     this.surfaces.clear();
+    this.endMountBatch();
     this.stopIfIdle();
+  }
+
+  /**
+   * Coalesce the `track()` calls of one task: the first opens a registry batch and a microtask closes it, so N mounts make one
+   * publish instead of N (each carrying the growing union). Microtasks run before the next paint: masking is not delayed by a frame.
+   * A registry without `deferFlush` (a test double), or one whose `deferFlush` throws, publishes per call as before.
+   */
+  private openMountBatch(): void {
+    if (this.closeMountBatch) return;
+    const reg = this.registry as Partial<Pick<SecureRegionRegistry, 'deferFlush'>>;
+    if (typeof reg.deferFlush !== 'function') return;
+    try {
+      this.closeMountBatch = reg.deferFlush();
+    } catch {
+      return;
+    }
+    const close = this.closeMountBatch;
+    const run = (): void => {
+      if (this.closeMountBatch === close) this.endMountBatch();
+    };
+    try {
+      queueMicrotask(run);
+    } catch {
+      void Promise.resolve().then(run);
+    }
+  }
+
+  private endMountBatch(): void {
+    const close = this.closeMountBatch;
+    this.closeMountBatch = undefined;
+    if (close) this.safely(close);
   }
 
   private measureItem(item: Item<E>): void {

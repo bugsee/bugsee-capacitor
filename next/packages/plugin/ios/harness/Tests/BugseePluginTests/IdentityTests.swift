@@ -80,7 +80,7 @@ final class IdentityTests: XCTestCase {
         let state = BridgeState(registrar: registrar, rectangleSource: nil)
         let core = BridgeCore(state: state, driver: FakeDriver(), breadcrumbs: FakeBreadcrumbFactory())
         state.registry.registerEarly(state: state)
-        Thread.sleep(forTimeInterval: 0.2)
+        waitUntil("the first channel is announced") { state.channel.current != nil }
         let first = state.channel.current as? FakeChannel
         XCTAssertNotNil(first)
         registrar.delay = 0.4
@@ -88,9 +88,21 @@ final class IdentityTests: XCTestCase {
         XCTAssertTrue(state.channel.current === first, "not swapped before the announcement")
         XCTAssertSuccess(core.channelLog(tag: nil, message: "in the gap", level: 3, source: nil, timestamp: nil))
         XCTAssertEqual(first?.logs.count, 1, "the forwarder keeps using a channel it was given, never a nil one")
-        Thread.sleep(forTimeInterval: 0.7)
+        XCTAssertEqual(registrar.channels.count, 2, "the new wrapper was registered and handed a channel")
+        waitUntil("the new channel is announced and stored") { state.channel.current === registrar.channels.last }
         XCTAssertTrue(state.channel.current === registrar.channels.last)
         XCTAssertFalse(state.channel.current === first)
+    }
+
+    /// Bounded poll: returns as soon as `condition` holds; fails the test (rather than hanging or
+    /// relying on a fixed sleep) when it never does within `timeout`.
+    private func waitUntil(_ what: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line,
+                           _ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() >= deadline { return XCTFail("timed out after \(timeout) s waiting until \(what)", file: file, line: line) }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
     }
 
     func testMalformedPayloadsAreInvalid() {
@@ -123,7 +135,10 @@ final class IdentityTests: XCTestCase {
         let rig = Rig()
         rig.geometry.geometries["main"] = SurfaceGeometry(origin: .zero, screenScale: 1, screenSize: CGSize(width: 390, height: 844))
         XCTAssertSuccess(rig.core.publishSecureRectangles(json: json(["surface": "main", "page": 1, "dpr": 1, "viewportScale": 1, "rects": [[10, 10, 20, 20]]])))
-        XCTAssertSuccess(rig.core.setWrapperInfo(json: json(["type": "capacitor", "version": "9"])))
+        let before = rig.registrar.lastWrapper
+        // type/version are native constants (ignored from JS): only a build/context change is a new identity.
+        XCTAssertSuccess(rig.core.setWrapperInfo(json: json(["build": "replacement"])))
+        XCTAssertFalse(rig.registrar.lastWrapper === before, "the adapter was really replaced")
         let data = rig.registrar.lastWrapper!.secureRectangles?(forDisplay: 0)
         XCTAssertEqual(ints(data!), [1, 1, 10, 10, 20, 20])
     }

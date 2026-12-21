@@ -160,7 +160,7 @@ public class WrapperRegistryTest {
     public void lifecycleStripsThePrefixOnceAndForwardsUnknownNamesUnchanged() {
         final TestSupport.FakeEmitter emitter = new TestSupport.FakeEmitter();
         runtime.hub.setEmitter(emitter);
-        runtime.hub.lifecycleListenerAttached();
+        runtime.hub.lifecycleListenerAttached(emitter);
         runtime.registry.register(WrapperIdentity.initial());
         final BugseeWrapper w = sdk.wrappers.get(0);
         w.onLifecycleEvent("com.bugsee.lifecycle.Launched", null);
@@ -193,7 +193,7 @@ public class WrapperRegistryTest {
         w.onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
         w.onLifecycleEvent("com.bugsee.lifecycle.Launched", null);
         assertTrue("an emitter alone must not flush", emitter.lifecycleNames.isEmpty());
-        runtime.hub.lifecycleListenerAttached();
+        runtime.hub.lifecycleListenerAttached(emitter);
         assertEquals(java.util.Arrays.asList("Launching", "Launched"), emitter.lifecycleNames);
         w.onLifecycleEvent("com.bugsee.lifecycle.Stopping", null);
         assertEquals(java.util.Arrays.asList("Launching", "Launched", "Stopping"), emitter.lifecycleNames);
@@ -205,7 +205,7 @@ public class WrapperRegistryTest {
         final List<String> seen = new ArrayList<>();
         final boolean[] injected = {false};
         final EmitterHub[] self = {hub};
-        hub.setEmitter(new EventEmitter() {
+        final EventEmitter emitter = new EventEmitter() {
             @Override
             public void emitLifecycle(final String name, final String dataJson) {
                 seen.add(name);
@@ -223,10 +223,11 @@ public class WrapperRegistryTest {
             public boolean hasListeners(final String event) {
                 return true;
             }
-        });
+        };
+        hub.setEmitter(emitter);
         hub.lifecycle("b1", null);
         hub.lifecycle("b2", null);
-        hub.lifecycleListenerAttached();
+        hub.lifecycleListenerAttached(emitter);
         assertEquals(java.util.Arrays.asList("b1", "b2", "live"), seen);
     }
 
@@ -254,14 +255,14 @@ public class WrapperRegistryTest {
         hub.setEmitter(self[0]);
         hub.lifecycle("b1", null);
         hub.lifecycle("b2", null);
-        hub.lifecycleListenerAttached();
+        hub.lifecycleListenerAttached(self[0]);
         assertEquals(java.util.Collections.singletonList("b1"), first);
         // a live event now must buffer: nobody is attached, and nobody may receive it before JS attaches
         hub.lifecycle("live", null);
         final TestSupport.FakeEmitter next = new TestSupport.FakeEmitter();
         hub.setEmitter(next);
         assertTrue("the next plugin instance receives nothing before its JS listener attaches", next.lifecycleNames.isEmpty());
-        hub.lifecycleListenerAttached();
+        hub.lifecycleListenerAttached(next);
         assertEquals(java.util.Arrays.asList("b2", "live"), next.lifecycleNames);
     }
 
@@ -270,15 +271,67 @@ public class WrapperRegistryTest {
         final EmitterHub hub = new EmitterHub();
         final TestSupport.FakeEmitter a = new TestSupport.FakeEmitter();
         hub.setEmitter(a);
-        hub.lifecycleListenerAttached(); // A is now live
+        hub.lifecycleListenerAttached(a); // A is now live
         hub.lifecycle("toA", null);
         assertEquals(java.util.Collections.singletonList("toA"), a.lifecycleNames);
         final TestSupport.FakeEmitter b = new TestSupport.FakeEmitter();
         hub.setEmitter(b); // a different plugin instance, JS listener not attached yet
         hub.lifecycle("early", null);
         assertTrue("B must receive nothing before its own listener attaches", b.lifecycleNames.isEmpty());
-        hub.lifecycleListenerAttached();
+        hub.lifecycleListenerAttached(b);
         assertEquals(java.util.Collections.singletonList("early"), b.lifecycleNames);
+    }
+
+    @Test
+    public void aLateAttachFromAReplacedEmitterDrainsNothingIntoTheNewOne() {
+        final EmitterHub hub = new EmitterHub();
+        final TestSupport.FakeEmitter a = new TestSupport.FakeEmitter();
+        final TestSupport.FakeEmitter b = new TestSupport.FakeEmitter();
+        hub.setEmitter(a);
+        hub.setEmitter(b); // activity recreation: B replaced A before A's JS listener attached
+        hub.lifecycle("e1", null);
+        hub.lifecycleListenerAttached(a); // A's late addListener
+        assertTrue("B has no JS listener yet: nothing may be sent to it", b.lifecycleNames.isEmpty());
+        assertTrue(a.lifecycleNames.isEmpty());
+        hub.lifecycle("e2", null);
+        assertTrue("still buffering", b.lifecycleNames.isEmpty());
+        hub.lifecycleListenerAttached(b);
+        assertEquals(java.util.Arrays.asList("e1", "e2"), b.lifecycleNames);
+    }
+
+    @Test
+    public void anAttachOfTheNewEmitterDuringTheOldDrainTakesOverTheDrainAndGoesLive() {
+        final EmitterHub hub = new EmitterHub();
+        final TestSupport.FakeEmitter b = new TestSupport.FakeEmitter();
+        final List<String> toA = new ArrayList<>();
+        final EventEmitter a = new EventEmitter() {
+            @Override
+            public void emitLifecycle(final String name, final String dataJson) {
+                toA.add(name);
+                if (toA.size() == 1) {
+                    hub.setEmitter(b); // B replaces A while A drains ...
+                    hub.lifecycleListenerAttached(b); // ... and B's listener attaches at once
+                }
+            }
+
+            @Override
+            public void emitDataRequest(final String id, final String type) {
+            }
+
+            @Override
+            public boolean hasListeners(final String event) {
+                return true;
+            }
+        };
+        hub.setEmitter(a);
+        hub.lifecycle("b1", null);
+        hub.lifecycle("b2", null);
+        hub.lifecycle("b3", null);
+        hub.lifecycleListenerAttached(a);
+        assertEquals(java.util.Collections.singletonList("b1"), toA);
+        assertEquals("B receives the rest, in order", java.util.Arrays.asList("b2", "b3"), b.lifecycleNames);
+        hub.lifecycle("live", null);
+        assertEquals("and B is live afterwards", java.util.Arrays.asList("b2", "b3", "live"), b.lifecycleNames);
     }
 
     @Test
@@ -289,7 +342,7 @@ public class WrapperRegistryTest {
         }
         final TestSupport.FakeEmitter emitter = new TestSupport.FakeEmitter();
         hub.setEmitter(emitter);
-        hub.lifecycleListenerAttached();
+        hub.lifecycleListenerAttached(emitter);
         assertEquals(EmitterHub.MAX_BUFFERED_LIFECYCLE, emitter.lifecycleNames.size());
         assertEquals("e10", emitter.lifecycleNames.get(0));
     }
@@ -323,7 +376,7 @@ public class WrapperRegistryTest {
         };
         emitter.throwOnRequest = true;
         runtime.hub.setEmitter(emitter);
-        runtime.hub.lifecycleListenerAttached();
+        runtime.hub.lifecycleListenerAttached(emitter);
         runtime.registry.register(WrapperIdentity.initial());
         sdk.wrappers.get(0).onLifecycleEvent("com.bugsee.lifecycle.Launched", null); // must not throw
     }

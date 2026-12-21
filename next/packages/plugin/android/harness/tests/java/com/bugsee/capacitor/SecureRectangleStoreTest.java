@@ -68,7 +68,17 @@ public class SecureRectangleStoreTest {
         assertArrayEquals(new int[] {1, 0, 0, 1000, 2000}, body(store.serve(0)));
         pub("main", 2, 1.0, 1, 1, 2, 2); // back to a good publish
         assertArrayEquals(new int[] {1, 2, 2, 4, 4}, body(store.serve(0)));
-        pub("main", 2, 1.0004, 1, 1, 2, 2); // float noise around 1 is not a zoom
+        pub("main", 2, 1.0 + 1e-7, 1, 1, 2, 2); // float noise around 1 is not a zoom (A8: within 1e-6)
+        assertArrayEquals(new int[] {1, 2, 2, 4, 4}, body(store.serve(0)));
+    }
+
+    @Test
+    public void aViewportScaleJustAboveOneFailsClosed() {
+        for (final double vs : new double[] {1.0005, 0.9995, 1.0 + 2e-6}) {
+            pub("main", 2, vs, 1, 1, 2, 2);
+            assertArrayEquals("viewportScale " + vs, new int[] {1, 0, 0, 1000, 2000}, body(store.serve(0)));
+        }
+        pub("main", 2, 1.0, 1, 1, 2, 2);
         assertArrayEquals(new int[] {1, 2, 2, 4, 4}, body(store.serve(0)));
     }
 
@@ -215,6 +225,86 @@ public class SecureRectangleStoreTest {
         } catch (final ReflectiveOperationException e) {
             throw new AssertionError("overflow field missing");
         }
+    }
+
+    @Test
+    public void aSurfacePromotedFromOverflowDuringAPullIsNeverServedAsNothing() {
+        // The lane map and the overflow flag must be read as ONE snapshot: a surface moving from overflow into a
+        // freed regular slot while a pull is in progress must be served by one of the two, never by neither.
+        final DisplayEnvironment.SurfaceSample sample = new DisplayEnvironment.SurfaceSample(0, 0, 0, 1000, 2000, 1.0);
+        final SecureRectangleStore[] ref = new SecureRectangleStore[1];
+        final boolean[] fired = {false};
+        final DisplayEnvironment racing = new DisplayEnvironment() {
+            @Override
+            public SurfaceSample surfaceSample(final String surface) {
+                if ("main".equals(surface) && !fired[0]) {
+                    fired[0] = true; // runs inside computeBody, after the lanes were read
+                    ref[0].release("s0");
+                    ref[0].publish(1, "x", 1, 1, new double[] {1, 1, 2, 2});
+                }
+                return sample;
+            }
+
+            @Override
+            public void requestResample() {
+            }
+        };
+        final SecureRectangleStore racy = new SecureRectangleStore(racing);
+        ref[0] = racy;
+        racy.publish(1, "main", 1, 1, new double[] {5, 5, 6, 6});
+        for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
+            racy.publish(1, "s" + i, 1, 1, new double[0]);
+        }
+        racy.publish(1, "x", 1, 1, new double[] {1, 1, 2, 2}); // overflows
+        final int[] served = body(racy.serve(0));
+        assertTrue(fired[0]);
+        boolean covered = false;
+        for (int i = 1; i + 3 < served.length; i += 4) {
+            covered |= served[i] <= 1 && served[i + 1] <= 1 && served[i + 2] >= 2 && served[i + 3] >= 2;
+        }
+        assertTrue("x is covered in this pull: " + java.util.Arrays.toString(served), covered);
+    }
+
+    @Test
+    public void overlappingPullsNeverCommitAnOlderBodyUnderAHigherVersion() throws Exception {
+        final DisplayEnvironment.SurfaceSample sample = new DisplayEnvironment.SurfaceSample(0, 0, 0, 1000, 2000, 1.0);
+        final java.util.concurrent.CountDownLatch aInside = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch releaseA = new java.util.concurrent.CountDownLatch(1);
+        final Thread[] a = new Thread[1];
+        final DisplayEnvironment blocking = new DisplayEnvironment() {
+            @Override
+            public SurfaceSample surfaceSample(final String surface) {
+                if (Thread.currentThread() == a[0] && aInside.getCount() > 0) {
+                    aInside.countDown(); // A has read the OLD state and is measuring it
+                    try {
+                        releaseA.await();
+                    } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return sample;
+            }
+
+            @Override
+            public void requestResample() {
+            }
+        };
+        final SecureRectangleStore racy = new SecureRectangleStore(blocking);
+        racy.publish(1, "main", 1, 1, new double[] {1, 1, 2, 2});
+        final int[][] results = new int[2][];
+        a[0] = new Thread(() -> results[0] = racy.serve(0));
+        a[0].start();
+        assertTrue(aInside.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        racy.publish(1, "main", 1, 1, new double[] {3, 3, 4, 4});
+        final Thread b = new Thread(() -> results[1] = racy.serve(0));
+        b.start();
+        b.join(500); // without ordering, B commits first here
+        releaseA.countDown();
+        a[0].join(5000);
+        b.join(5000);
+        final int[] newest = results[0][0] > results[1][0] ? results[0] : results[1];
+        assertArrayEquals("the highest version carries the newest geometry", new int[] {1, 3, 3, 4, 4}, body(newest));
+        assertArrayEquals(new int[] {1, 3, 3, 4, 4}, body(racy.serve(0)));
     }
 
     @Test

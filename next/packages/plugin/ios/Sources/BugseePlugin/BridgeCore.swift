@@ -313,6 +313,69 @@ final class BridgeCore {
         return .success([:])
     }
 
+    // MARK: reports (A31): the SDK's report entry points run on main, and the call answers from inside the hop
+
+    /// The shared fields of both report calls. `severity`: absent/NSNull or an integral number 1...5. `labelsJson`: absent/NSNull or
+    /// the JSON text of an array of strings. nil = invalid.
+    private static func reportFields(severity: Any?, labelsJson: Any?) -> (severity: Int?, labels: [String]?)? {
+        var level: Int?
+        if let raw = severity, !(raw is NSNull) {
+            guard !JSONPayload.isBool(raw), let n = raw as? NSNumber else { return nil }
+            let d = n.doubleValue
+            guard d.isFinite, d == d.rounded(), d >= 1, d <= 5 else { return nil }
+            level = Int(d)
+        }
+        var labels: [String]?
+        if let raw = labelsJson, !(raw is NSNull) {
+            guard let text = raw as? String, let data = text.data(using: .utf8),
+                  let parsed = try? JSONSerialization.jsonObject(with: data, options: []) as? [Any] else { return nil }
+            var list: [String] = []
+            for item in parsed {
+                guard let s = item as? String else { return nil }
+                list.append(s)
+            }
+            labels = list
+        }
+        return (level, labels)
+    }
+
+    private static func optionalText(_ value: Any?) -> (ok: Bool, text: String?) {
+        guard let v = value, !(v is NSNull) else { return (true, nil) }
+        guard let s = v as? String else { return (false, nil) }
+        return (true, s)
+    }
+
+    /// Files a report with no UI. `summary` and `description` are strings (empty is fine); `videoIncluded` a real boolean.
+    func upload(summary: Any?, description: Any?, severity: Any?, labelsJson: Any?, videoIncluded: Any?,
+                completion: @escaping (BridgeResult) -> Void) {
+        let op = "upload"
+        guard let summary = summary as? String, let description = description as? String,
+              let flag = videoIncluded, JSONPayload.isBool(flag), let video = (flag as? NSNumber)?.boolValue,
+              let fields = Self.reportFields(severity: severity, labelsJson: labelsJson) else {
+            completion(.failure(.invalid(op))); return
+        }
+        let driver = self.driver
+        Self.onMain {
+            driver.upload(summary: summary, description: description, severity: fields.severity, labels: fields.labels, videoIncluded: video)
+            completion(.success([:]))
+        }
+    }
+
+    /// Opens the report dialog from the main thread; it answers once the SDK was asked, not when the user closes the dialog.
+    func showReportDialog(summary: Any?, description: Any?, severity: Any?, labelsJson: Any?,
+                          completion: @escaping (BridgeResult) -> Void) {
+        let op = "showReportDialog"
+        let s = Self.optionalText(summary), d = Self.optionalText(description)
+        guard s.ok, d.ok, let fields = Self.reportFields(severity: severity, labelsJson: labelsJson) else {
+            completion(.failure(.invalid(op))); return
+        }
+        let driver = self.driver
+        Self.onMain {
+            driver.showReportDialog(summary: s.text, description: d.text, severity: fields.severity, labels: fields.labels)
+            completion(.success([:]))
+        }
+    }
+
     // MARK: channel: never hops; dropped silently by the SDK before launch / after stop
 
     func channelLog(tag: String?, message: String?, level: Int64?, source: Int64?, timestamp: Int64?) -> BridgeResult {

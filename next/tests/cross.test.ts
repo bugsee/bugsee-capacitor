@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { BODY_ABSENCE_REASONS, LOG_LEVEL, LOG_SOURCE, NETWORK_EVENT_FIELDS, WRAPPER_TYPE, WRAPPER_VERSION } from '../packages/plugin/src/core/index';
+import { SEVERITY_MAX, SEVERITY_MIN } from '../packages/plugin/src/privacy/report-values';
 import { MAX_RECTS_PER_PUBLISH } from '../packages/plugin/src/privacy/secure-regions';
 import enums from '../packages/plugin/src/privacy/generated/enums.json';
 
@@ -207,5 +208,21 @@ describe('bridge-contract.md amendment numbers', () => {
   it('the summary names the full range', () => {
     const max = Math.max(...numbers, 17, 19, 24);
     expect(contract).toContain(`(A1-A${max})`);
+  });
+});
+
+describe('the report severity range (A31) is the same on TypeScript, Android and iOS', () => {
+  it('Android constants', () => {
+    const java = read(`${javaDir}/BridgeOps.java`);
+    expect(Number(one(java, /static final int SEVERITY_MIN = (\d+);/, 'Android SEVERITY_MIN'))).toBe(SEVERITY_MIN);
+    expect(Number(one(java, /static final int SEVERITY_MAX = (\d+);/, 'Android SEVERITY_MAX'))).toBe(SEVERITY_MAX);
+  });
+  it('iOS range check and default-priority range', () => {
+    const core = read(`${swiftDir}/BridgeCore.swift`);
+    expect(Number(one(core, /d >= (\d+), d <= \d+ else \{ return nil \}/, 'iOS severity lower bound'))).toBe(SEVERITY_MIN);
+    expect(Number(one(core, /d >= \d+, d <= (\d+) else \{ return nil \}/, 'iOS severity upper bound'))).toBe(SEVERITY_MAX);
+    const seams = read(`${swiftDir}/SDKSeams.swift`);
+    expect(Number(one(seams, /raw\.intValue >= (\d+), raw\.intValue <= \d+/, 'iOS default lower'))).toBe(SEVERITY_MIN);
+    expect(Number(one(seams, /raw\.intValue >= \d+, raw\.intValue <= (\d+)/, 'iOS default upper'))).toBe(SEVERITY_MAX);
   });
 });

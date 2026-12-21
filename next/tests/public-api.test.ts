@@ -54,8 +54,11 @@ const ROOT_TYPES = [
   'LogLevelValue',
   'NetworkEventData',
   'NetworkFilter',
+  'ReportApi',
+  'ReportDialogOptions',
   'Scalar',
   'SdkStatus',
+  'UploadOptions',
 ];
 const TESTING_VALUES = ['createBugsee'];
 const TESTING_TYPES = ['BugseeDeps', 'BugseeWrapperBridge', 'DiagnosticSink'];

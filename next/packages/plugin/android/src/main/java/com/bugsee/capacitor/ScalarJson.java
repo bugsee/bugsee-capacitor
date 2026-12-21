@@ -69,6 +69,36 @@ final class ScalarJson {
         return p.pos == p.text.length() ? out : null;
     }
 
+    /** An array of strings (A31 labels), strict like the rest of this class; null for anything else. */
+    static java.util.ArrayList<String> parseStringArray(final Object json) {
+        if (!(json instanceof String)) {
+            return null;
+        }
+        final ScalarJson p = new ScalarJson((String) json);
+        p.skipWhitespace();
+        if (!p.accept('[')) {
+            return null;
+        }
+        final java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        p.skipWhitespace();
+        if (!p.accept(']')) {
+            do {
+                p.skipWhitespace();
+                final Object item = p.string();
+                if (item == BAD) {
+                    return null;
+                }
+                out.add((String) item);
+                p.skipWhitespace();
+            } while (p.accept(','));
+            if (!p.accept(']')) {
+                return null;
+            }
+        }
+        p.skipWhitespace();
+        return p.pos == p.text.length() ? out : null;
+    }
+
     /** JSON text of a scalar value, or null when the value is not a scalar (a non-finite number included). */
     static String toText(final Object value) {
         if (value instanceof String) {

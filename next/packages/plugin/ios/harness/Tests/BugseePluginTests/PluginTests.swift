@@ -11,7 +11,7 @@ final class PluginTests: XCTestCase {
                                                 "channelNow", "dataReply", "publishSecureRectangles", "releaseSecureSurface", "wrapperReady", "getStatus", "deleteCollectedDataOnDevice",
                                                 "setUserIdentifier", "getUserIdentifier", "clearUserIdentifier", "setAttribute", "getAttribute", "getAllAttributes",
                                                 "clearAttribute", "clearAllAttributes", "event", "trace",
-                                                "logException", "logUnhandledException", "testNativeCrash"]
+                                                "logException", "logUnhandledException", "testNativeCrash", "upload", "showReportDialog"]
 
     func testPluginNameAndMethodsMatchTheBridgeContract() {
         let plugin = BugseeWrapperBridge()

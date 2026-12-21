@@ -26,6 +26,8 @@ export function createUnavailableBridge(): BugseeWrapperBridge {
     logException: unavailable('logException'),
     logUnhandledException: unavailable('logUnhandledException'),
     testNativeCrash: unavailable('testNativeCrash'),
+    upload: unavailable('upload'),
+    showReportDialog: unavailable('showReportDialog'),
     trace: unavailable('trace'),
     channelLog: unavailable('channelLog'),
     channelNetworkEvent: unavailable('channelNetworkEvent'),

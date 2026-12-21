@@ -318,6 +318,18 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "testNativeCrash", ops.testNativeCrash());
     }
 
+    // ---- report calls (A31) -------------------------------------------------------------------------
+
+    void upload(final Call call) {
+        respond(call, "upload", ops.upload(call.opt("summary"), call.opt("description"), call.opt("severity"),
+                call.opt("labelsJson"), call.opt("videoIncluded")));
+    }
+
+    void showReportDialog(final Call call) {
+        ops.showReportDialog(call.opt("summary"), call.opt("description"), call.opt("severity"), call.opt("labelsJson"),
+                outcome -> respond(call, "showReportDialog", outcome));
+    }
+
     void channelLog(final Call call) {
         respond(call, "channelLog", ops.channel().log(call.opt("tag"), call.opt("message"), call.opt("level"),
                 call.opt("source"), call.opt("timestamp")));

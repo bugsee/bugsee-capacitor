@@ -18,6 +18,8 @@ import { createErrorApi, installGlobalCapture } from './errors.js';
 import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
 import type { DataApi } from './data.js';
+import { createReportApi } from './reports.js';
+import type { ReportApi } from './reports.js';
 import { createRuntime } from './runtime.js';
 import type { Runtime } from './runtime.js';
 
@@ -84,7 +86,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
@@ -177,6 +179,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
 
   const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
   const data = createDataApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
+  const reports = createReportApi({
+    bridge: () => deps.bridge ?? nativeBridge(),
+    supported: platform === 'android' || platform === 'ios',
+    active: () => runtime !== undefined,
+    ...(sink ? { sink } : {}),
+  });
 
   const stop = (): Promise<void> => {
     const prior = stopping;
@@ -212,6 +220,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   return {
     ...data,
     ...errors,
+    ...reports,
     async log(message, level = LOG_LEVEL.Info) {
       if (typeof message !== 'string' || !LOG_LEVEL_VALUES.has(level)) throw invalid('log');
       await runtime?.channel.log({ message, level });

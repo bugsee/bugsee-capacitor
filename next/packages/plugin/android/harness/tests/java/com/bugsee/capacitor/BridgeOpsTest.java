@@ -156,6 +156,45 @@ public class BridgeOpsTest {
         public void testCrash() {
             error("testCrash", null);
         }
+
+        // report calls (A31)
+        final List<String> reportCalls = new ArrayList<>();
+        com.bugsee.library.contracts.options.IssueSeverity lastSeverity;
+        List<String> lastLabels;
+        String lastSummary;
+        String lastDescription;
+        Boolean lastVideo;
+        boolean throwOnReport;
+
+        private void report(final String call) {
+            reportCalls.add(call);
+            if (throwOnReport) {
+                throw new IllegalStateException("secret native text");
+            }
+        }
+
+        @Override
+        public void upload(final String summary, final String description,
+                           final com.bugsee.library.contracts.options.IssueSeverity severity, final List<String> labels,
+                           final boolean videoIncluded) {
+            lastSummary = summary;
+            lastDescription = description;
+            lastSeverity = severity;
+            lastLabels = labels;
+            lastVideo = videoIncluded;
+            report("upload");
+        }
+
+        @Override
+        public void showReportDialog(final String summary, final String description,
+                                     final com.bugsee.library.contracts.options.IssueSeverity severity,
+                                     final ArrayList<String> labels) {
+            lastSummary = summary;
+            lastDescription = description;
+            lastSeverity = severity;
+            lastLabels = labels;
+            report("showReportDialog");
+        }
         /** When set, launch keeps its completion and calls nothing (an asynchronous completion). */
         boolean deferLaunch;
         Callback1<Boolean> pendingLaunch;
@@ -1206,5 +1245,155 @@ public class BridgeOpsTest {
         assertEquals(Outcome.Reason.FAILED, o.reason);
         assertNull(o.result);
         assertTrue(lifecycle.errorCalls.isEmpty());
+    }
+
+    // ---- report calls (A31) ----
+
+    private Outcome upload(final Object summary, final Object description, final Object severity, final Object labels,
+            final Object video) {
+        return ops.upload(summary, description, severity, labels, video);
+    }
+
+    private Outcome dialog(final Object summary, final Object description, final Object severity, final Object labels) {
+        final List<Outcome> out = new ArrayList<>();
+        final int before = posted.size();
+        ops.showReportDialog(summary, description, severity, labels, out::add);
+        if (posted.size() > before) {
+            assertTrue("the SDK is not called before the main task runs", out.isEmpty());
+            posted.get(posted.size() - 1).run();
+        }
+        assertEquals("the dialog answers exactly once", 1, out.size());
+        return out.get(0);
+    }
+
+    @Test
+    public void uploadPassesTheFieldsToTheSdkOnTheCallingThread() {
+        assertTrue(upload("sum", "desc", 3, "[\"a\",\"b\"]", true).isOk());
+        assertEquals("sum", lifecycle.lastSummary);
+        assertEquals("desc", lifecycle.lastDescription);
+        assertEquals(com.bugsee.library.contracts.options.IssueSeverity.High, lifecycle.lastSeverity);
+        assertEquals(java.util.Arrays.asList("a", "b"), lifecycle.lastLabels);
+        assertEquals(Boolean.TRUE, lifecycle.lastVideo);
+        assertTrue("upload is not posted anywhere", posted.isEmpty());
+    }
+
+    @Test
+    public void uploadMapsEverySeverityByValueAndDefaultsToNull() {
+        final com.bugsee.library.contracts.options.IssueSeverity[] expected = {
+                com.bugsee.library.contracts.options.IssueSeverity.VeryLow, com.bugsee.library.contracts.options.IssueSeverity.Medium,
+                com.bugsee.library.contracts.options.IssueSeverity.High, com.bugsee.library.contracts.options.IssueSeverity.Critical,
+                com.bugsee.library.contracts.options.IssueSeverity.Blocker};
+        for (int level = 1; level <= 5; level++) {
+            assertTrue(upload("s", "d", level, null, true).isOk());
+            assertEquals(expected[level - 1], lifecycle.lastSeverity);
+        }
+        assertTrue(upload("", "", org.json.JSONObject.NULL, org.json.JSONObject.NULL, false).isOk());
+        assertNull(lifecycle.lastSeverity);
+        assertNull(lifecycle.lastLabels);
+        assertEquals(Boolean.FALSE, lifecycle.lastVideo);
+        assertEquals("", lifecycle.lastSummary);
+    }
+
+    @Test
+    public void uploadAcceptsAnEmptyLabelList() {
+        assertTrue(upload("s", "d", null, "[]", true).isOk());
+        assertTrue(lifecycle.lastLabels.isEmpty());
+    }
+
+    @Test
+    public void uploadRejectsEveryMalformedFieldInvalidAndNeverCallsTheSdk() {
+        final Object[][] bad = {
+                {null, "d", null, null, true},
+                {"s", null, null, null, true},
+                {5, "d", null, null, true},
+                {"s", "d", 0, null, true},
+                {"s", "d", 6, null, true},
+                {"s", "d", 2.5, null, true},
+                {"s", "d", "3", null, true},
+                {"s", "d", true, null, true},
+                {"s", "d", null, "not json", true},
+                {"s", "d", null, "{\"a\":1}", true},
+                {"s", "d", null, "[1]", true},
+                {"s", "d", null, "[\"a\"] x", true},
+                {"s", "d", null, "[abc]", true},
+                {"s", "d", null, "['a']", true},
+                {"s", "d", null, "[\"a\",]", true},
+                {"s", "d", null, 7, true},
+                {"s", "d", null, null, null},
+                {"s", "d", null, null, "true"},
+                {"s", "d", null, null, 1},
+        };
+        for (final Object[] a : bad) {
+            final Outcome o = upload(a[0], a[1], a[2], a[3], a[4]);
+            assertEquals(java.util.Arrays.toString(a), Outcome.Reason.INVALID, o.reason);
+            assertEquals("bugsee.upload.invalid", Outcome.code("upload", o.reason));
+        }
+        assertTrue(lifecycle.reportCalls.isEmpty());
+    }
+
+    @Test
+    public void uploadFailsCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnReport = true;
+        final Outcome o = upload("s", "d", 1, null, true);
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        assertEquals(1, lifecycle.reportCalls.size());
+    }
+
+    @Test
+    public void showReportDialogIsPostedToTheMainExecutorAndAnswersAfterTheSdkCall() {
+        final Outcome o = dialog("s", "d", 5, "[\"x\"]");
+        assertTrue(o.isOk());
+        assertEquals(java.util.Collections.singletonList("showReportDialog"), lifecycle.reportCalls);
+        assertEquals("s", lifecycle.lastSummary);
+        assertEquals("d", lifecycle.lastDescription);
+        assertEquals(com.bugsee.library.contracts.options.IssueSeverity.Blocker, lifecycle.lastSeverity);
+        assertEquals(java.util.Collections.singletonList("x"), lifecycle.lastLabels);
+    }
+
+    @Test
+    public void showReportDialogNullFieldsStayNullAndAnEmptyStringStaysEmpty() {
+        assertTrue(dialog(org.json.JSONObject.NULL, null, org.json.JSONObject.NULL, null).isOk());
+        assertNull(lifecycle.lastSummary);
+        assertNull(lifecycle.lastDescription);
+        assertNull(lifecycle.lastSeverity);
+        assertNull(lifecycle.lastLabels);
+        assertTrue(dialog("", "", null, null).isOk());
+        assertEquals("", lifecycle.lastSummary);
+        assertEquals("", lifecycle.lastDescription);
+    }
+
+    @Test
+    public void showReportDialogRejectsInvalidFieldsWithoutPostingAnything() {
+        final Object[][] bad = {{5, null, null, null}, {null, 5, null, null}, {null, null, 0, null}, {null, null, 6, null},
+                {null, null, "2", null}, {null, null, null, "[1]"}, {null, null, null, "nope"}};
+        for (final Object[] a : bad) {
+            final Outcome o = dialog(a[0], a[1], a[2], a[3]);
+            assertEquals(java.util.Arrays.toString(a), Outcome.Reason.INVALID, o.reason);
+        }
+        assertTrue(posted.isEmpty());
+        assertTrue(lifecycle.reportCalls.isEmpty());
+    }
+
+    @Test
+    public void showReportDialogFailsCodeOnlyWhenTheSdkThrowsOrTheTaskCannotBePosted() {
+        lifecycle.throwOnReport = true;
+        assertEquals(Outcome.Reason.FAILED, dialog("s", "d", null, null).reason);
+        final BridgeOps refusing = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> null), lifecycle, task -> {
+            throw new java.util.concurrent.RejectedExecutionException("secret native text");
+        });
+        final List<Outcome> out = new ArrayList<>();
+        refusing.showReportDialog("s", "d", null, null, out::add);
+        assertEquals(1, out.size());
+        assertEquals(Outcome.Reason.FAILED, out.get(0).reason);
+        assertEquals("only the first, throwing, call reached the SDK", 1, lifecycle.reportCalls.size());
+    }
+
+    @Test
+    public void theVideoOptionIsOnlyBuiltWhenTheVideoIsLeftOut() {
+        assertNull(BridgeOps.uploadOptions(true));
+        final Map<String, Object> options = BridgeOps.uploadOptions(false);
+        assertEquals(1, options.size());
+        assertEquals(Boolean.FALSE, options.get(com.bugsee.library.contracts.options.ReportOptions.VideoIncluded));
     }
 }

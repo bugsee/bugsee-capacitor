@@ -78,6 +78,23 @@ final class ErrorTests: XCTestCase {
         XCTAssertTrue(rig.driver.errors.unhandledCalls.isEmpty)
     }
 
+    func testFrameLineOrColumnOutsideInt32OrNotIntegralIsInvalidNotATrap() {
+        let rig = Rig()
+        let bad: [[String: Any]] = [["function": "f", "file": "a", "line": 1e20, "column": 1],
+                                    ["function": "f", "file": "a", "line": 1, "column": -1e20],
+                                    ["function": "f", "file": "a", "line": 2147483648, "column": 1],
+                                    ["function": "f", "file": "a", "line": 1, "column": -2147483649],
+                                    ["function": "f", "file": "a", "line": 1.5, "column": 1],
+                                    ["function": "f", "file": "a", "line": true, "column": 1]]
+        for f in bad {
+            XCTAssertFailure(rig.core.logException(json: payload(frames: [f])), "bugsee.logException.invalid")
+            XCTAssertFailure(rig.core.logUnhandledException(json: payload(frames: [f])), "bugsee.logUnhandledException.invalid")
+        }
+        XCTAssertTrue(rig.driver.errors.handled.isEmpty)
+        XCTAssertSuccess(rig.core.logException(json: payload(frames: [frame("f", "a", 2147483647, -2147483648)])))
+        XCTAssertEqual(rig.driver.errors.handled[0].reason.components(separatedBy: "\n")[1], "f (a:2147483647:-2147483648)")
+    }
+
     func testAnOddSkipFramesIsDroppedNotRejected() {
         let rig = Rig()
         XCTAssertSuccess(rig.core.logException(json: payload(extra: ["skipFrames": -1])))

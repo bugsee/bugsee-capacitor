@@ -194,6 +194,18 @@ describe('Android option allow-list (GeneratedOptions.java) agrees with the opti
     const java = new Set(entries.map((e) => e.key));
     const missing = registry.android.options.map((o) => o.key).filter((k) => !java.has(k));
     expect(missing.sort()).toEqual([...NOT_OPTION_CONSTANTS].sort());
+    // and the generator flags exactly those as nativeUnsupported, so JS never forwards them
+    const flagged = (registry.android.options as Array<{ key: string; nativeUnsupported?: boolean }>).filter((o) => o.nativeUnsupported).map((o) => o.key);
+    expect(flagged.sort()).toEqual([...NOT_OPTION_CONSTANTS].sort());
+  });
+});
+
+describe('iOS option allow-list (GeneratedOptions.swift) agrees with the option registry (options.json)', () => {
+  const registry = JSON.parse(read('src/privacy/generated/options.json')) as { ios: { options: Array<{ key: string }> } };
+  const swiftKeys = [...read('ios/Sources/BugseePlugin/GeneratedOptions.swift').matchAll(/^\s+"([a-z][^"]+)",$/gm)].map((m) => `com.bugsee.option.${m[1] as string}`);
+  it('lists exactly the registry keys of iOS', () => {
+    expect(swiftKeys.length).toBeGreaterThan(50);
+    expect([...swiftKeys].sort()).toEqual(registry.ios.options.map((o) => o.key).sort());
   });
 });
 

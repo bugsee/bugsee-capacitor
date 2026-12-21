@@ -16,8 +16,9 @@ import java.util.Map;
  * <ul>
  *   <li>Keys are gated by {@link GeneratedOptions}, the allow-list of public option keys
  *       of the pinned SDK (options of artefacts this plugin does not declare are not on it), and
- *       any key containing {@code $$} is never accepted. A key that is not on the list is DROPPED;
- *       it is never forwarded.</li>
+ *       any key containing {@code $$} is never accepted. A key that is not on the list REJECTS the
+ *       whole launch (same as iOS); it is never forwarded. The JS facade rejects such keys first
+ *       (A32), so this is the defence for a caller that bypasses it.</li>
  *   <li>Values are checked against the listed type. An enum is forwarded as its constant NAME
  *       (the SDK resolves it); no enum value is written by hand here.</li>
  *   <li>{@link NdkOptions#CrashSignals} is REQUIRED. There is no default mask (owner decision
@@ -42,7 +43,7 @@ final class LaunchOptions {
         return key != null && !key.contains(HIDDEN_MARKER) && ALLOWED.containsKey(key);
     }
 
-    /** @return the option map, or null when the payload is invalid (malformed, wrong type, no crash-signals). */
+    /** @return the option map, or null when the payload is invalid (malformed, wrong type, no crash-signals, a key outside the allow-list). */
     static Map<String, Serializable> parse(final String optionsJson) {
         final JSONObject json = PayloadJson.parseObject(optionsJson);
         if (json == null) {
@@ -58,7 +59,7 @@ final class LaunchOptions {
             final String key = keys.next();
             final String[] spec = isAllowed(key) ? ALLOWED.get(key) : null;
             if (spec == null) {
-                continue;
+                return null;
             }
             final Object raw = json.opt(key);
             if (raw == null || JSONObject.NULL.equals(raw)) {

@@ -1,3 +1,4 @@
 tools/options/fixtures/** text eol=lf
 packages/plugin/src/privacy/generated/* text eol=lf
 packages/plugin/android/src/main/java/com/bugsee/capacitor/GeneratedOptions.java text eol=lf
+packages/plugin/ios/Sources/BugseePlugin/GeneratedOptions.swift text eol=lf

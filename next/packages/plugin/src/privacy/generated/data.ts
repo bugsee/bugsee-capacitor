@@ -6,6 +6,8 @@ export interface OptionEntry {
   readonly type: OptionType;
   readonly default: unknown;
   readonly deprecated?: { readonly since: string; readonly replacement?: string };
+  /** Registered (and value-checked) but not in the plugin's native allow-list: never forwarded. */
+  readonly nativeUnsupported?: true;
   readonly enum?: { readonly name: string; readonly values: Readonly<Record<string, number | string>> };
 }
 export interface OptionsData {
@@ -399,17 +401,20 @@ export const optionsData: OptionsData = {
       {
         "key": "com.bugsee.option.detect.memory_leaks",
         "type": "boolean",
-        "default": true
+        "default": true,
+        "nativeUnsupported": true
       },
       {
         "key": "com.bugsee.option.detect.memory_leaks.deep_sample_rate",
         "type": "float",
-        "default": 1
+        "default": 1,
+        "nativeUnsupported": true
       },
       {
         "key": "com.bugsee.option.detect.memory_leaks.mode",
         "type": "enum",
         "default": "FAST",
+        "nativeUnsupported": true,
         "enum": {
           "name": "MemoryLeakMode",
           "values": {
@@ -422,7 +427,8 @@ export const optionsData: OptionsData = {
       {
         "key": "com.bugsee.option.detect.thread_leaks",
         "type": "boolean",
-        "default": false
+        "default": false,
+        "nativeUnsupported": true
       },
       {
         "key": "com.bugsee.option.performance.adaptive-sampling",

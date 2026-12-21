@@ -3,12 +3,16 @@
 // Everything here is read from `generated/` (the public option tables of the pinned SDK versions). No key, type, default or enum value
 // is written by hand in this file.
 //
-// Why the wrapper gates: an unknown key must never be forwarded; the wrapper allow-list is the gate, and keys of the other platform are
-// dropped.
+// Why the wrapper gates: an unknown key must never be forwarded; the wrapper allow-list is the gate. Three kinds of key are told apart,
+// identically on both platforms (A32):
+//  - a key of the OTHER platform (registered on one platform only) is dropped and counted: one options object is meant to serve both;
+//  - a key no platform registers (a typo, a removed option, a key outside `com.bugsee.option.*`) or an internal `$$` key is a mistake:
+//    `validateOptionValues` rejects the launch `bugsee.launch.invalid`, naming the key only;
+//  - a key the registry lists for this platform but the plugin's native allow-list lacks (`nativeUnsupported`) is checked and not forwarded.
+// Native applies the same rule to what it receives (any key outside its own allow-list rejects the launch), so it never differs from JS.
 //
 // Internal keys are never accepted from customers: any key containing `$$` is internal surface, whatever platform lists it, and is refused
-// before it can be looked up. Keys outside `com.bugsee.option.*` are dropped as unknown (the wrapper
-// sets its own identity natively).
+// before it can be looked up. Keys outside `com.bugsee.option.*` are unknown (the wrapper sets its own identity natively).
 //
 // Defaults are per platform and are NOT equated. `defaultDivergences()` lists the shared keys whose default or type differs at the
 // pinned versions (today only `capture.video.adaptive`: Android false, iOS true). Enum NAMES may differ for equal values (severity value 1
@@ -76,14 +80,24 @@ export interface GateResult {
   };
   /** Accepted keys the SDK marks deprecated (still honoured): counted and named so a wrapper can warn. */
   readonly deprecated: { readonly count: number; readonly keys: readonly string[] };
+  /** Keys that are mistakes (internal, or registered on no platform): `validateOptionValues` rejects the launch for the first of them. Sanitised and capped like `droppedKeys`. */
+  readonly rejectedKeys: readonly string[];
+  /** Accepted keys the registry lists but the plugin's native allow-list lacks: value-checked, then not forwarded (see `toNativeOptions`). */
+  readonly unsupportedKeys: readonly string[];
   /** Dropped keys (developer-chosen identifiers, sanitised and capped at 20) for a diagnostic naming keys, never values. */
   readonly droppedKeys: readonly string[];
 }
 
 const MAX_DROPPED_KEYS = 20;
 
+/** True when some other platform registers `key` (a key meant for the other platform, not a mistake). */
+function otherPlatformKnows(platform: Platform, key: string): boolean {
+  return tables[platform === 'android' ? 'ios' : 'android'].has(key);
+}
+
 /**
- * Filter customer options for `platform`. Unknown keys are dropped and COUNTED; internal keys are dropped and counted separately.
+ * Filter customer options for `platform`. Keys of the other platform are dropped and COUNTED; internal keys are counted separately.
+ * Keys no platform registers and internal keys are also listed in `rejectedKeys` (`validateOptionValues` turns them into a rejection).
  * Values are not inspected or changed. A non-object input yields an empty result with one unknown drop (nothing is thrown).
  */
 export function gate(platform: Platform, options: unknown): GateResult {
@@ -91,12 +105,14 @@ export function gate(platform: Platform, options: unknown): GateResult {
   let unknown = 0;
   let internal = 0;
   const droppedKeys: string[] = [];
+  const rejectedKeys: string[] = [];
+  const unsupportedKeys: string[] = [];
   const deprecatedKeys: string[] = [];
   const note = (k: string): void => {
     if (droppedKeys.length < MAX_DROPPED_KEYS) droppedKeys.push(printableIdentifier(k, 96));
   };
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-    return { accepted, dropped: { unknown: options === undefined ? 0 : 1, internal: 0 }, deprecated: { count: 0, keys: [] }, droppedKeys };
+    return { accepted, dropped: { unknown: options === undefined ? 0 : 1, internal: 0 }, deprecated: { count: 0, keys: [] }, rejectedKeys, unsupportedKeys, droppedKeys };
   }
   let keys: string[];
   try {
@@ -108,6 +124,7 @@ export function gate(platform: Platform, options: unknown): GateResult {
     if (isInternalKey(key)) {
       internal++;
       note(key);
+      if (rejectedKeys.length < MAX_DROPPED_KEYS) rejectedKeys.push(printableIdentifier(key, 96));
     } else if (isKnownKey(platform, key)) {
       // Own-property copy: a customer key named __proto__ is not registered, so it never reaches here.
       try {
@@ -115,13 +132,16 @@ export function gate(platform: Platform, options: unknown): GateResult {
       } catch {
         throw new CodeOnlyError('bugsee.options.invalid'); // a throwing getter: its message is never read
       }
-      if (tables[platform].get(key)?.deprecated) deprecatedKeys.push(printableIdentifier(key, 96));
+      const entry = tables[platform].get(key);
+      if (entry?.deprecated) deprecatedKeys.push(printableIdentifier(key, 96));
+      if (entry?.nativeUnsupported) unsupportedKeys.push(printableIdentifier(key, 96));
     } else {
       unknown++;
       note(key);
+      if (!otherPlatformKnows(platform, key)) if (rejectedKeys.length < MAX_DROPPED_KEYS) rejectedKeys.push(printableIdentifier(key, 96));
     }
   }
-  return { accepted, dropped: { unknown, internal }, deprecated: { count: deprecatedKeys.length, keys: deprecatedKeys }, droppedKeys };
+  return { accepted, dropped: { unknown, internal }, deprecated: { count: deprecatedKeys.length, keys: deprecatedKeys }, rejectedKeys, unsupportedKeys, droppedKeys };
 }
 
 export interface DefaultDivergence {
@@ -191,7 +211,7 @@ export function compareEnums(android: EnumTable, ios: EnumTable, strip: { androi
   return { renamed, androidOnly, iosOnly };
 }
 
-/** A wrong-typed option value. The message IS the code; `key` names the developer-chosen option key, never the value. */
+/** A rejected launch option: a wrong-typed value, an internal key or a key no platform registers. The message IS the code; `key` names the developer-chosen option key, never the value. */
 export class OptionValueError extends CodeOnlyError {
   readonly key: string;
   constructor(key: string) {
@@ -249,13 +269,16 @@ function valueMatches(platform: Platform, o: OptionEntry, v: unknown): boolean {
 }
 
 /**
- * `gate` plus a primitive-type check of every ACCEPTED value against the generated type (A16, A20): boolean, int32 integer, float32-range float,
+ * `gate` plus a rejection of internal and unregistered keys (A32), plus a primitive-type check of every ACCEPTED value against the generated type (A16, A20): boolean, int32 integer, float32-range float,
  * string, enum (see `enumAccepted`), map, list. A wrong type throws `OptionValueError` (code
  * `bugsee.launch.invalid`, naming the key only). JSON number ambiguity for float keys is accepted (1 is a valid float).
  * Android's FrameRate has `Raw`, iOS's does not: a name the platform's table lacks is rejected here, not forwarded.
  */
 export function validateOptionValues(platform: Platform, options: unknown): GateResult {
   const result = gate(platform, options);
+  // A mistake (internal key, or a key no platform registers) rejects the launch the same way on both platforms; a key of the other
+  // platform was only dropped by `gate`.
+  if (result.rejectedKeys.length > 0) throw new OptionValueError(result.rejectedKeys[0]!);
   for (const [key, value] of Object.entries(result.accepted)) {
     const entry = tables[platform].get(key);
     if (!entry || !valueMatches(platform, entry, value)) throw new OptionValueError(key);
@@ -273,6 +296,7 @@ export function toNativeOptions(platform: Platform, options: unknown): Record<st
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(accepted)) {
     const entry = tables[platform].get(key)!;
+    if (entry.nativeUnsupported) continue;
     out[key] = platform === 'ios' && entry.type === 'enum' && typeof value === 'string' ? entry.enum!.values[value] : value;
   }
   return out;

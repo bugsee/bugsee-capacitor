@@ -10,11 +10,15 @@
 // refresh-fixtures.mjs for that.
 //
 // Outputs: packages/plugin/src/privacy/generated/{options.json,enums.json,data.ts} and
-// packages/plugin/android/src/main/java/com/bugsee/capacitor/GeneratedOptions.java.
+// packages/plugin/android/src/main/java/com/bugsee/capacitor/GeneratedOptions.java and
+// packages/plugin/ios/Sources/BugseePlugin/GeneratedOptions.swift.
 //
 // Rules (each one is what the committed tables already follow):
 //  - hidden options (internal `$$` keys) are not emitted;
 //  - an option entry is {key, type, default, deprecated?, enum?}, sorted by key; enum values sorted by name;
+//  - an Android entry of a module in allowListExcludesModules carries `nativeUnsupported: true` (the registry validates it, but the
+//    plugin's native allow-list does not list it, so the wrapper never forwards it);
+//  - Swift allow-list: the emitted iOS keys (names only);
 //  - Java allow-list: the emitted keys except those of the modules in allowListExcludesModules, as {key, type, enum names joined by '|'};
 //  - enums.json: every enum an option references (Android by its manifest name and constant names; iOS with the SDK's constant
 //    prefix from enum-constants.json) plus the extra constant tables of enum-constants.json.
@@ -35,6 +39,7 @@ export const OUTPUTS = {
   enums: join(NEXT, 'packages/plugin/src/privacy/generated/enums.json'),
   data: join(NEXT, 'packages/plugin/src/privacy/generated/data.ts'),
   java: join(NEXT, 'packages/plugin/android/src/main/java/com/bugsee/capacitor/GeneratedOptions.java'),
+  swift: join(NEXT, 'packages/plugin/ios/Sources/BugseePlugin/GeneratedOptions.swift'),
 };
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -66,7 +71,7 @@ export function loadManifest(platform, version) {
   return m;
 }
 
-function convertOption(rel, o) {
+function convertOption(rel, o, nativeUnsupported = false) {
   const known = new Set(['key', 'type', 'default', 'module', 'hidden', 'deprecated', 'enum']);
   for (const f of Object.keys(o)) if (!known.has(f)) fail(`${rel}: option ${o.key} has an unrecognised field "${f}"`);
   if (typeof o.key !== 'string' || !TYPES.has(o.type)) fail(`${rel}: bad option ${JSON.stringify(o.key)} type ${String(o.type)}`);
@@ -86,6 +91,7 @@ function convertOption(rel, o) {
   if (o.type === 'enum' !== (o.enum !== undefined)) fail(`${rel}: ${o.key} enum table does not match its type`);
   const e = { key: o.key, type: o.type, default: o.default };
   if (o.deprecated !== undefined) e.deprecated = o.deprecated;
+  if (nativeUnsupported) e.nativeUnsupported = true;
   if (o.enum !== undefined) e.enum = { name: o.enum.name, values: sortedObject(o.enum.values) };
   return e;
 }
@@ -112,11 +118,11 @@ export function generate() {
     for (const o of manifest.options) {
       if (seen.has(o.key)) fail(`${rel}: duplicate key ${o.key}`);
       seen.add(o.key);
-      const entry = convertOption(rel, o);
+      const entry = convertOption(rel, o, platform === 'android' && cfg.android.allowListExcludesModules.includes(o.module));
       if (o.hidden === true) continue;
       if (o.key.includes('$$')) fail(`${rel}: ${o.key} is internal but not hidden`);
       list.push(entry);
-      if (platform === 'android' && !cfg.android.allowListExcludesModules.includes(o.module)) {
+      if (platform === 'android' && !entry.nativeUnsupported) {
         if (o.type === 'map' || o.type === 'list') fail(`${rel}: ${o.key} is a public ${o.type} option; the Android allow-list and launch coercion handle scalar and enum types only`);
         javaRows.push(entry);
       }
@@ -166,6 +172,7 @@ export function generate() {
     [OUTPUTS.enums]: enumsText,
     [OUTPUTS.data]: renderData(options, enums),
     [OUTPUTS.java]: renderJava(javaRows),
+    [OUTPUTS.swift]: renderSwift(options.ios.options),
   };
 }
 
@@ -179,6 +186,8 @@ export interface OptionEntry {
   readonly type: OptionType;
   readonly default: unknown;
   readonly deprecated?: { readonly since: string; readonly replacement?: string };
+  /** Registered (and value-checked) but not in the plugin's native allow-list: never forwarded. */
+  readonly nativeUnsupported?: true;
   readonly enum?: { readonly name: string; readonly values: Readonly<Record<string, number | string>> };
 }
 export interface OptionsData {
@@ -215,6 +224,27 @@ ${lines.join('\n')}
     };
 
     private GeneratedOptions() {}
+}
+`;
+}
+
+function renderSwift(entries) {
+  const prefix = 'com.bugsee.option.';
+  // Written without the shared prefix: the raw-message CLI scanner reads a literal that ends in `.description` as an accessor with the full prefix. (The iOS harness scanner still reads `.description-` in one name, so it skips this data file.)
+  const lines = entries.map((e) => {
+    if (!e.key.startsWith(prefix)) fail(`iOS key ${e.key} is outside ${prefix}`);
+    return `        "${e.key.slice(prefix.length)}",`;
+  });
+  return `// ${COMMENT}
+// Allow-list of the public option keys of the pinned iOS SDK, each written without the common prefix: a launch carrying any other key is rejected.
+
+enum GeneratedOptions {
+    static let prefix = "${prefix}"
+    static let keys: Set<String> = Set(names.map { prefix + $0 })
+
+    private static let names: [String] = [
+${lines.join('\n')}
+    ]
 }
 `;
 }

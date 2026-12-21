@@ -113,19 +113,19 @@ public class OptionsGateTest {
         allowed.put(SYNTHETIC_HIDDEN, new String[] {"string", ""});
         try {
             assertFalse(LaunchOptions.isAllowed(SYNTHETIC_HIDDEN));
-            final Map<String, Serializable> parsed = LaunchOptions.parse("{\"" + CRASH + "\":1,\"" + SYNTHETIC_HIDDEN + "\":\"x\"}");
-            assertFalse(parsed.containsKey(SYNTHETIC_HIDDEN));
+            assertNull("an internal key rejects the launch even if listed", LaunchOptions.parse("{\"" + CRASH + "\":1,\"" + SYNTHETIC_HIDDEN + "\":\"x\"}"));
         } finally {
             allowed.remove(SYNTHETIC_HIDDEN);
         }
     }
 
     @Test
-    public void aLaunchPayloadCarryingAnInternalKeyDropsItAndKeepsTheRest() {
-        final Map<String, Serializable> map = LaunchOptions.parse("{\"" + CRASH + "\":128,\"" + SYNTHETIC_HIDDEN + "\":\"x\"}");
-        assertNotNull(map);
-        assertFalse(map.containsKey(SYNTHETIC_HIDDEN));
-        assertEquals(1, map.size());
+    public void aLaunchPayloadCarryingAnInternalOrUnlistedKeyIsRejectedWhole() {
+        for (final String key : new String[] {SYNTHETIC_HIDDEN, "com.bugsee.option.not.a.key", "not-a-prefix-key", "wrapper_info",
+                "com.bugsee.option.detect.memory_leaks", "com.bugsee.option.capture.avplayer"}) {
+            assertNull(key, LaunchOptions.parse("{\"" + CRASH + "\":128,\"" + key + "\":\"x\"}"));
+        }
+        assertNull(LaunchOptions.parse("{\"" + CRASH + "\":128,\"com.bugsee.option.capture.logs\":true,\"com.bugsee.option.not.a.key\":null}"));
     }
 
     @Test

@@ -12,7 +12,7 @@ import type {
   NetworkEventData,
   SdkStatus,
 } from './core/index.js';
-import { toNativeOptions, validateOptionValues } from './privacy/index.js';
+import { OptionValueError, toNativeOptions, validateOptionValues } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
 import { createErrorApi, installGlobalCapture } from './errors.js';
 import type { ErrorApi, EventTargetLike } from './errors.js';
@@ -90,6 +90,9 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
+   * Option keys: an internal key, a key outside `com.bugsee.option.*` or a key no platform registers rejects `bugsee.launch.invalid`
+   * (native is not called); a key registered for the other platform only is dropped and named in a diagnostic.
+   *
    * `options` must contain `com.bugsee.option.capture.crash-signals` (the crash-signal mask, a number). There is no default yet:
    * without it native rejects `bugsee.launch.invalid`.
    *
@@ -135,10 +138,24 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
     const native = platform as 'android' | 'ios';
     // Decided now, from the same options native gets, so a caller changing its object during launch changes nothing.
-    const jsCrash = options?.['com.bugsee.option.detect.crash'] !== false;
-    const gated = validateOptionValues(native, options);
-    if (gated.droppedKeys.length > 0) diag(sink, `launch.options dropped ${gated.droppedKeys.join(',')}`);
-    const optionsJson = JSON.stringify(toNativeOptions(native, options));
+    let jsCrash: boolean;
+    let gated: ReturnType<typeof validateOptionValues>;
+    let nativeOptions: Record<string, unknown>;
+    try {
+      jsCrash = options?.['com.bugsee.option.detect.crash'] !== false;
+      gated = validateOptionValues(native, options);
+      nativeOptions = toNativeOptions(native, options);
+    } catch (caught) {
+      // A rejected option (unregistered or internal key, wrong type): a BugseeError with the code only; the key (never the value) goes to the diagnostic.
+      // Anything thrown while reading the options (a throwing getter or Proxy) is the same code-only launch rejection.
+      const code = 'bugsee.launch.invalid';
+      const key = caught instanceof OptionValueError ? caught.key : undefined;
+      if (key !== undefined) diag(sink, `launch.options rejected ${key}`);
+      throw new BugseeError(code);
+    }
+    const notForwarded = [...gated.droppedKeys, ...gated.unsupportedKeys];
+    if (notForwarded.length > 0) diag(sink, `launch.options dropped ${notForwarded.join(',')}`);
+    const optionsJson = JSON.stringify(nativeOptions);
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
     runtime = rt;

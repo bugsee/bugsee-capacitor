@@ -312,16 +312,20 @@ public class BridgeOpsTest {
     }
 
     @Test
-    public void launchForwardsGatedOptionsOnly() {
-        final Outcome o = launch("TOKEN", "{\"" + CRASH + "\":3,\"com.bugsee.option.capture.logs\":false,"
-                + "\"com.bugsee.option.$$internal-example\":\"x\",\"com.bugsee.option.not.a.key\":1}");
+    public void launchForwardsListedOptionsOnlyAndRejectsAnyOtherKeyWhole() {
+        final Outcome o = launch("TOKEN", "{\"" + CRASH + "\":3,\"com.bugsee.option.capture.logs\":false}");
         assertTrue(o.isOk());
         assertEquals("TOKEN", lifecycle.token);
         assertEquals(Integer.valueOf(3), lifecycle.options.get(CRASH));
         assertEquals(Boolean.FALSE, lifecycle.options.get("com.bugsee.option.capture.logs"));
-        assertFalse(lifecycle.options.containsKey("com.bugsee.option.$$internal-example"));
-        assertFalse(lifecycle.options.containsKey("com.bugsee.option.not.a.key"));
         assertEquals(2, lifecycle.options.size());
+        final int launches = lifecycle.launches;
+        for (final String key : new String[] {"com.bugsee.option.$$internal-example", "com.bugsee.option.not.a.key", "ShakeToReport"}) {
+            final Outcome bad = launch("TOKEN", "{\"" + CRASH + "\":3,\"" + key + "\":1}");
+            assertEquals(key, Outcome.Reason.INVALID, bad.reason);
+            assertEquals("bugsee.launch.invalid", Outcome.code("launch", bad.reason));
+        }
+        assertEquals("a rejected launch never reaches the SDK", launches, lifecycle.launches);
     }
 
     @Test

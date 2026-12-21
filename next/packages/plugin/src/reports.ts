@@ -28,7 +28,7 @@ export interface ReportApi {
    * Files a report at once, without any UI, from what the SDK has captured. `summary` must be a string (empty is accepted);
    * `description` defaults to an empty string.
    *
-   * Before `launch()` and after `stop()` it validates, then resolves and does nothing (one diagnostic). On a platform without a native
+   * Before `launch()` has succeeded and after `stop()` it validates, then resolves and does nothing (one diagnostic). On a platform without a native
    * SDK (the browser) it validates, then does nothing. Rejects `bugsee.upload.invalid` for a bad argument and `bugsee.upload.failed`
    * when native could not hand the report to the SDK; resolving means the SDK accepted it, not that it reached the server.
    */
@@ -45,7 +45,7 @@ export interface ReportDeps {
   readonly bridge: () => BugseeWrapperBridge;
   /** False on a platform without a native SDK. */
   readonly supported: boolean;
-  /** True while the facade has a launched (or launching) runtime. */
+  /** True from a successful native launch until a native stop succeeds. */
   readonly active: () => boolean;
   readonly sink?: DiagnosticSink;
 }

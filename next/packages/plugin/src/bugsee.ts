@@ -182,7 +182,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const reports = createReportApi({
     bridge: () => deps.bridge ?? nativeBridge(),
     supported: platform === 'android' || platform === 'ios',
-    active: () => runtime !== undefined,
+    // Native is running from a successful native launch until a native stop succeeds (also when the runtime is gone after a failed stop).
+    active: () => nativeActive,
     ...(sink ? { sink } : {}),
   });
 

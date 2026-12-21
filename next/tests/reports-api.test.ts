@@ -1,7 +1,7 @@
 // Customer reports (contract A31): upload and showReportDialog. Validation before the bridge, the not-launched and web no-ops, codes only.
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
-import { MockBridge, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
+import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 
 const TOKEN = '00000000-0000-4000-8000-000000000000';
 
@@ -174,5 +174,35 @@ describe('Bugsee.showReportDialog', () => {
     await web.showReportDialog();
     expect(mock.calls).toHaveLength(0);
     expect(lines).toEqual(['bugsee: showReportDialog skipped: not launched', 'bugsee: showReportDialog unsupported on this platform']);
+  });
+  it('while a launch is still in flight it is skipped, and it works as soon as native has launched', async () => {
+    const lines: string[] = [];
+    const mock = new MockBridge();
+    const gate = deferred<void>();
+    mock.gates = [];
+    const real = mock.bridge.launch.bind(mock.bridge);
+    mock.bridge.launch = async (o) => {
+      await gate.promise;
+      return real(o);
+    };
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', sink: (l) => lines.push(l), window: { devicePixelRatio: 1, visualViewport: { scale: 1 } }, ready: () => Promise.resolve(), eventTarget: { addEventListener() {}, removeEventListener() {} } });
+    const launching = bugsee.launch(TOKEN);
+    await flushMicrotasks();
+    await bugsee.upload('s', 'd');
+    await bugsee.showReportDialog();
+    expect(mock.named('upload')).toHaveLength(0);
+    expect(mock.named('showReportDialog')).toHaveLength(0);
+    expect(lines).toEqual(['bugsee: upload skipped: not launched', 'bugsee: showReportDialog skipped: not launched']);
+    gate.resolve();
+    await launching;
+    await bugsee.upload('s', 'd');
+    expect(mock.named('upload')).toHaveLength(1);
+  });
+  it('after a stop that failed natively (the SDK still runs) it still reaches native', async () => {
+    const { mock, bugsee } = await launched();
+    mock.rejects['stop'] = new Error('x');
+    await expect(bugsee.stop()).rejects.toBeTruthy();
+    await bugsee.upload('s', 'd');
+    expect(mock.named('upload')).toHaveLength(1);
   });
 });

@@ -382,3 +382,35 @@ describe('Bugsee lifecycle: native state survives JS failures', () => {
     expect(added.length).toBeGreaterThan(0);
   });
 });
+
+describe('data payloads are surrogate-safe and code-only', () => {
+  it('replaces lone surrogates in attribute, event and trace JSON', async () => {
+    const { mock, bugsee } = setup('ios');
+    await bugsee.setAttribute('t', 'a\ud800');
+    await bugsee.event('e', { ['k\udc00']: 'v\ud800' });
+    await bugsee.trace('t', 'x\udfff');
+    expect((mock.named('setAttribute')[0]!.args as { json: string }).json).toBe('"a\ufffd"');
+    expect((mock.named('event')[0]!.args as { paramsJson: string }).paramsJson).toBe('{"k\ufffd":"v\ufffd"}');
+    expect((mock.named('trace')[0]!.args as { json: string }).json).toBe('"x\ufffd"');
+  });
+
+  it('a throwing getter in event params rejects bugsee.event.invalid with nothing of the thrown error', async () => {
+    const { mock, bugsee } = setup();
+    const params = {
+      get x(): string {
+        throw new Error('secret');
+      },
+    };
+    const err = await bugsee.event('e', params as never).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'bugsee.event.invalid' });
+    expect(JSON.stringify(err) + String(err) + String((err as Error).message)).not.toContain('secret');
+    expect(mock.named('event')).toHaveLength(0);
+  });
+
+  it('a throwing Proxy as event params rejects bugsee.event.invalid', async () => {
+    const { mock, bugsee } = setup();
+    const params = new Proxy({}, { ownKeys: () => { throw new Error('secret'); } });
+    await expect(bugsee.event('e', params as never)).rejects.toMatchObject({ code: 'bugsee.event.invalid' });
+    expect(mock.named('event')).toHaveLength(0);
+  });
+});

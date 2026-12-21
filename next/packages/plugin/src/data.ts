@@ -2,6 +2,7 @@
 // scalars; native validates again and answers a code only.
 import { BugseeError, codeOf } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';
+import { toJsonText } from './privacy/index.js';
 
 export type Scalar = string | number | boolean;
 export type EventParams = Readonly<Record<string, Scalar>>;
@@ -89,7 +90,7 @@ export function createDataApi(deps: DataDeps): DataApi {
     },
     async setAttribute(name, value) {
       if (!isName(name) || !isScalar(value)) throw invalid('setAttribute');
-      await act('setAttribute', (b) => b.setAttribute({ name, json: JSON.stringify(value) }));
+      await act('setAttribute', (b) => b.setAttribute({ name, json: toJsonText(value) }));
     },
     async getAttribute(name) {
       if (!isName(name)) throw invalid('getAttribute');
@@ -112,15 +113,23 @@ export function createDataApi(deps: DataDeps): DataApi {
     async event(name, params) {
       let paramsJson: string | null = null;
       if (params !== undefined) {
-        if (params === null || typeof params !== 'object' || Array.isArray(params) || !Object.values(params).every(isScalar)) throw invalid('event');
-        paramsJson = JSON.stringify(params);
+        if (params === null || typeof params !== 'object' || Array.isArray(params)) throw invalid('event');
+        // One snapshot read under try: a throwing getter or Proxy trap becomes a code, never the thrown error.
+        let snapshot: Record<string, unknown>;
+        try {
+          snapshot = Object.fromEntries(Object.entries(params));
+          if (!Object.values(snapshot).every(isScalar)) throw invalid('event');
+          paramsJson = toJsonText(snapshot);
+        } catch {
+          throw invalid('event');
+        }
       }
       if (!isName(name)) throw invalid('event');
       await act('event', (b) => b.event({ name, paramsJson }));
     },
     async trace(name, value) {
       if (!isName(name) || !isScalar(value)) throw invalid('trace');
-      await act('trace', (b) => b.trace({ name, json: JSON.stringify(value) }));
+      await act('trace', (b) => b.trace({ name, json: toJsonText(value) }));
     },
   };
 }

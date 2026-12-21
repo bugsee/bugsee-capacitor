@@ -529,6 +529,8 @@ public class BridgeGlueTest {
         glue.setCommitHook(true);
         glue.onDocumentCommitted();
         glue.onDocumentCommitted();
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(3))); // the current page's narrow set
+        assertEquals(java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
         host.listeners.add("pageChanged");
         final FakeCall stale = new FakeCall().with("json", pub(1));
         glue.publishSecureRectangles(stale);
@@ -543,6 +545,8 @@ public class BridgeGlueTest {
         glue.setCommitHook(true);
         glue.onDocumentCommitted();
         glue.onDocumentCommitted(); // current generation 3
+        glue.publishSecureRectangles(new FakeCall().with("json", pub(3))); // the current page's narrow set
+        assertEquals(java.util.Arrays.asList(1, 1, 1, 5, 5), tail(runtime.secure.serve(0)));
         host.listeners.add("pageChanged");
         host.events.clear();
         // the old document (token 1) sends a malformed publish: main is unknown and the current page must be told to republish
@@ -551,6 +555,7 @@ public class BridgeGlueTest {
         assertEquals(java.util.Collections.singletonList("bugsee.publishSecureRectangles.invalid"), bad.rejects);
         assertEquals(java.util.Collections.singletonList("pageChanged"), host.events);
         assertEquals(3, host.payloads.get(0).get("page"));
+        assertEquals("the narrow set is replaced by display bounds", java.util.Arrays.asList(1, 0, 0, 1000, 2000), tail(runtime.secure.serve(0)));
     }
 
     @Test

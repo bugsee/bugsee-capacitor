@@ -414,9 +414,14 @@ public class BridgeOpsTest {
     @Test
     public void overflowIsAcceptedAndServedFailClosed() {
         for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
-            assertTrue(ops.publishSecureRectangles(pubJsonOnPage("s" + i, 1)).isOk());
+            assertTrue(ops.publishSecureRectangles(
+                    "{\"surface\":\"s" + i + "\",\"page\":1,\"dpr\":1,\"viewportScale\":1,\"rects\":[]}").isOk());
         }
+        assertEquals("the regular lanes are full but empty: nothing is served", java.util.Collections.singletonList(0), servedBody());
         assertTrue(ops.publishSecureRectangles(pubJsonOnPage("one-too-many", 1)).isOk());
+        final int extent = SecureRectangleStore.FALLBACK_EXTENT;
+        assertEquals("the surface beyond the cap is served as one fail-closed rectangle",
+                java.util.Arrays.asList(1, 0, 0, extent, extent), servedBody());
     }
 
     private static List<Integer> toList(final int[] buffer, final int from) {

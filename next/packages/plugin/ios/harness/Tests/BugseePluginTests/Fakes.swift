@@ -154,14 +154,16 @@ extension BridgeCore {
 final class AsyncRegistrar: WrapperRegistrar {
     let queue = DispatchQueue(label: "async-announce")
     var delay: TimeInterval = 0.3
-    private(set) var channels: [FakeChannel] = []
+    private var minted: [FakeChannel] = []
     private let lock = NSLock()
     private var last: BugseeWrapper?
+    /// Channels handed out so far, oldest first (read under the lock: setWrapper may run on any thread).
+    var channels: [FakeChannel] { lock.lock(); defer { lock.unlock() }; return minted }
     func setWrapper(_ wrapper: BugseeWrapper?) {
         guard let w = wrapper else { return }
         lock.lock(); if last === w { lock.unlock(); return }; last = w; lock.unlock()
         let ch = FakeChannel()
-        lock.lock(); channels.append(ch); lock.unlock()
+        lock.lock(); minted.append(ch); lock.unlock()
         queue.asyncAfter(deadline: .now() + delay) { w.onWrapperChannelAvailable?(ch) }
     }
 }

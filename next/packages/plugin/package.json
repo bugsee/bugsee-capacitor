@@ -31,7 +31,7 @@
     "@capacitor/core": ">=6.0.0"
   },
   "devDependencies": {
-    "@capacitor/core": "6.2.4"
+    "@capacitor/core": "9.2.0"
   },
   "exports": {
     ".": {

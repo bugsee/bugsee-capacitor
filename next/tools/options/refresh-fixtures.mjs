@@ -30,10 +30,16 @@ async function fetchManifest(url) {
   throw new Error(`cannot fetch ${url}: ${failure}`);
 }
 
-const sums = {};
+// Fetch and validate everything first; only then touch the fixtures, so a failure leaves them as they were.
+const fetched = [];
 for (const platform of ['android', 'ios']) {
   const bytes = await fetchManifest(`${BASE}/${platform}/${pins[platform]}.json`);
-  JSON.parse(bytes.toString('utf8')); // must be JSON before it replaces anything
+  const m = JSON.parse(bytes.toString('utf8'));
+  if (m.sdk !== platform || m.sdkVersion !== pins[platform]) throw new Error(`${platform}: manifest says ${m.sdk} ${m.sdkVersion}, pinned ${pins[platform]}`);
+  fetched.push([platform, bytes]);
+}
+const sums = {};
+for (const [platform, bytes] of fetched) {
   const dir = join(FIXTURES, platform);
   mkdirSync(dir, { recursive: true });
   for (const old of readdirSync(dir)) rmSync(join(dir, old));

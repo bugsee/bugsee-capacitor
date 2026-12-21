@@ -70,6 +70,16 @@ function convertOption(rel, o) {
   const known = new Set(['key', 'type', 'default', 'module', 'hidden', 'deprecated', 'enum']);
   for (const f of Object.keys(o)) if (!known.has(f)) fail(`${rel}: option ${o.key} has an unrecognised field "${f}"`);
   if (typeof o.key !== 'string' || !TYPES.has(o.type)) fail(`${rel}: bad option ${JSON.stringify(o.key)} type ${String(o.type)}`);
+  if (!/^[A-Za-z0-9._$-]+$/.test(o.key)) fail(`${rel}: key ${JSON.stringify(o.key)} has characters outside [A-Za-z0-9._$-]`);
+  const d = o.default;
+  const okDefault = {
+    boolean: typeof d === 'boolean',
+    int: Number.isInteger(d),
+    float: typeof d === 'number',
+    string: typeof d === 'string',
+    enum: typeof d === 'string' && o.enum !== undefined && Object.hasOwn(o.enum.values, d),
+  }[o.type];
+  if (d !== null && okDefault === false) fail(`${rel}: default of ${o.key} does not fit type ${o.type}`);
   if (o.type === 'enum' !== (o.enum !== undefined)) fail(`${rel}: ${o.key} enum table does not match its type`);
   const e = { key: o.key, type: o.type, default: o.default };
   if (o.deprecated !== undefined) e.deprecated = o.deprecated;
@@ -89,6 +99,10 @@ export function generate() {
     const seen = new Set();
     const list = [];
     const tables = {};
+    const modules = new Set();
+    const usedOmit = new Set();
+    const usedPrefix = new Set();
+    const usedExtra = new Set();
     for (const o of manifest.options) {
       if (seen.has(o.key)) fail(`${rel}: duplicate key ${o.key}`);
       seen.add(o.key);
@@ -96,16 +110,28 @@ export function generate() {
       if (o.hidden === true) continue;
       if (o.key.includes('$$')) fail(`${rel}: ${o.key} is internal but not hidden`);
       list.push(entry);
-      if (platform === 'android' && !cfg.android.allowListExcludesModules.includes(o.module)) javaRows.push(entry);
+      if (platform === 'android' && !cfg.android.allowListExcludesModules.includes(o.module)) {
+        if (o.type === 'map' || o.type === 'list') fail(`${rel}: ${o.key} is a public ${o.type} option; the Android allow-list and launch coercion handle scalar and enum types only`);
+        javaRows.push(entry);
+      }
+      modules.add(o.module);
       if (entry.enum) {
         const { name, values } = entry.enum;
-        if (cfg[platform].omitEnums.includes(name)) continue;
+        if (cfg[platform].omitEnums.includes(name)) {
+          usedOmit.add(name);
+          continue;
+        }
         let table = values;
         if (platform === 'ios') {
           const prefix = cfg.ios.constantPrefix[name];
           if (prefix === undefined) fail(`${rel}: enum ${name} has no constantPrefix entry in enum-constants.json`);
+          usedPrefix.add(name);
           table = Object.fromEntries(Object.entries(values).map(([k, v]) => [prefix + k, v]));
-          Object.assign(table, cfg.ios.extraEnumValues[name]);
+          for (const [k, v] of Object.entries(cfg.ios.extraEnumValues[name] ?? {})) {
+            if (Object.hasOwn(table, k)) fail(`${rel}: ${name}.${k} is in the manifest and in enum-constants.json`);
+            table[k] = v;
+            usedExtra.add(name);
+          }
         }
         const sorted = sortedObject(table);
         if (tables[name] && JSON.stringify(tables[name]) !== JSON.stringify(sorted)) fail(`${rel}: enum ${name} is defined two ways`);
@@ -115,6 +141,12 @@ export function generate() {
     for (const [name, t] of Object.entries(cfg[platform].extraEnumTables)) {
       if (tables[name]) fail(`${rel}: enum ${name} is in the manifest and in enum-constants.json`);
       tables[name] = sortedObject(t);
+    }
+    for (const m of cfg.android.allowListExcludesModules) if (platform === 'android' && !modules.has(m)) fail(`${rel}: allowListExcludesModules names ${m}, which no option has`);
+    for (const n of cfg[platform].omitEnums) if (!usedOmit.has(n)) fail(`${rel}: omitEnums names ${n}, which no option references`);
+    if (platform === 'ios') {
+      for (const n of Object.keys(cfg.ios.constantPrefix)) if (!usedPrefix.has(n) && !cfg.ios.omitEnums.includes(n)) fail(`${rel}: constantPrefix names ${n}, which no option references`);
+      for (const n of Object.keys(cfg.ios.extraEnumValues)) if (!usedExtra.has(n)) fail(`${rel}: extraEnumValues names ${n}, which no option references`);
     }
     list.sort((a, b) => byCodeUnit(a.key, b.key));
     options[platform] = { options: list };

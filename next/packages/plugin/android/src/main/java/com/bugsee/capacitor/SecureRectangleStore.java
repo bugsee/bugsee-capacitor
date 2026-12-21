@@ -102,6 +102,13 @@ final class SecureRectangleStore {
     /** Set when a surface was accepted at the cap without its name being stored: the overflow set alone cannot tell it is gone. */
     private boolean saturated;
     private volatile boolean overflowing;
+    /**
+     * A25: a copy of main's lane taken at a navigation start in commit mode. The old document stays painted
+     * until the new one commits, but the new document's script can publish (with the still-current token)
+     * before that; the copy keeps the old rectangles masked meanwhile. Cleared by {@link #startNewPage} and
+     * {@link #dropMainCarryOver}. Extra masking only.
+     */
+    private volatile Lane carryOver;
     private final Object serveLock = new Object();
     private final Map<Integer, Served> served = new HashMap<>();
 
@@ -189,7 +196,29 @@ final class SecureRectangleStore {
             overflow.clear();
             saturated = false;
             overflowing = false;
+            carryOver = null;
             return page;
+        }
+    }
+
+    /**
+     * A25, commit mode: a navigation started and the old document is still shown. Keeps serving a copy of
+     * main's current lane, in addition to the live lanes, until the next {@link #startNewPage} (the commit)
+     * or {@link #dropMainCarryOver}. A second start before that keeps the first copy (the old frame is
+     * still the one painted).
+     */
+    void carryOverMain() {
+        synchronized (writeLock) {
+            if (carryOver == null) {
+                carryOver = lanes.get(MAIN_SURFACE);
+            }
+        }
+    }
+
+    /** The navigation ended without a commit: the copy taken by {@link #carryOverMain} is no longer needed. */
+    void dropMainCarryOver() {
+        synchronized (writeLock) {
+            carryOver = null;
         }
     }
 
@@ -287,20 +316,13 @@ final class SecureRectangleStore {
     // body = [count, l, t, r, b, ...]
     private int[] computeBody(final int display) {
         final List<int[]> out = new ArrayList<>();
-        for (final Lane lane : lanes.values()) {
-            if (lane.css.length == 0 && !lane.unknown) {
-                continue;
-            }
-            try {
-                final DisplayEnvironment.SurfaceSample sample = environment.surfaceSample(lane.surface);
-                if (sample != null && sample.display != display) {
-                    continue; // this lane lives on another display
-                }
-                appendLane(lane, sample, out);
-            } catch (final Throwable t) {
-                Diag.failure("secureRectangles.lane", t.getClass());
-                out.add(failClosed(null));
-            }
+        final Map<String, Lane> current = lanes;
+        for (final Lane lane : current.values()) {
+            serveLane(lane, display, out);
+        }
+        final Lane copy = carryOver;
+        if (copy != null && copy != current.get(MAIN_SURFACE)) { // not yet replaced: already served above
+            serveLane(copy, display, out);
         }
         if (overflowing) {
             out.add(failClosed(null)); // surfaces beyond the cap: one fail-closed rectangle
@@ -311,6 +333,22 @@ final class SecureRectangleStore {
             System.arraycopy(out.get(i), 0, body, 1 + i * 4, 4);
         }
         return body;
+    }
+
+    private void serveLane(final Lane lane, final int display, final List<int[]> out) {
+        if (lane.css.length == 0 && !lane.unknown) {
+            return;
+        }
+        try {
+            final DisplayEnvironment.SurfaceSample sample = environment.surfaceSample(lane.surface);
+            if (sample != null && sample.display != display) {
+                return; // this lane lives on another display
+            }
+            appendLane(lane, sample, out);
+        } catch (final Throwable t) {
+            Diag.failure("secureRectangles.lane", t.getClass());
+            out.add(failClosed(null));
+        }
     }
 
     private static void appendLane(final Lane lane, final DisplayEnvironment.SurfaceSample sample, final List<int[]> out) {

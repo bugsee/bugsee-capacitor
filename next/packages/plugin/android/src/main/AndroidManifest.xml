@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+          Startup hold (SDK 7.5.0+): while this is true every display is blacked out until the
+          wrapper calls onWrapperReady() on its current channel. Native does that ONLY from the
+          JS wrapperReady() call; there is no timer here, on purpose (fail closed).
+        -->
+        <meta-data
+            android:name="com.bugsee.wrapper-hold"
+            android:value="true" />
+
+        <!--
+          Early registration. initOrder 200 is strictly greater than the core
+          provider's 100, so Bugsee.setWrapper runs before the SDK can auto-launch.
+          The class name must not match ^.*\.Bugsee[A-Za-z0-9_]+InitProvider$ and must not be one
+          of the class names the Bugsee Gradle plugin strips (guarded by a JVM test).
+        -->
+        <provider
+            android:name="com.bugsee.capacitor.WrapperEarlyRegistrationProvider"
+            android:authorities="${applicationId}.bugsee-capacitor-wrapper"
+            android:directBootAware="true"
+            android:exported="false"
+            android:initOrder="200" />
+    </application>
+
+</manifest>

@@ -1,0 +1,42 @@
+{
+  "name": "bugsee-capacitor",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Bugsee SDK for Capacitor (next generation).",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist/",
+    "android/src/main/",
+    "android/build.gradle",
+    "ios/Sources/",
+    "Package.swift",
+    "BugseeCapacitor.podspec"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    },
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=6.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/core": "6.2.4"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  }
+}

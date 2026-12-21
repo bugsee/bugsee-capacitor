@@ -1,0 +1,94 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.2.1'
+    }
+}
+
+// What a Capacitor 6 host project's variables.gradle provides.
+ext {
+    minSdkVersion = 22
+    compileSdkVersion = 34
+    targetSdkVersion = 34
+    androidxActivityVersion = '1.8.0'
+    androidxAppCompatVersion = '1.6.1'
+    androidxCoordinatorLayoutVersion = '1.2.0'
+    androidxCoreVersion = '1.12.0'
+    androidxFragmentVersion = '1.6.2'
+    androidxWebkitVersion = '1.9.0'
+    junitVersion = '4.13.2'
+    androidxJunitVersion = '1.1.5'
+    androidxEspressoCoreVersion = '3.5.1'
+    cordovaAndroidVersion = '10.1.1'
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+// Unit tests live under harness/tests, not in the published tree.
+project(':bugsee-plugin') {
+    plugins.withId('com.android.library') {
+        android {
+            sourceSets {
+                test {
+                    java.srcDir new File(rootProject.projectDir, 'tests/java')
+                }
+            }
+            testOptions {
+                unitTests.returnDefaultValues = true
+            }
+        }
+        dependencies {
+            testImplementation 'junit:junit:4.13.2'
+            testImplementation 'org.json:json:20231013'
+            testImplementation 'org.mockito:mockito-core:5.14.1'
+        }
+        tasks.withType(Test).configureEach {
+            // Paths the tests read; they fail (not skip) when a path is wrong.
+            systemProperty 'bugsee.pluginAndroidDir', project.projectDir.absolutePath
+            systemProperty 'bugsee.pluginDir', project.projectDir.parentFile.absolutePath
+            // The tests read these files at run time; they must invalidate the up-to-date check.
+            inputs.dir(new File(project.projectDir, 'src/main')).withPropertyName('shippedSources')
+            inputs.file(new File(project.projectDir.parentFile, 'package.json')).withPropertyName('pluginPackageJson')
+        }
+    }
+}
+
+// Manifest merge check: the library's provider and hold must reach a host application's merged
+// manifest unchanged. Runs against a bare host (no Bugsee Gradle plugin applied).
+tasks.register('verifyMergedManifest') {
+    dependsOn ':app:processDebugMainManifest'
+    doLast {
+        def merged = new File(project(':app').buildDir, 'intermediates/merged_manifest/debug/AndroidManifest.xml')
+        if (!merged.isFile()) throw new GradleException('merged manifest not found')
+        def root = new XmlSlurper().parse(merged).declareNamespace(android: 'http://schemas.android.com/apk/res/android')
+        def app = root.application
+        def provider = app.provider.find { it.'@android:name' == 'com.bugsee.capacitor.WrapperEarlyRegistrationProvider' }
+        if (provider.size() != 1) throw new GradleException('wrapper provider missing from merged manifest')
+        if (provider.'@android:initOrder' != '200') throw new GradleException('initOrder is not 200')
+        if (provider.'@android:exported' != 'false') throw new GradleException('provider is exported')
+        def hold = app.'meta-data'.find { it.'@android:name' == 'com.bugsee.wrapper-hold' }
+        if (hold.size() != 1 || hold.'@android:value' != 'true') throw new GradleException('wrapper-hold meta-data missing or not true')
+        def ndk = app.provider.find { it.'@android:name' == 'com.bugsee.library.BugseeNdkInitProvider' }
+        if (ndk.size() != 1) throw new GradleException('NDK provider missing (bugsee-android-ndk not merged)')
+        if (ndk.'@android:initOrder' != '200') throw new GradleException('NDK provider initOrder is not 200')
+        def core = app.provider.find { it.'@android:name' == 'com.bugsee.library.BugseeInitProvider' }
+        if (core.size() != 1) throw new GradleException('core SDK provider missing (artefact not merged)')
+        if (!(Integer.parseInt(provider.'@android:initOrder'.text()) > Integer.parseInt(core.'@android:initOrder'.text()))) {
+            throw new GradleException('wrapper provider does not run before the core provider')
+        }
+        println 'merged manifest OK: wrapper provider initOrder=200 > core ' + core.'@android:initOrder' + ', NDK provider present at 200, wrapper-hold=true'
+    }
+}
+
+// One command: compile against the pinned artefacts, run the JVM tests, check the manifest merge.
+tasks.register('harnessCheck') {
+    dependsOn ':bugsee-plugin:compileDebugJavaWithJavac', ':bugsee-plugin:testDebugUnitTest', 'verifyMergedManifest'
+}

@@ -166,4 +166,25 @@ final class LaunchTests: XCTestCase {
         rig.core.stop { r in XCTAssertFailure(r, "bugsee.stop.failed"); exp.fulfill() }
         wait(for: [exp], timeout: 20)
     }
+
+    func testStopDeadlineRunsFromTheCallEvenWhileMainIsBusy() {
+        let rig = Rig(stopDeadline: 0.2)
+        let lock = NSLock()
+        var results: [BridgeResult] = []
+        let timedOut = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            rig.core.stop { r in lock.lock(); results.append(r); lock.unlock(); timedOut.signal() }
+        }
+        // main blocked well past the deadline: the hop (and driver.stop) cannot run yet
+        XCTAssertEqual(timedOut.wait(timeout: .now() + 3), .success, "the deadline must fire while main is busy")
+        XCTAssertEqual(rig.driver.stops, 0, "driver.stop has not run yet")
+        // now main spins: the hop runs and the driver completes late; that completion is ignored
+        let drained = expectation(description: "hop ran")
+        DispatchQueue.main.async { DispatchQueue.main.async { drained.fulfill() } }
+        wait(for: [drained], timeout: 20)
+        XCTAssertEqual(rig.driver.stops, 1)
+        lock.lock(); let all = results; lock.unlock()
+        XCTAssertEqual(all.count, 1, "exactly one outcome")
+        if let first = all.first { XCTAssertFailure(first, "bugsee.stop.failed") }
+    }
 }

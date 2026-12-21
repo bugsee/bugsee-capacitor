@@ -370,6 +370,9 @@ final class WebViewSampler: SurfaceGeometrySource {
     private var snapshot: SurfaceGeometry?
     private var screenSize: CGSize = .zero
     private var hooked: WeakBox?
+    /// Controllers that already carry the document-start script (main thread only): rebinding a web
+    /// view after another (A, B, A) must not add a second one, or every commit would count twice.
+    private let scripted = NSHashTable<WKUserContentController>.weakObjects()
     private var runLoopObserver: CFRunLoopObserver?
     private var desiredActive = false
     /// Run-loop observers currently installed by ALL samplers (leak seam for tests).
@@ -474,18 +477,22 @@ final class WebViewSampler: SurfaceGeometrySource {
 
         let probe = CGRect(x: 0, y: 0, width: 100, height: 50)   // not square: a 90 degree turn swaps it
         let r = m.convert(probe, wv)
-        // not a pure translation (rotated/scaled ancestor): unknown
-        if abs(r.width - 100) > 0.5 || abs(r.height - 50) > 0.5 { return nil }
-        // A 180 degree turn or a mirror keeps the size but reverses an axis: the origin would then be the wrong
-        // corner and CSS offsets would be added the wrong way. Both axes must keep their direction and unit length.
+        // Only a pure translation is modeled. The axes are derived from the measured distances between
+        // probe points, per unit of view length: any scale (even 257/256, which moves an edge at x=320 by
+        // ~1.25 pt), rotation, shear, 180 degree turn or mirror is unknown. The tolerance is float noise only.
         let rx = m.convert(probe.offsetBy(dx: 100, dy: 0), wv)
         let ry = m.convert(probe.offsetBy(dx: 0, dy: 50), wv)
         func mid(_ q: CGRect) -> CGPoint { CGPoint(x: q.midX, y: q.midY) }
         let o = mid(r)
-        if abs(mid(rx).x - o.x - 100) > 0.5 || abs(mid(rx).y - o.y) > 0.5 { return nil }
-        if abs(mid(ry).x - o.x) > 0.5 || abs(mid(ry).y - o.y - 50) > 0.5 { return nil }
+        let ax = CGVector(dx: (mid(rx).x - o.x) / 100, dy: (mid(rx).y - o.y) / 100)
+        let ay = CGVector(dx: (mid(ry).x - o.x) / 50, dy: (mid(ry).y - o.y) / 50)
+        let eps = Self.unitAxisTolerance
+        if abs(ax.dx - 1) > eps || abs(ax.dy) > eps || abs(ay.dx) > eps || abs(ay.dy - 1) > eps { return nil }
         return SurfaceGeometry(origin: r.origin, screenScale: m.scale > 0 ? m.scale : 1, screenSize: m.bounds.size)
     }
+
+    /// Float-noise tolerance on the probe's unit axes (per point of view length), not a geometry allowance.
+    static let unitAxisTolerance: CGFloat = 1e-6
 
     static func isAnimating(_ view: UIView) -> Bool {
         var v: UIView? = view
@@ -543,6 +550,8 @@ final class WebViewSampler: SurfaceGeometrySource {
         // (pageshow with persisted): no new document, but the JS runtime of an old page is back.
         let post = "window.webkit.messageHandlers.\(Self.commitHandlerName).postMessage"
         let source = "\(post)(0); window.addEventListener('pageshow', function (e) { if (e.persisted) { \(post)(1); } });"
+        guard !scripted.contains(ucc) else { return }
+        scripted.add(ucc)
         ucc.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
     }
 

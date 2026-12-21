@@ -12,7 +12,7 @@ import java.util.Deque;
  *
  * <ul>
  *   <li>Lifecycle events are buffered (cap {@link #MAX_BUFFERED_LIFECYCLE}) until the first JS
- *       {@code lifecycle} LISTENER attaches ({@link #lifecycleListenerAttached()}), not merely until
+ *       {@code lifecycle} LISTENER attaches ({@link #lifecycleListenerAttached}), not merely until
  *       an emitter exists: the plugin is loaded before any listener, and a notify with no listener
  *       is dropped by Capacitor. On attach the buffer is drained in order; a live event that
  *       arrives meanwhile queues behind it, so it can never overtake a buffered one.</li>
@@ -32,7 +32,10 @@ final class EmitterHub {
     private final Deque<String[]> buffered = new ArrayDeque<>();
     private EventEmitter emitter;
     private boolean listening;
-    private boolean draining;
+    /** The emitter a drain is running for, or null. Only that drain may clear it. */
+    private EventEmitter drainOwner;
+    /** The CURRENT emitter's listener attached while another emitter's drain was running: that drain hands over. */
+    private boolean attachPending;
     private String status = STATUS_UNKNOWN;
 
     /** Attaches (or, with null, detaches) the emitter. Any change of emitter (including detaching) forgets the listener. */
@@ -41,6 +44,7 @@ final class EmitterHub {
             if (emitter != next) {
                 // A different emitter has no JS listener yet: buffer until its own one attaches.
                 listening = false;
+                attachPending = false;
             }
             emitter = next;
         }
@@ -52,33 +56,52 @@ final class EmitterHub {
             if (emitter == expected) {
                 emitter = null;
                 listening = false;
+                attachPending = false;
             }
         }
     }
 
-    /** The first (or any further) JS {@code lifecycle} listener attached: drain the buffer, in order. */
-    void lifecycleListenerAttached() {
-        final EventEmitter target;
+    /**
+     * The first (or any further) JS {@code lifecycle} listener of {@code from} attached: drain the buffer, in
+     * order. A late attach from an emitter that has since been replaced is ignored (its listener cannot
+     * receive what the current emitter sends). An attach while another emitter's drain runs is remembered,
+     * and that drain hands over to the current emitter instead of stopping.
+     */
+    void lifecycleListenerAttached(final EventEmitter from) {
+        EventEmitter target;
         synchronized (lock) {
-            target = emitter;
-            if (target == null || draining) {
+            if (from == null || from != emitter) {
                 return;
             }
-            draining = true;
+            if (drainOwner != null) {
+                attachPending = true;
+                return;
+            }
+            drainOwner = from;
+            target = from;
         }
         try {
             while (true) {
                 final String[] next;
                 synchronized (lock) {
                     if (emitter != target) {
-                        // The emitter was cleared or replaced mid-drain: stop, keep the rest buffered,
-                        // and do NOT mark the hub as listening (no emitter, or a new one with no listener).
-                        draining = false;
-                        return;
+                        // The emitter was cleared or replaced mid-drain. Without an attach from the new one,
+                        // stop, keep the rest buffered, and do NOT mark the hub as listening.
+                        if (drainOwner == target) {
+                            drainOwner = null;
+                        }
+                        if (!attachPending || emitter == null) {
+                            return;
+                        }
+                        attachPending = false; // the new emitter's listener attached meanwhile: continue for it
+                        drainOwner = emitter;
+                        target = emitter;
+                        continue;
                     }
                     next = buffered.pollFirst();
                     if (next == null) {
-                        draining = false;
+                        drainOwner = null;
+                        attachPending = false;
                         listening = true;
                         return;
                     }
@@ -87,7 +110,9 @@ final class EmitterHub {
             }
         } finally {
             synchronized (lock) {
-                draining = false;
+                if (drainOwner == target) {
+                    drainOwner = null;
+                }
             }
         }
     }
@@ -106,7 +131,7 @@ final class EmitterHub {
             if (mapped != null) {
                 status = mapped;
             }
-            if (emitter == null || !listening || draining) {
+            if (emitter == null || !listening || drainOwner != null) {
                 if (buffered.size() >= MAX_BUFFERED_LIFECYCLE) {
                     buffered.removeFirst();
                 }

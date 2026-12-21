@@ -36,9 +36,11 @@ struct RealDriver: SDKDriver {
     }
 
     func launch(token: String, options: [String: Any]) -> Bool {
+        // The dictionary is never empty here; refuse rather than launch with defaults.
+        guard let opts = Self.makeOptions(options) else { return false }
         let box = LaunchBox()
         let started: BugseeStartedBlock = { success in box.report(success) }
-        let result = Bugsee.launch(token: token, options: Self.makeOptions(options), started: started)
+        let result = Bugsee.launch(token: token, options: opts, started: started)
         let refusedSynchronously = box.finishSynchronousPhase()
         return result != nil && !refusedSynchronously
     }

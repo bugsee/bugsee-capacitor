@@ -173,6 +173,14 @@ final class ChannelBridge {
         if (bodyByteSize != null && (bodyByteSize < Integer.MIN_VALUE || bodyByteSize > Integer.MAX_VALUE)) {
             return false;
         }
+        // A23: responseCode is an integer, 0 (none) or 100..599; the SDK takes an int, so never narrow.
+        final Object rawCode = o.opt("responseCode");
+        if (rawCode != null && !JSONObject.NULL.equals(rawCode)) {
+            final Long code = PayloadJson.integral(rawCode);
+            if (code == null || !(code == 0 || (code >= 100 && code <= 599))) {
+                return false;
+            }
+        }
         final String reason = PayloadJson.string(o, "bodyAbsenceReason");
         if (reason != null && !BODY_ABSENCE_REASONS.contains(reason)) {
             return false;
@@ -280,8 +288,9 @@ final class ChannelBridge {
 
     /**
      * Amendment A3. {@code requiresFiltering} is NOT a parameter: the crumb always goes in with
-     * {@code true}, so the app's native filter always runs. A timestamp outside (0, now] is
-     * replaced by the SDK clock ({@code factory.currentTimestamp()}).
+     * {@code true}, so the app's native filter always runs. A timestamp that is not a number is
+     * invalid; an absent one, or one outside (0, now], is replaced by the SDK clock
+     * ({@code factory.currentTimestamp()}).
      */
     Outcome breadcrumb(final Object json) {
         final JSONObject o = PayloadJson.parseObject(json);
@@ -294,6 +303,11 @@ final class ChannelBridge {
         final String levelName = PayloadJson.string(o, "level");
         final Breadcrumb.Level level = levelName == null ? null : levelByName(levelName);
         if (category == null || message == null || type == null || level == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        // A3: timestamp?: number. A present value that is not a number is invalid (as on iOS).
+        final Object rawTimestamp = o.opt("timestamp");
+        if (rawTimestamp != null && !JSONObject.NULL.equals(rawTimestamp) && PayloadJson.number(rawTimestamp) == null) {
             return Outcome.fail(Outcome.Reason.INVALID);
         }
         final Object dataRaw = o.opt("data");

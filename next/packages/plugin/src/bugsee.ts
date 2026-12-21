@@ -84,8 +84,18 @@ export interface DeleteOptions {
 }
 
 export interface BugseeApi extends DataApi, ErrorApi, CaptureApi {
-  /** Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing. */
+  /**
+   * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
+   *
+   * `options` must contain `com.bugsee.option.capture.crash-signals` (the crash-signal mask, a number). There is no default yet:
+   * without it native rejects `bugsee.launch.invalid`.
+   *
+   * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
+   * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
+   * `await stop()` and then call launch(). A launch called while stop() is still running waits for it.
+   */
   launch(token: string, options?: LaunchOptions): Promise<void>;
+  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() tries again. */
   stop(): Promise<void>;
   /**
    * Deletes the data the SDK collected on the device. The SDK must be stopped first (`await Bugsee.stop()`); otherwise, or when a bundle is
@@ -102,12 +112,19 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const ready = deps.ready ?? domSettled;
   let runtime: Runtime | undefined;
   let launching: Promise<void> | undefined;
+  // True from a successful native launch until a native stop succeeds. The runtime can be gone while native still runs (a failure
+  // after native launch, a failed native stop), so stop() must not judge by the runtime alone.
+  let nativeActive = false;
+  // The stop in progress, if any: a launch waits for it, and a second stop runs after it.
+  let stopping: Promise<void> | undefined;
   let warnedUnsupported = false;
   let removeCapture: (() => void) | undefined;
   const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
 
   const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
     const native = platform as 'android' | 'ios';
+    // Decided now, from the same options native gets, so a caller changing its object during launch changes nothing.
+    const jsCrash = options?.['com.bugsee.option.detect.crash'] !== false;
     const gated = validateOptionValues(native, options);
     if (gated.droppedKeys.length > 0) diag(sink, `launch.options dropped ${gated.droppedKeys.join(',')}`);
     const optionsJson = JSON.stringify(toNativeOptions(native, options));
@@ -120,9 +137,10 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     try {
       await rt.start();
       await bridge.launch({ token, optionsJson });
+      nativeActive = true;
       await ready();
       await rt.releaseStartupHold();
-      if (options?.['com.bugsee.option.detect.crash'] !== false) {
+      if (jsCrash) {
         const target = deps.eventTarget ?? (typeof (globalThis as { addEventListener?: unknown }).addEventListener === 'function' ? (globalThis as unknown as EventTargetLike) : undefined);
         removeCapture?.();
         removeCapture = target ? installGlobalCapture(target, (thrown) => errors.logUnhandledException(thrown)) : undefined;
@@ -132,6 +150,16 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       removeCapture?.();
       removeCapture = undefined;
       await rt.stop().catch(() => undefined);
+      // Native accepted the launch but a later step failed: stop native too, so the SDK is not left running unseen.
+      // If that stop fails, nativeActive stays true and a later stop() tries again.
+      if (nativeActive) {
+        await bridge.stop({}).then(
+          () => {
+            nativeActive = false;
+          },
+          () => undefined,
+        );
+      }
       const code = codeOf(caught, 'launch');
       diag(sink, `launch ${code}`);
       throw new BugseeError(code);
@@ -179,27 +207,39 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         return Promise.resolve();
       }
       if (launching) return launching;
-      const attempt = run(token, options);
+      const prior = stopping;
+      const attempt = prior ? prior.catch(() => undefined).then(() => run(token, options)) : run(token, options);
       launching = attempt;
       attempt.catch(() => {
         if (launching === attempt) launching = undefined;
       });
       return attempt;
     },
-    async stop() {
-      const pending = launching;
-      if (pending) await pending.catch(() => undefined);
-      removeCapture?.();
-      removeCapture = undefined;
-      const rt = runtime;
-      if (!rt) return;
-      launching = undefined;
-      runtime = undefined;
-      try {
-        await (deps.bridge ?? nativeBridge()).stop({});
-      } finally {
-        await rt.stop();
-      }
+    stop() {
+      const prior = stopping;
+      const body = (async (): Promise<void> => {
+        if (prior) await prior.catch(() => undefined);
+        const pending = launching;
+        if (pending) await pending.catch(() => undefined);
+        removeCapture?.();
+        removeCapture = undefined;
+        const rt = runtime;
+        launching = undefined;
+        runtime = undefined;
+        if (!rt && !nativeActive) return;
+        try {
+          await (deps.bridge ?? nativeBridge()).stop({});
+          nativeActive = false;
+        } finally {
+          await rt?.stop();
+        }
+      })();
+      stopping = body;
+      const clear = (): void => {
+        if (stopping === body) stopping = undefined;
+      };
+      body.then(clear, clear);
+      return body;
     },
     async deleteCollectedDataOnDevice(options) {
       const intermediate = options?.includingIntermediate ?? false;

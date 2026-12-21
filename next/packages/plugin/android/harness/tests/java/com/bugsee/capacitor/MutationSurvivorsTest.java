@@ -57,7 +57,7 @@ public class MutationSurvivorsTest {
         final TestSupport.FakeEmitter current = new TestSupport.FakeEmitter();
         final TestSupport.FakeEmitter other = new TestSupport.FakeEmitter();
         hub.setEmitter(current);
-        hub.lifecycleListenerAttached();
+        hub.lifecycleListenerAttached(current);
         hub.clearEmitter(other);
         hub.lifecycle("Launched", null);
         assertEquals(1, current.lifecycleNames.size());
@@ -69,12 +69,12 @@ public class MutationSurvivorsTest {
         final TestSupport.FakeEmitter first = new TestSupport.FakeEmitter();
         final TestSupport.FakeEmitter second = new TestSupport.FakeEmitter();
         hub.setEmitter(first);
-        hub.lifecycleListenerAttached();
+        hub.lifecycleListenerAttached(first);
         hub.setEmitter(null);
         hub.setEmitter(second);
         hub.lifecycle("Launched", null);
         assertTrue("held until the new emitter's JS listener attaches", second.lifecycleNames.isEmpty());
-        hub.lifecycleListenerAttached();
+        hub.lifecycleListenerAttached(second);
         assertEquals(1, second.lifecycleNames.size());
     }
 

@@ -4,18 +4,31 @@ import WebKit
 import XCTest
 
 final class RectangleTests: XCTestCase {
-    /// The first WKWebView of a process pays for launching the WebContent process, which on a loaded hosted runner can exceed a
-    /// single test's time allowance. Pay it once here, bounded, so no test carries it. A timeout is not a failure of this setup.
+    /// Bound of the class warm-up below.
+    private static let warmUpBound: TimeInterval = 120
+    /// Set when the warm-up load did not finish within its bound; the first test that creates a web view reports it once.
+    private static var warmUpTimedOut = false
+    private static var warmUpReported = false
+
+    /// The first WKWebView of a process pays for launching the WebContent process, which on a loaded hosted runner (or a simulator
+    /// that has just booted) can exceed a single test's time allowance. Pay it once here, bounded, in a visible window like the
+    /// tests' web views, so no test carries it. A timeout does not skip anything: the first WebKit test reports it (see makeWebView)
+    /// so its own wait timing out is not mistaken for a defect of the code under test.
     override class func setUp() {
         super.setUp()
-        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let vc = UIViewController(); window.rootViewController = vc; window.isHidden = false
+        let wv = WKWebView(frame: CGRect(x: 0, y: 88, width: 390, height: 700))
+        vc.view.addSubview(wv)
         var finished = false
         let nav = NavWaiter(onFinish: { finished = true }, onFail: { finished = true })
         wv.navigationDelegate = nav
         wv.loadHTMLString("<html></html>", baseURL: nil)
-        let end = Date().addingTimeInterval(120)
+        let end = Date().addingTimeInterval(warmUpBound)
         while !finished && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        warmUpTimedOut = !finished
         wv.navigationDelegate = nil
+        window.isHidden = true
     }
 
     /// The WebKit tests chain up to three 45 s navigation waits and a 20 s script wait (back/forward cache: 155 s worst case),
@@ -669,6 +682,10 @@ final class RectangleTests: XCTestCase {
     }
 
     private func makeWebView(y: CGFloat = 88) -> (UIWindow, WKWebView) {
+        if Self.warmUpTimedOut && !Self.warmUpReported {
+            Self.warmUpReported = true
+            XCTFail("WebKit never became ready during the class warm-up (no load finished within \(Self.warmUpBound) s): a timeout below is the environment, not the code under test")
+        }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let vc = UIViewController(); window.rootViewController = vc; window.isHidden = false
         let wv = WKWebView(frame: CGRect(x: 0, y: y, width: 390, height: 700))

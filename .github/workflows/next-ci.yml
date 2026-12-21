@@ -51,6 +51,9 @@ jobs:
       - name: Tests
         working-directory: next
         run: npx vitest run
+      - name: Option tables equal a fresh generation from the committed manifest fixtures
+        working-directory: next
+        run: node tools/options/generate.mjs --check
       - name: Raw native error text never reaches a reject or a log (package as published)
         working-directory: next
         run: node tools/privacy/raw-messages.mjs --strict --allow-absent --allow-gaps=.gradle,.podspec packages/plugin

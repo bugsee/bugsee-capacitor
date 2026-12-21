@@ -405,6 +405,40 @@ describe('Bugsee lifecycle: native state survives JS failures', () => {
     expect(mock.named('stop')).toHaveLength(2);
   });
 
+  it('launch after a failed stop stops native again first; if that stop fails too, launch rejects without a native launch', async () => {
+    const { mock, bugsee, lines } = setup();
+    await bugsee.launch(TOKEN);
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    await expect(bugsee.stop()).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
+    // native still runs: launch(B) must retry the stop and not launch over it
+    await expect(bugsee.launch('11111111-1111-4111-8111-111111111111')).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
+    expect(mock.named('stop')).toHaveLength(2);
+    expect(mock.named('launch')).toHaveLength(1);
+    expect(lines).toContain('bugsee: launch bugsee.stop.failed');
+    // once the stop goes through, the launch goes ahead, after it
+    delete mock.rejects['stop'];
+    await bugsee.launch('11111111-1111-4111-8111-111111111111');
+    expect(mock.named('stop')).toHaveLength(3);
+    expect(mock.named('launch')).toHaveLength(2);
+    const o = order(mock);
+    expect(o.lastIndexOf('stop')).toBeLessThan(o.lastIndexOf('launch'));
+    // running again: a further launch shares the result, no extra stop
+    await bugsee.launch(TOKEN);
+    expect(mock.named('stop')).toHaveLength(3);
+    expect(mock.named('launch')).toHaveLength(2);
+  });
+
+  it('a launch queued behind a stop that fails rejects instead of launching over the running SDK', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    const s = bugsee.stop();
+    const l = bugsee.launch(TOKEN);
+    await expect(s).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
+    await expect(l).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
+    expect(mock.named('launch')).toHaveLength(1);
+  });
+
   it('reads detect.crash once, before any await, so a later mutation does not change the decision', async () => {
     const gate = deferred<void>();
     const added: string[] = [];

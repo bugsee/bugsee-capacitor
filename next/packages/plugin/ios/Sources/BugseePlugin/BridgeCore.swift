@@ -145,14 +145,15 @@ final class BridgeCore {
     func stop(completion: @escaping (BridgeResult) -> Void) {
         let driver = self.driver
         let stopDeadline = self.stopDeadline
+        // The deadline runs from the CALL, not from the main-thread hop: a stop whose completion
+        // never arrives, or whose hop waits on a busy main thread, must not hang the caller's promise.
+        let once = Once()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + stopDeadline) {
+            if once.claim() { completion(.failure(.failed("stop"))) }
+        }
         Self.onMain {
-            let once = Once()
             driver.stop {
                 if once.claim() { completion(.success([:])) }
-            }
-            // A stop whose completion never arrives must not hang the caller's promise.
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + stopDeadline) {
-                if once.claim() { completion(.failure(.failed("stop"))) }
             }
         }
     }

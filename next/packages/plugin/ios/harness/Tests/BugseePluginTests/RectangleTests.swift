@@ -811,6 +811,25 @@ final class RectangleTests: XCTestCase {
         XCTAssertNotNil(s.geometry(forSurface: "main"), "a pure translation is still accepted")
     }
 
+    /// A scale the size probe cannot see within half a point still moves a far edge: at 257/256 a
+    /// protected edge at x=320 lands near 321.25 pt while the mask would stop at 320.
+    func testATinyAncestorScaleFailsClosedButTranslationAndIdentityConvert() throws {
+        let (window, wv) = makeWebView()
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        wv.superview?.addSubview(container)
+        container.addSubview(wv)
+        let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: {})
+        s.sample()
+        XCTAssertEqual(s.geometry(forSurface: "main")?.origin, CGPoint(x: 0, y: 88), "identity")
+        container.transform = CGAffineTransform(scaleX: 257.0 / 256.0, y: 257.0 / 256.0); s.sample()
+        XCTAssertNil(s.geometry(forSurface: "main"), "a scaled ancestor is unmodeled geometry: fail closed")
+        container.transform = CGAffineTransform(translationX: 37.25, y: -12.5); s.sample()
+        XCTAssertEqual(s.geometry(forSurface: "main")?.origin, CGPoint(x: 37.25, y: 75.5), "a pure translation still converts")
+        container.transform = .identity; s.sample()
+        XCTAssertEqual(s.geometry(forSurface: "main")?.origin, CGPoint(x: 0, y: 88))
+        _ = window
+    }
+
     func testAPersistentAnimationFailsClosedAndTheRetryTimerIsBounded() throws {
         let (window, wv) = makeWebView()
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), retryBase: 0.002, onPageStart: {})
@@ -887,6 +906,27 @@ final class RectangleTests: XCTestCase {
         loaded(wv, "<html><body>two</body></html>")
         XCTAssertEqual(starts, 2)
         _ = window
+    }
+
+    func testRebindingAWebViewAfterAnotherDoesNotAddASecondCommitScript() throws {
+        let (windowA, a) = makeWebView()
+        let (windowB, b) = makeWebView()
+        var current = a
+        var starts = 0
+        let s = WebViewSampler(webView: { current }, mapper: mapper(offset: .zero, screen: screen), onPageStart: { starts += 1 })
+        func commitScripts(_ wv: WKWebView) -> Int {
+            wv.configuration.userContentController.userScripts.filter { $0.source.contains(WebViewSampler.commitHandlerName) }.count
+        }
+        s.sample()
+        s.sample()                      // A -> A: unchanged
+        XCTAssertEqual(commitScripts(a), 1)
+        current = b; s.sample()
+        current = a; s.sample()         // A -> B -> A
+        XCTAssertEqual(commitScripts(a), 1, "A already carries the document-start script")
+        XCTAssertEqual(commitScripts(b), 1)
+        loaded(a, "<html><body>one</body></html>")
+        XCTAssertEqual(starts, 1, "one commit = one page start")
+        _ = (windowA, windowB)
     }
 
     func testSameDocumentNavigationDoesNotStartAPage() throws {

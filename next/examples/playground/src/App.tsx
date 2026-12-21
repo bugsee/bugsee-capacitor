@@ -10,7 +10,8 @@ import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
 import { BREADCRUMBS, CRASH_SIGNALS, DETECT_CRASH, SIGNAL_CHOICES, chosenSignals, planLaunch, withOption, type LaunchOptions } from './lib/launch-options';
 
-type Launch = 'not launched' | 'launching' | 'launched' | 'failed';
+// 'stop failed': native may still be running with the old token, so token and launch changes stay blocked until a Stop succeeds.
+type Launch = 'not launched' | 'launching' | 'launched' | 'failed' | 'stop failed';
 
 export function App() {
   const [token, setToken] = useState<string | null>(null);
@@ -22,7 +23,7 @@ export function App() {
   const [tab, setTab] = useState<'setup' | 'capture' | 'data' | 'errors'>('setup');
   const [options, setOptions] = useState<LaunchOptions>({});
   // While launching or launched the SDK keeps the token and options it started with: Stop first to change them.
-  const busy = launch === 'launching' || launch === 'launched';
+  const busy = launch === 'launching' || launch === 'launched' || launch === 'stop failed';
 
   const changeOption = (key: string, value: unknown) => {
     const next = withOption(options, key, value);
@@ -173,12 +174,12 @@ export function App() {
           Launch Bugsee
         </button>{' '}
         <button
-          disabled={launch !== 'launched' && launch !== 'failed'}
+          disabled={launch !== 'launched' && launch !== 'failed' && launch !== 'stop failed'}
           onClick={() =>
             void Bugsee.stop().then(
               () => setLaunch('not launched'),
               (e: unknown) => {
-                setLaunch('failed');
+                setLaunch('stop failed');
                 setMessage(`Stop failed: ${(e as { code?: string }).code ?? 'unknown'}. Press Stop to try again.`);
               },
             )

@@ -117,6 +117,9 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let nativeActive = false;
   // The stop in progress, if any: a launch waits for it, and a second stop runs after it.
   let stopping: Promise<void> | undefined;
+  // The stop() that `launching` was queued behind (undefined: none). A launch() is shared only with an attempt queued behind the
+  // same stop, so a launch() called during a later stop() starts again after it instead of returning the result that stop ends.
+  let launchingAfter: Promise<void> | undefined;
   let warnedUnsupported = false;
   let removeCapture: (() => void) | undefined;
   const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
@@ -206,10 +209,11 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         warnedUnsupported = true;
         return Promise.resolve();
       }
-      if (launching) return launching;
       const prior = stopping;
+      if (launching && launchingAfter === prior) return launching;
       const attempt = prior ? prior.catch(() => undefined).then(() => run(token, options)) : run(token, options);
       launching = attempt;
+      launchingAfter = prior;
       attempt.catch(() => {
         if (launching === attempt) launching = undefined;
       });
@@ -217,14 +221,15 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     },
     stop() {
       const prior = stopping;
+      // The launch this stop ends is the one current NOW; a launch() called later is queued behind this stop and must survive it.
+      const pending = launching;
       const body = (async (): Promise<void> => {
         if (prior) await prior.catch(() => undefined);
-        const pending = launching;
         if (pending) await pending.catch(() => undefined);
         removeCapture?.();
         removeCapture = undefined;
         const rt = runtime;
-        launching = undefined;
+        if (launching === pending) launching = undefined;
         runtime = undefined;
         if (!rt && !nativeActive) return;
         try {
@@ -237,6 +242,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       stopping = body;
       const clear = (): void => {
         if (stopping === body) stopping = undefined;
+        if (launchingAfter === body) launchingAfter = undefined; // that launch no longer waits on a stop: later launches share it
       };
       body.then(clear, clear);
       return body;

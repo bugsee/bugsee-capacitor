@@ -339,6 +339,44 @@ describe('Bugsee lifecycle: native state survives JS failures', () => {
     expect(o.indexOf('stop')).toBeLessThan(o.lastIndexOf('launch'));
   });
 
+  it('launch called while stop() waits on an earlier pending launch starts again after that stop', async () => {
+    const gate = deferred<void>();
+    let holdReady = true;
+    const { mock, bugsee } = setup('android', { ready: () => (holdReady ? gate.promise : Promise.resolve()) });
+    const l1 = bugsee.launch(TOKEN);
+    await flushMicrotasks();
+    const s = bugsee.stop();
+    const l2 = bugsee.launch(TOKEN);
+    expect(l2).not.toBe(l1);
+    holdReady = false;
+    gate.resolve();
+    await l1;
+    await s;
+    await l2;
+    expect(order(mock).filter((m) => m === 'launch' || m === 'stop')).toEqual(['launch', 'stop', 'launch']);
+    // the SDK is running: a later launch() shares the result, a later stop() reaches native
+    await bugsee.launch(TOKEN);
+    expect(mock.named('launch')).toHaveLength(2);
+    await bugsee.stop();
+    expect(mock.named('stop')).toHaveLength(2);
+  });
+
+  it('two launches during one stop share one native launch after it', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    const gates = holdStop(mock);
+    const s = bugsee.stop();
+    const a = bugsee.launch(TOKEN);
+    const b = bugsee.launch(TOKEN);
+    expect(b).toBe(a);
+    await flushMicrotasks();
+    expect(mock.named('launch')).toHaveLength(1);
+    gates[0]!.resolve();
+    await s;
+    await a;
+    expect(mock.named('launch')).toHaveLength(2);
+  });
+
   it('concurrent stops share one native stop and both resolve only after it', async () => {
     const { mock, bugsee } = setup();
     await bugsee.launch(TOKEN);

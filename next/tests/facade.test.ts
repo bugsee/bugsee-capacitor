@@ -1,6 +1,7 @@
 // The customer-facing launch path (phase 2, P2-1): option gate, startup hold, stop/relaunch, platforms without a native SDK.
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
+import { BugseeError } from '../packages/plugin/src/core/index';
 import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 import type { Deferred } from '../packages/plugin/test/core/mock-bridge';
 
@@ -40,13 +41,44 @@ describe('Bugsee.launch', () => {
     expect(mock.named('launch')).toHaveLength(0);
   });
 
-  it('drops unknown keys, names them (never their values) in one diagnostic, and still launches', async () => {
-    const { mock, bugsee, lines } = setup();
-    await bugsee.launch(TOKEN, { ShakeToReport: 'secret-value', 'com.bugsee.option.capture.logs': true });
+  it('rejects a key no platform registers or an internal key, on both platforms, before native launch; never names a value', async () => {
+    for (const platform of ['android', 'ios']) {
+      for (const bad of ['ShakeToReport', 'com.bugsee.option.not-a-real-key', 'com.bugsee.option.$$internal-example']) {
+        const { mock, bugsee, lines } = setup(platform);
+        await expect(bugsee.launch(TOKEN, { [bad]: 'secret-value', 'com.bugsee.option.capture.logs': true })).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+        expect(mock.named('launch'), `${platform} ${bad}`).toHaveLength(0);
+        await expect(bugsee.launch(TOKEN, { [bad]: 1 })).rejects.toBeInstanceOf(BugseeError);
+        expect(lines.some((l) => l.includes('launch.options rejected') && l.includes(bad))).toBe(true);
+        expect(lines.join('\n')).not.toContain('secret-value');
+      }
+    }
+  });
+
+  it('an Android key the native list lacks is value-checked, named in the diagnostic and not forwarded', async () => {
+    const { mock, bugsee, lines } = setup('android');
+    await bugsee.launch(TOKEN, { 'com.bugsee.option.detect.memory_leaks': true, 'com.bugsee.option.capture.logs': true });
     expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': true });
-    const line = lines.find((l) => l.includes('ShakeToReport'));
-    expect(line).toBeDefined();
-    expect(lines.join('\n')).not.toContain('secret-value');
+    expect(lines.some((l) => l.includes('dropped') && l.includes('com.bugsee.option.detect.memory_leaks'))).toBe(true);
+  });
+
+  it('a throwing getter or Proxy in the options rejects code-only as bugsee.launch.invalid', async () => {
+    const { mock, bugsee } = setup('android');
+    const getter = { get 'com.bugsee.option.capture.logs'(): boolean { throw new Error('native-looking text'); } };
+    await expect(bugsee.launch(TOKEN, getter)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    const crash = { get 'com.bugsee.option.detect.crash'(): boolean { throw new Error('x'); } };
+    await expect(bugsee.launch(TOKEN, crash)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    expect(mock.named('launch')).toHaveLength(0);
+  });
+
+  it('drops a key of the other platform, names it (never its value) in one diagnostic, and still launches', async () => {
+    const android = setup('android');
+    await android.bugsee.launch(TOKEN, { 'com.bugsee.option.capture.video.privacy-blur': 'secret-value', 'com.bugsee.option.capture.logs': true });
+    expect(JSON.parse((android.mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': true });
+    expect(android.lines.find((l) => l.includes('com.bugsee.option.capture.video.privacy-blur'))).toBeDefined();
+    expect(android.lines.join('\n')).not.toContain('secret-value');
+    const ios = setup('ios');
+    await ios.bugsee.launch(TOKEN, { 'com.bugsee.option.detect.exit.low_memory': true, 'com.bugsee.option.capture.logs': true });
+    expect(JSON.parse((ios.mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': true });
   });
 
   it('does not release the Android startup hold until the page has settled, and not before native launch', async () => {

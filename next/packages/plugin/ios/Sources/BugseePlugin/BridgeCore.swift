@@ -122,10 +122,10 @@ final class BridgeCore {
         }
         var options: [String: Any] = [:]
         for (key, value) in dict {
-            if value is NSNull { continue }
             // Internal SDK keys (any key containing `$$`) must never come from customer input:
-            // anything outside the public option namespace rejects the whole launch.
-            guard key.hasPrefix(WrapperConstants.optionPrefix), !key.contains("$$") else { completion(.failure(.invalid(op))); return }
+            // anything outside the generated allow-list of public options rejects the whole launch (same as Android).
+            guard key.hasPrefix(WrapperConstants.optionPrefix), !key.contains("$$"), GeneratedOptions.keys.contains(key) else { completion(.failure(.invalid(op))); return }
+            if value is NSNull { continue }
             options[key] = value
         }
         let identity = state.registry.currentIdentity ?? .initial

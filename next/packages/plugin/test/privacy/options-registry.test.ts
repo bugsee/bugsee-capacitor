@@ -32,7 +32,7 @@ const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 describe('the committed option tables (committed data; this pins their shape)', () => {
   it('are byte-for-byte the tables this suite was written against (a hand edit fails here)', () => {
-    expect(sha(read('options.json'))).toBe('9364c00e19a65e8748089bf1d8c7b472ee7f031bb308966d1343a12b439aec41');
+    expect(sha(read('options.json'))).toBe('997d2145c3d600b791ae2d8703f8971269b62ced4610e56aa8c067fd2b3cc007');
     expect(sha(read('enums.json'))).toBe('879adb8a7364c8aeaba4130c7d688e4ddd2a13a903d843d8fc29180b208ce1e0');
   });
   it('carry only the generic generated-by comment (no tool path, repo name or source tree)', () => {
@@ -69,7 +69,7 @@ describe('the committed option tables (committed data; this pins their shape)', 
         expect(k.startsWith(OPTION_PREFIX)).toBe(true);
         const o = optionEntry(platform, k)!;
         expect(['boolean', 'int', 'float', 'string', 'enum', 'map', 'list']).toContain(o.type);
-        expect(Object.keys(o).filter((x) => !['key', 'type', 'default', 'enum', 'deprecated'].includes(x))).toEqual([]);
+        expect(Object.keys(o).filter((x) => !['key', 'type', 'default', 'enum', 'deprecated', 'nativeUnsupported'].includes(x))).toEqual([]);
         if (o.type === 'enum') expect(Object.keys(o.enum!.values).length).toBeGreaterThan(0);
       }
     }
@@ -368,9 +368,43 @@ describe('A16: option VALUE types (validateOptionValues)', () => {
     expect(Object.keys(r.accepted)).toHaveLength(6);
     expect(validateOptionValues('ios', { [K('capture.video.privacy-blur')]: false, [K('reporting.ui.style')]: 'Dusk' }).dropped).toEqual({ unknown: 0, internal: 0 });
   });
-  it('unknown and internal keys are still just dropped (not type errors)', () => {
-    const r = validateOptionValues('ios', { nope: 1, [K('$$internal-example')]: 5, [K('capture.video')]: true });
-    expect(r.dropped).toEqual({ unknown: 1, internal: 1 });
+  it('A32: internal keys and keys no platform registers reject with the launch code, naming the key only; the other platform\'s keys are dropped', () => {
+    const ANDROID_ONLY = K('detect.exit.low_memory');
+    const IOS_ONLY = K('capture.video.privacy-blur');
+    for (const platform of ['android', 'ios'] as const) {
+      for (const bad of ['nope', K('not-a-real-key'), K('$$internal-example'), 'wrapper_info', 'ShakeToReport']) {
+        let thrown: unknown;
+        try {
+          validateOptionValues(platform, { [K('capture.logs')]: true, [bad]: 'SECRET-VALUE' });
+        } catch (e) {
+          thrown = e;
+        }
+        expect(thrown, `${platform} ${bad}`).toBeInstanceOf(OptionValueError);
+        expect((thrown as OptionValueError).message).toBe('bugsee.launch.invalid');
+        expect((thrown as OptionValueError).key).toBe(bad);
+        expect(JSON.stringify(thrown)).not.toContain('SECRET-VALUE');
+        expect(() => toNativeOptions(platform, { [bad]: 1 })).toThrow(OptionValueError);
+      }
+    }
+    // a key of the other platform is dropped and counted, never an error
+    expect(validateOptionValues('ios', { [ANDROID_ONLY]: true }).dropped).toEqual({ unknown: 1, internal: 0 });
+    expect(validateOptionValues('android', { [IOS_ONLY]: true }).dropped).toEqual({ unknown: 1, internal: 0 });
+    expect(toNativeOptions('ios', { [ANDROID_ONLY]: true, [K('capture.video')]: true })).toEqual({ [K('capture.video')]: true });
+    // gate alone never throws for these
+    expect(gate('ios', { nope: 1 }).rejectedKeys).toEqual(['nope']);
+    expect(gate('ios', { [ANDROID_ONLY]: 1 }).rejectedKeys).toEqual([]);
+  });
+  it('A32: rejectedKeys is capped', () => {
+    const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`bad${i}`, 1]));
+    expect(gate('ios', many).rejectedKeys).toHaveLength(20);
+  });
+  it('A32: an Android key the native allow-list lacks is value-checked, reported and not forwarded', () => {
+    const leak = K('detect.memory_leaks');
+    expect(optionEntry('android', leak)?.nativeUnsupported).toBe(true);
+    expect(validateOptionValues('android', { [leak]: true }).unsupportedKeys).toEqual([leak]);
+    expect(() => validateOptionValues('android', { [leak]: 'yes' })).toThrow(OptionValueError);
+    expect(toNativeOptions('android', { [leak]: true, [K('capture.logs')]: false })).toEqual({ [K('capture.logs')]: false });
+    expect(validateOptionValues('ios', { [leak]: true }).unsupportedKeys).toEqual([]);
   });
   it.each([
     ['boolean given a string', 'capture.video', 'true'],
@@ -495,8 +529,8 @@ describe('A20: enum NAME -> iOS number (toNativeOptions)', () => {
     expect(toNativeOptions('ios', { [K('capture.video.quality')]: 'Default' })[K('capture.video.quality')]).toBe(0);
     expect(toNativeOptions('ios', { [K('reporting.ui.style')]: 'Light' })[K('reporting.ui.style')]).toBe(0);
   });
-  it('non-enum values, dropped keys and nulls pass through / are dropped; wrong values still throw before translation', () => {
-    expect(toNativeOptions('ios', { [K('capture.video')]: true, [K('config.duration')]: 30, nope: 1, [K('config.build-target')]: null })).toEqual({
+  it('non-enum values, other-platform keys and nulls pass through / are dropped; wrong values still throw before translation', () => {
+    expect(toNativeOptions('ios', { [K('capture.video')]: true, [K('config.duration')]: 30, [K('detect.exit.low_memory')]: 1, [K('config.build-target')]: null })).toEqual({
       [K('capture.video')]: true, [K('config.duration')]: 30, [K('config.build-target')]: null,
     });
     expect(() => toNativeOptions('ios', { [K('capture.logs.level')]: 3 })).toThrow(OptionValueError);

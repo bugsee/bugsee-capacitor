@@ -31,6 +31,18 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(rig.driver.launches.isEmpty)
     }
 
+    // a key in the public namespace that the SDK does not list rejects the launch (Android does the same); pass-through of listed keys is covered below
+    func testAPrefixedKeyOutsideTheGeneratedAllowListRejectsTheLaunch() {
+        let rig = Rig()
+        for key in ["com.bugsee.option.not.a.key", "com.bugsee.option.detect.memory_leaks"] {
+            XCTAssertFailure(launch(rig, options: [sig: 63, key: true]), "bugsee.launch.invalid", file: #filePath, line: #line)
+            XCTAssertFailure(launch(rig, options: [sig: 63, key: NSNull()]), "bugsee.launch.invalid", file: #filePath, line: #line)
+        }
+        XCTAssertTrue(rig.driver.launches.isEmpty)
+        XCTAssertTrue(GeneratedOptions.keys.contains("com.bugsee.option.capture.video"))
+        XCTAssertFalse(GeneratedOptions.keys.contains(where: { $0.contains("$$") }))
+    }
+
     func testRejectsMalformedInput() {
         let rig = Rig()
         for text in [nil, "", "{", "[1]"] as [String?] {
@@ -87,12 +99,12 @@ final class LaunchTests: XCTestCase {
 
     func testForwardsOptionsAndSetsWrapperInfoType() throws {
         let rig = Rig()
-        XCTAssertSuccess(launch(rig, options: [sig: 63, "com.bugsee.option.config.duration": 30, "com.bugsee.option.x": NSNull()]))
+        XCTAssertSuccess(launch(rig, options: [sig: 63, "com.bugsee.option.config.duration": 30, "com.bugsee.option.capture.logs": NSNull()]))
         let call = try XCTUnwrap(rig.driver.launches.first)
         XCTAssertEqual(call.token, "placeholder-token")
         XCTAssertEqual(call.options[sig] as? Int, 63)
         XCTAssertEqual(call.options["com.bugsee.option.config.duration"] as? Int, 30)
-        XCTAssertNil(call.options["com.bugsee.option.x"], "NSNull dropped")
+        XCTAssertNil(call.options["com.bugsee.option.capture.logs"], "NSNull dropped")
         let info = try XCTUnwrap(call.options["wrapper_info"] as? [String: String])
         XCTAssertEqual(info["type"], WrapperConstants.wrapperType)
         XCTAssertEqual(info["version"], WrapperConstants.wrapperVersion)

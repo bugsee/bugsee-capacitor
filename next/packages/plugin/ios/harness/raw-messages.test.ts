@@ -76,8 +76,12 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+// GeneratedOptions.swift is a data table of option-key literals (one name contains `.description-`, which survives the prefix stripping); it has no error handling,
+// and this line-based scan would read that literal as a `.description` accessor.
+const DATA_ONLY = new Set(['BugseePlugin/GeneratedOptions.swift']);
+
 function published(): Source[] {
-  return walk(sourcesDir).map((p) => ({ path: relative(sourcesDir, p), text: readFileSync(p, 'utf8') }));
+  return walk(sourcesDir).filter((p) => !DATA_ONLY.has(relative(sourcesDir, p))).map((p) => ({ path: relative(sourcesDir, p), text: readFileSync(p, 'utf8') }));
 }
 
 describe('iOS raw-message scanner', () => {

@@ -4,7 +4,7 @@ Status: scaffold. Built in parallel with the legacy SDK (repo root), which is un
 Design notes for the wrapper layer. The decision history of the JS <-> native protocol is `bridge-contract.md`.
 
 ## Pins (one file: `../versions.json`, guarded by `../tests/pins.test.ts`)
-Android SDK + NDK 7.6.1, Gradle plugin 4.1.1; iOS 7.1.0 (SPM tag 7.1.0 of the public SPM package). Checked 2026-11-30.
+Android SDK + NDK 7.7.0, Gradle plugin 4.1.1; iOS 7.2.0 (SPM tag 7.2.0 of the public SPM package). Checked 2026-12-08.
 
 ## Floors (owner decision 2026-11-30)
 - Capacitor `>=6.0.0` (same range as Sentry Capacitor). Share of `@capacitor/core` downloads last week: v8 78.1%, v7 13.5%, v6 6.2%. v6 is end-of-support upstream; v7 extended support ends 2026-12-08.

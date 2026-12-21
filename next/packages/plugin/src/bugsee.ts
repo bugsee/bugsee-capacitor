@@ -1,0 +1,292 @@
+// The customer-facing facade (phase 2). Today: launch, stop, status. It owns one runtime per launch (a runtime is single-use),
+// gates and types the launch options, and lifts the Android startup hold only after the page has settled.
+import { Capacitor } from '@capacitor/core';
+import { BREADCRUMB_LEVELS, BugseeError, LOG_LEVEL, codeOf, isNetworkEvent, nativeBridge } from './core/index.js';
+import type {
+  BreadcrumbEventData,
+  BreadcrumbInput,
+  BugseeWrapperBridge,
+  DiagnosticSink,
+  EventFilter,
+  LogEventData,
+  NetworkEventData,
+  SdkStatus,
+} from './core/index.js';
+import { toNativeOptions, validateOptionValues } from './privacy/index.js';
+import type { ViewportWindowLike } from './privacy/index.js';
+import { createErrorApi, installGlobalCapture } from './errors.js';
+import type { ErrorApi, EventTargetLike } from './errors.js';
+import { createDataApi } from './data.js';
+import type { DataApi } from './data.js';
+import { createRuntime } from './runtime.js';
+import type { Runtime } from './runtime.js';
+
+export type LaunchOptions = Record<string, unknown>;
+
+/** Log levels for `Bugsee.log`. */
+export const LogLevel = LOG_LEVEL;
+export type LogLevelValue = (typeof LOG_LEVEL)[keyof typeof LOG_LEVEL];
+
+export type LogFilter = EventFilter<LogEventData>;
+export type NetworkFilter = EventFilter<NetworkEventData>;
+export type BreadcrumbFilter = EventFilter<BreadcrumbEventData>;
+
+const LOG_LEVEL_VALUES: ReadonlySet<number> = new Set(Object.values(LOG_LEVEL));
+
+export interface CaptureApi {
+  /** Adds a line to the session log. Before launch and after stop it does nothing. */
+  log(message: string, level?: LogLevelValue): Promise<void>;
+  addBreadcrumb(breadcrumb: BreadcrumbInput): Promise<void>;
+  addNetworkEvent(event: NetworkEventData): Promise<void>;
+  /** Runs for every log line (including your own `log` calls) and may drop or rewrite it. Pass null to clear. Survives relaunch. */
+  setLogFilter(filter: LogFilter | null): void;
+  setNetworkFilter(filter: NetworkFilter | null): void;
+  setBreadcrumbFilter(filter: BreadcrumbFilter | null): void;
+}
+
+export interface BugseeDeps {
+  /** Default: the Capacitor plugin. Tests pass a mock. */
+  readonly bridge?: BugseeWrapperBridge;
+  /** `android`, `ios`, or anything else (no native SDK: launch resolves without doing anything). Default: `Capacitor.getPlatform()`. */
+  readonly platform?: string;
+  /** Where the page scale is read from (A8). Default: the global window when the host has one. */
+  readonly window?: ViewportWindowLike;
+  readonly sink?: DiagnosticSink;
+  /** Where window `error` and `unhandledrejection` are listened for after launch. Default: `globalThis` when it can listen. */
+  readonly eventTarget?: EventTargetLike;
+  /**
+   * Resolves when the page's secure elements have had the chance to register. The Android startup hold is lifted only after it.
+   * Default: DOM ready, then one animation frame.
+   */
+  readonly ready?: () => Promise<void>;
+}
+
+function domSettled(): Promise<void> {
+  const g = globalThis as { document?: { readyState?: string; addEventListener?(n: string, f: () => void, o?: unknown): void }; requestAnimationFrame?(f: () => void): void };
+  const frame = (): Promise<void> => new Promise((resolve) => (g.requestAnimationFrame ? g.requestAnimationFrame(() => resolve()) : resolve()));
+  const doc = g.document;
+  if (!doc || doc.readyState === 'complete' || doc.readyState === 'interactive' || !doc.addEventListener) return frame();
+  return new Promise<void>((resolve) => doc.addEventListener!('DOMContentLoaded', () => resolve(), { once: true })).then(frame);
+}
+
+function diag(sink: DiagnosticSink | undefined, line: string): void {
+  try {
+    sink?.(`bugsee: ${line}`);
+  } catch {
+    // a broken sink must not break the caller
+  }
+}
+
+export interface DeleteOptions {
+  /** Also delete report snapshots not yet bundled. Default false. */
+  readonly includingIntermediate?: boolean;
+  /** Also delete finished report bundles waiting for upload. Default false. */
+  readonly includingBundles?: boolean;
+}
+
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi {
+  /**
+   * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
+   *
+   * `options` must contain `com.bugsee.option.capture.crash-signals` (the crash-signal mask, a number). There is no default yet:
+   * without it native rejects `bugsee.launch.invalid`.
+   *
+   * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
+   * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
+   * `await stop()` and then call launch(). A launch called while stop() is still running waits for it.
+   *
+   * If an earlier native stop failed, the SDK is still running: launch() first tries that stop again (shared with any concurrent
+   * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (normally
+   * `bugsee.stop.failed`) and native launch is not called, so the SDK is never started over a running one. The stop's code is used
+   * rather than `bugsee.launch.failed` because stopping is what has to succeed before a retry.
+   */
+  launch(token: string, options?: LaunchOptions): Promise<void>;
+  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch()) tries again. */
+  stop(): Promise<void>;
+  /**
+   * Deletes the data the SDK collected on the device. The SDK must be stopped first (`await Bugsee.stop()`); otherwise, or when a bundle is
+   * in use, it rejects `bugsee.deleteCollectedData.failed` and nothing is deleted. Crashes not yet reported are kept.
+   */
+  deleteCollectedDataOnDevice(options?: DeleteOptions): Promise<void>;
+  /** Last status derived from native events; undefined before a launch. */
+  getStatus(): SdkStatus | undefined;
+}
+
+export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
+  const platform = deps.platform ?? Capacitor.getPlatform();
+  const sink = deps.sink;
+  const ready = deps.ready ?? domSettled;
+  let runtime: Runtime | undefined;
+  let launching: Promise<void> | undefined;
+  // True from a successful native launch until a native stop succeeds. The runtime can be gone while native still runs (a failure
+  // after native launch, a failed native stop), so stop() must not judge by the runtime alone.
+  let nativeActive = false;
+  // The stop in progress, if any: a launch waits for it, and a second stop runs after it.
+  let stopping: Promise<void> | undefined;
+  // The stop() that `launching` was queued behind (undefined: none). A launch() is shared only with an attempt queued behind the
+  // same stop, so a launch() called during a later stop() starts again after it instead of returning the result that stop ends.
+  let launchingAfter: Promise<void> | undefined;
+  let warnedUnsupported = false;
+  let removeCapture: (() => void) | undefined;
+  const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
+
+  const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
+    const native = platform as 'android' | 'ios';
+    // Decided now, from the same options native gets, so a caller changing its object during launch changes nothing.
+    const jsCrash = options?.['com.bugsee.option.detect.crash'] !== false;
+    const gated = validateOptionValues(native, options);
+    if (gated.droppedKeys.length > 0) diag(sink, `launch.options dropped ${gated.droppedKeys.join(',')}`);
+    const optionsJson = JSON.stringify(toNativeOptions(native, options));
+    const bridge = deps.bridge ?? nativeBridge();
+    const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
+    runtime = rt;
+    rt.filters.set('log', filterChoice.log);
+    rt.filters.set('network', filterChoice.network);
+    rt.filters.set('breadcrumb', filterChoice.breadcrumb);
+    try {
+      await rt.start();
+      await bridge.launch({ token, optionsJson });
+      nativeActive = true;
+      await ready();
+      await rt.releaseStartupHold();
+      if (jsCrash) {
+        const target = deps.eventTarget ?? (typeof (globalThis as { addEventListener?: unknown }).addEventListener === 'function' ? (globalThis as unknown as EventTargetLike) : undefined);
+        removeCapture?.();
+        removeCapture = target ? installGlobalCapture(target, (thrown) => errors.logUnhandledException(thrown), sink ? { sink } : {}) : undefined;
+      }
+    } catch (caught) {
+      runtime = undefined;
+      removeCapture?.();
+      removeCapture = undefined;
+      await rt.stop().catch(() => undefined);
+      // Native accepted the launch but a later step failed: stop native too, so the SDK is not left running unseen.
+      // If that stop fails, nativeActive stays true and a later stop() tries again.
+      if (nativeActive) {
+        await bridge.stop({}).then(
+          () => {
+            nativeActive = false;
+          },
+          () => undefined,
+        );
+      }
+      const code = codeOf(caught, 'launch');
+      diag(sink, `launch ${code}`);
+      throw new BugseeError(code);
+    }
+  };
+
+  const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
+  const data = createDataApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
+
+  const stop = (): Promise<void> => {
+    const prior = stopping;
+    // The launch this stop ends is the one current NOW; a launch() called later is queued behind this stop and must survive it.
+    const pending = launching;
+    const body = (async (): Promise<void> => {
+      if (prior) await prior.catch(() => undefined);
+      if (pending) await pending.catch(() => undefined);
+      removeCapture?.();
+      removeCapture = undefined;
+      const rt = runtime;
+      if (launching === pending) launching = undefined;
+      runtime = undefined;
+      if (!rt && !nativeActive) return;
+      try {
+        await (deps.bridge ?? nativeBridge()).stop({});
+        nativeActive = false;
+      } finally {
+        await rt?.stop();
+      }
+    })();
+    stopping = body;
+    const clear = (): void => {
+      if (stopping === body) stopping = undefined;
+      if (launchingAfter === body) launchingAfter = undefined; // that launch no longer waits on a stop: later launches share it
+    };
+    body.then(clear, clear);
+    return body;
+  };
+
+  const invalid = (op: string): BugseeError => new BugseeError(`bugsee.${op}.invalid`);
+
+  return {
+    ...data,
+    ...errors,
+    async log(message, level = LOG_LEVEL.Info) {
+      if (typeof message !== 'string' || !LOG_LEVEL_VALUES.has(level)) throw invalid('log');
+      await runtime?.channel.log({ message, level });
+    },
+    async addBreadcrumb(breadcrumb) {
+      const ok = breadcrumb !== null && typeof breadcrumb === 'object' && typeof breadcrumb.message === 'string' && (BREADCRUMB_LEVELS as readonly string[]).includes(breadcrumb.level);
+      if (!ok) throw invalid('addBreadcrumb');
+      await runtime?.channel.breadcrumb(breadcrumb);
+    },
+    async addNetworkEvent(event) {
+      if (!isNetworkEvent(event)) throw invalid('addNetworkEvent');
+      await runtime?.channel.networkEvent(event);
+    },
+    setLogFilter(filter) {
+      filterChoice.log = filter;
+      runtime?.filters.set('log', filter);
+    },
+    setNetworkFilter(filter) {
+      filterChoice.network = filter;
+      runtime?.filters.set('network', filter);
+    },
+    setBreadcrumbFilter(filter) {
+      filterChoice.breadcrumb = filter;
+      runtime?.filters.set('breadcrumb', filter);
+    },
+    launch(token, options) {
+      if (typeof token !== 'string' || token.trim() === '') return Promise.reject(new BugseeError('bugsee.launch.invalid'));
+      if (platform !== 'android' && platform !== 'ios') {
+        if (!warnedUnsupported) diag(sink, `launch unsupported on ${platform}`);
+        warnedUnsupported = true;
+        return Promise.resolve();
+      }
+      let prior = stopping;
+      if (launching && launchingAfter === prior) return launching;
+      // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
+      // through stop() itself so concurrent calls keep sharing one native stop.
+      if (!prior && nativeActive) prior = stop();
+      const attempt = prior
+        ? prior.then(
+            () => run(token, options),
+            (caught: unknown) => {
+              // The stop failed and native still runs: launching now would start the SDK over the running one.
+              if (!nativeActive) return run(token, options);
+              const code = codeOf(caught, 'stop');
+              diag(sink, `launch ${code}`);
+              throw new BugseeError(code);
+            },
+          )
+        : run(token, options);
+      launching = attempt;
+      launchingAfter = prior;
+      attempt.catch(() => {
+        if (launching === attempt) launching = undefined;
+      });
+      return attempt;
+    },
+    stop,
+    async deleteCollectedDataOnDevice(options) {
+      const intermediate = options?.includingIntermediate ?? false;
+      const bundles = options?.includingBundles ?? false;
+      if (options === null || typeof intermediate !== 'boolean' || typeof bundles !== 'boolean') throw new BugseeError('bugsee.deleteCollectedData.invalid');
+      if (platform !== 'android' && platform !== 'ios') return;
+      try {
+        await (deps.bridge ?? nativeBridge()).deleteCollectedDataOnDevice({ includingIntermediate: intermediate, includingBundles: bundles });
+      } catch (caught) {
+        const code = codeOf(caught, 'deleteCollectedData');
+        diag(sink, `deleteCollectedData ${code}`);
+        throw new BugseeError(code);
+      }
+    },
+    getStatus() {
+      return runtime?.hub.status;
+    },
+  };
+}
+
+/** The process-wide instance customers import. */
+export const Bugsee: BugseeApi = createBugsee();

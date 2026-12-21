@@ -29,7 +29,7 @@ public class OptionsGateTest {
 
     @Test
     public void theAllowListHasTheExpectedShape() {
-        assertEquals("entry count is pinned: a change must be a deliberate regeneration", 80, GeneratedOptions.ENTRIES.length);
+        assertEquals("entry count is pinned: a change must be a deliberate regeneration", 82, GeneratedOptions.ENTRIES.length);
         final Set<String> seen = new HashSet<>();
         String previous = "";
         for (final String[] e : GeneratedOptions.ENTRIES) {
@@ -58,6 +58,35 @@ public class OptionsGateTest {
         for (final String[] e : GeneratedOptions.ENTRIES) {
             assertTrue(e[0] + " is not an SDK constant in the pinned AAR", sdkKeys.contains(e[0]));
         }
+    }
+
+    @Test
+    public void everyPublicOptionConstantOfThePinnedArtefactsIsAllowed() throws Exception {
+        final Set<String> allowed = new HashSet<>();
+        for (final String[] e : GeneratedOptions.ENTRIES) {
+            allowed.add(e[0]);
+        }
+        final java.util.List<String> missing = new java.util.ArrayList<>();
+        for (final Class<?> c : new Class<?>[] {Options.class, NdkOptions.class}) {
+            for (final Field f : c.getFields()) {
+                if (Modifier.isStatic(f.getModifiers()) && f.getType() == String.class) {
+                    final String key = (String) f.get(null);
+                    if (key != null && key.startsWith(LaunchOptions.KEY_PREFIX) && !key.contains(LaunchOptions.HIDDEN_MARKER)
+                            && !allowed.contains(key)) {
+                        missing.add(key);
+                    }
+                }
+            }
+        }
+        java.util.Collections.sort(missing);
+        assertEquals("public option constants missing from GeneratedOptions (regenerate it)", java.util.Collections.emptyList(), missing);
+    }
+
+    @Test
+    public void theMemoryLimitExitOptionIsForwardedAsABoolean() {
+        final Map<String, Serializable> options = parse("\"com.bugsee.option.detect.exit.memory_limit\":false");
+        assertNotNull(options);
+        assertEquals(Boolean.FALSE, options.get("com.bugsee.option.detect.exit.memory_limit"));
     }
 
     @Test

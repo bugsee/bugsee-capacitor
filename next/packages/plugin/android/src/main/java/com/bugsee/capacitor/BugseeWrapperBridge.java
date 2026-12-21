@@ -13,6 +13,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONObject;
 
 import java.io.Serializable;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -36,6 +37,86 @@ public class BugseeWrapperBridge extends Plugin {
                 @Override
                 public void stop(final Runnable done) {
                     Bugsee.stop(done);
+                }
+
+                @Override
+                public void deleteCollectedData(final boolean includingIntermediate, final boolean includingBundles,
+                                                final Callback1<Boolean> done) {
+                    Bugsee.deleteCollectedDataOnDevice(includingIntermediate, includingBundles, done);
+                }
+
+                @Override
+                public void setUserIdentifier(final String identifier) {
+                    Bugsee.setUserIdentifier(identifier);
+                }
+
+                @Override
+                public String getUserIdentifier() {
+                    return Bugsee.getUserIdentifier();
+                }
+
+                @Override
+                public void clearUserIdentifier() {
+                    Bugsee.clearUserIdentifier();
+                }
+
+                @Override
+                public void setAttribute(final String name, final Serializable value) {
+                    Bugsee.setAttribute(name, value);
+                }
+
+                @Override
+                public Object getAttribute(final String name) {
+                    return Bugsee.getAttribute(name);
+                }
+
+                @Override
+                public Map<String, ?> getAllAttributes() {
+                    return Bugsee.getAllAttributes();
+                }
+
+                @Override
+                public void clearAttribute(final String name) {
+                    Bugsee.clearAttribute(name);
+                }
+
+                @Override
+                public void clearAllAttributes() {
+                    Bugsee.clearAllAttributes();
+                }
+
+                @Override
+                public void event(final String name, final HashMap<String, Object> params) {
+                    if (params == null) {
+                        Bugsee.event(name);
+                    } else {
+                        Bugsee.event(name, params);
+                    }
+                }
+
+                @Override
+                public void logException(final Throwable throwable) {
+                    Bugsee.logException(throwable);
+                }
+
+                @Override
+                public void logException(final Throwable throwable, final String domain, final int skipFrames) {
+                    Bugsee.logException(throwable, domain, skipFrames);
+                }
+
+                @Override
+                public void logUnhandledException(final Throwable throwable) {
+                    Bugsee.logUnhandledException(throwable, null);
+                }
+
+                @Override
+                public void testCrash() {
+                    Bugsee.testCrash();
+                }
+
+                @Override
+                public void trace(final String name, final Object value) {
+                    Bugsee.trace(name, value);
                 }
             }),
             new BridgeGlue.Host() {
@@ -143,6 +224,90 @@ public class BugseeWrapperBridge extends Plugin {
     }
 
     @PluginMethod
+    public void deleteCollectedDataOnDevice(final PluginCall call) {
+        ensurePageListener();
+        glue.deleteCollectedDataOnDevice(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void setUserIdentifier(final PluginCall call) {
+        ensurePageListener();
+        glue.setUserIdentifier(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void getUserIdentifier(final PluginCall call) {
+        ensurePageListener();
+        glue.getUserIdentifier(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void clearUserIdentifier(final PluginCall call) {
+        ensurePageListener();
+        glue.clearUserIdentifier(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void setAttribute(final PluginCall call) {
+        ensurePageListener();
+        glue.setAttribute(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void getAttribute(final PluginCall call) {
+        ensurePageListener();
+        glue.getAttribute(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void getAllAttributes(final PluginCall call) {
+        ensurePageListener();
+        glue.getAllAttributes(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void clearAttribute(final PluginCall call) {
+        ensurePageListener();
+        glue.clearAttribute(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void clearAllAttributes(final PluginCall call) {
+        ensurePageListener();
+        glue.clearAllAttributes(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void event(final PluginCall call) {
+        ensurePageListener();
+        glue.event(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void trace(final PluginCall call) {
+        ensurePageListener();
+        glue.trace(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void logException(final PluginCall call) {
+        ensurePageListener();
+        glue.logException(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void logUnhandledException(final PluginCall call) {
+        ensurePageListener();
+        glue.logUnhandledException(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void testNativeCrash(final PluginCall call) {
+        ensurePageListener();
+        glue.testNativeCrash(new CallAdapter(call));
+    }
+
+    @PluginMethod
     public void channelLog(final PluginCall call) {
         ensurePageListener();
         glue.channelLog(new CallAdapter(call));
@@ -212,7 +377,8 @@ public class BugseeWrapperBridge extends Plugin {
         public void resolveWith(final Map<String, Object> values) {
             final JSObject result = new JSObject();
             for (final Map.Entry<String, Object> entry : values.entrySet()) {
-                result.put(entry.getKey(), entry.getValue());
+                // A null value must reach JS as null: JSONObject.put(key, null) would drop the key.
+                result.put(entry.getKey(), entry.getValue() == null ? JSONObject.NULL : entry.getValue());
             }
             call.resolve(result);
         }

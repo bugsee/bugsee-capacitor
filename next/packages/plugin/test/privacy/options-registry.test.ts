@@ -32,8 +32,8 @@ const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 describe('the committed option tables (committed data; this pins their shape)', () => {
   it('are byte-for-byte the tables this suite was written against (a hand edit fails here)', () => {
-    expect(sha(read('options.json'))).toBe('e7bc419af6b63d2dcbca23a1b0dffeead935181208c16925b1bea10730dacaeb');
-    expect(sha(read('enums.json'))).toBe('7973e03a11762199315fa2bde9033096782b69f76ae7dc170263f252a986477e');
+    expect(sha(read('options.json'))).toBe('9364c00e19a65e8748089bf1d8c7b472ee7f031bb308966d1343a12b439aec41');
+    expect(sha(read('enums.json'))).toBe('879adb8a7364c8aeaba4130c7d688e4ddd2a13a903d843d8fc29180b208ce1e0');
   });
   it('carry only the generic generated-by comment (no tool path, repo name or source tree)', () => {
     const header = 'Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.';
@@ -74,9 +74,9 @@ describe('the committed option tables (committed data; this pins their shape)', 
       }
     }
   });
-  it('hold the public surface counted at the pinned versions (85 Android keys, 70 iOS keys)', () => {
-    expect(optionKeys('android')).toHaveLength(85);
-    expect(optionKeys('ios')).toHaveLength(70);
+  it('hold the public surface counted at the pinned versions (86 Android keys, 71 iOS keys)', () => {
+    expect(optionKeys('android')).toHaveLength(86);
+    expect(optionKeys('ios')).toHaveLength(71);
   });
 });
 
@@ -290,6 +290,20 @@ describe('enum divergence across BOTH platforms (c)', () => {
   });
 });
 
+describe('options added at the 7.7.0 / 7.2.0 pins', () => {
+  it('Android gains detect.exit.memory_limit (boolean, default true)', () => {
+    expect(optionEntry('android', 'com.bugsee.option.detect.exit.memory_limit')).toEqual({ key: 'com.bugsee.option.detect.exit.memory_limit', type: 'boolean', default: true });
+    expect(optionEntry('ios', 'com.bugsee.option.detect.exit.memory_limit')).toBeUndefined();
+  });
+  it('iOS gains config.data-encryption (enum None / OnDevice / EndToEnd), and the wrapper sends the iOS number', () => {
+    const key = 'com.bugsee.option.config.data-encryption';
+    expect(optionEntry('ios', key)!.enum!.values).toEqual({ EndToEnd: 2, None: 0, OnDevice: 1 });
+    expect(optionEntry('android', key)).toBeUndefined();
+    expect(toNativeOptions('ios', { [key]: 'OnDevice' })).toEqual({ [key]: 1 });
+    expect(() => toNativeOptions('ios', { [key]: 'Everything' })).toThrow();
+  });
+});
+
 describe('deprecated keys (carried in the committed tables)', () => {
   const DEP = 'com.bugsee.option.capture.webview.domain-allowlist';
   it('the deprecation reaches options.json and data.ts', () => {
@@ -298,10 +312,11 @@ describe('deprecated keys (carried in the committed tables)', () => {
     expect(raw.android.options.find((o) => o.key === DEP)!.deprecated).toEqual({ since: '7.1.2' });
     expect(optionEntry('ios', DEP)).toBeUndefined();
   });
-  it('only that key is deprecated at the pinned versions', () => {
-    for (const p of ['android', 'ios'] as const) {
-      expect(optionKeys(p).filter((k) => optionEntry(p, k)!.deprecated)).toEqual(p === 'android' ? [DEP] : []);
-    }
+  it('only these keys are deprecated at the pinned versions', () => {
+    const ALL_SOURCES = 'com.bugsee.option.capture.logs.allsources';
+    expect(optionKeys('android').filter((k) => optionEntry('android', k)!.deprecated).sort()).toEqual([ALL_SOURCES, DEP].sort());
+    expect(optionEntry('android', ALL_SOURCES)!.deprecated).toEqual({ since: '7.7.0' });
+    expect(optionKeys('ios').filter((k) => optionEntry('ios', k)!.deprecated)).toEqual([]);
   });
   it('gate still accepts a deprecated key (the SDK honours it) but counts and names it', () => {
     const r = gate('android', { [DEP]: 'a.com', 'com.bugsee.option.capture.video': true });

@@ -36,12 +36,28 @@ export class MockBridge {
   listeners: Record<string, Array<(e: never) => void>> = { lifecycle: [], dataRequest: [], pageChanged: [] };
   removed = 0;
   addListenerError: unknown;
+  /** Fails addListener for the named events only (others register normally). */
+  addListenerErrorFor: Record<string, unknown> = {};
   /** Each addListener call takes the next gate (if any) and resolves only when it is released. */
   gates: Array<Deferred<void>> = [];
+  /** When set, every handle.remove() resolves only once this gate is released (counted when it completes). */
+  removeGate: Deferred<void> | undefined;
   /** What getStatus answers; a function can return a promise to control timing. */
   /** The page generation getStatus answers with (A21). */
   nativePage: unknown = 1;
   nativeStatus: string | (() => string | Promise<{ status: string }>) = 'unknown';
+
+  /** What the data getters answer. */
+  userIdentifier: string | null = null;
+  attributeJson: string | null = null;
+  allAttributesJson = '{}';
+
+  private answer(method: string, args: unknown, value: unknown): Promise<unknown> {
+    this.calls.push({ method, args });
+    if (method in this.throws) throw this.throws[method];
+    if (method in this.rejects) return Promise.reject(this.rejects[method]);
+    return Promise.resolve(value);
+  }
 
   readonly bridge: BugseeWrapperBridge;
 
@@ -57,6 +73,20 @@ export class MockBridge {
       setWrapperInfo: rec('setWrapperInfo'),
       launch: rec('launch'),
       stop: rec('stop'),
+      deleteCollectedDataOnDevice: rec('deleteCollectedDataOnDevice'),
+      setUserIdentifier: rec('setUserIdentifier'),
+      clearUserIdentifier: rec('clearUserIdentifier'),
+      setAttribute: rec('setAttribute'),
+      clearAttribute: rec('clearAttribute'),
+      clearAllAttributes: rec('clearAllAttributes'),
+      event: rec('event'),
+      logException: rec('logException'),
+      logUnhandledException: rec('logUnhandledException'),
+      testNativeCrash: rec('testNativeCrash'),
+      trace: rec('trace'),
+      getUserIdentifier: (args: unknown) => this.answer('getUserIdentifier', args, { identifier: this.userIdentifier }),
+      getAttribute: (args: unknown) => this.answer('getAttribute', args, { json: this.attributeJson }),
+      getAllAttributes: (args: unknown) => this.answer('getAllAttributes', args, { json: this.allAttributesJson }),
       channelLog: rec('channelLog'),
       channelNetworkEvent: rec('channelNetworkEvent'),
       channelBreadcrumb: rec('channelBreadcrumb'),
@@ -84,13 +114,18 @@ export class MockBridge {
       addListener: (name: string, listener: (e: never) => void): Promise<ListenerHandle> => {
         this.calls.push({ method: 'addListener', args: name });
         if (this.addListenerError !== undefined) return Promise.reject(this.addListenerError);
+        if (this.addListenerErrorFor[name] !== undefined) return Promise.reject(this.addListenerErrorFor[name]);
         const gate = this.gates.shift();
         const register = (): ListenerHandle => {
           (this.listeners[name] ??= []).push(listener);
           return {
             remove: () => {
-              this.removed += 1;
-              this.listeners[name] = (this.listeners[name] ?? []).filter((l) => l !== listener);
+              const done = (): void => {
+                this.removed += 1;
+                this.listeners[name] = (this.listeners[name] ?? []).filter((l) => l !== listener);
+              };
+              if (this.removeGate) return this.removeGate.promise.then(done);
+              done();
               return Promise.resolve();
             },
           };

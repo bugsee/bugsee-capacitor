@@ -1,0 +1,249 @@
+@testable import BugseePlugin
+import Bugsee
+import Bugsee.SPI
+import UIKit
+import WebKit
+import XCTest
+
+/// A channel with every method (4- and 5-argument log).
+final class FakeChannel: NSObject, BGSWrapperChannel {
+    struct Log { let tag: String?; let message: String?; let level: UInt; let source: Int; let timestamp: Int64? }
+    private let lock = NSLock()
+    private(set) var logs: [Log] = []
+    private(set) var networkEvents: [(BugseeNetworkEvent, Bool)] = []
+    private(set) var breadcrumbs: [(BGSBreadcrumb, Bool)] = []
+    var nowMs: Int64 = 1_700_000_000_000
+    var id = UUID()
+
+    @objc func log(tag: String?, message: String?, level: BugseeLogLevel, source: BGSLogEventSource) {
+        lock.lock(); logs.append(Log(tag: tag, message: message, level: level.rawValue, source: source.rawValue, timestamp: nil)); lock.unlock()
+    }
+    @objc func log(tag: String?, message: String?, level: BugseeLogLevel, source: BGSLogEventSource, timestamp: Int64) {
+        lock.lock(); logs.append(Log(tag: tag, message: message, level: level.rawValue, source: source.rawValue, timestamp: timestamp)); lock.unlock()
+    }
+    @objc func currentTimeMillis() -> Int64 { nowMs }
+    @objc func addNetworkEvent(_ event: BugseeNetworkEvent?, requiresFiltering: Bool) {
+        lock.lock(); if let e = event { networkEvents.append((e, requiresFiltering)) }; lock.unlock()
+    }
+    @objc func addBreadcrumb(_ breadcrumb: BGSBreadcrumb?, requiresFiltering: Bool) {
+        lock.lock(); if let b = breadcrumb { breadcrumbs.append((b, requiresFiltering)) }; lock.unlock()
+    }
+}
+
+/// An older SDK's channel: no 5-argument log, no currentTimeMillis.
+final class OldChannel: NSObject, BGSWrapperChannel {
+    private(set) var logs: [(String?, String?)] = []
+    @objc func log(tag: String?, message: String?, level: BugseeLogLevel, source: BGSLogEventSource) {
+        logs.append((tag, message))
+    }
+}
+
+/// Mimics +setWrapper: a different wrapper gets a fresh channel delivered synchronously.
+final class FakeRegistrar: WrapperRegistrar {
+    private let lock = NSLock()
+    private(set) var wrappers: [BugseeWrapper?] = []
+    private(set) var channels: [FakeChannel] = []
+    func setWrapper(_ wrapper: BugseeWrapper?) {
+        lock.lock()
+        let same = wrapper != nil && wrappers.last.flatMap({ $0 }) === wrapper
+        lock.unlock()
+        if same { return }
+        lock.lock(); wrappers.append(wrapper); lock.unlock()
+        guard let w = wrapper else { return }
+        let ch = FakeChannel()
+        lock.lock(); channels.append(ch); lock.unlock()
+        w.onWrapperChannelAvailable?(ch)
+    }
+    var lastWrapper: BugseeWrapper? { lock.lock(); defer { lock.unlock() }; return wrappers.last ?? nil }
+    var lastChannel: FakeChannel? { lock.lock(); defer { lock.unlock() }; return channels.last }
+}
+
+final class FakeDriver: SDKDriver {
+    private let lock = NSLock()
+    private(set) var launches: [(token: String, options: [String: Any], onMain: Bool)] = []
+    private(set) var stops = 0
+    var completeStop = true
+    var accept = true
+    func launch(token: String, options: [String: Any]) -> Bool {
+        lock.lock(); launches.append((token, options, Thread.isMainThread)); lock.unlock()
+        return accept
+    }
+    func stop(completion: @escaping () -> Void) {
+        lock.lock(); stops += 1; lock.unlock()
+        XCTAssertTrue(Thread.isMainThread)
+        if completeStop { completion() }
+    }
+
+    private(set) var deletes: [(intermediate: Bool, bundles: Bool, onMain: Bool)] = []
+    var deleteResult = true
+    var completeDelete = true
+    let data = DataCallLog()
+    func setUserIdentifier(_ identifier: String?) { data.setUserIdentifier(identifier) }
+    func getUserIdentifier() -> String? { data.getUserIdentifier() }
+    func clearUserIdentifier() { data.clearUserIdentifier() }
+    func setAttribute(_ name: String, value: Any) -> Bool { data.setAttribute(name, value) }
+    func getAttribute(_ name: String) -> Any? { data.getAttribute(name) }
+    func clearAttribute(_ name: String) -> Bool { data.clearAttribute(name) }
+    func clearAllAttributes() -> Bool { data.clearAllAttributes() }
+    func getAllAttributes() -> [String: Any]? { data.getAllAttributes() }
+    func event(_ name: String, params: [String: Any]?) { data.event(name, params) }
+    func trace(_ name: String, value: Any) { data.trace(name, value) }
+    let errors = ErrorCallLog()
+    func logException(name: String, reason: String, options: [String: Any]?) { errors.log(name, reason, options) }
+    func logUnhandledException(name: String, reason: String) { errors.unhandled(name, reason) }
+    func testCrash() { errors.crash() }
+    /// How many times the SDK calls the completion (a misbehaving SDK may call it twice).
+    var deleteCallbacks = 1
+    func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
+        lock.lock(); deletes.append((includingIntermediate, includingBundles, Thread.isMainThread)); lock.unlock()
+        if completeDelete { for _ in 0..<deleteCallbacks { completion(deleteResult) } }
+    }
+}
+
+final class FakeGeometry: SurfaceGeometrySource {
+    var geometries: [String: SurfaceGeometry] = [:]
+    var fallback = CGSize(width: 390, height: 844)
+    var refreshes = 0
+    private(set) var activity: [Bool] = []
+    func setActive(_ active: Bool) { activity.append(active) }
+    func refresh() { refreshes += 1 }
+    func geometry(forSurface surface: String) -> SurfaceGeometry? { geometries[surface] }
+    func fallbackDisplaySize(forDisplay display: Int) -> CGSize { fallback }
+}
+
+final class FakeBreadcrumbFactory: BreadcrumbFactory {
+    private(set) var made: [(timestamp: Double?, category: String, level: Int, message: String, type: String, data: [String: Any]?)] = []
+    func make(timestamp: Double?, category: String, level: Int, message: String, type: String, data: [String: Any]?) -> BGSBreadcrumb? {
+        made.append((timestamp, category, level, message, type, data))
+        return RealBreadcrumbFactory().make(timestamp: timestamp, category: category, level: level, message: message, type: type, data: data)
+    }
+}
+
+final class FakeCallback: NSObject, BGSDataRequestResultCallback {
+    private let lock = NSLock()
+    private(set) var results: [String?] = []
+    /// Monotonic time of the FIRST delivery, taken inside the callback (not when a waiting thread resumes).
+    private var firstAnswerUptime: UInt64?
+    let answered = DispatchSemaphore(value: 0)
+    @objc func onResult(_ data: String?) {
+        let now = DispatchTime.now().uptimeNanoseconds
+        lock.lock(); results.append(data); if firstAnswerUptime == nil { firstAnswerUptime = now }; lock.unlock()
+        answered.signal()
+    }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return results.count }
+    func deliveredAtUptime() -> UInt64? { lock.lock(); defer { lock.unlock() }; return firstAnswerUptime }
+}
+
+/// A fully faked runtime.
+struct Rig {
+    let registrar = FakeRegistrar()
+    let geometry = FakeGeometry()
+    let driver = FakeDriver()
+    let crumbs = FakeBreadcrumbFactory()
+    let state: BridgeState
+    let core: BridgeCore
+
+    init(deadline: TimeInterval = WrapperConstants.dataRequestDeadline, stopDeadline: TimeInterval = 10) {
+        state = BridgeState(registrar: registrar, rectangleSource: geometry, dataRequests: DataRequestBroker(deadline: deadline))
+        core = BridgeCore(state: state, driver: driver, breadcrumbs: crumbs, stopDeadline: stopDeadline)
+        state.registry.registerEarly(state: state)
+    }
+
+    var channel: FakeChannel { registrar.lastChannel! }
+
+}
+
+func json(_ object: Any) -> String {
+    String(data: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), encoding: .utf8)!
+}
+
+func XCTAssertFailure(_ result: BridgeResult, _ code: String, file: StaticString = #filePath, line: UInt = #line) {
+    switch result {
+    case .success: XCTFail("expected \(code)", file: file, line: line)
+    case .failure(let f): XCTAssertEqual(f.code, code, file: file, line: line)
+    }
+}
+
+func XCTAssertSuccess(_ result: BridgeResult, file: StaticString = #filePath, line: UInt = #line) {
+    if case .failure(let f) = result { XCTFail("unexpected failure \(f.code)", file: file, line: line) }
+}
+
+extension BridgeCore {
+    var getStatusValue: String {
+        if case .success(let d) = getStatus() { return d["status"] as? String ?? "?" }
+        return "?"
+    }
+}
+
+/// A registrar whose channel announcement arrives LATER than setWrapper returns.
+final class AsyncRegistrar: WrapperRegistrar {
+    let queue = DispatchQueue(label: "async-announce")
+    var delay: TimeInterval = 0.3
+    private var minted: [FakeChannel] = []
+    private let lock = NSLock()
+    private var last: BugseeWrapper?
+    /// Channels handed out so far, oldest first (read under the lock: setWrapper may run on any thread).
+    var channels: [FakeChannel] { lock.lock(); defer { lock.unlock() }; return minted }
+    func setWrapper(_ wrapper: BugseeWrapper?) {
+        guard let w = wrapper else { return }
+        lock.lock(); if last === w { lock.unlock(); return }; last = w; lock.unlock()
+        let ch = FakeChannel()
+        lock.lock(); minted.append(ch); lock.unlock()
+        queue.asyncAfter(deadline: .now() + delay) { w.onWrapperChannelAvailable?(ch) }
+    }
+}
+
+/// Records the data calls (A29) the fake driver receives.
+final class DataCallLog {
+    private let lock = NSLock()
+    private(set) var userIdentifier: String?
+    private(set) var userIdentifierSets: [String] = []
+    private(set) var userIdentifierGets = 0
+    private(set) var userIdentifierClears = 0
+    private(set) var attributeSets: [(name: String, value: Any)] = []
+    private(set) var attributeGets: [String] = []
+    private(set) var attributeClears: [String] = []
+    private(set) var clearAlls = 0
+    private(set) var getAlls = 0
+    private(set) var events: [(name: String, params: [String: Any]?)] = []
+    private(set) var traces: [(name: String, value: Any)] = []
+    var setAttributeResult = true
+    var clearAttributeResult = true
+    var clearAllResult = true
+    var storedAttributes: [String: Any] = [:]
+    var allAttributes: [String: Any]?
+
+    func setUserIdentifier(_ v: String?) { lock.lock(); userIdentifier = v; if let v = v { userIdentifierSets.append(v) }; lock.unlock() }
+    func getUserIdentifier() -> String? { lock.lock(); defer { lock.unlock() }; userIdentifierGets += 1; return userIdentifier }
+    func clearUserIdentifier() { lock.lock(); userIdentifierClears += 1; userIdentifier = nil; lock.unlock() }
+    func setAttribute(_ n: String, _ v: Any) -> Bool { lock.lock(); defer { lock.unlock() }; attributeSets.append((n, v)); return setAttributeResult }
+    func getAttribute(_ n: String) -> Any? { lock.lock(); defer { lock.unlock() }; attributeGets.append(n); return storedAttributes[n] }
+    func clearAttribute(_ n: String) -> Bool { lock.lock(); defer { lock.unlock() }; attributeClears.append(n); return clearAttributeResult }
+    func clearAllAttributes() -> Bool { lock.lock(); defer { lock.unlock() }; clearAlls += 1; return clearAllResult }
+    func getAllAttributes() -> [String: Any]? { lock.lock(); defer { lock.unlock() }; getAlls += 1; return allAttributes }
+    func event(_ n: String, _ p: [String: Any]?) { lock.lock(); events.append((n, p)); lock.unlock() }
+    func trace(_ n: String, _ v: Any) { lock.lock(); traces.append((n, v)); lock.unlock() }
+}
+
+/// Records the error calls (A30) the fake driver receives.
+final class ErrorCallLog {
+    private let lock = NSLock()
+    private(set) var handled: [(name: String, reason: String, options: [String: Any]?)] = []
+    private(set) var unhandledCalls: [(name: String, reason: String)] = []
+    private(set) var crashes = 0
+    func log(_ n: String, _ r: String, _ o: [String: Any]?) { lock.lock(); handled.append((n, r, o)); lock.unlock() }
+    func unhandled(_ n: String, _ r: String) { lock.lock(); unhandledCalls.append((n, r)); lock.unlock() }
+    func crash() { lock.lock(); crashes += 1; lock.unlock() }
+}
+
+/// The wire kind of a value handed to the SDK: string, bool, int (64-bit) or double.
+func kind(_ v: Any) -> String {
+    if v is String { return "string" }
+    guard let n = v as? NSNumber else { return "other" }
+    if JSONPayload.isBool(n) { return "bool" }
+    switch String(cString: n.objCType) {
+    case "q", "i", "l", "s", "c": return "int"
+    case "d", "f": return "double"
+    default: return "other"
+    }
+}

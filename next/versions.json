@@ -1,19 +1,19 @@
 {
   "$comment": "The ONE place native SDK versions are pinned. tests/pins.test.ts fails when any other copy disagrees. Re-derive the option tables and enums on every change here.",
-  "checkedOn": "2026-11-30",
+  "checkedOn": "2026-12-08",
   "android": {
-    "sdk": "7.6.1",
-    "ndk": "7.6.1",
+    "sdk": "7.7.0",
+    "ndk": "7.7.0",
     "gradlePlugin": "4.1.1",
     "minSdkFloor": 21
   },
   "ios": {
-    "sdk": "7.1.0",
+    "sdk": "7.2.0",
     "deploymentTarget": "15.0",
     "spmUrl": "https://github.com/bugsee/spm",
-    "spmTag": "7.1.0",
-    "zipUrl": "https://download.bugsee.com/sdk/ios/spm/Bugsee-7.1.0.zip",
-    "zipChecksum": "ab519c2448cace511456bcdef2b5b3ad5abc02d1336b4c9c59d8b404ea1731ff"
+    "spmTag": "7.2.0",
+    "zipUrl": "https://download.bugsee.com/sdk/ios/spm/Bugsee-7.2.0.zip",
+    "zipChecksum": "c165a6f1281eb22d2a3a1d9eae5d2847ddbea56415da994ebf73474c9669d949"
   },
   "hosts": {
     "capacitorCore": ">=6.0.0",

@@ -218,6 +218,44 @@ public class SecureRectangleStoreTest {
     }
 
     @Test
+    public void aSurfacePromotedFromOverflowDuringAPullIsNeverServedAsNothing() {
+        // The lane map and the overflow flag must be read as ONE snapshot: a surface moving from overflow into a
+        // freed regular slot while a pull is in progress must be served by one of the two, never by neither.
+        final DisplayEnvironment.SurfaceSample sample = new DisplayEnvironment.SurfaceSample(0, 0, 0, 1000, 2000, 1.0);
+        final SecureRectangleStore[] ref = new SecureRectangleStore[1];
+        final boolean[] fired = {false};
+        final DisplayEnvironment racing = new DisplayEnvironment() {
+            @Override
+            public SurfaceSample surfaceSample(final String surface) {
+                if ("main".equals(surface) && !fired[0]) {
+                    fired[0] = true; // runs inside computeBody, after the lanes were read
+                    ref[0].release("s0");
+                    ref[0].publish(1, "x", 1, 1, new double[] {1, 1, 2, 2});
+                }
+                return sample;
+            }
+
+            @Override
+            public void requestResample() {
+            }
+        };
+        final SecureRectangleStore racy = new SecureRectangleStore(racing);
+        ref[0] = racy;
+        racy.publish(1, "main", 1, 1, new double[] {5, 5, 6, 6});
+        for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
+            racy.publish(1, "s" + i, 1, 1, new double[0]);
+        }
+        racy.publish(1, "x", 1, 1, new double[] {1, 1, 2, 2}); // overflows
+        final int[] served = body(racy.serve(0));
+        assertTrue(fired[0]);
+        boolean covered = false;
+        for (int i = 1; i + 3 < served.length; i += 4) {
+            covered |= served[i] <= 1 && served[i + 1] <= 1 && served[i + 2] >= 2 && served[i + 3] >= 2;
+        }
+        assertTrue("x is covered in this pull: " + java.util.Arrays.toString(served), covered);
+    }
+
+    @Test
     public void releasingTrackedOverflowNamesKeepsFailClosedWhileAnUntrackedSurfaceExists() {
         for (int i = 0; i < SecureRectangleStore.MAX_LANES; i++) {
             pub("s" + i, 1, 1);

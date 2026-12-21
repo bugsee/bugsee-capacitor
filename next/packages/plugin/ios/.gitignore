@@ -1,0 +1,6 @@
+harness/.build/
+harness/.swiftpm/
+harness/*.xcodeproj
+Vendor/
+.bugsee-install.lock
+Vendor.tmp*/

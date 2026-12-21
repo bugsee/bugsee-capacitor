@@ -65,9 +65,33 @@ public class BridgeOpsTest {
         }
     }
 
+    /** Manual clock: tasks run only when a test fires them. */
+    private static final class ManualScheduler implements BridgeOps.Scheduler {
+        final List<Runnable> tasks = new ArrayList<>();
+        final List<Long> delays = new ArrayList<>();
+        int cancels;
+
+        @Override
+        public Runnable schedule(final Runnable task, final long delayMs) {
+            tasks.add(task);
+            delays.add(delayMs);
+            return () -> {
+                cancels++;
+                tasks.remove(task);
+            };
+        }
+
+        void fireAll() {
+            for (final Runnable task : new ArrayList<>(tasks)) {
+                task.run();
+            }
+        }
+    }
+
     private FakeSdk sdk;
     private WrapperRuntime runtime;
     private FakeLifecycle lifecycle;
+    private ManualScheduler scheduler;
     private BridgeOps ops;
 
     @Before
@@ -75,7 +99,8 @@ public class BridgeOpsTest {
         sdk = new FakeSdk();
         runtime = TestSupport.runtime(new FakeEnv(), sdk);
         lifecycle = new FakeLifecycle();
-        ops = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> null), lifecycle);
+        scheduler = new ManualScheduler();
+        ops = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> null), lifecycle, scheduler);
     }
 
     private Outcome launch(final Object token, final Object optionsJson) {
@@ -159,6 +184,54 @@ public class BridgeOpsTest {
         assertEquals(1, out.size());
         assertTrue(out.get(0).isOk());
         assertEquals(1, lifecycle.stops);
+    }
+
+    @Test
+    public void stopWithoutACompletionFailsAfterTenSecondsAndALateCompletionIsIgnored() {
+        lifecycle.deferStop = true;
+        final List<Outcome> out = new ArrayList<>();
+        ops.stop(out::add);
+        assertTrue("nothing yet", out.isEmpty());
+        assertEquals(java.util.Collections.singletonList(10_000L), scheduler.delays);
+        scheduler.fireAll();
+        assertEquals(1, out.size());
+        assertEquals("bugsee.stop.failed", Outcome.code("stop", out.get(0).reason));
+        lifecycle.pendingStop.run(); // late completion
+        assertEquals("still exactly one answer", 1, out.size());
+        assertEquals(Outcome.Reason.FAILED, out.get(0).reason);
+    }
+
+    @Test
+    public void stopCompletingBeforeTheDeadlineIsOkAndCancelsIt() {
+        lifecycle.deferStop = true;
+        final List<Outcome> out = new ArrayList<>();
+        ops.stop(out::add);
+        lifecycle.pendingStop.run();
+        assertEquals(1, out.size());
+        assertTrue(out.get(0).isOk());
+        assertEquals(1, scheduler.cancels);
+        scheduler.fireAll();
+        assertEquals(1, out.size());
+        assertTrue(out.get(0).isOk());
+    }
+
+    @Test
+    public void aStopThatThrowsFailsAtOnceAndCancelsTheDeadline() {
+        final BridgeOps throwing = new BridgeOps(runtime, null, new BridgeOps.SdkPort() {
+            @Override
+            public void launch(final Context c, final String t, final Map<String, Serializable> o, final Callback1<Boolean> d) {}
+
+            @Override
+            public void stop(final Runnable done) {
+                throw new IllegalStateException("native text");
+            }
+        }, scheduler);
+        final List<Outcome> out = new ArrayList<>();
+        throwing.stop(out::add);
+        assertEquals(1, out.size());
+        assertEquals(Outcome.Reason.FAILED, out.get(0).reason);
+        assertEquals(1, scheduler.cancels);
+        assertTrue(scheduler.tasks.isEmpty());
     }
 
     @Test

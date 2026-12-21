@@ -173,6 +173,14 @@ final class ChannelBridge {
         if (bodyByteSize != null && (bodyByteSize < Integer.MIN_VALUE || bodyByteSize > Integer.MAX_VALUE)) {
             return false;
         }
+        // A23: responseCode is an integer, 0 (none) or 100..599; the SDK takes an int, so never narrow.
+        final Object rawCode = o.opt("responseCode");
+        if (rawCode != null && !JSONObject.NULL.equals(rawCode)) {
+            final Long code = PayloadJson.integral(rawCode);
+            if (code == null || !(code == 0 || (code >= 100 && code <= 599))) {
+                return false;
+            }
+        }
         final String reason = PayloadJson.string(o, "bodyAbsenceReason");
         if (reason != null && !BODY_ABSENCE_REASONS.contains(reason)) {
             return false;

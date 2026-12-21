@@ -40,6 +40,12 @@ next/
 ```
 Later phases: DOM view-hierarchy walker, customer-facing API, symbol upload, build integrations .
 
+## Public API surface
+- `src/index.ts` is the whole public API: one explicit list of names, never `export *`. Values: `Bugsee`, `LogLevel`, `BugseeError`. Types: every type that appears in a facade method signature (`BugseeApi` and its parts, option and event shapes).
+- Runtime, bridge, registry, option helpers, channel/filter classes and constants are internal. Tests import them by source path (`packages/plugin/src/...`).
+- `createBugsee` (a facade over an injected bridge/platform) is not customer API. It lives in the `bugsee-capacitor/testing` subpath (`src/testing.ts`, with `BugseeDeps`) for tests and advanced embedding.
+- The rule for later PRs: a new facade method adds the types its signature uses to `index.ts` and the names to the pinned lists in `tests/public-api.test.ts` in the same PR. The test fails with the added and removed names when they differ.
+
 ## Known limitations and open items
 - Capacitor logs plugin payloads in debug builds (bridge-contract A13). Tokens and forwarded lines can leak into logcat/console. Needs customer docs and possibly a runtime warning.
 - Console-echo drop is deferred: it needs wrapper-owned filter getters, which neither SDK ships.

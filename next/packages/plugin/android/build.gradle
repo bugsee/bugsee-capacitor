@@ -1,0 +1,10 @@
+// Skeleton: replaced by the Android plugin in part 4.
+// Native versions are pinned in ../../versions.json; tests/pins.test.ts fails on drift.
+// The Bugsee Gradle plugin version a host app should apply (>= 4.0.7); this library does not apply it.
+ext.bugseeGradlePluginVersion = "4.1.1"
+
+dependencies {
+    implementation "com.bugsee:bugsee-android:7.6.1"
+    // Native crash capture is a separate artefact.
+    implementation "com.bugsee:bugsee-android-ndk:7.6.1"
+}

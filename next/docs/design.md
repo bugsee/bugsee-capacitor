@@ -1,0 +1,52 @@
+# Bugsee Capacitor SDK, next generation: design
+
+Status: scaffold. Built in parallel with the legacy SDK (repo root), which is untouched and whose code is not reused.
+Design notes for the wrapper layer. The decision history of the JS <-> native protocol is `bridge-contract.md`.
+
+## Pins (one file: `../versions.json`, guarded by `../tests/pins.test.ts`)
+Android SDK + NDK 7.6.1, Gradle plugin 4.1.1; iOS 7.1.0 (SPM tag 7.1.0 of the public SPM package). Checked 2026-11-30.
+
+## Floors (owner decision 2026-11-30)
+- Capacitor `>=6.0.0` (same range as Sentry Capacitor). Share of `@capacitor/core` downloads last week: v8 78.1%, v7 13.5%, v6 6.2%. v6 is end-of-support upstream; v7 extended support ends 2026-12-08.
+- Node `>=18` for consumers (Capacitor 6 CLI needs 18; 7 needs 20; 8 needs 22). Workspace tooling runs on Node 22.
+- TypeScript: emitted `.d.ts` must typecheck under 5.0 (94.4% of downloads are >= 5.0). NOT confirmed by the owner.
+- iOS 15 (Bugsee SDK floor; Capacitor 6 and 7 templates default to 13 and 14, so those apps must raise it, and Xcode 27 refuses below 15 anyway). Android: the SDK's minSdk 21 is below every Capacitor floor, so Capacitor's own minSdk governs.
+- iOS packaging: SPM, plus a CocoaPods path for Capacitor 6 (Pods-only) that pulls the published xcframework zip. The Bugsee SDK itself is SPM-only.
+- Verified on this machine: a bare Capacitor 6.2.4 app builds on Node 18.20.6 + JDK 17 (Android `assembleDebug`) and on Xcode 27.1 (iOS simulator, deployment target raised to 15). Not yet verified: Capacitor 7 and 8, Node 20/22 consumers, any plugin code.
+
+## Architecture rules
+1. Two layers. Customer API forwards to PUBLIC native APIs. Everything the wrapper exchanges with the SDK itself (own filters, logs, network events, breadcrumbs, lifecycle events, requestData, secure rectangles, report handlers) goes ONLY through the object registered with `setWrapper`.
+2. Filters run in JS before submit; submit through the wrapper channel with `requiresFiltering = true` so the embedder's native filter still runs. Fail closed. Wrapper-owned filter getters are NOT shipped on either platform.
+3. Register natively before launch. Android: a `ContentProvider` at `initOrder` 200 extending `BugseeExtensionInitProviderBase`. Plugin 4.0.7+ strips only nine known class names, but the name still avoids `Bugsee*InitProvider`. iOS: register at plugin load, before any launch; never `dispatch_sync` to main from the bridge queue. Adopt the Android `com.bugsee.wrapper-hold` startup hold and call `onWrapperReady()` once secure regions are known.
+4. iOS wrapper SPI is imported as `import Bugsee.SPI` / `@import Bugsee.SPI;`, has no compatibility promise: pin SPM `exact:`.
+5. Crash signals: explicit `capture.crash-signals` (Android int bitset, default 128 = all six). The iOS default depends on the wrapper type; the plugin requires an explicit mask. THE DEFAULT MASK AND THE WRAPPER TYPE STRING FOR A WEBVIEW HOST ARE AN OPEN OWNER QUESTION. Nothing is invented here.
+6. A Capacitor app is a WebView. Secure regions come from DOM elements (`getBoundingClientRect`), converted per platform (iOS points, Android physical pixels) before rounding outward, re-measured continuously, per webview and modal, fail closed on unknown origin. The `vh` payload comes from the DOM/app framework tree, never text content.
+7. Nothing from a native error message or user value goes into a reject or a log; enforced by a scanner over the shipped sources.
+8. Enum values and option keys come from the pinned SDK artefacts (committed tables) and are tested, never hand-written; re-derived on every version bump.
+9. Wrapper policy: at most 5 attachments of 3 MB each, enforced by the wrapper (open owner decision).
+
+## Layout and ownership
+```
+next/
+  versions.json            orchestrator
+  package.json, tsconfig.base.json, tests/   orchestrator (shared)
+  packages/plugin/
+    src/core/**            WP-core    (channel, identity, lifecycle, filters)
+    src/privacy/**         WP-privacy (secure regions, report value rules, options registry, safety helpers, raw-message scanner)
+    src/index.ts           orchestrator (integration)
+    android/**             WP-android
+    ios/**, Package.swift, BugseeCapacitor.podspec   WP-ios
+  docs/                    orchestrator
+```
+Later phases: DOM view-hierarchy walker, customer-facing API, symbol upload, build integrations .
+
+## Known limitations and open items
+- Capacitor logs plugin payloads in debug builds (bridge-contract A13). Tokens and forwarded lines can leak into logcat/console. Needs customer docs and possibly a runtime warning.
+- Console-echo drop is deferred: it needs wrapper-owned filter getters, which neither SDK ships.
+- Not yet verified anywhere: all device and simulator behaviour (bridge null/long-number/surrogate handling, call ordering, real crash signal, hold behaviour, secure-rect accuracy).
+- Open owner decisions: default `capture.crash-signals` mask, final wrapper type string, TypeScript floor.
+
+## Packaging decisions
+- The package is **ESM only** (`"type": "module"` and an `exports` map). A Capacitor app is always bundled (Vite, webpack, Rollup), so consumers import it through their bundler; loading it with a bare `require` on Node 18 is not supported. `engines.node >=18` describes the toolchain that runs the bundler and the CLI.
+- The package is `"private": true` while it lives next to the legacy SDK, because it reuses the production name `bugsee-capacitor` and the native names (`BugseeCapacitor` SPM library / podspec, `BugseePlugin` target). **At cut-over** (when `next/` replaces the root package) remove `private`, bump the version above the legacy 1.0.0 line, and move the directory; until then `npm publish` from this directory fails by design.
+- Workspace tooling (the root `next/package.json`) requires Node `>=22.12.0`, the minimum of the locked Vite release.

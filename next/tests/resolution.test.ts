@@ -6,6 +6,14 @@ import * as bySource from '../packages/plugin/src/index';
 
 describe('package-name resolution in tests', () => {
   it("'bugsee-capacitor' is the workspace source module, not dist/", () => {
-    expect(byName.createRuntime).toBe(bySource.createRuntime);
+    expect(byName.Bugsee).toBe(bySource.Bugsee);
+  });
+});
+
+describe('testing subpath resolution', () => {
+  it("'bugsee-capacitor/testing' is the workspace testing module", async () => {
+    const byName = await import('bugsee-capacitor/testing');
+    const bySource = await import('../packages/plugin/src/testing');
+    expect(byName.createBugsee).toBe(bySource.createBugsee);
   });
 });

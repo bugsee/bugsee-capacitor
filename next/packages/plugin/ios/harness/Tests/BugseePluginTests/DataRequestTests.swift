@@ -78,8 +78,11 @@ final class DataRequestTests: XCTestCase {
         XCTAssertEqual(cb.answered.wait(timeout: .now() + 2), .success, "the callback must be delivered at all")   // missing-callback check only
         let deliveredAt = try XCTUnwrap(cb.deliveredAtUptime())
         let elapsed = Double(deliveredAt - start) / 1_000_000_000   // callback delivery time, not test-thread resume time
-        XCTAssertGreaterThan(elapsed, 0.40)
-        XCTAssertLessThan(elapsed, 0.49, "must answer inside the SDK's 500 ms budget")
+        XCTAssertEqual(WrapperConstants.dataRequestDeadline, 0.45, "the configured deadline leaves 50 ms of the SDK's 500 ms budget")
+        XCTAssertGreaterThan(elapsed, 0.40, "the nil answer waits for the deadline, it is not immediate")
+        // Upper bound = the SDK's budget itself: a sanity check on delivery, not on the deadline value (checked above),
+        // so a starved runner's scheduling lateness inside the 50 ms margin is not a failure.
+        XCTAssertLessThan(elapsed, 0.5, "must answer inside the SDK's 500 ms budget")
         XCTAssertNil(cb.results.first ?? nil)
         XCTAssertEqual(rig.state.dataRequests.pendingCount, 0, "the id is forgotten")
         // late reply: discarded, resolves fine, the SDK is not answered twice

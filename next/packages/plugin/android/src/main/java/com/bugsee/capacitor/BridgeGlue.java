@@ -67,7 +67,7 @@ final class BridgeGlue implements EventEmitter {
      */
     void onListenerAdded(final String eventName) {
         if (EmitterHub.EVENT_LIFECYCLE.equals(eventName)) {
-            runtime.hub.lifecycleListenerAttached();
+            runtime.hub.lifecycleListenerAttached(this);
         }
     }
 

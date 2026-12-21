@@ -40,6 +40,8 @@ export interface Runtime {
    * `bugsee.runtime.invalid` (create a new runtime instead): `stop()` disposes the secure-region registry for good.
    * A `start()` that REJECTED (for example the plugin was not registered yet at early boot) leaves nothing behind and may be
    * called again: a retry re-runs the layers, which are idempotent.
+   * The `facts` of the FIRST call win: while a start is in flight or after it succeeded, a later call returns that start and its
+   * `facts` are ignored (they are not refined into the native identity). Only a retry after a rejected start uses new `facts`.
    */
   start(facts?: IdentityFacts): Promise<void>;
   /**

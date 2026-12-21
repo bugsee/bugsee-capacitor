@@ -1,8 +1,8 @@
 # Phase 2 gap audit
 
 Which customer-facing calls the phase 1 bridge already supports, which need new native methods, and which are
-JavaScript only. Scope reference: the customer surface of the sibling React Native package (about 55 calls). Nothing
-here is implemented yet; this document sizes the work and fixes the order.
+JavaScript only. Scope reference: the customer surface of the sibling React Native package (about 55 calls). This document sizes the work and fixes the order; rows noted as done are implemented,
+and later steps have shipped more than the notes record (see `status.md`).
 
 ## Bridged today (phase 1)
 
@@ -22,7 +22,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 |---|---|---|---|
 | Lifecycle | `launch`, `stop`, `getStatus` | B | typed options and the startup hold are JS work (P2-1) |
 | Lifecycle | `relaunch` | J | `stop` then `launch`; no new native method |
-| Lifecycle | `onStatusChange`, `onLifecycleEvent` | B | `lifecycle` event already emitted |
+| Lifecycle | `onStatusChange`, `onLifecycleEvent`, `isLaunched` | B | done (#48): TS facade over the `lifecycle` event, no new native method; listeners kept by the facade across stop and relaunch; no replay (see `bridge-contract.md`, A33) |
 | Lifecycle | `getLaunchOptions` | J | the wrapper remembers the options it sent |
 | Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A28) |
 | Privacy | `setSecureRectangles`, secure DOM elements | B | registry exists; DOM tracker is JS (P2-3) |

@@ -64,3 +64,12 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | R5 | Upload with a bad severity | The row shows `bugsee.upload.invalid`; no report |
 
 The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts`; the Reports tab is only enabled while launched.
+
+## Lifecycle tab (listening works before launch)
+
+| # | Action | Expected |
+|---|---|---|
+| L1 | On a fresh app start with auto-launch off: Start listening, then Launch from Setup, then Show what was heard | Lines for `status launching`, `event Launching`, `status launched`, `event Launched` (a status line precedes its event line) |
+| L2 | Is the SDK launched? | `isLaunched: true (status: launched)` while running |
+| L3 | Stop from Setup, Show what was heard, Is the SDK launched? | `status stopped` appears once (`status stopping` usually precedes it); `isLaunched: false` |
+| L4 | Launch again | The same listeners still hear the new session (no second Start listening needed) |

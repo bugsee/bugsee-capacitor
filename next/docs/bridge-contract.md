@@ -7,7 +7,7 @@ Plugin name registered with Capacitor: `BugseeWrapperBridge`.
 
 ## Current normative summary (read this first)
 
-The amendments below (A1-A27) are kept as the decision history. Where a base passage or an older amendment disagrees with this summary, **this summary and the latest amendment win**; superseded passages are labelled where they stand.
+The amendments below (A1-A30) are kept as the decision history. Where a base passage or an older amendment disagrees with this summary, **this summary and the latest amendment win**; superseded passages are labelled where they stand.
 
 - **Reject codes** are `bugsee.<operation>.<reason>`, `<reason>` in the closed set `invalid | unavailable | failed | stale` (`stale` for `publishSecureRectangles` only); never native text or a user value.
 - **Page protocol (A21, A25, A26).** Native keeps a page generation (starts at 1) that bumps at document COMMIT (iOS: document-start script and bfcache `pageshow`; Android: `onPageCommitVisible`, falling back to navigation start on API 22 or a custom client) and at renderer loss. `getStatus` returns `{status, page}`. A publish carries `page`; a stale one is rejected `stale`, stores nothing, and (for `main`) marks `main` unknown and emits `pageChanged`. On `pageChanged` or a `stale` reject, JS re-reads the token, `invalidateAll()`s and republishes, paced by capped backoff. No `claim` field exists.
@@ -172,10 +172,10 @@ Reason: a claim counter has no page identity, so an old page's late publish coul
 
 **A27. `launch` outcome (iOS review).** `launch` rejects `bugsee.launch.failed` only for a refusal the SDK makes synchronously (for example an empty token). A launch may complete after the promise resolves; a later failure cannot reject the promise and is observable only through the lifecycle events. JS must therefore treat the `lifecycle` events, not the `launch` promise, as the source of truth for whether the SDK is running.
 
-## A25. `deleteCollectedDataOnDevice` (phase 2)
+## A28. `deleteCollectedDataOnDevice` (phase 2)
 `deleteCollectedDataOnDevice({ includingIntermediate: boolean, includingBundles: boolean })` resolves `{}` when the SDK reports that everything asked for was deleted. Both flags must be real booleans: anything else (missing, `null`, a number or string) rejects `bugsee.deleteCollectedData.invalid` and the SDK is not called. The SDK must be stopped first: when it refuses (still running, a bundle being uploaded or assembled) or reports failure, native rejects `bugsee.deleteCollectedData.failed` and nothing is promised deleted. Crashes not yet reported are kept by the SDK. Android calls the public overload taking both flags and a completion; iOS calls the public method of the same shape. Native answers exactly once (a completion that fires twice is ignored); iOS also fails after the same safety deadline as `stop` if the completion never arrives. The JS facade defaults both flags to `false`.
 
-## A26. Data calls (phase 2): user identity, attributes, events, traces
+## A29. Data calls (phase 2): user identity, attributes, events, traces
 Ten methods. Reject codes are `bugsee.<method>.<invalid|failed>` with the method name as the operation. Native calls the SDK's public API on the thread the SDK documents (iOS: not main-bound for these; Android: from the plugin thread), never blocks on JS, and answers exactly once. Nothing from an SDK error or a user value is placed in a reject.
 
 | Method | Input | Resolves | Native rules |
@@ -193,9 +193,9 @@ Ten methods. Reject codes are `bugsee.<method>.<invalid|failed>` with the method
 
 Lone surrogates are replaced in JS before `JSON.stringify` (see `bridge-semantics.md`); native does not need to repair them. An SDK that is not launched may drop or refuse a call: a refusal that the SDK reports is `failed`; a silent drop resolves `{}`.
 
-## A27. Error reporting (phase 2): `logException`, `logUnhandledException`, `testNativeCrash`
+## A30. Error reporting (phase 2): `logException`, `logUnhandledException`, `testNativeCrash`
 `logException({ json })` and `logUnhandledException({ json })` take the JSON text of `{ name: string, message: string, frames: [{ function: string, file: string, line: number, column: number }], domain?: string, skipFrames?: number }`. The JS layer builds it from any thrown value: `name` and `message` are capped (256 and 4096 characters), `frames` has at most 64 entries parsed from the engine's stack text, `domain` is omitted when empty and `skipFrames` when negative or not an integer. Native rejects `bugsee.<method>.invalid` for text that is not that object (a missing or non-string `name` or `message`, a non-array `frames`, a frame with a wrong-typed field) and `bugsee.<method>.failed` when the SDK throws. Both resolve `{}` once the SDK has accepted the call (the SDK files the report asynchronously).
 
 - **Android.** The public SDK API takes a `Throwable`, so native builds a plain throwable whose type name is `name`, whose message is `message`, and whose stack is the parsed frames (declaring class: the file, method: the function, file name and line from the frame; unknown values as the platform's "unknown" markers). `domain` and `skipFrames` go to the overload that takes them. `logUnhandledException` calls the SDK's unhandled variant.
 - **iOS.** The public API takes a name and a reason, plus options for the domain and the skipped frames. Native passes `name`, a reason made of `message` followed by up to the first ten frames as text (capped at 4096 characters), and the options. The SDK has no public way to attach foreign frames, so it records the native call stack; reports of JavaScript errors may therefore group by that stack. This is a known limitation, listed in `status.md`.
-- `testNativeCrash({})` calls the SDK's public test crash. It does not return on success; it resolves `{}` only if the SDK refuses.
+- `testNativeCrash({})` calls the SDK's public test crash. iOS: it does not return on success; it resolves `{}` only if the SDK returns. Android: the SDK's test crash throws synchronously, so native runs it as its own task on the main looper (outside any catch, where the throw reaches the uncaught handler) and resolves `{}` once the task is scheduled; `failed` only if it cannot be scheduled.

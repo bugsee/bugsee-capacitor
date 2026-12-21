@@ -17,7 +17,7 @@ protocol SDKDriver {
     /// Called on the main thread. The SDK must be stopped; it answers false (and deletes nothing) otherwise.
     func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void)
 
-    // Data calls (A26). Not main-bound; each is a direct call into the public API.
+    // Data calls (A29). Not main-bound; each is a direct call into the public API.
     func setUserIdentifier(_ identifier: String?)
     func getUserIdentifier() -> String?
     func clearUserIdentifier()
@@ -30,7 +30,7 @@ protocol SDKDriver {
     func event(_ name: String, params: [String: Any]?)
     func trace(_ name: String, value: Any)
 
-    // Error calls (A27). The SDK files the report asynchronously; none of these is main-bound.
+    // Error calls (A30). The SDK files the report asynchronously; none of these is main-bound.
     func logException(name: String, reason: String, options: [String: Any]?)
     func logUnhandledException(name: String, reason: String)
     /// Does not return when the SDK crashes the process.

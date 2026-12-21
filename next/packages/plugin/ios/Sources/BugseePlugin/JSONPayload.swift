@@ -66,7 +66,7 @@ enum JSONPayload {
         return s
     }
 
-    // MARK: one JSON scalar (A26)
+    // MARK: one JSON scalar (A29)
 
     /// The JSON text of ONE scalar (string, finite number, boolean) as the value the SDK takes:
     /// String, Bool, Int64 (an integral number inside the 64-bit range) or Double. nil for anything

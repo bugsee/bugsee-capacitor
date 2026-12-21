@@ -178,7 +178,7 @@ final class BridgeCore {
         }
     }
 
-    // MARK: data calls (A26): direct SDK calls, answered once by returning
+    // MARK: data calls (A29): direct SDK calls, answered once by returning
 
     func setUserIdentifier(identifier: Any?) -> BridgeResult {
         guard let id = identifier as? String, !id.isEmpty else { return .failure(.invalid("setUserIdentifier")) }
@@ -250,7 +250,7 @@ final class BridgeCore {
         return .success([:])
     }
 
-    // MARK: errors (A27)
+    // MARK: errors (A30)
 
     /// At most this many frames are written into the reason text, and the whole reason is capped.
     static let reasonFrames = 10

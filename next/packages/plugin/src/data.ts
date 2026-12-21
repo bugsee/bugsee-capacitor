@@ -1,4 +1,4 @@
-// Customer data calls: user identity, attributes, events, traces (contract A26). Values are validated here and cross as JSON text of
+// Customer data calls: user identity, attributes, events, traces (contract A29). Values are validated here and cross as JSON text of
 // scalars; native validates again and answers a code only.
 import { BugseeError, codeOf } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';

@@ -31,7 +31,7 @@ final class BridgeOps {
         /** The SDK must be stopped first; it answers false (and deletes nothing) otherwise. */
         void deleteCollectedData(boolean includingIntermediate, boolean includingBundles, Callback1<Boolean> done);
 
-        // The data calls (A26). Synchronous, called on the plugin thread; any exception is a failure.
+        // The data calls (A29). Synchronous, called on the plugin thread; any exception is a failure.
         void setUserIdentifier(String identifier);
 
         String getUserIdentifier();
@@ -52,7 +52,7 @@ final class BridgeOps {
 
         void trace(String name, Object value);
 
-        // The error calls (A27). Synchronous, called on the plugin thread; any exception is a failure.
+        // The error calls (A30). Synchronous, called on the plugin thread; any exception is a failure.
         void logException(Throwable throwable);
 
         void logException(Throwable throwable, String domain, int skipFrames);
@@ -195,7 +195,7 @@ final class BridgeOps {
         }
     }
 
-    // ---- data calls (A26) ---------------------------------------------------------------------------
+    // ---- data calls (A29) ---------------------------------------------------------------------------
 
     /** One SDK call that may throw; its outcome is code-only. */
     private interface SdkCall {
@@ -308,12 +308,12 @@ final class BridgeOps {
         });
     }
 
-    // ---- error calls (A27) ----------------------------------------------------------------------------
+    // ---- error calls (A30) ----------------------------------------------------------------------------
 
     /** At most this many frames reach the SDK; extra ones are dropped, not an error. */
     static final int MAX_FRAMES = 64;
 
-    /** The parsed A27 payload. */
+    /** The parsed A30 payload. */
     private static final class ErrorReport {
         JsException throwable;
         String domain;

@@ -211,7 +211,7 @@ final class BridgeGlue implements EventEmitter {
                 outcome -> respond(call, "deleteCollectedData", outcome));
     }
 
-    // ---- data calls (A26) ---------------------------------------------------------------------------
+    // ---- data calls (A29) ---------------------------------------------------------------------------
 
     void setUserIdentifier(final Call call) {
         respond(call, "setUserIdentifier", ops.setUserIdentifier(call.opt("identifier")));
@@ -253,7 +253,7 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "trace", ops.trace(call.opt("name"), call.opt("json")));
     }
 
-    // ---- error calls (A27) --------------------------------------------------------------------------
+    // ---- error calls (A30) --------------------------------------------------------------------------
 
     void logException(final Call call) {
         respond(call, "logException", ops.logException(call.opt("json")));

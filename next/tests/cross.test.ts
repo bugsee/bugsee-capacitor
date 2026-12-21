@@ -195,3 +195,17 @@ describe('Android option allow-list (GeneratedOptions.java) agrees with the opti
     expect(missing.sort()).toEqual([...NOT_OPTION_CONSTANTS].sort());
   });
 });
+
+describe('bridge-contract.md amendment numbers', () => {
+  // An amendment is a paragraph starting "**A<n>." or a heading "## A<n>."; addenda ("**A14 addendum") and the
+  // parenthesised clarification headers ("**A17 (", "**A19 (") are not new numbers.
+  const numbers = [...contract.matchAll(/^(?:\*\*|## )A(\d+)\./gm)].map((m) => Number(m[1]));
+  it('each number is used once', () => {
+    const dup = numbers.filter((n, i) => numbers.indexOf(n) !== i);
+    expect(dup).toEqual([]);
+  });
+  it('the summary names the full range', () => {
+    const max = Math.max(...numbers, 17, 19, 24);
+    expect(contract).toContain(`(A1-A${max})`);
+  });
+});

@@ -654,7 +654,7 @@ public class BridgeGlueTest {
         return out;
     }
 
-    // ---- data calls (A26) ----
+    // ---- data calls (A29) ----
 
     @Test
     public void userIdentifierCallsReadTheirFieldsAndResolveWithTheIdentifier() {
@@ -764,7 +764,7 @@ public class BridgeGlueTest {
         }
     }
 
-    // ---- error calls (A27) ----
+    // ---- error calls (A30) ----
 
     private static final String ERR_JSON = "{\"name\":\"E\",\"message\":\"m\",\"frames\":[]}";
 

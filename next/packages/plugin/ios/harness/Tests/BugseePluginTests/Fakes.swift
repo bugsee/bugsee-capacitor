@@ -191,7 +191,7 @@ final class AsyncRegistrar: WrapperRegistrar {
     }
 }
 
-/// Records the data calls (A26) the fake driver receives.
+/// Records the data calls (A29) the fake driver receives.
 final class DataCallLog {
     private let lock = NSLock()
     private(set) var userIdentifier: String?
@@ -223,7 +223,7 @@ final class DataCallLog {
     func trace(_ n: String, _ v: Any) { lock.lock(); traces.append((n, v)); lock.unlock() }
 }
 
-/// Records the error calls (A27) the fake driver receives.
+/// Records the error calls (A30) the fake driver receives.
 final class ErrorCallLog {
     private let lock = NSLock()
     private(set) var handled: [(name: String, reason: String, options: [String: Any]?)] = []

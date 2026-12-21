@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Strict JSON handling for the data calls (A26): the JSON text of ONE scalar (string, finite
+ * Strict JSON handling for the data calls (A29): the JSON text of ONE scalar (string, finite
  * number, boolean) and of a flat object of scalars. Unlike a lenient parser it accepts nothing but
  * JSON: no unquoted words, no single quotes, no NaN or Infinity, no leading zeros, no trailing text.
  * An integral number in the 64-bit range is a {@link Long}; every other finite number a

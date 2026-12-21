@@ -26,7 +26,7 @@ final class Outcome {
     final long ms;
     /** A26: a stale publish for the main surface; the glue then tells the current page via pageChanged. */
     final boolean staleMain;
-    /** A26: the values a data call resolves with (a key may map to null); null for a plain resolve. */
+    /** A29: the values a data call resolves with (a key may map to null); null for a plain resolve. */
     final java.util.Map<String, Object> result;
 
     private Outcome(final Reason reason, final long ms) {

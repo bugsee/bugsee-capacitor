@@ -39,7 +39,7 @@ public class BridgeOpsTest {
         boolean throwOnDelete;
         int deleteCallbacks = 1;
 
-        // data calls (A26)
+        // data calls (A29)
         final List<String> dataCalls = new ArrayList<>();
         String userId;
         Object attributeValue;
@@ -120,7 +120,7 @@ public class BridgeOpsTest {
             lastTraceValue = value;
         }
 
-        // error calls (A27)
+        // error calls (A30)
         final List<String> errorCalls = new ArrayList<>();
         final List<Throwable> thrown = new ArrayList<>();
         String lastDomain;
@@ -571,7 +571,7 @@ public class BridgeOpsTest {
         assertSame(sdk.channels.get(0), runtime.registry.channel());
     }
 
-    // ---- user identifier (A26) ----
+    // ---- user identifier (A29) ----
 
     @Test
     public void setUserIdentifierForwardsANonEmptyStringAndResolves() {
@@ -626,7 +626,7 @@ public class BridgeOpsTest {
         }
     }
 
-    // ---- scalar attributes and traces (A26) ----
+    // ---- scalar attributes and traces (A29) ----
 
     private static final Object[] BAD_NAMES = {null, "", 5, true, org.json.JSONObject.NULL};
 
@@ -719,7 +719,7 @@ public class BridgeOpsTest {
         assertNull(a.result);
     }
 
-    // ---- reading and clearing attributes (A26) ----
+    // ---- reading and clearing attributes (A29) ----
 
     private String attributeJson(final Object sdkValue) {
         lifecycle.attributeValue = sdkValue;
@@ -841,7 +841,7 @@ public class BridgeOpsTest {
         assertEquals("bugsee.clearAllAttributes.failed", Outcome.code("clearAllAttributes", all.reason));
     }
 
-    // ---- events (A26) ----
+    // ---- events (A29) ----
 
     @Test
     public void eventWithoutParametersCallsTheSdkWithNone() {
@@ -907,7 +907,7 @@ public class BridgeOpsTest {
         assertEquals("bugsee.event.failed", Outcome.code("event", o.reason));
     }
 
-    // ---- error calls (A27) ----
+    // ---- error calls (A30) ----
 
     private static String frame(final String function, final String file, final String line, final String column) {
         return "{\"function\":" + function + ",\"file\":" + file + ",\"line\":" + line + ",\"column\":" + column + "}";

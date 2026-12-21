@@ -1,4 +1,4 @@
-// Customer error reporting (contract A27): JS errors become a name, a message and parsed frames that native reports through the SDK's
+// Customer error reporting (contract A30): JS errors become a name, a message and parsed frames that native reports through the SDK's
 // exception API. Nothing here reads a native message; a hostile error object (throwing getters) never breaks the caller.
 import { BugseeError, codeOf } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';

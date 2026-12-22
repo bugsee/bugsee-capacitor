@@ -168,6 +168,14 @@ describe('typed options at launch', () => {
     const ios = setup('ios');
     await expect(ios.bugsee.launch(TOKEN, { captureCrashSignals: 0, captureVideoFrameRate: 'Raw' })).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     expect(ios.mock.named('launch')).toHaveLength(0);
+    expect(ios.lines).toEqual(['bugsee: launch.options rejected com.bugsee.option.capture.video.frame-rate']);
+  });
+
+  it('several bad names at once: the launch is refused and only one rejection is named', async () => {
+    const { bugsee, lines } = setup('android');
+    await expect(bugsee.launch(TOKEN, { captureCrashSignals: 0, captureLogz: 1, ios: { alsoWrong: 2 } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    // Expansion rejects before the gate sees the unknown top-level name, so the section name is the one named.
+    expect(lines).toEqual(['bugsee: launch.options rejected ios.alsoWrong']);
   });
 
   it('typed and raw forms mix; the same value twice is fine, different values reject', async () => {
@@ -453,6 +461,12 @@ describe('the generator refuses what it cannot type', () => {
     expect(text).not.toMatch(/ios: \{[^}]*'Raw'/);
     expect(text).not.toMatch(/android: \{[^}]*'Ultra'/);
     expect(text).toMatch(/'VeryLow': 'Low'/);
+  });
+  it('an alias whose two names have different values', () => {
+    const e = (values: object) => ({ name: 'E', values });
+    expect(() =>
+      renderLaunch(tables([crash, entry('com.bugsee.option.x.s', 'enum', { enum: e({ VeryLow: 1 }), default: 'VeryLow' })], [entry('com.bugsee.option.x.s', 'enum', { enum: e({ Low: 2 }), default: 'Low' })])),
+    ).toThrow(/alias VeryLow\/Low has different values/);
   });
   it('a missing required option, and an alias no option uses', () => {
     expect(() => renderLaunch(tables([entry('com.bugsee.option.x.y')], []))).toThrow(/REQUIRED_AT_LAUNCH/);

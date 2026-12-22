@@ -1,7 +1,7 @@
 // The customer-facing facade (phase 2). Today: launch, stop, status. It owns one runtime per launch (a runtime is single-use),
 // gates and types the launch options, and lifts the Android startup hold only after the page has settled.
 import { Capacitor } from '@capacitor/core';
-import { BREADCRUMB_LEVELS, BugseeError, LOG_LEVEL, codeOf, isNetworkEvent, nativeBridge } from './core/index.js';
+import { BREADCRUMB_LEVELS, BugseeError, DEFAULT_MAX_IN_FLIGHT_FILTERS, DEFAULT_MAX_QUEUE, LOG_LEVEL, LOG_SOURCE, codeOf, isNetworkEvent, nativeBridge } from './core/index.js';
 import type {
   BreadcrumbEventData,
   BreadcrumbInput,
@@ -15,6 +15,17 @@ import type {
 import { OptionValueError, expandLaunchOptions, toNativeOptions, validateOptionValues } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
 import type { AndroidLaunchOptions, IosLaunchOptions, SharedLaunchOptions } from './privacy/generated/launch-options.js';
+import {
+  CONSOLE_TAG,
+  DROPPED_DIAG_INTERVAL_MS,
+  CONSOLE_MAX_OUTSTANDING,
+  RATE_BURST_SEVERE,
+  RATE_PER_SECOND_SEVERE,
+  createConsoleCapture,
+  createFailureBreaker,
+  createRateLimiter,
+  monotonicNow,
+} from './console-capture.js';
 import { createErrorApi, installGlobalCapture } from './errors.js';
 import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
@@ -63,15 +74,40 @@ export type BreadcrumbFilter = EventFilter<BreadcrumbEventData>;
 
 const LOG_LEVEL_VALUES: ReadonlySet<number> = new Set(Object.values(LOG_LEVEL));
 
+/** The lowest severity the launch options let the log capture keep (`capture.logs.level`: a name on Android, a name or number on iOS; default Verbose = all). */
+function consoleMaxLevel(value: unknown): number {
+  if (typeof value === 'number' && LOG_LEVEL_VALUES.has(value)) return value;
+  if (typeof value === 'string') {
+    const wanted = value.toLowerCase();
+    for (const [name, level] of Object.entries(LOG_LEVEL)) if (name.toLowerCase() === wanted) return level;
+  }
+  return LOG_LEVEL.Verbose;
+}
+
 export interface CaptureApi {
   /** Adds a line to the session log. Before launch and after stop it does nothing. */
   log(message: string, level?: LogLevelValue): Promise<void>;
   addBreadcrumb(breadcrumb: BreadcrumbInput): Promise<void>;
   addNetworkEvent(event: NetworkEventData): Promise<void>;
-  /** Runs for every log line (including your own `log` calls) and may drop or rewrite it. Pass null to clear. Survives relaunch. */
+  /** Runs for every line sent through the wrapper (your own `log` calls and the captured console lines) and may drop or rewrite it. Pass null to clear. Survives relaunch. */
   setLogFilter(filter: LogFilter | null): void;
   setNetworkFilter(filter: NetworkFilter | null): void;
   setBreadcrumbFilter(filter: BreadcrumbFilter | null): void;
+  /**
+   * Turns the automatic console capture off or on (contract A39). After a successful launch `console.error`, `warn`, `log`, `info` and
+   * `debug` are patched: each call still prints as before (in browser devtools the call site shown is the SDK's wrapper), and one line
+   * (arguments formatted safely and cut at 4096 characters, plus a short marker) is added to the session log through the same channel
+   * as `log`. Your log filter sees it (tag `console`); the levels are Error, Warning, Info, Info and Debug, and lines below the launch
+   * option `captureLogsLevel` are not added. Lines printed before launch, or through a reference to `console.log` taken before launch,
+   * are not recorded. Object arguments are printed with their property VALUES (up to 3 levels, 20 entries each), so what an application
+   * logs is sent: redact with `setLogFilter`, or turn this off (a copy the native SDK records itself is not seen by `setLogFilter`: use `captureLogs: false`). Stop restores the console (a failed launch never patches it).
+   * The launch option `captureLogs: false` turns it off for that launch; this switch is remembered across relaunch (default true) and
+   * cannot turn the capture on for a launch made with `captureLogs: false`. It takes effect at once. The WebView's console lines can ALSO be recorded by the native
+   * SDK itself, so a line may appear twice: see A39 in the repository's bridge-contract.md for how to avoid that.
+   * Do not print to the console from an asynchronous log filter or diagnostic sink: the lines it prints after an `await` are captured
+   * again (they are only rate limited). Throws `bugsee.setConsoleCapture.invalid` (synchronously) for a non-boolean.
+   */
+  setConsoleCapture(enabled: boolean): void;
 }
 
 export interface BugseeDeps {
@@ -154,7 +190,11 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Lif
 
 export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const platform = deps.platform ?? Capacitor.getPlatform();
-  const sink = deps.sink;
+  // Console capture (A39). `suppress` keeps the customer's own sink and log filter, which run on our async paths, from feeding the capture.
+  const consoleCapture = createConsoleCapture();
+  const customerSink = deps.sink;
+  const sink: DiagnosticSink | undefined = customerSink ? (line) => consoleCapture.suppress(() => customerSink(line)) : undefined;
+  const guardLogFilter = (filter: LogFilter | null): LogFilter | null => (typeof filter === 'function' ? (event) => consoleCapture.suppress(() => filter(event)) : null);
   const ready = deps.ready ?? domSettled;
   let runtime: Runtime | undefined;
   let launching: Promise<void> | undefined;
@@ -193,6 +233,69 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // The clean-up stop of a failed launch, while it runs (it is not a stop() call, so it is not in `stopping`).
   let cleaning: Promise<void> | undefined;
   let removeCapture: (() => void) | undefined;
+  // Console capture: the runtime of the running launch (undefined: none), whether that launch allows it (`captureLogs` not false), the
+  // app's switch, and the restore function while patched.
+  let consoleRuntime: Runtime | undefined;
+  let consoleAllowed = true;
+  let consoleChoice = true;
+  // Per launch (a switch off and on does not reset them): the lowest severity kept, the circuit breaker, the rate limiters (Info and Debug;
+  // Error and Warning have their own), how many lines those refused since the last diagnostic, and when it was sent.
+  let consoleMaxLevelValue: number = LOG_LEVEL.Verbose;
+  let consoleBreaker = createFailureBreaker();
+  let consoleLimiter = createRateLimiter();
+  let consoleSevereLimiter = createRateLimiter(undefined, RATE_BURST_SEVERE, RATE_PER_SECOND_SEVERE);
+  let consoleSkipped = 0;
+  let consoleDiagAt = -Infinity;
+  let consoleOutstanding = { count: 0 }; // submits not yet answered (a new object per launch, so a late answer of an old launch is not counted); a native call that never answers must not pile lines up without bound
+  let removeConsole: (() => void) | undefined;
+  const syncConsole = (): void => {
+    const rt = consoleRuntime;
+    if (rt && consoleAllowed && consoleChoice) {
+      if (removeConsole) return;
+      const [breaker, limiter, severeLimiter, maxLevel, outstanding] = [consoleBreaker, consoleLimiter, consoleSevereLimiter, consoleMaxLevelValue, consoleOutstanding];
+      removeConsole = consoleCapture.install(
+        (message, level) => {
+          // Lines refused by the breaker or a rate limiter are counted, and named (count only) when a later line gets through, at most once a second.
+          if (consoleSkipped > 0 && monotonicNow() - consoleDiagAt >= DROPPED_DIAG_INTERVAL_MS) {
+            diag(sink, `consoleCapture dropped ${consoleSkipped}`);
+            consoleSkipped = 0;
+            consoleDiagAt = monotonicNow();
+          }
+          // The channel never rejects; its outcome tells a failed submit from a held or filtered line.
+          outstanding.count += 1;
+          void rt.channel.log({ message, level, tag: CONSOLE_TAG, source: LOG_SOURCE.WebView }).then(
+            (outcome) => {
+              outstanding.count -= 1;
+              if (outcome === 'dropped-failed') breaker.record(true);
+              else if (outcome === 'submitted') breaker.record(false);
+            },
+            () => {
+              outstanding.count -= 1;
+            },
+          );
+        },
+        (level) => {
+          if (level > maxLevel) return false; // below the severity the launch options keep: not an error to count
+          // The filter decisions in flight are ONE budget shared by the log, network and breadcrumb filters: console lines stop at half of it
+          // (errors and warnings at three quarters), so a burst of them cannot make the app's own `log`, breadcrumbs and network events drop.
+          // The held log queue (while the SDK is not accepting lines) is shared with the app's own `log` the same way.
+          const severe = level <= LOG_LEVEL.Warning;
+          const share = severe ? 0.75 : 0.5;
+          const room = rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * share && rt.channel.stats().queued.log < DEFAULT_MAX_QUEUE * share;
+          if (room && outstanding.count < CONSOLE_MAX_OUTSTANDING && breaker.allow() && (severe ? severeLimiter : limiter).take()) return true;
+          consoleSkipped += 1;
+          return false;
+        },
+      );
+    } else {
+      removeConsole?.();
+      removeConsole = undefined;
+    }
+  };
+  const endConsole = (): void => {
+    consoleRuntime = undefined;
+    syncConsole();
+  };
   // Detaches the current runtime's hub from the customer's lifecycle listeners (after that runtime is stopped).
   let detachLifecycle: (() => void) | undefined;
   // Detaches the current runtime from the secure-region requests (after that runtime is stopped); the requests themselves stay on the facade.
@@ -226,7 +329,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
     runtime = rt;
     let launchCalled = false;
-    rt.filters.set('log', filterChoice.log);
+    rt.filters.set('log', guardLogFilter(filterChoice.log));
     rt.filters.set('network', filterChoice.network);
     rt.filters.set('breadcrumb', filterChoice.breadcrumb);
     const detach = lifecycle.attach(rt.hub);
@@ -266,10 +369,22 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         removeCapture?.();
         removeCapture = target ? installGlobalCapture(target, (thrown) => errors.logUnhandledException(thrown), sink ? { sink } : {}) : undefined;
       }
+      // After launch, like the other captures: lines printed before it are not recorded. A line printed before the SDK reports its first status is held.
+      consoleAllowed = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.capture.logs'] !== false;
+      consoleMaxLevelValue = consoleMaxLevel(nativeOptions['com.bugsee.option.capture.logs.level']);
+      consoleBreaker = createFailureBreaker();
+      consoleLimiter = createRateLimiter();
+      consoleSevereLimiter = createRateLimiter(undefined, RATE_BURST_SEVERE, RATE_PER_SECOND_SEVERE);
+      consoleSkipped = 0;
+      consoleDiagAt = -Infinity;
+      consoleOutstanding = { count: 0 };
+      consoleRuntime = rt;
+      syncConsole();
     } catch (caught) {
       runtime = undefined;
       removeCapture?.();
       removeCapture = undefined;
+      endConsole(); // defensive: the console is patched by the last statement of the try block, so nothing can fail after it
       await rt.stop().catch(() => undefined);
       detach();
       if (detachLifecycle === detach) detachLifecycle = undefined;
@@ -363,6 +478,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (pending) await pending.catch(() => undefined);
       removeCapture?.();
       removeCapture = undefined;
+      endConsole();
       const rt = runtime;
       const detach = detachLifecycle;
       detachLifecycle = undefined;
@@ -428,7 +544,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     },
     setLogFilter(filter) {
       filterChoice.log = filter;
-      runtime?.filters.set('log', filter);
+      runtime?.filters.set('log', guardLogFilter(filter));
+    },
+    setConsoleCapture(enabled) {
+      if (typeof enabled !== 'boolean') throw invalid('setConsoleCapture');
+      consoleChoice = enabled;
+      syncConsole();
     },
     setNetworkFilter(filter) {
       filterChoice.network = filter;

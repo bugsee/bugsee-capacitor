@@ -48,9 +48,9 @@ Later phases: DOM view-hierarchy walker, customer-facing API, symbol upload, bui
 
 ## Known limitations and open items
 - Capacitor logs plugin payloads in debug builds (bridge-contract A13). Tokens and forwarded lines can leak into logcat/console. Needs customer docs and possibly a runtime warning.
-- Console-echo drop is deferred: it needs wrapper-owned filter getters, which neither SDK ships.
+- Console-echo drop is deferred: it needs wrapper-owned filter getters, which neither SDK ships. Automatic console capture (A39) therefore can duplicate a line the native SDK also records; documented, with the switches that avoid it.
 - Not yet verified anywhere: all device and simulator behaviour (bridge null/long-number/surrogate handling, call ordering, real crash signal, hold behaviour, secure-rect accuracy).
-- Open owner decisions: default `capture.crash-signals` mask, final wrapper type string, TypeScript floor.
+- Open owner decisions: default `capture.crash-signals` mask, final wrapper type string, TypeScript floor; for console capture (bridge-contract A39): whether it prints object values by default (`status.md` decision 7) and whether it needs a switch that drops only the native copy (decision 8).
 
 ## Packaging decisions
 - The package is **ESM only** (`"type": "module"` and an `exports` map). A Capacitor app is always bundled (Vite, webpack, Rollup), so consumers import it through their bundler; loading it with a bare `require` on Node 18 is not supported. `engines.node >=18` describes the toolchain that runs the bundler and the CLI.

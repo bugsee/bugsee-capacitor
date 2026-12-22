@@ -29,7 +29,8 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Privacy | `startBlackout`, `endBlackout`, `isBlackout` | B | added (contract A34); allowed before launch, SDK ends it on stop |
 | Privacy | `addSecureActivity` family (Android) | N | Android only; iOS resolves a no-op |
 | Capture | `log`, `addNetworkEvent`, `addBreadcrumb` | B | channel exists |
-| Capture | console capture, `setLogFilter`, `setNetworkFilter`, `setBreadcrumbFilter` | J | filters run in JS (phase 1 filters) |
+| Capture | `setLogFilter`, `setNetworkFilter`, `setBreadcrumbFilter` | J | filters run in JS (phase 1 filters) |
+| Capture | console capture (`setConsoleCapture`, launch option `captureLogs`) | J | done (contract A39): patch after launch through `channelLog`; native echo duplicates documented, not removable (no wrapper-owned native filter slot) |
 | Errors | window `error` and `unhandledrejection` capture | J | needs `logUnhandledException` (N) to report |
 | Errors | `logException`, `logUnhandledException` | N | |
 | Errors | `testJsCrash` | J | |

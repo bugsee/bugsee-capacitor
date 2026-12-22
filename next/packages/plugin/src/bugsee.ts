@@ -19,6 +19,8 @@ import { createErrorApi, installGlobalCapture } from './errors.js';
 import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
 import { createBlackoutApi } from './blackout.js';
+import { createSecure } from './secure.js';
+import type { SecureApi, SecureDom } from './secure.js';
 import type { BlackoutApi } from './blackout.js';
 import type { DataApi } from './data.js';
 import { createReportApi } from './reports.js';
@@ -87,6 +89,8 @@ export interface BugseeDeps {
    * Default: DOM ready, then one animation frame.
    */
   readonly ready?: () => Promise<void>;
+  /** What the secure-region API reads from the page (document, MutationObserver, timers). Default: `globalThis`. Tests inject fakes. */
+  readonly dom?: SecureDom;
 }
 
 function domSettled(): Promise<void> {
@@ -112,7 +116,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, LifecycleApi, BlackoutApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, LifecycleApi, BlackoutApi, SecureApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
@@ -191,6 +195,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let removeCapture: (() => void) | undefined;
   // Detaches the current runtime's hub from the customer's lifecycle listeners (after that runtime is stopped).
   let detachLifecycle: (() => void) | undefined;
+  // Detaches the current runtime from the secure-region requests (after that runtime is stopped); the requests themselves stay on the facade.
+  let detachSecure: (() => void) | undefined;
   const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
 
   const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
@@ -225,8 +231,16 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     rt.filters.set('breadcrumb', filterChoice.breadcrumb);
     const detach = lifecycle.attach(rt.hub);
     detachLifecycle = detach;
+    let detachS: (() => void) | undefined;
     try {
       await rt.start();
+      // Everything the app asked to secure so far goes to this runtime's registry now, before the SDK launches and before the Android
+      // hold is lifted (which waits for the main surface to be confirmed); later requests and the DOM attribute are followed live.
+      detachS = secure.attach(rt.registry);
+      detachSecure = detachS;
+      // The tracker holds the publish of the elements it just measured to the end of the current task (the mount batch closes in a microtask):
+      // let it close, so the publish reaches the bridge before the native launch call does.
+      await Promise.resolve();
       // The SDK honours a blackout asked for before launch; one it lost to a stop the facade made itself is asked for again here, so the
       // session never starts unredacted. A failure rejects the launch (code only) and the wanted state stays for the next attempt.
       if (blackoutWanted && !blackoutNative) {
@@ -244,6 +258,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       await bridge.launch({ token, optionsJson });
       nativeActive = true;
       await ready();
+      // The page may have laid out again since the elements were first measured (styles, fonts): measure once more before the hold lifts.
+      secure.remeasure();
       await rt.releaseStartupHold();
       if (jsCrash) {
         const target = deps.eventTarget ?? (typeof (globalThis as { addEventListener?: unknown }).addEventListener === 'function' ? (globalThis as unknown as EventTargetLike) : undefined);
@@ -257,6 +273,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       await rt.stop().catch(() => undefined);
       detach();
       if (detachLifecycle === detach) detachLifecycle = undefined;
+      detachS?.();
+      if (detachSecure === detachS) detachSecure = undefined;
       // Native accepted the launch but a later step failed: stop native too, so the SDK is not left running unseen.
       // If that stop fails, nativeActive stays true and a later stop() tries again.
       if (nativeActive) {
@@ -322,6 +340,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     wanted: blackoutBookkeeping,
     ...(sink ? { sink } : {}),
   });
+  const secure = createSecure({ supported: platform === 'android' || platform === 'ios', platform, ...(sink ? { sink } : {}), ...(deps.dom ? { dom: deps.dom } : {}) });
   const data = createDataApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
   const reports = createReportApi({
     bridge: () => deps.bridge ?? nativeBridge(),
@@ -346,6 +365,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       const rt = runtime;
       const detach = detachLifecycle;
       detachLifecycle = undefined;
+      const detachS = detachSecure;
+      detachSecure = undefined;
       if (launching === pending) launching = undefined;
       runtime = undefined;
       if (!rt && !nativeActive) return;
@@ -367,6 +388,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       } finally {
         await rt?.stop().catch(() => undefined);
         detach?.();
+        detachS?.();
         if (nativeStopped) lifecycle.ended();
       }
     })();
@@ -389,6 +411,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     onStatusChange: lifecycle.onStatusChange,
     isLaunched: lifecycle.isLaunched,
     ...blackout,
+    ...secure.api,
     async log(message, level = LOG_LEVEL.Info) {
       if (typeof message !== 'string' || !LOG_LEVEL_VALUES.has(level)) throw invalid('log');
       await runtime?.channel.log({ message, level });

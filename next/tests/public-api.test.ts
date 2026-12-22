@@ -62,6 +62,10 @@ const ROOT_TYPES = [
   'ReportApi',
   'ReportDialogOptions',
   'Scalar',
+  'SecureApi',
+  'SecureElement',
+  'SecureHandle',
+  'SecureRectangle',
   'SdkLifecycleEvent',
   'SdkLifecycleListener',
   'SdkStatus',
@@ -71,7 +75,7 @@ const ROOT_TYPES = [
   'UploadOptions',
 ];
 const TESTING_VALUES = ['createBugsee'];
-const TESTING_TYPES = ['BugseeDeps', 'BugseeWrapperBridge', 'DiagnosticSink'];
+const TESTING_TYPES = ['BugseeDeps', 'BugseeWrapperBridge', 'DiagnosticSink', 'SecureDom'];
 
 describe('public API surface', () => {
   it('root runtime exports are exactly the pinned list', () => {
@@ -101,5 +105,10 @@ describe('public API surface', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     expect(typeof facade.upload).toBe('function');
     expect(typeof facade.showReportDialog).toBe('function');
+  });
+  it('the facade instance carries the secure-region methods', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.secure).toBe('function');
+    expect(typeof facade.setSecureRectangles).toBe('function');
   });
 });

@@ -13,6 +13,7 @@ export { BugseeError } from './core/index.js';
 export type { BugseeApi, CaptureApi, DeleteOptions, LaunchOptions, LogFilter, LogLevelValue, NetworkFilter, BreadcrumbFilter } from './bugsee.js';
 export type { AndroidLaunchOptions, IosLaunchOptions, SharedLaunchOptions } from './privacy/generated/launch-options.js';
 export type { BlackoutApi } from './blackout.js';
+export type { SecureApi, SecureElement, SecureHandle, SecureRectangle } from './secure.js';
 export type { DataApi, EventParams, Scalar } from './data.js';
 export type { ErrorApi, ExceptionOptions } from './errors.js';
 export type {

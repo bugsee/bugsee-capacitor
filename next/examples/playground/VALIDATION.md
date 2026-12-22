@@ -83,3 +83,9 @@ The not-launched and web no-ops (resolve, nothing native, one diagnostic) are co
 | 32 | End blackout, Read blackout | `off`; capture resumes |
 | 33 | Before launching: Start blackout, then Launch | Read blackout shows `on` right after launch; the first frames of the session are black |
 | 34 | Start blackout while launched, Stop, Read blackout | `off` (stopping ends a blackout); Launch again and Read blackout shows `off` until Start is pressed again |
+| 35 | Launch, open Privacy, Secure the sample box | The red element box (shown on every tab) is black in the recording and in a report screenshot; the rest of the page is visible |
+| 36 | Release the sample box (twice) | The box shows again right away; the second press does nothing |
+| 37 | With the app launched, turn the attribute on, then off | Black while on, visible after off, with no Bugsee call in between |
+| 38 | Before launching: Secure the sample box on Privacy, then Launch from Setup | On Android the session does not stay blacked out; the box is black from the first frame |
+| 39 | Secure the rectangle box, scroll the page, Clear the rectangles | The black area stays at the screen position it was set at (it does not scroll); after Clear the box shows |
+| 40 | Secure the sample box, Stop, Launch again | The box is black in the new session (the request survives stop); Release removes it |

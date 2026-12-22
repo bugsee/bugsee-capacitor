@@ -242,6 +242,14 @@ public class MutationSurvivorsTest {
             public void showReportDialog(final String summary, final String description,
                                          final com.bugsee.library.contracts.options.IssueSeverity severity,
                                          final java.util.ArrayList<String> labels) {}
+
+            @Override
+            public void createReport(final com.bugsee.library.contracts.reporting.ReportCreationListener listener) {}
+
+            @Override
+            public void uploadReport(final com.bugsee.library.contracts.reporting.Report report,
+                                     final com.bugsee.library.contracts.common.Callback1<Boolean> done) {}
+
         });
         final List<Outcome> answers = new ArrayList<>();
         ops.launch(org.mockito.Mockito.mock(android.content.Context.class), "token", "{\"com.bugsee.option.capture.crash-signals\":1}", answers::add);

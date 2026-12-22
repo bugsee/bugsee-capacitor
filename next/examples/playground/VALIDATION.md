@@ -63,8 +63,12 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | R3 | Open the report dialog | The SDK dialog opens on top of the app with empty fields; closing it files nothing |
 | R4 | Open the report dialog, pre-filled | Summary, description, severity 4 and label `playground` are filled in |
 | R5 | Upload with a bad severity | The row shows `bugsee.upload.invalid`; no report |
+| R6 | Create a report, fill it, attach data and upload | A report "Created report" with severity 2 and the attachment `notes.txt` containing `hello` |
+| R7 | Create a report and discard it | No report appears; a second tap works at once |
+| R8 | Create two reports at once | The row shows `bugsee.createReport.unavailable`; no report appears |
+| R9 | Create a report with a bad time to live | The row shows `bugsee.createReport.invalid` |
 
-The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts`; the Reports tab is only enabled while launched.
+The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts` (`upload` and the dialog) and `tests/created-report-api.test.ts` (`createReport`); the Reports tab is only enabled while launched.
 
 ## Lifecycle tab (listening works before launch)
 

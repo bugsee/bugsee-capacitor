@@ -28,3 +28,10 @@ export type {
 } from './core/index.js';
 export type { ReportApi, ReportDialogOptions, UploadOptions } from './reports.js';
 export type { LifecycleApi, LifecycleEventName, SdkLifecycleEvent, SdkLifecycleListener, StatusChangeListener, Subscription } from './lifecycle-api.js';
+export type {
+  CreateReportOptions,
+  CreatedReport,
+  DataAttachmentOptions,
+  FileAttachmentOptions,
+  ReportSnapshot,
+} from './created-report.js';

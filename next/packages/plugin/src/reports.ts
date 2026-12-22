@@ -3,6 +3,8 @@
 import { BugseeError, codeOf } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';
 import { replaceLoneSurrogates, toJsonText, validateLabels, validateSeverity } from './privacy/index.js';
+import { CREATED_REPORT_TTL_DEFAULT_MS, CREATED_REPORT_TTL_MAX_MS, CREATED_REPORT_TTL_MIN_MS, createHandle } from './created-report.js';
+import type { CreateReportOptions, CreatedReport } from './created-report.js';
 
 export interface UploadOptions {
   /** An integer from 1 (lowest) to 5 (blocker). Omitted: the SDK applies its default bug priority. */
@@ -39,12 +41,24 @@ export interface ReportApi {
    * nothing (one diagnostic). Rejects `bugsee.showReportDialog.invalid` for a bad argument and `bugsee.showReportDialog.failed` when native could not ask the SDK (Android only).
    */
   showReportDialog(options?: ReportDialogOptions): Promise<void>;
+  /**
+   * Starts a report you fill in and send yourself (see `CreatedReport`). At most one is outstanding at a time: it rejects
+   * `bugsee.createReport.unavailable` until the outstanding one is uploaded, discarded, expired or released (by a stop of the SDK, a page reload or, on Android, the destruction of the plugin) (and when too many were started within a
+   * minute), and `bugsee.createReport.failed` when the SDK does not answer within 45 s or gives no report, or when a stop or page reload ends the request while it is still waiting. A bad option rejects `bugsee.createReport.invalid`.
+   *
+   * Until a native launch has succeeded, once a native stop has succeeded, and on a platform without a native SDK it validates and
+   * returns an inert report that does nothing (one diagnostic). Stopping the SDK, a page reload, (Android) the destruction of the plugin and the time to live end a live report
+   * natively; its later calls reject `bugsee.<op>.stale`.
+   */
+  createReport(options?: CreateReportOptions): Promise<CreatedReport>;
 }
 
 export interface ReportDeps {
   readonly bridge: () => BugseeWrapperBridge;
   /** False on a platform without a native SDK. */
   readonly supported: boolean;
+  /** `android`, `ios`, or anything else; read-backs of a created report depend on it (iOS has an unset severity). */
+  readonly platform: string;
   /** True from a successful native launch until a native stop succeeds. */
   readonly active: () => boolean;
   readonly sink?: DiagnosticSink;
@@ -56,6 +70,8 @@ interface Checked {
 }
 
 export function createReportApi(deps: ReportDeps): ReportApi {
+  let closing: Promise<void> = Promise.resolve();
+  const noop = (): void => undefined;
   const say = (line: string): void => {
     try {
       deps.sink?.(`bugsee: ${line}`);
@@ -115,9 +131,9 @@ export function createReportApi(deps: ReportDeps): ReportApi {
     }
     return false;
   };
-  const send = async (op: string, call: (bridge: BugseeWrapperBridge) => Promise<unknown>): Promise<void> => {
+  const send = async <T>(op: string, call: (bridge: BugseeWrapperBridge) => Promise<T>): Promise<T> => {
     try {
-      await call(deps.bridge());
+      return await call(deps.bridge());
     } catch (caught) {
       const code = codeOf(caught, op);
       say(`${op} ${code}`);
@@ -151,6 +167,35 @@ export function createReportApi(deps: ReportDeps): ReportApi {
       await send(op, (b) =>
         b.showReportDialog({ summary: summaryText, description: descriptionText, severity: checked.severity, labelsJson: checked.labelsJson }),
       );
+    },
+    async createReport(options) {
+      const op = 'createReport';
+      const o = record(op, options);
+      const requested = read(op, o, 'timeToLiveMs');
+      let timeToLiveMs = CREATED_REPORT_TTL_DEFAULT_MS;
+      if (requested !== undefined) {
+        if (typeof requested !== 'number' || !Number.isInteger(requested) || requested < CREATED_REPORT_TTL_MIN_MS || requested > CREATED_REPORT_TTL_MAX_MS) {
+          throw invalid(op, 'timeToLiveMs');
+        }
+        timeToLiveMs = requested;
+      }
+      const env = {
+        bridge: deps.bridge,
+        platform: deps.platform,
+        say,
+        closing: (reached: Promise<void>): void => {
+          closing = Promise.all([closing, reached]).then(noop);
+        },
+      };
+      await closing; // an upload or discard that was not awaited has been made natively before this create crosses (not: has answered)
+      if (skipped(op)) return createHandle(env, null); // after the wait: a stop may have succeeded meanwhile
+      const answer = await send(op, (b) => b.createReport({ timeToLiveMs }));
+      const handle = (answer as { handle?: unknown } | undefined)?.handle;
+      if (typeof handle !== 'string' || handle === '') {
+        say(`${op} bugsee.${op}.failed`);
+        throw new BugseeError(`bugsee.${op}.failed`);
+      }
+      return createHandle(env, handle);
     },
   };
 }

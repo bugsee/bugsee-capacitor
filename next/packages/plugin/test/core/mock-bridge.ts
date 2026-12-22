@@ -31,6 +31,8 @@ export class MockBridge {
   rejects: Record<string, unknown> = {};
   /** method -> throw synchronously instead of returning a promise. */
   throws: Record<string, unknown> = {};
+  /** method -> a promise its call waits for before resolving. */
+  holds: Record<string, Promise<void>> = {};
   /** methods that never resolve. */
   hangs = new Set<string>();
   listeners: Record<string, Array<(e: never) => void>> = { lifecycle: [], dataRequest: [], pageChanged: [] };
@@ -53,6 +55,9 @@ export class MockBridge {
   allAttributesJson = '{}';
   /** What isBlackout answers (any value, so a test can send a malformed answer). */
   blackoutAnswer: unknown = false;
+  /** What createReport and readReport answer (A37). */
+  createdHandle: unknown = 'cr-1';
+  reportJson: unknown = '{"summary":null,"description":null,"severity":null,"labels":[],"attributes":{},"attachmentNames":[],"videoIncluded":true}';
 
   private answer(method: string, args: unknown, value: unknown): Promise<unknown> {
     this.calls.push({ method, args });
@@ -68,6 +73,7 @@ export class MockBridge {
       this.calls.push({ method, args });
       if (method in this.throws) throw this.throws[method];
       if (this.hangs.has(method)) return new Promise<never>(() => undefined);
+      if (method in this.holds) return (this.holds[method] as Promise<void>).then(() => ({}));
       if (method in this.rejects) return Promise.reject(this.rejects[method]);
       return Promise.resolve({});
     };
@@ -87,6 +93,12 @@ export class MockBridge {
       testNativeCrash: rec('testNativeCrash'),
       upload: rec('upload'),
       showReportDialog: rec('showReportDialog'),
+      updateReport: rec('updateReport'),
+      addAttachment: rec('addAttachment'),
+      uploadReport: rec('uploadReport'),
+      discardReport: rec('discardReport'),
+      createReport: (args: unknown) => this.answer('createReport', args, { handle: this.createdHandle }),
+      readReport: (args: unknown) => this.answer('readReport', args, { json: this.reportJson }),
       trace: rec('trace'),
       startBlackout: rec('startBlackout'),
       endBlackout: rec('endBlackout'),

@@ -13,9 +13,9 @@
 //    (bridge-contract A16).
 //  - Attachments (bridge-contract A14): wrapper policy, enforced by the wrapper: 5 attachments, 3 MB each. DATA attachments are checked
 //    in JS (`describeDataAttachment`); PATH attachments are NOT size-checked in JS (it cannot know a file's size): they carry
-//    `sizeUnknown: true` (`describePathAttachment`) and native stats the file and rejects `bugsee.addAttachment.invalid` over 3 MB.
-//    The count of 5 covers attachments the wrapper adds, through `AttachmentBudget.reserve/commit/release`, so concurrent adds cannot
-//    exceed it; attachments a native customer handler added are not counted. Exactly 3 MB is accepted; an empty attachment is accepted.
+//    `sizeUnknown: true` (`describePathAttachment`) and native reads the file with a bound of 3 MB + 1 byte and rejects `bugsee.addAttachment.invalid` over 3 MB.
+//    The count of 5 is held in JS through `AttachmentBudget.reserve/commit/release`, so concurrent adds cannot exceed it, and native
+//    counts every attachment the report holds (A37). Exactly 3 MB is accepted; an empty attachment is accepted.
 //  - User identifier: '' means "clear" on both platforms; '' and null read back as "none".
 
 import { enumsData } from './generated/data.js';
@@ -216,6 +216,19 @@ export function validateLabels(labels: unknown, path = 'labels'): string[] {
 export const MAX_ATTACHMENTS = 5;
 export const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 
+export const ATTACHMENT_NAME_MAX_UNITS = 255;
+
+/** The display name of an attachment: a non-empty string of at most 255 UTF-16 units, with no control character (U+0000 to U+001F, U+007F). Returned with lone surrogates replaced. */
+export function validateAttachmentName(name: unknown, path = 'attachment.name'): string {
+  if (typeof name !== 'string') throw new ReportValueError(path, 'type', 'name must be a string');
+  const clean = replaceLoneSurrogates(name);
+  if (clean === '') throw new ReportValueError(path, 'empty', 'name must not be empty');
+  if (clean.length > ATTACHMENT_NAME_MAX_UNITS) throw new ReportValueError(path, 'length', `name exceeds ${ATTACHMENT_NAME_MAX_UNITS} UTF-16 units`);
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(clean)) throw new ReportValueError(path, 'encoding', 'name must not contain a control character');
+  return clean;
+}
+
 /** Decoded size of a base64 string without decoding it. Throws on characters outside the alphabet or an impossible length. */
 export function base64DecodedLength(b64: string, path = 'attachment.data'): number {
   if (typeof b64 !== 'string') throw new ReportValueError(path, 'type', 'must be a base64 string');
@@ -225,17 +238,26 @@ export function base64DecodedLength(b64: string, path = 'attachment.data'): numb
   return (len / 4) * 3 - pad;
 }
 
+/** Native refuses a longer path `invalid` (A37); the same limit is applied here so the facade and the platforms agree. */
+export const ATTACHMENT_PATH_MAX_UNITS = 4096;
+
 /**
  * Accept an absolute filesystem path, or a `file://` URL converted to one (iOS returns nil for a file:// string; Capacitor's
  * Filesystem hands out file:// URIs). Anything else (relative path, content://, http) is refused. The path is never echoed.
  */
 export function normalizeAttachmentPath(input: unknown, path = 'attachment.path'): string {
+  const normalized = normalizeAttachmentPathUnbounded(input, path);
+  if (normalized.length > ATTACHMENT_PATH_MAX_UNITS) throw new ReportValueError(path, 'length', `at most ${ATTACHMENT_PATH_MAX_UNITS} UTF-16 units`);
+  return normalized;
+}
+
+function normalizeAttachmentPathUnbounded(input: unknown, path: string): string {
   if (typeof input !== 'string' || input === '') throw new ReportValueError(path, 'type', 'must be a non-empty string');
   // A NUL byte truncates a C string natively (`/tmp/safe.txt\0../../secret` would attach /tmp/safe.txt): refused in EVERY accepted form.
   if (input.includes('\u0000')) throw new ReportValueError(path, 'path', 'invalid path');
   if (input.startsWith('/')) return replaceLoneSurrogates(input);
   // `file:/tmp/a` (one slash, RFC 8089 local form) is accepted like `file:///tmp/a`; `file:relative` is refused.
-  if (/^file:\/(?!\/)/i.test(input)) return normalizeAttachmentPath(`file://${input.slice('file:'.length)}`, path);
+  if (/^file:\/(?!\/)/i.test(input)) return normalizeAttachmentPathUnbounded(`file://${input.slice('file:'.length)}`, path);
   if (/^file:\/\//i.test(input)) {
     // A fragment or query is not part of the path (`file:///tmp/a#frag` is /tmp/a); a literal # or ? in a name must be %23 / %3F.
     const rest = input.slice('file://'.length).replace(/[#?].*$/s, '');
@@ -257,10 +279,9 @@ export function normalizeAttachmentPath(input: unknown, path = 'attachment.path'
 /**
  * WHO CHECKS WHAT (bridge-contract A14):
  *  - DATA attachments (base64/bytes): the size is known here, so JS enforces the 3 MB limit (`describeDataAttachment`).
- *  - PATH attachments: JS cannot know a file's size. They carry `sizeUnknown: true` and are handed to native, which stats the file and
- *    rejects `bugsee.addAttachment.invalid` over 3 MB. JS does NOT size-check them and must not pretend to.
- *  - The 5-attachment count is enforced here for attachments THE WRAPPER adds (reserve/commit/release below); attachments a native
- *    customer handler added are not counted.
+ *  - PATH attachments: JS cannot know a file's size. They carry `sizeUnknown: true` and are handed to native, which reads the file with a bound
+ *    of 3 MB + 1 byte and rejects `bugsee.addAttachment.invalid` over 3 MB. JS does NOT size-check them and must not pretend to.
+ *  - The 5-attachment count is enforced here (reserve/commit/release below) and again natively over everything the report holds.
  */
 export type AttachmentDescriptor =
   | { readonly kind: 'data'; readonly data: string; readonly sizeBytes: number }

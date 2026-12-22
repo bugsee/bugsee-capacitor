@@ -62,7 +62,7 @@ final class BridgeOps {
 
         boolean isBlackout();
 
-        // The error calls (A30). Synchronous, called on the plugin thread; any exception is a failure.
+        // The error calls (A30). Synchronous, called on the handled or unhandled lane thread (see ExceptionLanes); any exception is a failure.
         void logException(Throwable throwable);
 
         void logException(Throwable throwable, String domain, int skipFrames);
@@ -116,6 +116,9 @@ final class BridgeOps {
      */
     private final Executor uncaught;
     private final Scheduler scheduler;
+    /** Where handled and unhandled error reports run (see {@link ExceptionLanes}); a seam for the harness. */
+    private volatile Executor handledLane = ExceptionLanes.HANDLED;
+    private volatile Executor unhandledLane = ExceptionLanes.UNHANDLED;
     private final CreatedReportBridge reports;
     private final SpanBridge spans;
 
@@ -140,6 +143,22 @@ final class BridgeOps {
         this.uncaught = uncaught;
         this.reports = new CreatedReportBridge(runtime.createdReports, sdk, scheduler);
         this.spans = new SpanBridge(runtime.spans, sdk);
+    }
+
+    /** The lane for {@code logException}. */
+    Executor handledLane() {
+        return handledLane;
+    }
+
+    /** The lane for {@code logUnhandledException}. */
+    Executor unhandledLane() {
+        return unhandledLane;
+    }
+
+    /** Replaces both error lanes (the harness runs them inline or on its own threads). */
+    void useErrorLanes(final Executor handled, final Executor unhandled) {
+        this.handledLane = handled;
+        this.unhandledLane = unhandled;
     }
 
     /** The span operations (A40). */
@@ -522,12 +541,16 @@ final class BridgeOps {
         return report;
     }
 
-    Outcome logException(final Object json) {
+    /**
+     * Parses on the caller's thread and returns the SDK call to run later (on a lane), or null for a payload that is not the
+     * documented shape (the caller answers {@code invalid} at once, without taking a lane slot).
+     */
+    java.util.function.Supplier<Outcome> prepareLogException(final Object json) {
         final ErrorReport report = parseError(json);
         if (report == null) {
-            return Outcome.fail(Outcome.Reason.INVALID);
+            return null;
         }
-        return guarded("logException", () -> {
+        return () -> guarded("logException", () -> {
             if (report.domain == null && report.skipFrames == null) {
                 sdk.logException(report.throwable);
             } else {
@@ -538,15 +561,26 @@ final class BridgeOps {
     }
 
     /** domain and skipFrames have no counterpart on the SDK's unhandled variant and are ignored. */
-    Outcome logUnhandledException(final Object json) {
+    java.util.function.Supplier<Outcome> prepareLogUnhandledException(final Object json) {
         final ErrorReport report = parseError(json);
         if (report == null) {
-            return Outcome.fail(Outcome.Reason.INVALID);
+            return null;
         }
-        return guarded("logUnhandledException", () -> {
+        return () -> guarded("logUnhandledException", () -> {
             sdk.logUnhandledException(report.throwable);
             return Outcome.ok();
         });
+    }
+
+    /** Parse and call in one step, on the calling thread. */
+    Outcome logException(final Object json) {
+        final java.util.function.Supplier<Outcome> call = prepareLogException(json);
+        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.get();
+    }
+
+    Outcome logUnhandledException(final Object json) {
+        final java.util.function.Supplier<Outcome> call = prepareLogUnhandledException(json);
+        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.get();
     }
 
     /**

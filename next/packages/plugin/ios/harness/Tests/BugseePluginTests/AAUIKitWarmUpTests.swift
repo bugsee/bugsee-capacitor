@@ -1,17 +1,18 @@
 import UIKit
 import XCTest
 
-/// Runs first (XCTest orders classes by name; CI runs the harness serially) and pays, once per test process, for
-/// UIKit's first-use set-up.
+/// Runs first (XCTest orders classes by name; CI runs the harness serially) and takes the first UIKit touch of
+/// the test process, so that a suspected first-use cost is not charged to a test with a one-minute allowance.
 ///
-/// This harness has no host app. On hosted macOS runners the first test that touched UIKit took 50 to 60 s:
-/// `testTheRealScreenMapperHasNoMappingForAViewOutsideAWindow` (which does nothing else) was killed at the
-/// one-minute default allowance in one run and passed at 55 s in another, and in the process xcodebuild
+/// This harness has no host app. In some runs on hosted macOS runners the first test that touched UIKit took
+/// 50 to 60 s: `testTheRealScreenMapperHasNoMappingForAViewOutsideAWindow` (which does nothing else) was killed
+/// at the one-minute default allowance in one run and passed at 55 s in another, and in the process xcodebuild
 /// restarted after the kill, a plugin test that reads the screen size stalled about 50 s. Normally such a test
-/// takes about 0.3 s. Presumably the first UIKit use in a process is what stalls; it could not be reproduced locally. Doing the first touch here, in a test with the maximum allowance, keeps
-/// that cost out of every other test's allowance. It is not plugin behaviour: an app has a UIApplication from
-/// the start. The duration is printed so a CI log shows whether this is where the time goes. A process
-/// restarted after some other test is killed is not warmed again.
+/// takes about 0.3 s. Presumably the first UIKit use in a process is what stalls; it could not be reproduced
+/// locally. Doing the first touch here, in a test with the maximum allowance, keeps that cost out of every
+/// other test's allowance. It is not plugin behaviour: an app has a UIApplication from the start. The duration
+/// is printed so a CI log shows whether this is where the time goes. A process restarted after some other test
+/// is killed is not warmed again.
 final class AAUIKitWarmUpTests: XCTestCase {
     override func setUp() {
         super.setUp()

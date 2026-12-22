@@ -63,6 +63,7 @@ const ROOT_TYPES = [
   'LogLevelValue',
   'NetworkEventData',
   'NetworkFilter',
+  'NotifyOptions',
   'ReportApi',
   'ReportDialogOptions',
   'ReportSnapshot',
@@ -110,6 +111,7 @@ describe('public API surface', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     expect(typeof facade.upload).toBe('function');
     expect(typeof facade.showReportDialog).toBe('function');
+    expect(typeof facade.notify).toBe('function');
   });
   it('the facade instance carries the secure-region methods', () => {
     const facade = testing.createBugsee({ platform: 'web' });

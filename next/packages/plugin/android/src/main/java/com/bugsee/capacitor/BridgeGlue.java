@@ -352,6 +352,12 @@ final class BridgeGlue implements EventEmitter {
                 outcome -> respond(call, "showReportDialog", outcome));
     }
 
+    // ---- notifications (A38) ------------------------------------------------------------------------
+
+    void notify(final Call call) {
+        respond(call, "notify", ops.notify(call.opt("title"), call.opt("body"), call.opt("severity"), call.opt("fieldsJson"), call.opt("urgent")));
+    }
+
     // ---- created reports (A37) ----------------------------------------------------------------------
 
     /** The handle this instance handed out last (handles are never reused), so that its destruction drops only its own report. */

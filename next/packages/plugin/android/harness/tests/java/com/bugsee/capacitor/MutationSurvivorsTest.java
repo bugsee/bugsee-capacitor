@@ -244,6 +244,10 @@ public class MutationSurvivorsTest {
                                          final java.util.ArrayList<String> labels) {}
 
             @Override
+            public void notify(final String title, final String body, final com.bugsee.library.contracts.options.IssueSeverity severity,
+                               final java.util.Map<String, String> fields, final boolean urgent) {}
+
+            @Override
             public void createReport(final com.bugsee.library.contracts.reporting.ReportCreationListener listener) {}
 
             @Override

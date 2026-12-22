@@ -108,6 +108,9 @@ final class FakeDriver: SDKDriver {
     func showReportDialog(summary: String?, description: String?, severity: Int?, labels: [String]?) {
         reports.dialog(summary, description, severity, labels)
     }
+    func notify(title: String, body: String?, severity: Int?, fields: [String: String]?, urgent: Bool) {
+        reports.notify(title, body, severity, fields, urgent)
+    }
     // Created reports (A37).
     let created = CreatedReportCallLog()
     func createReport(completion: @escaping (ReportModel?) -> Void) { created.create(completion) }
@@ -273,7 +276,12 @@ func kind(_ v: Any) -> String {
 final class ReportCallLog {
     struct Upload { let summary: String; let description: String; let severity: Int?; let labels: [String]?; let video: Bool; let onMain: Bool }
     struct Dialog { let summary: String?; let description: String?; let severity: Int?; let labels: [String]?; let onMain: Bool }
+    struct Notify { let title: String; let body: String?; let severity: Int?; let fields: [String: String]?; let urgent: Bool; let onMain: Bool }
     private let lock = NSLock()
+    private(set) var notifies: [Notify] = []
+    func notify(_ t: String, _ b: String?, _ sev: Int?, _ f: [String: String]?, _ u: Bool) {
+        lock.lock(); notifies.append(Notify(title: t, body: b, severity: sev, fields: f, urgent: u, onMain: Thread.isMainThread)); lock.unlock()
+    }
     private(set) var uploads: [Upload] = []
     private(set) var dialogs: [Dialog] = []
     func upload(_ s: String, _ d: String, _ sev: Int?, _ l: [String]?, _ v: Bool) {

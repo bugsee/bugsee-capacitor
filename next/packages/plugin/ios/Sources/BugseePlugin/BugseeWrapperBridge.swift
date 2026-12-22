@@ -44,6 +44,7 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "testNativeCrash", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "upload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showReportDialog", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "notify", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "createReport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readReport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateReport", returnType: CAPPluginReturnPromise),
@@ -204,6 +205,11 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func showReportDialog(_ call: CAPPluginCall) {
         core.showReportDialog(summary: call.getValue("summary"), description: call.getValue("description"), severity: call.getValue("severity"),
                               labelsJson: call.getValue("labelsJson")) { r in Self.finish(call, r) }
+    }
+
+    @objc func notify(_ call: CAPPluginCall) {
+        core.notify(title: call.getValue("title"), body: call.getValue("body"), severity: call.getValue("severity"),
+                    fieldsJson: call.getValue("fieldsJson"), urgent: call.getValue("urgent")) { r in Self.finish(call, r) }
     }
 
     @objc func createReport(_ call: CAPPluginCall) {

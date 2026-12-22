@@ -79,6 +79,10 @@ final class BridgeOps {
         /** Opens the dialog; called on the main thread. A null summary or description is passed on as null (iOS sends an empty string, A31). */
         void showReportDialog(String summary, String description, IssueSeverity severity, ArrayList<String> labels);
 
+        // The notification relay (A38). Any exception is a failure. A null body, severity or field map is the SDK's default.
+        /** Queues a notification for the messaging integrations; called on the plugin thread. */
+        void notify(String title, String body, IssueSeverity severity, Map<String, String> fields, boolean urgent);
+
         // Created reports (A37).
         /** Asks the SDK for a report; the listener may answer on any thread, once, or never. */
         void createReport(com.bugsee.library.contracts.reporting.ReportCreationListener listener);
@@ -598,6 +602,41 @@ final class BridgeOps {
         }
         return guarded("upload", () -> {
             sdk.upload((String) summary, (String) description, fields.severity, fields.labels, (Boolean) videoIncluded);
+            return Outcome.ok();
+        });
+    }
+
+    /**
+     * Relays a notification (A38). {@code title} is a non-empty string, {@code body} null (JSON null included) or a string, {@code severity} null
+     * or an integer 1..5, {@code fieldsJson} null or the JSON text of an object whose values are all strings (kept in the text's order),
+     * {@code urgent} a real boolean. Whether a title is blank is the JS layer's check; native refuses only the empty one.
+     */
+    Outcome notify(final Object title, final Object body, final Object severity, final Object fieldsJson, final Object urgent) {
+        final ReportFields level = reportFields(severity, null);
+        final boolean bodyOk = body == null || JSONObject.NULL.equals(body) || body instanceof String;
+        Map<String, String> fields = null;
+        boolean fieldsOk = true;
+        if (fieldsJson != null && !JSONObject.NULL.equals(fieldsJson)) {
+            final java.util.LinkedHashMap<String, Object> parsed = ScalarJson.parseFlatObject(fieldsJson);
+            fieldsOk = parsed != null;
+            if (fieldsOk) {
+                fields = new java.util.LinkedHashMap<>();
+                for (final Map.Entry<String, Object> entry : parsed.entrySet()) {
+                    if (!(entry.getValue() instanceof String)) {
+                        fieldsOk = false;
+                        break;
+                    }
+                    fields.put(entry.getKey(), (String) entry.getValue());
+                }
+            }
+        }
+        if (!(title instanceof String) || ((String) title).isEmpty() || !bodyOk || !level.ok || !fieldsOk || !(urgent instanceof Boolean)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        final String bodyText = body instanceof String ? (String) body : null;
+        final Map<String, String> rows = fields;
+        return guarded("notify", () -> {
+            sdk.notify((String) title, bodyText, level.severity, rows, (Boolean) urgent);
             return Outcome.ok();
         });
     }

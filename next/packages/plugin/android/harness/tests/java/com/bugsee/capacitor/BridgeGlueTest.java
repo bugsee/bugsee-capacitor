@@ -253,6 +253,12 @@ public class BridgeGlueTest {
             }
 
             @Override
+            public void notify(final String title, final String body, final com.bugsee.library.contracts.options.IssueSeverity severity,
+                               final java.util.Map<String, String> fields, final boolean urgent) {
+                report("notify:" + title + "|" + body + "|" + severity + "|" + fields + "|" + urgent);
+            }
+
+            @Override
             public void createReport(final com.bugsee.library.contracts.reporting.ReportCreationListener listener) {}
 
             @Override
@@ -1057,6 +1063,43 @@ public class BridgeGlueTest {
         final FakeCall boom = new FakeCall().with("summary", "s").with("description", "d").with("videoIncluded", true);
         glue.upload(boom);
         assertEquals(java.util.Collections.singletonList("bugsee.upload.failed"), boom.rejects);
+        assertEquals(0, boom.resolves);
+    }
+
+    // ---- notifications (A38) ----
+
+    @Test
+    public void notifyReadsItsFieldsAndResolvesWithNothing() {
+        final FakeCall c = new FakeCall().with("title", "t").with("body", "b").with("severity", 5)
+                .with("fieldsJson", "{\"k\":\"v\",\"a\":\"z\"}").with("urgent", true);
+        glue.notify(c);
+        assertEquals(1, c.resolves);
+        assertEquals(0, c.resolveWiths);
+        assertTrue(c.rejects.isEmpty());
+        assertEquals(java.util.Collections.singletonList("notify:t|b|Blocker|{k=v, a=z}|true"), reportCalls);
+    }
+
+    @Test
+    public void notifyWithOnlyATitleAndUrgentFalsePassesNullsToTheSdk() {
+        final FakeCall c = new FakeCall().with("title", "t").with("urgent", false);
+        glue.notify(c);
+        assertEquals(1, c.resolves);
+        assertEquals(java.util.Collections.singletonList("notify:t|null|null|null|false"), reportCalls);
+    }
+
+    @Test
+    public void notifyRejectsInvalidAndFailedWithTheCodeOnly() {
+        final FakeCall bad = new FakeCall().with("title", "").with("urgent", false);
+        glue.notify(bad);
+        assertEquals(java.util.Collections.singletonList("bugsee.notify.invalid"), bad.rejects);
+        assertTrue(reportCalls.isEmpty());
+        final FakeCall noUrgent = new FakeCall().with("title", "t");
+        glue.notify(noUrgent);
+        assertEquals(java.util.Collections.singletonList("bugsee.notify.invalid"), noUrgent.rejects);
+        throwOnData = true;
+        final FakeCall boom = new FakeCall().with("title", "t").with("urgent", false);
+        glue.notify(boom);
+        assertEquals(java.util.Collections.singletonList("bugsee.notify.failed"), boom.rejects);
         assertEquals(0, boom.resolves);
     }
 

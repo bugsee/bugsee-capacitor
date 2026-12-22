@@ -26,7 +26,7 @@ export type {
   NetworkEventData,
   SdkStatus,
 } from './core/index.js';
-export type { ReportApi, ReportDialogOptions, UploadOptions } from './reports.js';
+export type { NotifyOptions, ReportApi, ReportDialogOptions, UploadOptions } from './reports.js';
 export type { LifecycleApi, LifecycleEventName, SdkLifecycleEvent, SdkLifecycleListener, StatusChangeListener, Subscription } from './lifecycle-api.js';
 export type {
   CreateReportOptions,

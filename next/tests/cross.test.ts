@@ -324,6 +324,18 @@ describe('the created-report limits (A37) are the same on TypeScript, Android an
     expect([...new Set(android)].sort()).toEqual([...new Set(ts)].sort());
     expect([...new Set(ios)].sort()).toEqual([...new Set(ts)].sort());
   });
+  it('notify reads the same contract field names on TypeScript, the iOS plugin and the Android glue', () => {
+    const names = ['title', 'body', 'severity', 'fieldsJson', 'urgent'];
+    const plugin = read(`${swiftDir}/BugseeWrapperBridge.swift`);
+    const start = plugin.indexOf('@objc func notify(');
+    expect(start).toBeGreaterThan(-1);
+    const body = plugin.slice(start, plugin.indexOf('@objc func', start + 1));
+    expect([...new Set([...body.matchAll(/getValue\("(\w+)"\)/g)].map((m) => m[1] as string))].sort()).toEqual([...names].sort());
+    const glue = read(`${javaDir}/BridgeGlue.java`);
+    const g = glue.slice(glue.indexOf('void notify('), glue.indexOf('// ---- created reports'));
+    expect([...new Set([...g.matchAll(/call\.opt\("(\w+)"\)/g)].map((m) => m[1] as string))].sort()).toEqual([...names].sort());
+    expect(read('src/core/bridge.ts')).toMatch(/notify\(options: \{ title: string; body: string \| null; severity: number \| null; fieldsJson: string \| null; urgent: boolean \}\)/);
+  });
   it('the iOS plugin and the Android glue read the contract field names of the created-report methods', () => {
     const plugin = read(`${swiftDir}/BugseeWrapperBridge.swift`);
     const fields: Record<string, string[]> = {

@@ -2,7 +2,7 @@
 // before anything crosses the bridge; native checks them again and answers a code only.
 import { BugseeError, codeOf } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';
-import { replaceLoneSurrogates, toJsonText, validateLabels, validateSeverity } from './privacy/index.js';
+import { replaceLoneSurrogates, toJsonText, validateLabels, validateNotifyFields, validateSeverity } from './privacy/index.js';
 import { CREATED_REPORT_TTL_DEFAULT_MS, CREATED_REPORT_TTL_MAX_MS, CREATED_REPORT_TTL_MIN_MS, createHandle } from './created-report.js';
 import type { CreateReportOptions, CreatedReport } from './created-report.js';
 
@@ -25,6 +25,17 @@ export interface ReportDialogOptions {
   readonly labels?: readonly string[];
 }
 
+export interface NotifyOptions {
+  /** The message text. Omitted or null: none. */
+  readonly body?: string | null;
+  /** An integer from 1 (lowest) to 5 (blocker). Omitted or null: the SDK applies its default. */
+  readonly severity?: number | null;
+  /** Extra rows shown in the integration message: an object whose values are all strings (at most 100; names 1 to 1024 units, values up to 1024). Omitted or null: none. */
+  readonly fields?: Readonly<Record<string, string>> | null;
+  /** `true` asks the SDK to send this one at once instead of waiting for the batch. Default false. */
+  readonly urgent?: boolean;
+}
+
 export interface ReportApi {
   /**
    * Files a report at once, without any UI, from what the SDK has captured. `summary` must be a string (empty is accepted);
@@ -41,6 +52,16 @@ export interface ReportApi {
    * nothing (one diagnostic). Rejects `bugsee.showReportDialog.invalid` for a bad argument and `bugsee.showReportDialog.failed` when native could not ask the SDK (Android only).
    */
   showReportDialog(options?: ReportDialogOptions): Promise<void>;
+  /**
+   * Relays a short notification to the app's messaging integrations (Slack, Teams and the like) WITHOUT creating a report: no video, logs or
+   * events are attached. The SDK stores it and delivers it in batches. `title` must be a string with a non-blank text; a bad `title`, `body`,
+   * `severity`, `fields` or `urgent` rejects `bugsee.notify.invalid`, and `bugsee.notify.failed` means native could not hand it to the SDK
+   * (Android only). Resolving means the SDK was asked, not that the notification was delivered.
+   *
+   * Until a native launch has succeeded, once a native stop has succeeded, and on a platform without a native SDK it validates, then resolves
+   * and does nothing (one diagnostic).
+   */
+  notify(title: string, options?: NotifyOptions): Promise<void>;
   /**
    * Starts a report you fill in and send yourself (see `CreatedReport`). At most one is outstanding at a time: it rejects
    * `bugsee.createReport.unavailable` until the outstanding one is uploaded, discarded, expired or released (by a stop of the SDK, a page reload or, on Android, the destruction of the plugin) (and when too many were started within a
@@ -167,6 +188,36 @@ export function createReportApi(deps: ReportDeps): ReportApi {
       await send(op, (b) =>
         b.showReportDialog({ summary: summaryText, description: descriptionText, severity: checked.severity, labelsJson: checked.labelsJson }),
       );
+    },
+    async notify(title, options) {
+      const op = 'notify';
+      const o = record(op, options);
+      if (typeof title !== 'string' || title.trim() === '') throw invalid(op, 'title');
+      const titleText = replaceLoneSurrogates(title);
+      const body = read(op, o, 'body');
+      const bodyText = body === undefined || body === null ? null : text(op, body, 'body');
+      const level = read(op, o, 'severity');
+      let severity: number | null = null;
+      if (level !== undefined && level !== null) {
+        try {
+          severity = validateSeverity(level);
+        } catch {
+          throw invalid(op, 'severity');
+        }
+      }
+      const rows = read(op, o, 'fields');
+      let fieldsJson: string | null = null;
+      if (rows !== undefined && rows !== null) {
+        try {
+          fieldsJson = toJsonText(Object.fromEntries(validateNotifyFields(rows)));
+        } catch {
+          throw invalid(op, 'fields');
+        }
+      }
+      const urgent = read(op, o, 'urgent');
+      if (urgent !== undefined && typeof urgent !== 'boolean') throw invalid(op, 'urgent');
+      if (skipped(op)) return;
+      await send(op, (b) => b.notify({ title: titleText, body: bodyText, severity, fieldsJson, urgent: urgent === true }));
     },
     async createReport(options) {
       const op = 'createReport';

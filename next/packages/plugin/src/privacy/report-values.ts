@@ -218,7 +218,7 @@ export const NOTIFY_FIELDS_MAX_COUNT = 100; // wrapper-chosen, no SDK limit foun
 /**
  * Validate the extra rows of a notification (contract A38): a plain object whose values are all strings. Names follow the attribute-name rules
  * (non-empty, at most 1024 UTF-16 units) and values the attribute string cap (1024 units, empty accepted); lone surrogates are replaced. Returns
- * the entries in the object's own key order (the SDK shows the rows in the order it is given on Android). A throwing getter or Proxy trap is
+ * the entries in the object's own key order (JavaScript's own-key order: index-like names first; Android keeps it, iOS has no order). A throwing getter or Proxy trap is
  * `CodeOnlyError('bugsee.notify.invalid')`; its text is never read.
  */
 export function validateNotifyFields(fields: unknown, path = 'fields'): [string, string][] {

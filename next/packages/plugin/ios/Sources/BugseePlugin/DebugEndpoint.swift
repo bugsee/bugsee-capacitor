@@ -41,8 +41,7 @@ enum DebugEndpoint {
     /// letters, digits, dot, dash and underscore, or a bracketed IPv6 literal), an optional port of 1 to 65535, and a path of valid
     /// characters and percent escapes. No user info, query, fragment, space or backslash can match.
     private static let grammar = try! NSRegularExpression(
-        pattern: "^(https?)://([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\])(?::([0-9]{1,5}))?((?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})*)*)$",
-        options: [.caseInsensitive])
+        pattern: "^([Hh][Tt][Tt][Pp][Ss]?)://([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\])(?::([0-9]{1,5}))?((?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})*)*)$")
 
     /// The base URL with trailing slashes and API-version segments on the path removed. Nil for an empty value (spaces, tabs and line breaks
     /// around it are ignored); `Invalid` for anything else that does not fit the grammar.

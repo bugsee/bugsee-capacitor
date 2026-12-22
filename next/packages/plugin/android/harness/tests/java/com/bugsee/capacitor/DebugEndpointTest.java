@@ -116,7 +116,9 @@ public class DebugEndpointTest {
             "https:///x.example",
             "https://x.example\\path",
             "https://x.example:99999",
-            "https://x.example:0"}) {
+            "https://x.example:0",
+            "http\u017f://x.example",
+            "https://x.example/\u212a"}) {
             invalid(bad);
         }
         assertEquals("http://[::1]:9", norm("http://[::1]:9"));

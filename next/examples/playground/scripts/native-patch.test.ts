@@ -70,7 +70,7 @@ describe('checkDebugEndpoint', () => {
 
 describe('checkDebugEndpoint shares its table with the native validators', () => {
   it('refuses and accepts the same values', () => {
-    for (const bad of ['https://x.example:/', 'https://x.example/a%zz', 'https://ex%41mple.com', 'https://exämple.com', 'https://x.example/a b', 'https://@x.example', 'http:x.example', 'https:///x.example', 'https://x.example\\path', 'https://x.example:99999', 'https://x.example:0']) expect(() => checkDebugEndpoint(bad), bad).toThrow();
+    for (const bad of ['https://x.example:/', 'https://x.example/a%zz', 'https://ex%41mple.com', 'https://exämple.com', 'https://x.example/a b', 'https://@x.example', 'http:x.example', 'https:///x.example', 'https://x.example\\path', 'https://x.example:99999', 'https://x.example:0', 'http\u017f://x.example', 'https://x.example/\u212a']) expect(() => checkDebugEndpoint(bad), bad).toThrow();
     expect(checkDebugEndpoint('http://[::1]:9')).toBe('http://[::1]:9');
     expect(checkDebugEndpoint('https://x.example/a%20b/')).toBe('https://x.example/a%20b/');
     expect(checkDebugEndpoint('https://x.example:0080')).toBe('https://x.example:0080');

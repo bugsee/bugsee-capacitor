@@ -67,8 +67,7 @@ final class DebugEndpoint {
      * characters and percent escapes. No user info, query, fragment, space or backslash can match.
      */
     private static final java.util.regex.Pattern GRAMMAR = java.util.regex.Pattern.compile(
-            "(https?)://([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\])(?::([0-9]{1,5}))?((?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})*)*)",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
+            "([Hh][Tt][Tt][Pp][Ss]?)://([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\])(?::([0-9]{1,5}))?((?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})*)*)");
 
     /**
      * The base URL with trailing slashes and API-version segments on the path removed. Null for an empty value (spaces, tabs and line

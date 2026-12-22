@@ -105,7 +105,7 @@ final class LaunchTests: XCTestCase {
 
     // The same table runs against the Playground script and the Android twin: the three validators accept and refuse the same inputs.
     func testSharedTableOfRefusedAndAcceptedValues() throws {
-        for bad in ["https://x.example:/", "https://x.example/a%zz", "https://ex%41mple.com", "https://exämple.com", "https://x.example/a b", "https://@x.example", "http:x.example", "https:///x.example", "https://x.example\\path", "https://x.example:99999", "https://x.example:0"] {
+        for bad in ["https://x.example:/", "https://x.example/a%zz", "https://ex%41mple.com", "https://exämple.com", "https://x.example/a b", "https://@x.example", "http:x.example", "https:///x.example", "https://x.example\\path", "https://x.example:99999", "https://x.example:0", "http\u{17f}://x.example", "https://x.example/\u{212a}"] {
             XCTAssertThrowsError(try DebugEndpoint.normalize(bad), bad)
         }
         XCTAssertEqual(try DebugEndpoint.normalize("http://[::1]:9"), "http://[::1]:9")

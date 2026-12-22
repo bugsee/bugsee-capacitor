@@ -199,6 +199,16 @@ public class MutationSurvivorsTest {
             }
 
             @Override
+            public Map<String, Object> getLaunchOptions() {
+                return new HashMap<>();
+            }
+
+            @Override
+            public Map<String, Object> getHostLaunchOptions() {
+                return new HashMap<>();
+            }
+
+            @Override
             public void clearAttribute(final String name) {}
 
             @Override

@@ -27,6 +27,9 @@ protocol SDKDriver {
     func clearAttribute(_ name: String) -> Bool
     func clearAllAttributes() -> Bool
     func getAllAttributes() -> [String: Any]?
+    /// Launch-option reads (A42). Not main-bound; each is a direct call into the public API.
+    func getLaunchOptions() -> [String: Any]
+    func getHostLaunchOptions() -> [String: Any]
     func event(_ name: String, params: [String: Any]?)
     func trace(_ name: String, value: Any)
 
@@ -105,6 +108,8 @@ struct RealDriver: SDKDriver {
     func clearAttribute(_ name: String) -> Bool { Bugsee.clearAttribute(name) }
     func clearAllAttributes() -> Bool { Bugsee.clearAllAttributes() }
     func getAllAttributes() -> [String: Any]? { Bugsee.getAllAttributes() }
+    func getLaunchOptions() -> [String: Any] { Bugsee.getLaunchOptions() }
+    func getHostLaunchOptions() -> [String: Any] { Bugsee.getHostLaunchOptions() }
     func event(_ name: String, params: [String: Any]?) { Bugsee.event(name, params: params) }
     func trace(_ name: String, value: Any) { Bugsee.trace(name, value: value) }
     func startBlackout() { Bugsee.startBlackout() }

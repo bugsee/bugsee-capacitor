@@ -74,6 +74,21 @@ public class BugseeWrapperBridge extends Plugin {
                 }
 
                 @Override
+                public Map<String, ?> getLaunchOptions() {
+                    final com.bugsee.library.contracts.options.OptionsContainer options = Bugsee.getLaunchOptions();
+                    if (options == null) {
+                        return null;
+                    }
+                    // The defaults with the options in effect laid over them, so the answer is the merged set either way.
+                    return BridgeOps.mergeOptions(options.getDefaults(), options.toMap());
+                }
+
+                @Override
+                public Map<String, ?> getHostLaunchOptions() {
+                    return Bugsee.getHostLaunchOptions();
+                }
+
+                @Override
                 public Map<String, ?> getAllAttributes() {
                     return Bugsee.getAllAttributes();
                 }
@@ -339,6 +354,18 @@ public class BugseeWrapperBridge extends Plugin {
     public void getAllAttributes(final PluginCall call) {
         ensurePageListener();
         glue.getAllAttributes(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void getLaunchOptions(final PluginCall call) {
+        ensurePageListener();
+        glue.getLaunchOptions(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void getHostLaunchOptions(final PluginCall call) {
+        ensurePageListener();
+        glue.getHostLaunchOptions(new CallAdapter(call));
     }
 
     @PluginMethod

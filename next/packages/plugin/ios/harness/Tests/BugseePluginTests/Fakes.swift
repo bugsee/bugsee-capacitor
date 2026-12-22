@@ -89,6 +89,13 @@ final class FakeDriver: SDKDriver {
     func clearAttribute(_ name: String) -> Bool { data.clearAttribute(name) }
     func clearAllAttributes() -> Bool { data.clearAllAttributes() }
     func getAllAttributes() -> [String: Any]? { data.getAllAttributes() }
+    var launchOptions: [String: Any] = [:]
+    var hostLaunchOptions: [String: Any] = [:]
+    private(set) var optionReads: [String] = []
+    /// The thread of each option read (A42: they are not hopped to main).
+    private(set) var optionReadsOnMain: [Bool] = []
+    func getLaunchOptions() -> [String: Any] { optionReads.append("getLaunchOptions"); optionReadsOnMain.append(Thread.isMainThread); return launchOptions }
+    func getHostLaunchOptions() -> [String: Any] { optionReads.append("getHostLaunchOptions"); optionReadsOnMain.append(Thread.isMainThread); return hostLaunchOptions }
     func event(_ name: String, params: [String: Any]?) { data.event(name, params) }
     func trace(_ name: String, value: Any) { data.trace(name, value) }
     /// Blackout (A34): the state the fake SDK holds, and every call with the thread it ran on.

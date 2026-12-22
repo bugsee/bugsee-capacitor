@@ -91,7 +91,7 @@ The not-launched and web no-ops (resolve, nothing native, one diagnostic) are co
 | P3 | Rename a span and change its description | The span shows the operation `ui.renamed` and the description "renamed from code" |
 | P4 | Finish a parent before its child | The row shows `bugsee.updateSpan.stale`; the child shows as cancelled |
 | P5 | Finish a span twice | The row shows `bugsee.updateSpan.stale` (the second finish itself resolves) |
-| P6 | Start a transaction and leave it open, then Stop from Setup (or reload the page) | The transaction is cancelled and shows as such; Start again after a Launch works |
+| P6 | Start a transaction and leave it open, then Stop from Setup (or Relaunch on the Lifecycle tab, or reload the page) | The transaction is cancelled and shows as such; Start again works once the SDK is launched again (after a Launch, or once the Relaunch resolved) |
 | P7 | Start a transaction with a blank name | The row shows `bugsee.startTransaction.invalid`; no transaction |
 | P8 | With performance monitoring off for the app: Run a transaction with a child span | The row shows an empty trace id `(inert)` (the SDK gave no span); nothing is reported and nothing throws |
 
@@ -105,6 +105,11 @@ The not-launched and web no-ops (resolve, nothing native, one diagnostic) are co
 | L2 | Is the SDK launched? | `isLaunched: true (status: launched)` while running |
 | L3 | Stop from Setup, Show what was heard, Is the SDK launched? | `status stopped` appears once (`status stopping` usually precedes it); `isLaunched: false` |
 | L4 | Launch again | The same listeners still hear the new session (no second Start listening needed) |
+| L5 | While launched: Relaunch with the same options, Show what was heard | `status stopped` (`status stopping` usually precedes it), `status launching`, `status launched`; the Setup options are unchanged |
+| L6 | Relaunch with only crash signals and logs off, then Show the host options and Show the options in effect | Host options contain the crash-signals key (63) and `capture.logs = false` and no option you did not pass; `capture.logs = false` in effect; no `$$` key; enum options in effect show names |
+| L7 | Stop, then Show the options in effect and Show the host options | In effect: `null (not launched)`; host options: iOS still lists them (per the SDK header); on Android record what is seen (unverified) |
+| L8 | Press Relaunch with the same options before any Launch (fresh start, auto-launch off) | The row shows `bugsee.relaunch.unavailable`; nothing started |
+| L9 | Privacy tab: Start blackout while launched; Lifecycle tab: Relaunch with the same options; Read blackout | `on`; the first frames of the new session are black (the facade asks for the blackout again before the new launch) |
 
 ## Privacy tab (works with or without a launched session)
 

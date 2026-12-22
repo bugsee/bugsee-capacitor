@@ -115,6 +115,15 @@ export interface BugseeWrapperBridge {
   updateSpan(options: { handle: string; json: string }): Promise<Empty>;
   finishSpan(options: { handle: string; status: number | null }): Promise<Empty>;
 
+  /**
+   * A42: the options in effect (the SDK's defaults with the host's merged over them) and only the options the app passed, each as the JSON text
+   * of one object. Native leaves out internal (`$$`) keys and the iOS wrapper identification map, widens narrower numbers (a float32 reads
+   * as its shortest decimal), reports an Android enum as its constant name and drops a value with no JSON form. On Android it rejects
+   * `bugsee.<op>.failed` when the SDK throws or (`getLaunchOptions`) answers null; iOS has no failure path; the facade fails an unreadable reply on either platform.
+   */
+  getLaunchOptions(options: Record<string, never>): Promise<{ json: string }>;
+  getHostLaunchOptions(options: Record<string, never>): Promise<{ json: string }>;
+
   channelLog(options: {
     tag: string;
     message: string;

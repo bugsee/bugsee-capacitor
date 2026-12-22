@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import type { SecureDom, SecureMutationRecord } from '../packages/plugin/src/secure';
-import { MockBridge, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
+import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 
 const TOKEN = '00000000-0000-4000-8000-000000000000';
 const win = { devicePixelRatio: 3, visualViewport: { scale: 1 } };
@@ -164,6 +164,17 @@ function setup(platform = 'android', extra: { ready?: () => Promise<void> } = {}
 }
 
 const publishes = (mock: MockBridge) => mock.named('publishSecureRectangles').map((c) => JSON.parse((c.args as { json: string }).json) as { surface: string; display: number; rects: number[][] });
+/** The `main` publishes of a relaunch's NEW runtime before its native launch: after the new runtime's `setWrapperInfo` (which follows the native stop) and before `launch`. */
+const mainBetweenStopAndLaunch = (mock: MockBridge) => {
+  const stop = mock.calls.findIndex((c) => c.method === 'stop');
+  const start = mock.calls.findIndex((c, i) => i > stop && c.method === 'setWrapperInfo');
+  const launch = mock.calls.findIndex((c) => c.method === 'launch');
+  return mock.calls
+    .slice(start + 1, launch)
+    .filter((c) => c.method === 'publishSecureRectangles')
+    .map((c) => JSON.parse((c.args as { json: string }).json) as { surface: string; rects: number[][] })
+    .filter((p) => p.surface === 'main');
+};
 const lastMain = (mock: MockBridge) => publishes(mock).filter((p) => p.surface === 'main').at(-1);
 
 async function launched(s: ReturnType<typeof setup>) {
@@ -658,6 +669,49 @@ describe('Bugsee.secure()', () => {
     await launched(s);
     expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [5, 5, 6, 6]]);
     handle.release();
+  });
+
+  it('a relaunch applies the elements and rectangles to the new runtime after its stop and before its native launch (A42)', async () => {
+    const s = setup();
+    const handle = s.bugsee.secure(s.doc.make([1, 1, 2, 2]) as never);
+    s.bugsee.setSecureRectangles([{ x: 5, y: 5, width: 1, height: 1 }]);
+    await s.bugsee.launch(TOKEN, { captureCrashSignals: 128 });
+    await flushMicrotasks();
+    s.mock.calls.length = 0;
+    await s.bugsee.relaunch();
+    await flushMicrotasks();
+    const methods = s.mock.calls.map((c) => c.method);
+    const stop = methods.indexOf('stop');
+    const launch = methods.indexOf('launch');
+    const firstPublish = methods.indexOf('publishSecureRectangles');
+    expect(stop).toBeGreaterThanOrEqual(0);
+    expect(firstPublish).toBeGreaterThan(stop);
+    expect(firstPublish).toBeLessThan(launch);
+    expect(mainBetweenStopAndLaunch(s.mock).at(-1)!.rects).toEqual([[1, 1, 2, 2], [5, 5, 6, 6]]);
+    expect(methods.indexOf('wrapperReady')).toBeGreaterThan(launch);
+    handle.release();
+  });
+  it('a secure() and a release() made while a relaunch stop runs are in or out of what the new runtime publishes before its native launch', async () => {
+    const s = setup();
+    const kept = s.bugsee.secure(s.doc.make([1, 1, 2, 2]) as never);
+    await s.bugsee.launch(TOKEN, { captureCrashSignals: 128 });
+    await flushMicrotasks();
+    s.mock.calls.length = 0;
+    // Hold the native stop open: the requests below are made while it is pending, with the old runtime still attached.
+    const gate = deferred<void>();
+    const nativeStop = s.mock.bridge.stop.bind(s.mock.bridge);
+    s.mock.bridge.stop = (args) => nativeStop(args).then(() => gate.promise).then(() => ({}));
+    const re = s.bugsee.relaunch();
+    await flushMicrotasks();
+    expect(s.mock.named('stop')).toHaveLength(1);
+    const added = s.bugsee.secure(s.doc.make([7, 7, 8, 8]) as never);
+    kept.release();
+    gate.resolve();
+    await re;
+    await flushMicrotasks();
+    expect(mainBetweenStopAndLaunch(s.mock).at(-1)!.rects).toEqual([[7, 7, 8, 8]]);
+    expect(lastMain(s.mock)!.rects).toEqual([[7, 7, 8, 8]]);
+    added.release();
   });
 
   it('after a failed launch the next successful launch applies the elements and rectangles again', async () => {

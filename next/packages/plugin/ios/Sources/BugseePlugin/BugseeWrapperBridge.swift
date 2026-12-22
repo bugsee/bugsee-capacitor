@@ -32,6 +32,8 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setAttribute", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getAttribute", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getAllAttributes", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getLaunchOptions", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getHostLaunchOptions", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearAttribute", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearAllAttributes", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "event", returnType: CAPPluginReturnPromise),
@@ -159,6 +161,14 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getAllAttributes(_ call: CAPPluginCall) {
         finish(call, core.getAllAttributes())
+    }
+
+    @objc func getLaunchOptions(_ call: CAPPluginCall) {
+        finish(call, core.getLaunchOptions())
+    }
+
+    @objc func getHostLaunchOptions(_ call: CAPPluginCall) {
+        finish(call, core.getHostLaunchOptions())
     }
 
     @objc func clearAttribute(_ call: CAPPluginCall) {

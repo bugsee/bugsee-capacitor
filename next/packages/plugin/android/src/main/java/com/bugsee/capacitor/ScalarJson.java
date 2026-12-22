@@ -132,7 +132,7 @@ final class ScalarJson {
         return sb.append('}').toString();
     }
 
-    private static String quote(final String s) {
+    static String quote(final String s) {
         final StringBuilder sb = new StringBuilder(s.length() + 2).append('"');
         for (int i = 0; i < s.length(); i++) {
             final char c = s.charAt(i);

@@ -152,6 +152,15 @@ describe('inert spans', () => {
 });
 
 describe('the span handle', () => {
+  it('a relaunch ends with the plain native stop; a call on a span opened before it is passed to native, and native\'s stale answer comes back as it is', async () => {
+    const { mock, bugsee } = await launched();
+    const tx = await bugsee.startTransaction('n', 'o');
+    await bugsee.relaunch({ 'com.bugsee.option.capture.crash-signals': 128 });
+    expect(mock.named('stop')).toHaveLength(1); // the one native stop that releases the spans
+    mock.rejects['updateSpan'] = { code: 'bugsee.updateSpan.stale' }; // what native answers for a released handle
+    expect(await rejection(tx.setName('x'))).toBe('bugsee.updateSpan.stale');
+    expect(mock.named('updateSpan')).toHaveLength(1); // it was native that refused, not the facade
+  });
   async function tx() {
     const ctx = await launched();
     const span = await ctx.bugsee.startTransaction('n', 'o');

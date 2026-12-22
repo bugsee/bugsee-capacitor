@@ -6,13 +6,17 @@ function fake() {
   const lifecycle: Array<(e: { name: string; data: string | null }) => void> = [];
   const status: Array<(s: never) => void> = [];
   let launched = false;
+  const relaunches: unknown[] = [];
   const api: LifecycleHarness = {
     onLifecycleEvent: (l) => (lifecycle.push(l), { remove: () => void (lifecycle.includes(l) && lifecycle.splice(lifecycle.indexOf(l), 1)) }),
     onStatusChange: (l) => (status.push(l as never), { remove: () => void (status.includes(l as never) && status.splice(status.indexOf(l as never), 1)) }),
     isLaunched: () => launched,
     getStatus: () => (launched ? 'launched' : undefined),
+    relaunch: async (options) => void relaunches.push(options),
+    getLaunchOptions: async () => (launched ? { b: 1, a: 'x' } : null),
+    getHostLaunchOptions: async () => ({ h: true }),
   };
-  return { api, lifecycle, status, setLaunched: (v: boolean) => void (launched = v) };
+  return { api, relaunches, lifecycle, status, setLaunched: (v: boolean) => void (launched = v) };
 }
 const run = (id: string, api: LifecycleHarness) => lifecycleActions.find((a) => a.id === id)!.run(api);
 
@@ -40,5 +44,18 @@ describe('lifecycle actions', () => {
     expect(await run('is-launched', f.api)).toBe('isLaunched: false (status: unknown)');
     f.setLaunched(true);
     expect(await run('is-launched', f.api)).toBe('isLaunched: true (status: launched)');
+  });
+  it('relaunches with the same options, or replaces them with two named options', async () => {
+    const f = fake();
+    expect(await run('relaunch', f.api)).toBe('relaunched (status: unknown)');
+    expect(await run('relaunch-new', f.api)).toBe('relaunched (status: unknown)');
+    expect(f.relaunches).toEqual([undefined, { 'com.bugsee.option.capture.crash-signals': 63, 'com.bugsee.option.capture.logs': false }]);
+  });
+  it('shows the options in effect sorted, null when not launched, and the host options', async () => {
+    const f = fake();
+    expect(await run('launch-options', f.api)).toBe('null (not launched)');
+    f.setLaunched(true);
+    expect(await run('launch-options', f.api)).toBe('2 options\na = "x"\nb = 1');
+    expect(await run('host-options', f.api)).toBe('1 option\nh = true');
   });
 });

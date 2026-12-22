@@ -2,6 +2,7 @@
 // committed copies of the published option manifests, and those copies are the versions versions.json pins. Offline: nothing is fetched.
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
+import { optionsData } from '../packages/plugin/src/privacy/generated/data';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 // @ts-expect-error plain ES module without declarations
@@ -49,5 +50,17 @@ describe('manifest fixtures', () => {
 describe('the generator refuses what it cannot vouch for', () => {
   it('a manifest that is not committed for the version fails', () => {
     expect(() => loadManifest('android', '0.0.0')).toThrow(/no committed manifest fixture/);
+  });
+});
+
+describe('enum option names are unambiguous (A42 reads a number back to its first constant)', () => {
+  it('no enum option has two constants with one value', () => {
+    for (const platform of ['android', 'ios'] as const) {
+      for (const o of optionsData[platform].options) {
+        if (o.type !== 'enum' || !o.enum) continue;
+        const values = Object.values(o.enum.values);
+        expect(new Set(values).size, `${platform} ${o.key}`).toBe(values.length);
+      }
+    }
   });
 });

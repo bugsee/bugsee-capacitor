@@ -7,7 +7,7 @@ and later steps have shipped more than the notes record (see `status.md`).
 ## Bridged today (phase 1)
 
 <!-- bridged:start -->
-`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startTransaction` `startChildSpan` `updateSpan` `finishSpan` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `getLaunchOptions` `getHostLaunchOptions` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startTransaction` `startChildSpan` `updateSpan` `finishSpan` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
 `publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
 <!-- bridged:end -->
 
@@ -21,9 +21,9 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Group | Call | Class | Notes |
 |---|---|---|---|
 | Lifecycle | `launch`, `stop`, `getStatus` | B | the startup hold is JS work (P2-1); typed options (A35, generated from the option tables) are done (#50) |
-| Lifecycle | `relaunch` | J | `stop` then `launch`; no new native method |
+| Lifecycle | `relaunch` | J | done (#49): an internal stop then `launch` composed in the facade, no native method (contract A42) |
 | Lifecycle | `onStatusChange`, `onLifecycleEvent`, `isLaunched` | B | done (#48): TS facade over the `lifecycle` event, no new native method; listeners kept by the facade across stop and relaunch; no replay (see `bridge-contract.md`, A33) |
-| Lifecycle | `getLaunchOptions` | J | the wrapper remembers the options it sent |
+| Lifecycle | `getLaunchOptions`, `getHostLaunchOptions` | B | added (#49): native reads of the SDK's options, internal keys hidden, values normalised (contract A42) |
 | Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A28) |
 | Privacy | `setSecureRectangles`, secure DOM elements | B | done (contract A36): `Bugsee.secure(element)`, the `data-bugsee-secure` attribute and `setSecureRectangles(rects)`; TS only, no new native method |
 | Privacy | `startBlackout`, `endBlackout`, `isBlackout` | B | added (contract A34); allowed before launch, SDK ends it on stop |
@@ -57,7 +57,7 @@ Grouped so each group is one PR with Android and iOS tests written first:
    `isSecureActivity`.
 4. **Reports** (P2-4): `upload`, `showReportDialog` (done, A31), `createReport` and handle methods (done, A37), `notify` (done, A38), report-handler phases.
 5. **Spans** (P2-5): span start, child, attribute, status, finish (done, A40).
-6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A28).
+6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A28); `getLaunchOptions`, `getHostLaunchOptions` (done, A42).
 
 Dependency on the SDKs: every N call must be implemented through the public SDK API only. If a call has no public API
 on one platform, the facade rejects with a documented `unsupported` code rather than approximating.

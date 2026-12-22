@@ -95,6 +95,22 @@ public class BridgeOpsTest {
             return allAttributes;
         }
 
+        // launch options (A42)
+        Map<String, Object> launchOptions = new java.util.LinkedHashMap<>();
+        Map<String, Object> hostLaunchOptions = new java.util.LinkedHashMap<>();
+
+        @Override
+        public Map<String, Object> getLaunchOptions() {
+            data("getLaunchOptions");
+            return launchOptions;
+        }
+
+        @Override
+        public Map<String, Object> getHostLaunchOptions() {
+            data("getHostLaunchOptions");
+            return hostLaunchOptions;
+        }
+
         @Override
         public void clearAttribute(final String name) {
             data("clearAttribute");
@@ -997,6 +1013,197 @@ public class BridgeOpsTest {
         assertEquals("{}", ops.getAllAttributes().result.get("json"));
         lifecycle.allAttributes = null;
         assertEquals("{}", ops.getAllAttributes().result.get("json"));
+    }
+
+    // ---- launch options (A42) ----
+
+    @Test
+    public void theRequiredKeyIsTheCrashSignalsOptionString() {
+        assertEquals(CRASH, LaunchOptions.REQUIRED_KEY);
+    }
+
+    private org.json.JSONObject options(final Outcome o) throws Exception {
+        assertTrue(o.isOk());
+        assertEquals(1, o.result.size());
+        return new org.json.JSONObject((String) o.result.get("json"));
+    }
+
+    @Test
+    public void launchOptionsAreReportedAsJsonWithInternalKeysAndTheWrapperMapLeftOut() throws Exception {
+        lifecycle.launchOptions.put("com.bugsee.option.capture.logs", Boolean.TRUE);
+        lifecycle.launchOptions.put("com.bugsee.option.$$ENDPOINT", "https://example.invalid");
+        lifecycle.launchOptions.put("$$WRAPPER", new java.util.HashMap<String, Object>());
+        lifecycle.launchOptions.put("com.bugsee.option.a$$b", Integer.valueOf(1));
+        lifecycle.launchOptions.put("wrapper_info", new java.util.HashMap<String, Object>());
+        lifecycle.launchOptions.put("com.bugsee.option.config.max-data-size", Integer.valueOf(150));
+        final org.json.JSONObject json = options(ops.getLaunchOptions());
+        assertEquals(2, json.length());
+        assertTrue(json.getBoolean("com.bugsee.option.capture.logs"));
+        assertEquals(150L, json.getLong("com.bugsee.option.config.max-data-size"));
+        assertEquals(java.util.Collections.singletonList("getLaunchOptions"), lifecycle.dataCalls);
+    }
+
+    @Test
+    public void hostLaunchOptionsAreAnotherReadWithTheSameRules() throws Exception {
+        lifecycle.launchOptions.put("com.bugsee.option.capture.logs", Boolean.TRUE);
+        lifecycle.hostLaunchOptions.put("com.bugsee.option.capture.video", Boolean.FALSE);
+        lifecycle.hostLaunchOptions.put("com.bugsee.option.$$DEBUG", Boolean.TRUE);
+        final org.json.JSONObject json = options(ops.getHostLaunchOptions());
+        assertEquals(1, json.length());
+        assertFalse(json.getBoolean("com.bugsee.option.capture.video"));
+        assertEquals(java.util.Collections.singletonList("getHostLaunchOptions"), lifecycle.dataCalls);
+    }
+
+    @Test
+    public void optionValuesAreNormalisedAndWhatHasNoJsonFormIsLeftOut() throws Exception {
+        final Map<String, Object> m = lifecycle.launchOptions;
+        m.put("f", Float.valueOf(0.1f));
+        m.put("f2", Float.valueOf(1.5e10f));
+        // A float whose shortest decimal needs nine digits (1.04815894e18); its binary widening is 1.0481589372007219E18.
+        m.put("f9", Float.valueOf(Float.intBitsToFloat(0x5d68bcf0)));
+        m.put("d", Double.valueOf(0.1));
+        m.put("i", Integer.valueOf(-3));
+        m.put("l", Long.valueOf(1L << 40));
+        m.put("s", Short.valueOf((short) 2));
+        m.put("by", Byte.valueOf((byte) 1));
+        m.put("str", "q\"\n\u0001");
+        m.put("enum", Thread.State.RUNNABLE);
+        m.put("nan", Double.valueOf(Double.NaN));
+        m.put("finf", Float.valueOf(Float.POSITIVE_INFINITY));
+        m.put("nul", null);
+        m.put("date", new java.util.Date(0));
+        m.put("prim", new int[] {1, 2});
+        m.put("bytes", new byte[] {1});
+        m.put("big", new java.math.BigDecimal("2.5"));
+        m.put("set", new java.util.LinkedHashSet<Object>(java.util.Arrays.asList("a")));
+        m.put("obj", new Object());
+        final org.json.JSONObject json = options(ops.getLaunchOptions());
+        assertEquals("0.1", String.valueOf(json.get("f")));
+        assertEquals(1.5e10, json.getDouble("f2"), 0.0);
+        assertEquals(1.04815894e18, json.getDouble("f9"), 0.0);
+        assertEquals(0.1, json.getDouble("d"), 0.0);
+        assertEquals(-3, json.getInt("i"));
+        assertEquals(1L << 40, json.getLong("l"));
+        assertEquals(2, json.getInt("s"));
+        assertEquals(1, json.getInt("by"));
+        assertEquals("q\"\n\u0001", json.getString("str"));
+        assertEquals("RUNNABLE", json.getString("enum"));
+        assertEquals(java.util.Arrays.asList("big", "by", "d", "enum", "f", "f2", "f9", "i", "l", "prim", "s", "set", "str"), sortedKeys(json));
+        assertEquals(2, json.getJSONArray("prim").length());
+        assertEquals(2.5, json.getDouble("big"), 0.0);
+        assertEquals("a", json.getJSONArray("set").getString(0));
+    }
+
+    private static List<String> sortedKeys(final org.json.JSONObject json) {
+        final List<String> keys = new ArrayList<>();
+        final java.util.Iterator<String> it = json.keys();
+        while (it.hasNext()) {
+            keys.add(it.next());
+        }
+        java.util.Collections.sort(keys);
+        return keys;
+    }
+
+    @Test
+    public void nestedMapsAndListsAreKeptAndInternalKeysOnlyMatterAtTheTopLevel() throws Exception {
+        final Map<String, Object> inner = new java.util.LinkedHashMap<>();
+        inner.put("$$kept", "x");
+        inner.put("n", Float.valueOf(2.5f));
+        inner.put("bad", new Object());
+        inner.put("deep", java.util.Arrays.asList("a", Integer.valueOf(2), null, new Object(), java.util.Collections.singletonMap("k", Boolean.TRUE)));
+        lifecycle.launchOptions.put("m", inner);
+        lifecycle.launchOptions.put("arr", new Object[] {"x", Long.valueOf(7)});
+        final org.json.JSONObject json = options(ops.getLaunchOptions());
+        final org.json.JSONObject m = json.getJSONObject("m");
+        assertEquals("x", m.getString("$$kept"));
+        assertEquals(2.5, m.getDouble("n"), 0.0);
+        assertFalse(m.has("bad"));
+        final org.json.JSONArray deep = m.getJSONArray("deep");
+        assertEquals(3, deep.length());
+        assertEquals("a", deep.getString(0));
+        assertEquals(2, deep.getInt(1));
+        assertTrue(deep.getJSONObject(2).getBoolean("k"));
+        assertEquals(2, json.getJSONArray("arr").length());
+    }
+
+    @Test
+    public void theOptionsInEffectAreTheDefaultsWithTheSetLaidOverThem() {
+        final Map<String, Serializable> defaults = new java.util.HashMap<>();
+        defaults.put("a", "default");
+        defaults.put("b", Integer.valueOf(1));
+        final Map<String, Serializable> set = new java.util.HashMap<>();
+        set.put("a", "host");
+        set.put("c", Boolean.TRUE);
+        set.put("b", null);
+        final Map<String, Serializable> merged = BridgeOps.mergeOptions(defaults, set);
+        assertEquals(3, merged.size());
+        assertEquals(Boolean.TRUE, merged.get("c"));
+        assertEquals("host", merged.get("a"));
+        assertEquals(Integer.valueOf(1), merged.get("b"));
+        assertEquals(2, BridgeOps.mergeOptions(defaults, null).size());
+        assertTrue(BridgeOps.mergeOptions(null, null).isEmpty());
+    }
+
+    @Test
+    public void nestingIsCutAtTheSameDepthAsOnIos() throws Exception {
+        Object nested = "leaf";
+        for (int i = 0; i < ReportedOptions.MAX_DEPTH + 3; i++) {
+            nested = java.util.Collections.singletonMap("n", nested);
+        }
+        lifecycle.launchOptions.put("deep", nested);
+        org.json.JSONObject cursor = options(ops.getLaunchOptions()).getJSONObject("deep");
+        int maps = 1;
+        while (cursor.has("n")) {
+            cursor = cursor.getJSONObject("n");
+            maps++;
+        }
+        assertEquals(ReportedOptions.MAX_DEPTH, maps);
+        assertEquals(0, cursor.length());
+    }
+
+    @Test
+    public void aSelfContainingMapIsCutOffInsteadOfRecursingForever() throws Exception {
+        final Map<String, Object> loop = new java.util.LinkedHashMap<>();
+        loop.put("self", loop);
+        loop.put("ok", Boolean.TRUE);
+        lifecycle.launchOptions.put("loop", loop);
+        final org.json.JSONObject json = options(ops.getLaunchOptions());
+        org.json.JSONObject cursor = json.getJSONObject("loop");
+        assertTrue(cursor.getBoolean("ok"));
+        int maps = 1;
+        while (cursor.has("self")) {
+            cursor = cursor.getJSONObject("self");
+            maps++;
+        }
+        assertEquals(ReportedOptions.MAX_DEPTH, maps);
+        assertEquals(0, cursor.length());
+    }
+
+    @Test
+    public void emptyAndNullAnswersAndNonStringKeys() throws Exception {
+        assertEquals("{}", ops.getLaunchOptions().result.get("json"));
+        lifecycle.launchOptions = null;
+        final Outcome o = ops.getLaunchOptions();
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        lifecycle.hostLaunchOptions = null;
+        assertEquals("{}", ops.getHostLaunchOptions().result.get("json"));
+        final Map<Object, Object> odd = new java.util.HashMap<>();
+        odd.put(Integer.valueOf(1), "x");
+        odd.put("k", "v");
+        assertEquals("{\"k\":\"v\"}", ReportedOptions.toObjectText(odd));
+    }
+
+    @Test
+    public void launchOptionReadsFailCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome a = ops.getLaunchOptions();
+        assertEquals(Outcome.Reason.FAILED, a.reason);
+        assertNull(a.result);
+        assertEquals("bugsee.getLaunchOptions.failed", Outcome.code("getLaunchOptions", a.reason));
+        final Outcome b = ops.getHostLaunchOptions();
+        assertEquals(Outcome.Reason.FAILED, b.reason);
+        assertEquals("bugsee.getHostLaunchOptions.failed", Outcome.code("getHostLaunchOptions", b.reason));
     }
 
     @Test

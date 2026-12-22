@@ -256,6 +256,18 @@ final class BridgeCore {
         return .success(["json": "{" + members.joined(separator: ",") + "}"])
     }
 
+    // MARK: launch options (A42)
+
+    /// The options in effect as one JSON object text (internal keys left out, see `ReportedOptions`).
+    func getLaunchOptions() -> BridgeResult { optionsResult(driver.getLaunchOptions()) }
+
+    /// Only the options the app passed, as one JSON object text.
+    func getHostLaunchOptions() -> BridgeResult { optionsResult(driver.getHostLaunchOptions()) }
+
+    private func optionsResult(_ options: [String: Any]) -> BridgeResult {
+        .success(["json": ReportedOptions.objectText(options)])
+    }
+
     func clearAttribute(name: Any?) -> BridgeResult {
         let op = "clearAttribute"
         guard let n = Self.name(name) else { return .failure(.invalid(op)) }

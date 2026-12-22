@@ -116,6 +116,9 @@ final class BridgeOps {
      */
     private final Executor uncaught;
     private final Scheduler scheduler;
+    /** Where handled and unhandled error reports run (see {@link ExceptionLanes}); a seam for the harness. */
+    private volatile Executor handledLane = ExceptionLanes.HANDLED;
+    private volatile Executor unhandledLane = ExceptionLanes.UNHANDLED;
     private final CreatedReportBridge reports;
     private final SpanBridge spans;
 
@@ -140,6 +143,22 @@ final class BridgeOps {
         this.uncaught = uncaught;
         this.reports = new CreatedReportBridge(runtime.createdReports, sdk, scheduler);
         this.spans = new SpanBridge(runtime.spans, sdk);
+    }
+
+    /** The lane for {@code logException}. */
+    Executor handledLane() {
+        return handledLane;
+    }
+
+    /** The lane for {@code logUnhandledException}. */
+    Executor unhandledLane() {
+        return unhandledLane;
+    }
+
+    /** Replaces both error lanes (the harness runs them inline or on its own threads). */
+    void useErrorLanes(final Executor handled, final Executor unhandled) {
+        this.handledLane = handled;
+        this.unhandledLane = unhandled;
     }
 
     /** The span operations (A40). */

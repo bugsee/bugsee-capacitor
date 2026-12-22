@@ -34,6 +34,8 @@ public class BridgeGlueTest {
         final Map<String, Object> resolved = new HashMap<>();
         int resolves;
         int resolveWiths;
+        /** Counted down by whichever answer arrives (lane tests answer from another thread). */
+        final java.util.concurrent.CountDownLatch answered = new java.util.concurrent.CountDownLatch(1);
 
         FakeCall with(final String key, final Object value) {
             data.put(key, value);
@@ -48,17 +50,20 @@ public class BridgeGlueTest {
         @Override
         public void resolve() {
             resolves++;
+            answered.countDown();
         }
 
         @Override
         public void resolveWith(final Map<String, Object> result) {
             resolveWiths++;
             resolved.putAll(result);
+            answered.countDown();
         }
 
         @Override
         public void rejectCode(final String code) {
             rejects.add(code);
+            answered.countDown();
         }
     }
 
@@ -101,7 +106,11 @@ public class BridgeGlueTest {
         }
     }
 
-    private final List<String> errorCalls = new ArrayList<>();
+    private BridgeOps glueOps;
+    private final List<String> errorCalls = java.util.Collections.synchronizedList(new ArrayList<>());
+    /** While set, a handled SDK call blocks until it is released (the SDK files a report on the caller's thread). */
+    private volatile java.util.concurrent.CountDownLatch holdHandled;
+    private final java.util.concurrent.CountDownLatch handledEntered = new java.util.concurrent.CountDownLatch(1);
     private final List<Runnable> posted = new ArrayList<>();
 
     private final List<String> reportCalls = new ArrayList<>();
@@ -114,6 +123,15 @@ public class BridgeGlueTest {
     }
 
     private void error(final String call) {
+        final java.util.concurrent.CountDownLatch hold = holdHandled;
+        if (hold != null && call.startsWith("logException:")) {
+            handledEntered.countDown();
+            try {
+                hold.await();
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         errorCalls.add(call);
         if (throwOnData) {
             throw new IllegalStateException("secret native text");
@@ -128,7 +146,7 @@ public class BridgeGlueTest {
         factory = mock(BugseeExchangeFactory.class);
         when(factory.currentTimestamp()).thenReturn(900L);
         host = new FakeHost();
-        final BridgeOps ops = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> factory), new BridgeOps.SdkPort() {
+        final BridgeOps ops = glueOps = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> factory), new BridgeOps.SdkPort() {
             @Override
             public void launch(final android.content.Context c, final String token, final Map<String, Serializable> o,
                                final com.bugsee.library.contracts.common.Callback1<Boolean> done) {
@@ -272,6 +290,7 @@ public class BridgeGlueTest {
             }
 
         }, (java.util.concurrent.Executor) posted::add);
+        ops.useErrorLanes(Runnable::run, Runnable::run);
         glue = new BridgeGlue(runtime, ops, host);
         glue.onLoad();
         runtime.registry.register(WrapperIdentity.initial());
@@ -1020,6 +1039,115 @@ public class BridgeGlueTest {
         assertEquals(java.util.Arrays.asList("bugsee.logException.failed"), a.rejects);
         assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.failed"), b.rejects);
         assertEquals(0, a.resolves + b.resolves);
+    }
+
+    // ---- error lanes (A30): a fatal is not queued behind handled reports ----
+
+    private static final java.util.concurrent.TimeUnit SEC = java.util.concurrent.TimeUnit.SECONDS;
+
+    @Test
+    public void aFatalReportIsNotQueuedBehindHandledReports() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        holdHandled = new java.util.concurrent.CountDownLatch(1);
+        final FakeCall first = new FakeCall().with("json", ERR_JSON);
+        final FakeCall second = new FakeCall().with("json", ERR_JSON);
+        glue.logException(first);
+        glue.logException(second);
+        assertTrue("the SDK is inside the first handled report", handledEntered.await(5, SEC));
+        final FakeCall fatal = new FakeCall().with("json", ERR_JSON);
+        glue.logUnhandledException(fatal);
+        assertTrue("the fatal report is answered while handled reports are still blocked", fatal.answered.await(5, SEC));
+        assertEquals(1, fatal.resolves);
+        assertEquals(java.util.Arrays.asList("logUnhandledException:E: m"), errorCalls);
+        assertEquals(0, first.resolves);
+        assertEquals(0, second.resolves);
+        holdHandled.countDown();
+        assertTrue(first.answered.await(5, SEC));
+        assertTrue(second.answered.await(5, SEC));
+        assertEquals(1, first.resolves);
+        assertEquals(1, second.resolves);
+    }
+
+    @Test
+    public void errorCallsReturnToThePluginThreadAtOnce() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        holdHandled = new java.util.concurrent.CountDownLatch(1);
+        final FakeCall a = new FakeCall().with("json", ERR_JSON);
+        glue.logException(a); // would block here if it ran inline
+        assertTrue(handledEntered.await(5, SEC));
+        assertEquals(0, a.resolves);
+        holdHandled.countDown();
+        assertTrue(a.answered.await(5, SEC));
+    }
+
+    @Test
+    public void handledReportsKeepTheirCallOrderOnTheirLane() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        final FakeCall[] calls = new FakeCall[5];
+        for (int i = 0; i < calls.length; i++) {
+            calls[i] = new FakeCall().with("json", ERR_JSON.replace("\"m\"", "\"m" + i + "\""));
+            glue.logException(calls[i]);
+        }
+        for (final FakeCall call : calls) {
+            assertTrue(call.answered.await(5, SEC));
+        }
+        assertEquals(java.util.Arrays.asList("logException:E: m0", "logException:E: m1", "logException:E: m2",
+                "logException:E: m3", "logException:E: m4"), errorCalls);
+    }
+
+    @Test
+    public void aFullLaneRefusesWithFailedAndTheOtherLaneIsUnaffected() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 2), ExceptionLanes.lane("t-fatal", 2));
+        holdHandled = new java.util.concurrent.CountDownLatch(1);
+        glue.logException(new FakeCall().with("json", ERR_JSON));
+        assertTrue(handledEntered.await(5, SEC));
+        final FakeCall q1 = new FakeCall().with("json", ERR_JSON);
+        final FakeCall q2 = new FakeCall().with("json", ERR_JSON);
+        glue.logException(q1);
+        glue.logException(q2);
+        final FakeCall overflow = new FakeCall().with("json", ERR_JSON);
+        glue.logException(overflow);
+        assertEquals(java.util.Arrays.asList("bugsee.logException.failed"), overflow.rejects);
+        assertEquals(0, overflow.resolves);
+        final FakeCall fatal = new FakeCall().with("json", ERR_JSON);
+        glue.logUnhandledException(fatal);
+        assertTrue(fatal.answered.await(5, SEC));
+        assertEquals(1, fatal.resolves);
+        holdHandled.countDown();
+        assertTrue(q1.answered.await(5, SEC));
+        assertTrue(q2.answered.await(5, SEC));
+        assertEquals(1, q1.resolves + q2.resolves - 1);
+    }
+
+    @Test
+    public void aRefusedFatalReportAnswersFailedCodeOnly() {
+        glueOps.useErrorLanes(Runnable::run, task -> {
+            throw new java.util.concurrent.RejectedExecutionException();
+        });
+        final FakeCall fatal = new FakeCall().with("json", ERR_JSON);
+        glue.logUnhandledException(fatal);
+        assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.failed"), fatal.rejects);
+        assertTrue(errorCalls.isEmpty());
+    }
+
+    @Test
+    public void theLanesAreDistinctDaemonThreads() throws Exception {
+        final String[] names = new String[2];
+        final boolean[] daemon = new boolean[2];
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(2);
+        ExceptionLanes.HANDLED.execute(() -> {
+            names[0] = Thread.currentThread().getName();
+            daemon[0] = Thread.currentThread().isDaemon();
+            done.countDown();
+        });
+        ExceptionLanes.UNHANDLED.execute(() -> {
+            names[1] = Thread.currentThread().getName();
+            daemon[1] = Thread.currentThread().isDaemon();
+            done.countDown();
+        });
+        assertTrue(done.await(5, SEC));
+        assertFalse(names[0].equals(names[1]));
+        assertTrue(daemon[0] && daemon[1]);
     }
 
     @Test

@@ -102,6 +102,25 @@ final class SpanTests: XCTestCase {
         XCTAssertEqual(begin(), "sp-1", "the refused start used no handle")
     }
 
+    func testAStartQueuedBeforeAPageStartDoesNotAddItsSpanAfterIt() {
+        // The call is validated off main and its hop to main is queued; the page then reloads before the hop runs.
+        let started = DispatchSemaphore(value: 0)
+        let exp = expectation(description: "answer")
+        var out: [BridgeResult] = []
+        DispatchQueue.global().async {
+            self.ops.startTransaction(name: "n", operation: "o", attributesJson: nil) { r in out.append(r); exp.fulfill() }
+            started.signal()
+        }
+        started.wait() // main is held here, so the hop cannot have run
+        XCTAssertTrue(log.args.isEmpty)
+        rig.state.pageStarted()
+        wait(for: [exp], timeout: 10)
+        XCTAssertFailure(out[0], "bugsee.startTransaction.failed")
+        XCTAssertTrue(log.args.isEmpty, "the SDK was not asked")
+        XCTAssertEqual(rig.state.spanHandles.count, 0)
+        XCTAssertSuccess(start()) // a start made after the page start works
+    }
+
     // MARK: children
 
     func testAChildIsStartedUnderItsParentWithOrWithoutADescription() {
@@ -125,6 +144,18 @@ final class SpanTests: XCTestCase {
         for (h, o, d) in bad { XCTAssertFailure(child(h, o, d), "bugsee.startChildSpan.invalid") }
         XCTAssertFailure(child("sp-99"), "bugsee.startChildSpan.stale")
         XCTAssertTrue(log.started[0].calls.isEmpty)
+    }
+
+    func testASpanThatIsFinishedAtBirthIsNoSpan() {
+        log.bornFinished = true
+        XCTAssertFailure(start(), "bugsee.startTransaction.unavailable")
+        XCTAssertEqual(rig.state.spanHandles.count, 0)
+        log.bornFinished = false
+        let parent = begin()
+        log.started.last!.childrenBornFinished = true
+        XCTAssertFailure(child(parent), "bugsee.startChildSpan.unavailable")
+        XCTAssertEqual(rig.state.spanHandles.count, 1)
+        XCTAssertEqual(begin(), "sp-2", "the refused spans used no handle")
     }
 
     func testAChildTheSdkDoesNotGiveIsUnavailable() {
@@ -315,6 +346,8 @@ final class RealSpanTests: XCTestCase {
         transaction.setAttribute("k", value: "v")
         for status in 0...5 { transaction.setStatus(status) }
         XCTAssertNotNil(transaction.sampled, "a transaction says whether it is sampled")
+        // The SDK's no-op span reads as finished from the start; the plugin takes such a span for "no span" (it holds nothing and answers `unavailable`).
+        XCTAssertTrue(transaction.isFinished)
         _ = transaction.spanId
         _ = transaction.traceId
         let withDescription = transaction.startChild(operation: "c", description: "d")

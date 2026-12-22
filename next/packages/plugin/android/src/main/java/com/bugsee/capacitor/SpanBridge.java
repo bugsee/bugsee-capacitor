@@ -58,6 +58,11 @@ final class SpanBridge {
         return n == null || n < 0 || n >= STATUSES.length ? null : STATUSES[n.intValue()];
     }
 
+    /** Capacitor delivers a JS {@code null} as {@link JSONObject#NULL}; an absent field is Java null. Both mean "not given". */
+    private static Object given(final Object value) {
+        return value == null || JSONObject.NULL.equals(value) ? null : value;
+    }
+
     private static String orEmpty(final String value) {
         return value == null ? "" : value;
     }
@@ -96,15 +101,22 @@ final class SpanBridge {
     }
 
     private Outcome admitted(final Span span, final Object owner, final boolean transaction) {
+        if (span.isFinished()) {
+            return Outcome.fail(Outcome.Reason.UNAVAILABLE); // finished the moment it is made: the SDK's no-op span, nothing to hold
+        }
+        // Read before the span is held: a getter that throws must not leave a handle JS never hears of.
+        final String spanId = orEmpty(span.getSpanId());
+        final String traceId = orEmpty(span.getTraceId());
+        final Boolean sampled = transaction ? Boolean.valueOf(((Transaction) span).isSampled()) : null;
         final List<SpanHandles.Entry> evicted = new ArrayList<>();
         final String handle = table.add(span, owner, evicted);
         cancel(evicted);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("handle", handle);
-        result.put("spanId", orEmpty(span.getSpanId()));
-        result.put("traceId", orEmpty(span.getTraceId()));
-        if (transaction) {
-            result.put("sampled", ((Transaction) span).isSampled());
+        result.put("spanId", spanId);
+        result.put("traceId", traceId);
+        if (sampled != null) {
+            result.put("sampled", sampled);
         }
         return Outcome.withAll(result);
     }
@@ -112,9 +124,10 @@ final class SpanBridge {
     // ---- start -------------------------------------------------------------------------------------------
 
     /** {@code owner} is the plugin instance whose destruction cancels the span. */
-    Outcome startTransaction(final Object owner, final Object name, final Object operation, final Object attributesJson) {
+    Outcome startTransaction(final Object owner, final Object name, final Object operation, final Object attributesJsonField) {
         final String n = textArg(name);
         final String o = textArg(operation);
+        final Object attributesJson = given(attributesJsonField);
         Map<String, Object> attributes = null;
         if (attributesJson != null) {
             attributes = ScalarJson.parseFlatObject(attributesJson);
@@ -137,9 +150,10 @@ final class SpanBridge {
         }
     }
 
-    Outcome startChild(final Object handle, final Object operation, final Object description) {
+    Outcome startChild(final Object handle, final Object operation, final Object descriptionField) {
         final String id = handleArg(handle);
         final String o = textArg(operation);
+        final Object description = given(descriptionField);
         final boolean hasDescription = description != null;
         if (id == null || o == null || (hasDescription && (!(description instanceof String) || ((String) description).length() > TEXT_MAX_UNITS))) {
             return Outcome.fail(Outcome.Reason.INVALID);
@@ -264,8 +278,9 @@ final class SpanBridge {
     // ---- finish -------------------------------------------------------------------------------------
 
     /** {@code status} is null (the SDK's no-argument finish) or an integer 0 to 5. */
-    Outcome finish(final Object handle, final Object status) {
+    Outcome finish(final Object handle, final Object statusField) {
         final String id = handleArg(handle);
+        final Object status = given(statusField);
         final SpanStatus given = status == null ? null : status(status);
         if (id == null || (status != null && given == null)) {
             return Outcome.fail(Outcome.Reason.INVALID);

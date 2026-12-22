@@ -400,6 +400,7 @@ final class FakeSpan: SpanModel {
     private(set) var status = 0
     var isFinished = false
     var noChild = false
+    var childrenBornFinished = false
 
     init(id: String, sampled: Bool?) {
         spanId = id
@@ -416,6 +417,7 @@ final class FakeSpan: SpanModel {
         record("startChild:\(operation)|\(description ?? "nil")")
         if noChild { return nil }
         let child = FakeSpan(id: "\(spanId).\(children.count)", sampled: nil)
+        child.isFinished = childrenBornFinished
         children.append(child)
         return child
     }
@@ -433,6 +435,7 @@ final class FakeSpan: SpanModel {
 final class SpanCallLog {
     private let lock = NSLock()
     var gives = true
+    var bornFinished = false
     private(set) var started: [FakeSpan] = []
     private(set) var args: [String] = []
     private(set) var attributes: [[String: Any]?] = []
@@ -443,6 +446,7 @@ final class SpanCallLog {
         args.append("\(name)|\(operation)"); attributes.append(attrs); onMain.append(Thread.isMainThread)
         guard gives else { return nil }
         let span = FakeSpan(id: "s\(started.count + 1)", sampled: true)
+        span.isFinished = bornFinished
         started.append(span)
         return span
     }

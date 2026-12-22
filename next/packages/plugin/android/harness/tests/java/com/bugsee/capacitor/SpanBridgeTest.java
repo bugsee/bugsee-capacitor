@@ -37,6 +37,7 @@ public class SpanBridgeTest {
         SpanStatus status = SpanStatus.OK;
         boolean throwOnCall;
         boolean noChild;
+        boolean childrenBornFinished;
         final String id;
         final boolean sampled;
 
@@ -70,6 +71,7 @@ public class SpanBridgeTest {
                 return null;
             }
             final FakeSpan c = new FakeSpan(id + "." + children.size(), false);
+            c.finished = childrenBornFinished;
             children.add(c);
             return c;
         }
@@ -105,6 +107,7 @@ public class SpanBridgeTest {
     private final List<String> startArgs = new ArrayList<>();
     private Map<String, Object> lastAttributes;
     private boolean sdkGivesNoSpan;
+    private boolean sdkSpanBornFinished;
     private boolean sdkThrows;
     private int nextId = 1;
     private final Object owner = new Object();
@@ -123,6 +126,7 @@ public class SpanBridgeTest {
                 return null;
             }
             final FakeSpan span = new FakeSpan("s" + nextId++, true);
+            span.finished = sdkSpanBornFinished;
             started.add(span);
             return span;
         }).when(sdk).startTransaction(anyString(), anyString(), any());
@@ -196,6 +200,35 @@ public class SpanBridgeTest {
         assertReason(Outcome.Reason.FAILED, spans.startTransaction(owner, "n", "o", null));
         sdkThrows = false;
         assertEquals("the failed starts used no handle", "sp-1", begin());
+    }
+
+    @Test
+    public void aJsNullArrivesAsJsonObjectNullAndMeansNotGiven() {
+        // Capacitor hands a JS null to native as JSONObject.NULL, not as Java null: the facade always sends these three fields.
+        final Outcome o = spans.startTransaction(owner, "n", "o", org.json.JSONObject.NULL);
+        assertTrue(o.isOk());
+        assertNull("no attributes: the two-argument SDK call", lastAttributes);
+        final String h = (String) o.result.get("handle");
+        assertTrue(spans.startChild(h, "c", org.json.JSONObject.NULL).isOk());
+        assertEquals(java.util.Collections.singletonList("startChildSpan:c"), started.get(0).calls);
+        assertTrue(spans.finish(h, org.json.JSONObject.NULL).isOk());
+        assertEquals("startChildSpan:c", started.get(0).calls.get(0));
+        assertEquals("finish", started.get(0).calls.get(1));
+    }
+
+    @Test
+    public void aSpanThatIsFinishedAtBirthIsNoSpan() {
+        sdkSpanBornFinished = true;
+        assertReason(Outcome.Reason.UNAVAILABLE, spans.startTransaction(owner, "n", "o", null));
+        assertEquals(0, runtime.spans.size());
+        sdkSpanBornFinished = false;
+        final String parent = begin();
+        final FakeSpan parentSpan = started.get(started.size() - 1);
+        parentSpan.childrenBornFinished = true;
+        assertReason(Outcome.Reason.UNAVAILABLE, spans.startChild(parent, "c", null));
+        assertEquals(1, runtime.spans.size());
+        parentSpan.childrenBornFinished = false;
+        assertEquals("the refused spans used no handle", "sp-2", (String) spans.startChild(parent, "c", null).result.get("handle"));
     }
 
     // ---- children --------------------------------------------------------------------------------------
@@ -522,16 +555,25 @@ public class SpanBridgeTest {
     public void theGlueReadsTheContractFieldsAndRejectsCodesOnly() {
         final BridgeGlue glue = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));
         glue.onLoad();
+        final RecordingCall nulls = new RecordingCall().with("name", "n").with("operation", "o").with("attributesJson", org.json.JSONObject.NULL);
+        glue.startTransaction(nulls);
+        assertEquals(java.util.Collections.emptyList(), nulls.rejects);
+        final String nullHandle = (String) nulls.resolved.get("handle");
+        glue.startChildSpan(new RecordingCall().with("handle", nullHandle).with("operation", "c").with("description", org.json.JSONObject.NULL));
+        final RecordingCall nullFinish = new RecordingCall().with("handle", nullHandle).with("status", org.json.JSONObject.NULL);
+        glue.finishSpan(nullFinish);
+        assertEquals(java.util.Collections.emptyList(), nullFinish.rejects);
+        assertEquals(java.util.Arrays.asList("startChildSpan:c", "finish"), started.get(0).calls);
         final RecordingCall start = new RecordingCall().with("name", "n").with("operation", "o").with("attributesJson", "{\"a\":1}");
         glue.startTransaction(start);
         final String h = (String) start.resolved.get("handle");
-        assertEquals("sp-1", h);
+        assertEquals("sp-3", h);
         final RecordingCall child = new RecordingCall().with("handle", h).with("operation", "c").with("description", "d");
         glue.startChildSpan(child);
-        assertEquals("sp-2", child.resolved.get("handle"));
+        assertEquals("sp-4", child.resolved.get("handle"));
         glue.updateSpan(new RecordingCall().with("handle", h).with("json", "{\"name\":\"x\"}"));
         glue.finishSpan(new RecordingCall().with("handle", h).with("status", 1L));
-        assertEquals(java.util.Arrays.asList("startChildSpan:c|d", "setName:x", "finish:ERROR"), started.get(0).calls);
+        assertEquals(java.util.Arrays.asList("startChildSpan:c|d", "setName:x", "finish:ERROR"), started.get(1).calls);
         final RecordingCall stale = new RecordingCall().with("handle", h).with("json", "{}");
         glue.updateSpan(stale);
         assertEquals(java.util.Collections.singletonList("bugsee.updateSpan.stale"), stale.rejects);

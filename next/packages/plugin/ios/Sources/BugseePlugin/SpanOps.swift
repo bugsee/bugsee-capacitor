@@ -56,7 +56,9 @@ final class SpanOps {
         for entry in entries where !entry.span.isFinished { entry.span.finish(status: 3) }
     }
 
-    private func admitted(_ span: SpanModel) -> BridgeResult {
+    /// A span that is finished the moment it is made is the SDK's no-op span (performance monitoring is off): there is nothing to hold.
+    private func admitted(_ span: SpanModel, op: String) -> BridgeResult {
+        if span.isFinished { return .failure(.unavailable(op)) }
         let added = table.add(span)
         Self.cancel(added.evicted)
         var result: [String: Any] = ["handle": added.handle, "spanId": span.spanId, "traceId": span.traceId]
@@ -76,11 +78,14 @@ final class SpanOps {
         }
         guard let n = Self.textArg(name), let o = Self.textArg(operation) else { completion(.failure(.invalid(op))); return }
         let driver = self.driver
+        let generation = table.generation
         BridgeCore.onMain { [self] in
+            // A page start or a stop that began between the call and this hop already ended what the call belonged to: the SDK is not asked.
+            guard table.generation == generation else { completion(.failure(.failed(op))); return }
             guard let transaction = driver.startTransaction(name: n, operation: o, attributes: attributes) else {
                 completion(.failure(.unavailable(op))); return // the SDK gives no span (performance monitoring is off)
             }
-            completion(admitted(transaction))
+            completion(admitted(transaction, op: op))
         }
     }
 
@@ -97,7 +102,7 @@ final class SpanOps {
             guard let child = parent.span.startChild(operation: o, description: text) else {
                 completion(.failure(.unavailable(op))); return
             }
-            completion(admitted(child))
+            completion(admitted(child, op: op))
         }
     }
 

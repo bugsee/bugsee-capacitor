@@ -139,7 +139,6 @@ export function createApmApi(deps: ApmDeps): ApmApi {
   const answerOf = (op: string, raw: unknown): SpanAnswer => {
     const o = raw as { handle?: unknown; spanId?: unknown; traceId?: unknown; sampled?: unknown } | null | undefined;
     if (o === null || o === undefined || typeof o.handle !== 'string' || o.handle === '') {
-      say(`${op} bugsee.${op}.failed`);
       throw new BugseeError(`bugsee.${op}.failed`);
     }
     return {

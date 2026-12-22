@@ -38,6 +38,7 @@ final class SpanHandles {
     private var byHandle: [String: Entry] = [:]
     private var next = 1
     private var stopSeq = 0
+    private var epoch = 0
 
     /// Holds `span`; the entries evicted to make room come back (oldest first) for the caller to cancel.
     func add(_ span: SpanModel) -> (handle: String, evicted: [Entry]) {
@@ -73,8 +74,15 @@ final class SpanHandles {
         return removeLocked { $0.span.isFinished }
     }
 
+    /// How many times everything was dropped (a page start or a stop beginning): a start that was queued before one must not add its span after it.
+    var generation: Int {
+        lock.lock(); defer { lock.unlock() }
+        return epoch
+    }
+
     func removeAll() -> [Entry] {
         lock.lock(); defer { lock.unlock() }
+        epoch += 1
         return removeLocked { _ in true }
     }
 

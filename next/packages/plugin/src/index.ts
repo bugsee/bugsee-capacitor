@@ -11,8 +11,8 @@ export { BugseeError } from './core/index.js';
 
 // Facade types (every type that appears in a facade method signature).
 export type { BugseeApi, CaptureApi, DeleteOptions, LaunchOptions, LogFilter, LogLevelValue, NetworkFilter, BreadcrumbFilter } from './bugsee.js';
-export type { BlackoutApi } from './blackout.js';
 export type { AndroidLaunchOptions, IosLaunchOptions, SharedLaunchOptions } from './privacy/generated/launch-options.js';
+export type { BlackoutApi } from './blackout.js';
 export type { DataApi, EventParams, Scalar } from './data.js';
 export type { ErrorApi, ExceptionOptions } from './errors.js';
 export type {

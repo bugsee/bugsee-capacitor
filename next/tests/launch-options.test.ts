@@ -381,6 +381,22 @@ describe('names that are also prototype members', () => {
   });
 });
 
+describe('a refused typed launch and a blackout asked for before launch', () => {
+  it('a rejected launch asks native for nothing and leaves the blackout alone; the next valid launch goes through without a second start', async () => {
+    const { bugsee, mock } = setup('android');
+    await bugsee.startBlackout();
+    mock.calls.length = 0;
+    await expect(bugsee.launch(TOKEN, { captureCrashSignals: 0, captureLogz: true } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    await expect(bugsee.launch(TOKEN, { captureCrashSignals: 0, captureLogs: true, 'com.bugsee.option.capture.logs': false })).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    expect(mock.calls).toEqual([]);
+    await bugsee.launch(TOKEN, { captureCrashSignals: 0, captureLogs: true });
+    const methods = mock.calls.map((c) => c.method);
+    expect(methods).toContain('launch');
+    expect(methods).not.toContain('startBlackout'); // native already holds the blackout asked for before launch
+    expect(mock.calls.map((c) => c.method)).not.toContain('endBlackout');
+  });
+});
+
 describe('expandLaunchOptions', () => {
   it('leaves a non-object for the gate to judge, and does not touch the caller object', () => {
     for (const v of [undefined, null, 5, 'x', [1]]) expect(expandLaunchOptions('android', v)).toBe(v);

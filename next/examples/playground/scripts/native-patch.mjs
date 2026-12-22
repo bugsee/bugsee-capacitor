@@ -87,7 +87,8 @@ function checkVersion(v, what) {
 
 /**
  * The root build.gradle: the Kotlin Gradle plugin (the Bugsee plugin needs it on the classpath even for a Java-only app) and the Bugsee Gradle
- * plugin, both beside the Android Gradle plugin in the buildscript. Idempotent; a changed version replaces the old line.
+ * plugin, both beside the Android Gradle plugin in the buildscript. Idempotent; a changed Bugsee version replaces the old line. A Kotlin Gradle plugin
+ * the project already declares is kept as it is (the given version is added only when there is none).
  */
 export function patchRootGradle(text, gradlePluginVersion, kotlinVersion) {
   const bugsee = checkVersion(gradlePluginVersion, 'gradle plugin version');
@@ -95,12 +96,14 @@ export function patchRootGradle(text, gradlePluginVersion, kotlinVersion) {
   const anchor = /^([ \t]*)classpath\s+['"]com\.android\.tools\.build:gradle:[^'"]*['"][^\n]*\n/m.exec(text);
   if (!anchor) throw new Error('not a Capacitor root build.gradle');
   const indent = anchor[1];
-  let out = text.replace(KOTLIN_CLASSPATH, '').replace(BUGSEE_CLASSPATH, '');
+  const hasKotlin = KOTLIN_CLASSPATH.test(text);
+  const out = text.replace(BUGSEE_CLASSPATH, '');
   const at = out.search(/^([ \t]*)classpath\s+['"]com\.android\.tools\.build:gradle:/m);
   const eol = out.indexOf('\n', at) + 1;
+  // Order: the Android plugin, the Bugsee plugin, then the Kotlin line when this function adds it (a re-run removes and re-adds the Bugsee line only).
   const add =
-    `${indent}classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:${kotlin}'\n` +
-    `${indent}classpath 'com.bugsee:bugsee-android-gradle-plugin:${bugsee}'\n`;
+    `${indent}classpath 'com.bugsee:bugsee-android-gradle-plugin:${bugsee}'\n` +
+    (hasKotlin ? '' : `${indent}classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:${kotlin}'\n`);
   return out.slice(0, eol) + add + out.slice(eol);
 }
 

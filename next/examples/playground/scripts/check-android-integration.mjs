@@ -36,6 +36,9 @@ export function checkMergedManifest(xml) {
   else if (mine.length === 1 && !(Number(mine[0]['android:initOrder']) > Number(core[0]['android:initOrder']))) {
     problems.push('the wrapper provider does not run before the core SDK provider');
   }
+  // Proof that this is the manifest AFTER the Bugsee plugin's transform: only the plugin adds its fallback build id meta-data.
+  const buildId = elements(xml, 'meta-data').filter((m) => m['android:name'] === 'com.bugsee.android.BUILD_UUID');
+  if (buildId.length !== 1) problems.push('the manifest has no com.bugsee.android.BUILD_UUID meta-data: it is not the Bugsee plugin\'s output (is the plugin applied?)');
   const hold = elements(xml, 'meta-data').filter((m) => m['android:name'] === 'com.bugsee.wrapper-hold');
   if (hold.length !== 1 || hold[0]['android:value'] !== 'true') problems.push('the com.bugsee.wrapper-hold meta-data is missing or not true');
   return problems;

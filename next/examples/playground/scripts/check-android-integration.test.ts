@@ -5,6 +5,7 @@ const MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/res/an
   <application>
     <!-- <provider android:name="com.bugsee.capacitor.WrapperEarlyRegistrationProvider" android:initOrder="1"/> -->
     <meta-data android:name="com.bugsee.wrapper-hold" android:value="true"/>
+    <meta-data android:name="com.bugsee.android.BUILD_UUID" android:value="00000000-0000-0000-0000-000000000000"/>
     <provider android:authorities="x.w" android:directBootAware="true" android:exported="false" android:initOrder="200" android:name="com.bugsee.capacitor.WrapperEarlyRegistrationProvider"/>
     <provider android:authorities="x.c" android:directBootAware="true" android:exported="false" android:initOrder="100" android:name="com.bugsee.library.BugseeInitProvider"/>
   </application>
@@ -23,6 +24,14 @@ describe('checkMergedManifest', () => {
     expect(checkMergedManifest(MANIFEST.replace('android:exported="false" android:initOrder="200"', 'android:exported="true" android:initOrder="200"')).join()).toMatch(/exported/);
     expect(checkMergedManifest(MANIFEST.replace('com.bugsee.library.BugseeInitProvider', 'x.Other')).join()).toMatch(/core SDK provider appears 0/);
     expect(checkMergedManifest(MANIFEST.replace('android:value="true"', 'android:value="false"')).join()).toMatch(/wrapper-hold/);
+  });
+});
+
+describe('checkMergedManifest: the manifest must be the plugin\'s output', () => {
+  it('fails on a manifest the plugin did not rewrite (no fallback build id meta-data), even when the provider is there', () => {
+    const untouched = MANIFEST.replace(/ *<meta-data android:name="com.bugsee.android.BUILD_UUID"[^>]*>\n/, '');
+    expect(untouched).not.toBe(MANIFEST);
+    expect(checkMergedManifest(untouched).join()).toMatch(/BUILD_UUID.*not the Bugsee plugin/);
   });
 });
 

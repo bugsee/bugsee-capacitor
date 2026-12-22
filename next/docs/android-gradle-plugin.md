@@ -42,7 +42,7 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
    }
    ```
 
-   The Android and Bugsee plugins must be declared at the same level (both in the root `buildscript`, or both in a `plugins { ... apply false }` block).
+   If your project already declares a Kotlin Gradle plugin on this classpath, keep it and do not add a second one. The Android and Bugsee plugins must be declared at the same level (both in the root `buildscript`, or both in a `plugins { ... apply false }` block).
    If you use the `plugins` block, add `mavenCentral()` to `pluginManagement { repositories { ... } }` in `settings.gradle`.
 
 2. `android/app/build.gradle`: apply it after the Android application plugin and turn on the native symbol upload.

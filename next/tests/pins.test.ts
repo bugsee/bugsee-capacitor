@@ -42,12 +42,12 @@ describe('native version pins match versions.json', () => {
     expect(versions.length).toBeGreaterThan(0);
     for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
     expect(one(doc, /^Version: \*\*([^*]+)\*\*/m, 'doc version line')).toBe(pins.android.gradlePlugin);
-    expect(one(readFileSync(join(root, 'docs/design.md'), 'utf8'), /Gradle plugin ([0-9][0-9.]*)/, 'design.md gradle plugin')).toBe(pins.android.gradlePlugin);
+    expect(one(readFileSync(join(root, 'docs/design.md'), 'utf8'), /Gradle plugin ([0-9]+(?:\.[0-9]+)*)/, 'design.md gradle plugin')).toBe(pins.android.gradlePlugin);
   });
   it('the playground applies the plugin version from versions.json, not a literal', () => {
     const prepare = readFileSync(join(root, 'examples/playground/scripts/prepare-native.mjs'), 'utf8');
     expect(prepare).toContain('pins.android.gradlePlugin');
-    expect(prepare).not.toMatch(/4\.\d+\.\d+['"]/);
+    expect(prepare).toMatch(/patchRootGradle\(t, pins\.android\.gradlePlugin,/);
   });
   it('ios SPM url equals the central pin', () =>
     expect(one(read('Package.swift'), /\.package\(\s*url:\s*"([^"]+)"\s*,\s*exact:/, 'spm url')).toBe(pins.ios.spmUrl));

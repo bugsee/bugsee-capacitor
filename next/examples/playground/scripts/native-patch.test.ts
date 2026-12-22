@@ -146,11 +146,20 @@ describe('patchRootGradle', () => {
     expect(once).toContain('google-services:4.4.4');
     expect(patchRootGradle(once, '4.1.2', '2.2.20')).toBe(once);
   });
-  it('replaces the versions of an earlier run instead of adding a second line', () => {
-    const next = patchRootGradle(patchRootGradle(ROOT_GRADLE, '4.1.1', '2.1.0'), '4.1.2', '2.2.20');
+  it('replaces the Bugsee version of an earlier run instead of adding a second line', () => {
+    const next = patchRootGradle(patchRootGradle(ROOT_GRADLE, '4.1.1', '2.2.20'), '4.1.2', '2.2.20');
     expect(next).toBe(patchRootGradle(ROOT_GRADLE, '4.1.2', '2.2.20'));
     expect(next.match(/bugsee-android-gradle-plugin/g)).toHaveLength(1);
     expect(next.match(/kotlin-gradle-plugin/g)).toHaveLength(1);
+  });
+  it('keeps a Kotlin Gradle plugin the project already declares, and adds none beside it', () => {
+    const own = ROOT_GRADLE.replace("classpath 'com.google.gms", "classpath \"org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24\"\n        classpath 'com.google.gms");
+    const out = patchRootGradle(own, '4.1.2', '2.2.20');
+    expect(out).toContain('kotlin-gradle-plugin:1.9.24');
+    expect(out).not.toContain('kotlin-gradle-plugin:2.2.20');
+    expect(out.match(/kotlin-gradle-plugin/g)).toHaveLength(1);
+    expect(out).toContain("classpath 'com.bugsee:bugsee-android-gradle-plugin:4.1.2'");
+    expect(patchRootGradle(out, '4.1.2', '2.2.20')).toBe(out);
   });
   it('throws on a file without the Android Gradle plugin line, and on a version that is not a plain version', () => {
     expect(() => patchRootGradle('buildscript {}', '4.1.2', '2.2.20')).toThrow();

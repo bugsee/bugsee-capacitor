@@ -171,7 +171,7 @@ struct RealDriver: SDKDriver {
         }
     }
 
-    /// The SDK's shorter overloads all end in this call with severity 0 (unset), so an absent severity is sent as 0, not as a default priority.
+    /// An absent severity is sent as 0 (unset), as the SDK's title-only and body-only overloads do; it is not turned into a default priority.
     func notify(title: String, body: String?, severity: Int?, fields: [String: String]?, urgent: Bool) {
         Bugsee.notify(title: title, body: body, severity: BugseeSeverityLevel(rawValue: severity.map { UInt($0) } ?? 0), fields: fields, urgent: urgent)
     }

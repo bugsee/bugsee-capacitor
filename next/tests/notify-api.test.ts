@@ -142,5 +142,11 @@ describe('Bugsee.notify', () => {
     await bugsee.notify('t');
     expect(mock.named('notify')).toHaveLength(0);
     expect(lines).toContain('bugsee: notify skipped: not launched');
+    await bugsee.launch(TOKEN);
+    mock.emitLifecycle({ name: 'Launching', data: null });
+    mock.emitLifecycle({ name: 'Launched', data: null });
+    await flushMicrotasks();
+    await bugsee.notify('t');
+    expect(mock.named('notify')).toHaveLength(1);
   });
 });

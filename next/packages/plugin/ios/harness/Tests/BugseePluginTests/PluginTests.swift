@@ -13,7 +13,8 @@ final class PluginTests: XCTestCase {
                                                 "clearAttribute", "clearAllAttributes", "event", "trace",
                                                 "logException", "logUnhandledException", "testNativeCrash", "upload", "showReportDialog", "notify",
                                                 "startBlackout", "endBlackout", "isBlackout",
-                                                "createReport", "readReport", "updateReport", "addAttachment", "uploadReport", "discardReport"]
+                                                "createReport", "readReport", "updateReport", "addAttachment", "uploadReport", "discardReport",
+                                                "startTransaction", "startChildSpan", "updateSpan", "finishSpan"]
 
     func testPluginNameAndMethodsMatchTheBridgeContract() {
         let plugin = BugseeWrapperBridge()
@@ -89,6 +90,25 @@ final class PluginTests: XCTestCase {
         let (ok, err) = call(plugin, "createReport", ["timeToLiveMs": 5])
         XCTAssertNil(ok)
         XCTAssertEqual(err?.code, "bugsee.createReport.invalid")
+    }
+
+    func testTheSpanMethodsReadTheContractFields() {
+        let plugin = BugseeWrapperBridge()
+        // A well-formed handle that names no open span is `stale`: the answer shows the handle field (and the others each case sends)
+        // was read under its contract name (an unread one would be `invalid`). Which fields each method reads is pinned by cross.test.ts.
+        let cases: [(String, [String: Any])] = [
+            ("startChildSpan", ["handle": "sp-9", "operation": "op", "description": NSNull()]),
+            ("updateSpan", ["handle": "sp-9", "json": "{}"]),
+            ("finishSpan", ["handle": "sp-9", "status": NSNull()]),
+        ]
+        for (method, options) in cases {
+            let (ok, err) = call(plugin, method, options)
+            XCTAssertNil(ok, method)
+            XCTAssertEqual(err?.code, "bugsee.\(method).stale", method)
+        }
+        let (ok, err) = call(plugin, "startTransaction", ["name": "", "operation": "o", "attributesJson": NSNull()])
+        XCTAssertNil(ok)
+        XCTAssertEqual(err?.code, "bugsee.startTransaction.invalid")
     }
 
     func testWrapperReadyResolvesAndDoesNothingOnIos() {

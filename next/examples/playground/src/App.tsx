@@ -5,6 +5,7 @@ import { ActionList } from './ActionList';
 import { dataActions } from './actions/data';
 import { errorActions } from './actions/errors';
 import { captureActions } from './actions/capture';
+import { perfActions } from './actions/perf';
 import { reportActions } from './actions/reports';
 import { lifecycleActions } from './actions/lifecycle';
 import { SECURE_RECT_SAMPLE_ID, SECURE_SAMPLE_ID, privacyActions } from './actions/privacy';
@@ -24,7 +25,7 @@ export function App() {
   const [scanning, setScanning] = useState(false);
   const [auto, setAuto] = useState(false);
   const [launch, setLaunch] = useState<Launch>('not launched');
-  const [tab, setTab] = useState<'setup' | 'capture' | 'data' | 'privacy' | 'errors' | 'reports' | 'lifecycle'>('setup');
+  const [tab, setTab] = useState<'setup' | 'capture' | 'data' | 'privacy' | 'errors' | 'reports' | 'perf' | 'lifecycle'>('setup');
   const [options, setOptions] = useState<LaunchOptions>({});
   // While launching or launched the SDK keeps the token and options it started with: Stop first to change them.
   const busy = launch === 'launching' || launch === 'launched' || launch === 'stop failed';
@@ -83,6 +84,7 @@ export function App() {
         <button disabled={tab === 'data'} onClick={() => setTab('data')}>Data</button>{' '}
         <button disabled={tab === 'errors'} onClick={() => setTab('errors')}>Errors</button>{' '}
         <button disabled={tab === 'reports'} onClick={() => setTab('reports')}>Reports</button>{' '}
+        <button disabled={tab === 'perf'} onClick={() => setTab('perf')}>Perf</button>{' '}
         <button disabled={tab === 'lifecycle'} onClick={() => setTab('lifecycle')}>Lifecycle</button>{' '}
         <button disabled={tab === 'privacy'} onClick={() => setTab('privacy')}>Privacy</button>
       </nav>
@@ -96,6 +98,7 @@ export function App() {
       {tab === 'privacy' && <ActionList actions={privacyActions} api={Bugsee} ready />}
       {tab === 'data' && <ActionList actions={dataActions} api={Bugsee} ready={launch === 'launched'} />}
       {tab === 'reports' && <ActionList actions={reportActions} api={Bugsee} ready={launch === 'launched'} />}
+      {tab === 'perf' && <ActionList actions={perfActions} api={Bugsee} ready={launch === 'launched'} />}
       {tab === 'lifecycle' && <ActionList actions={lifecycleActions} api={Bugsee} ready={true} />}
       {tab === 'capture' && (
         <ActionList

@@ -35,3 +35,4 @@ export type {
   FileAttachmentOptions,
   ReportSnapshot,
 } from './created-report.js';
+export type { ApmApi, Span, SpanStatus, Transaction } from './apm.js';

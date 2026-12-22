@@ -30,6 +30,8 @@ final class BridgeState {
     private(set) var registry: WrapperRegistry!
     /// The one created report (A37) this process may hold; it lives here so a re-created plugin cannot start a second.
     let createdReports = CreatedReports()
+    /// The open spans (A40) this process holds; here for the same reason.
+    let spanHandles = SpanHandles()
     /// Run after every page start (A37: the page that held a handle is gone).
     private var onPageStarted: (() -> Void)?
 
@@ -69,6 +71,8 @@ final class BridgeCore {
     private let stopDeadline: TimeInterval
     /// Created reports (A37).
     let reports: CreatedReportOps
+    /// Performance spans (A40).
+    let spans: SpanOps
 
     init(state: BridgeState, driver: SDKDriver, breadcrumbs: BreadcrumbFactory,
          stopDeadline: TimeInterval = WrapperConstants.stopSafetyDeadline,
@@ -79,8 +83,10 @@ final class BridgeCore {
         self.stopDeadline = stopDeadline
         let reports = CreatedReportOps(registry: state.createdReports, driver: driver, scheduler: scheduler)
         self.reports = reports
-        // A37: a page reload drops the report the old page held.
-        state.setPageStartHook { reports.release() }
+        let spans = SpanOps(table: state.spanHandles, driver: driver)
+        self.spans = spans
+        // A37: a page reload drops the report the old page held. A40: it cancels the open spans.
+        state.setPageStartHook { reports.release(); spans.release() }
     }
 
     // MARK: threading
@@ -158,10 +164,14 @@ final class BridgeCore {
     func stop(completion finish: @escaping (BridgeResult) -> Void) {
         // A37: a created report does not outlive the SDK run it came from, whether or not the stop succeeds. A report created while the
         // stop is still running (JS sends calls until the stop answers) is released when it answers.
+        // A40: open spans are cancelled the same way, with the same stop numbering.
         let reports = self.reports
+        let spans = self.spans
         let stopSeq = reports.beginStop()
+        let spanStop = spans.beginStop()
         let completion: (BridgeResult) -> Void = { result in
             reports.releaseAfterStop(stopSeq)
+            spans.releaseAfterStop(spanStop)
             finish(result)
         }
         let driver = self.driver
@@ -176,7 +186,7 @@ final class BridgeCore {
         Self.onMain {
             driver.stop {
                 // also for a stop that finishes after its deadline answered: the SDK run is over (once: a repeated completion releases nothing)
-                if released.claim() { reports.releaseAfterStop(stopSeq) }
+                if released.claim() { reports.releaseAfterStop(stopSeq); spans.releaseAfterStop(spanStop) }
                 if once.claim() { completion(.success([:])) }
             }
         }

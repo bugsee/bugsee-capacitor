@@ -82,6 +82,21 @@ Run on a real device or emulator with a real token entered at run time. Record t
 
 The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts` (`upload` and the dialog) and `tests/created-report-api.test.ts` (`createReport`) and `tests/notify-api.test.ts` (`notify`); the Reports tab is only enabled while launched.
 
+## Perf tab (needs a launched session; performance monitoring must be on for the app)
+
+| # | Action | Expected |
+|---|---|---|
+| P1 | Run a transaction with a child span | A transaction "Playground checkout" (attribute `cart` = 2) with a child `db.query` (description "select cart", attribute `rows` = 2), both ok; the row shows the trace id |
+| P2 | Finish spans with a status | The transaction and its child end with status `error` (the child's earlier `timeout` is replaced) |
+| P3 | Rename a span and change its description | The span shows the operation `ui.renamed` and the description "renamed from code" |
+| P4 | Finish a parent before its child | The row shows `bugsee.updateSpan.stale`; the child shows as cancelled |
+| P5 | Finish a span twice | The row shows `bugsee.updateSpan.stale` (the second finish itself resolves) |
+| P6 | Start a transaction and leave it open, then Stop from Setup (or reload the page) | The transaction is cancelled and shows as such; Start again after a Launch works |
+| P7 | Start a transaction with a blank name | The row shows `bugsee.startTransaction.invalid`; no transaction |
+| P8 | With performance monitoring off for the app: Run a transaction with a child span | The row shows an empty trace id `(inert)` (the SDK gave no span); nothing is reported and nothing throws |
+
+The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/apm-api.test.ts`; the Perf tab is only enabled while launched.
+
 ## Lifecycle tab (listening works before launch)
 
 | # | Action | Expected |

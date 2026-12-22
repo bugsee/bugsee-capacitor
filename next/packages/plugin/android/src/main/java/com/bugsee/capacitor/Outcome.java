@@ -9,7 +9,7 @@ final class Outcome {
         INVALID("invalid"),
         UNAVAILABLE("unavailable"),
         FAILED("failed"),
-        /** A publish carrying a page token that is not the current page (A21), or a created-report handle that names no held report (A37). */
+        /** A publish carrying a page token that is not the current page (A21), a created-report handle that names no held report (A37), or a span handle that names no open span (A40). */
         STALE("stale");
 
         final String code;
@@ -49,6 +49,11 @@ final class Outcome {
         final java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
         map.put(key, value);
         return new Outcome(null, 0L, false, map);
+    }
+
+    /** Resolves with every entry of {@code map}. */
+    static Outcome withAll(final java.util.Map<String, Object> map) {
+        return new Outcome(null, 0L, false, new java.util.LinkedHashMap<>(map));
     }
 
     static Outcome staleMainPublish() {

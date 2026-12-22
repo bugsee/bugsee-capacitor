@@ -34,6 +34,8 @@ import { createSecure } from './secure.js';
 import type { SecureApi, SecureDom } from './secure.js';
 import type { BlackoutApi } from './blackout.js';
 import type { DataApi } from './data.js';
+import { createApmApi } from './apm.js';
+import type { ApmApi } from './apm.js';
 import { createReportApi } from './reports.js';
 import type { ReportApi } from './reports.js';
 import { createLifecycleApi } from './lifecycle-api.js';
@@ -152,7 +154,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, LifecycleApi, BlackoutApi, SecureApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
@@ -466,6 +468,13 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...(sink ? { sink } : {}),
   });
 
+  const apm = createApmApi({
+    bridge: () => deps.bridge ?? nativeBridge(),
+    supported: platform === 'android' || platform === 'ios',
+    active: () => nativeActive,
+    ...(sink ? { sink } : {}),
+  });
+
   const lifecycle = createLifecycleApi({ platform, supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}), status: () => runtime?.hub.status });
 
   const stop = (internal = false): Promise<void> => {
@@ -524,6 +533,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...data,
     ...errors,
     ...reports,
+    ...apm,
     onLifecycleEvent: lifecycle.onLifecycleEvent,
     onStatusChange: lifecycle.onStatusChange,
     isLaunched: lifecycle.isLaunched,

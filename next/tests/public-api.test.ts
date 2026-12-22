@@ -36,6 +36,7 @@ function expectSurface(what: string, actual: string[], expected: string[]): void
 const ROOT_VALUES = ['Bugsee', 'BugseeError', 'LIFECYCLE_EVENT_NAMES', 'LogLevel'];
 const ROOT_TYPES = [
   'AndroidLaunchOptions',
+  'ApmApi',
   'BlackoutApi',
   'BreadcrumbEventData',
   'BreadcrumbFilter',
@@ -76,8 +77,11 @@ const ROOT_TYPES = [
   'SdkLifecycleListener',
   'SdkStatus',
   'SharedLaunchOptions',
+  'Span',
+  'SpanStatus',
   'StatusChangeListener',
   'Subscription',
+  'Transaction',
   'UploadOptions',
 ];
 const TESTING_VALUES = ['createBugsee'];
@@ -117,6 +121,10 @@ describe('public API surface', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     expect(typeof facade.secure).toBe('function');
     expect(typeof facade.setSecureRectangles).toBe('function');
+  });
+  it('the facade instance carries startTransaction', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.startTransaction).toBe('function');
   });
   it('the facade instance carries setConsoleCapture', () => {
     const facade = testing.createBugsee({ platform: 'web' });

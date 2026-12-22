@@ -62,6 +62,8 @@ final class BridgeGlue implements EventEmitter {
         if (owned != null) {
             ops.reports().discard(owned);
         }
+        // A40: the spans this instance started are cancelled with it (the SDK would keep their transactions open); another instance's are left.
+        ops.spans().releaseOwned(this);
     }
 
     /**
@@ -125,6 +127,7 @@ final class BridgeGlue implements EventEmitter {
         pendingCommit.set(false);
         // A37: the page that held the handle is gone; native drops the report with it.
         ops.reports().release();
+        ops.spans().release(); // A40: the page that held the span handles is gone
         emitPageChanged(runtime.secure.startNewPage());
     }
 
@@ -390,6 +393,24 @@ final class BridgeGlue implements EventEmitter {
 
     void discardReport(final Call call) {
         respond(call, "discardReport", ops.reports().discard(call.opt("handle")));
+    }
+
+    // ---- performance spans (A40) --------------------------------------------------------------------
+
+    void startTransaction(final Call call) {
+        respond(call, "startTransaction", ops.spans().startTransaction(this, call.opt("name"), call.opt("operation"), call.opt("attributesJson")));
+    }
+
+    void startChildSpan(final Call call) {
+        respond(call, "startChildSpan", ops.spans().startChild(call.opt("handle"), call.opt("operation"), call.opt("description")));
+    }
+
+    void updateSpan(final Call call) {
+        respond(call, "updateSpan", ops.spans().update(call.opt("handle"), call.opt("json")));
+    }
+
+    void finishSpan(final Call call) {
+        respond(call, "finishSpan", ops.spans().finish(call.opt("handle"), call.opt("status")));
     }
 
     void channelLog(final Call call) {

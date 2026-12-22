@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { BODY_ABSENCE_REASONS, LOG_LEVEL, LOG_SOURCE, NETWORK_EVENT_FIELDS, WRAPPER_TYPE, WRAPPER_VERSION } from '../packages/plugin/src/core/index';
+import { SPAN_STATUS_CODES, SPAN_TEXT_MAX_UNITS } from '../packages/plugin/src/apm';
 import { CREATED_REPORT_TTL_MAX_MS, CREATED_REPORT_TTL_MIN_MS } from '../packages/plugin/src/created-report';
 import { ATTACHMENT_NAME_MAX_UNITS, ATTACHMENT_PATH_MAX_UNITS, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, SEVERITY_MAX, SEVERITY_MIN } from '../packages/plugin/src/privacy/report-values';
 import { MAX_RECTS_PER_PUBLISH } from '../packages/plugin/src/privacy/secure-regions';
@@ -136,6 +137,77 @@ describe('the per-publish rectangle cap is the same number in JS, Android and iO
     const ios = Number(one(read(`${swiftDir}/Constants.swift`), /maxRectanglesPerPublish\s*=\s*(\d+)/, 'ios cap'));
     expect(android).toBe(MAX_RECTS_PER_PUBLISH);
     expect(ios).toBe(MAX_RECTS_PER_PUBLISH);
+  });
+});
+
+describe('the span limits and fields (A40) are the same on TypeScript, Android and iOS', () => {
+  const java = (): string => read(`${javaDir}/SpanBridge.java`);
+  const swift = (): string => read(`${swiftDir}/SpanOps.swift`);
+  const num = (t: string, re: RegExp, what: string): number => Number(one(t, re, what).replace(/_/g, ''));
+  it('text length limit', () => {
+    expect(num(java(), /TEXT_MAX_UNITS = (\d+);/, 'Android text limit')).toBe(SPAN_TEXT_MAX_UNITS);
+    expect(num(swift(), /textMaxUnits = (\d+)/, 'iOS text limit')).toBe(SPAN_TEXT_MAX_UNITS);
+  });
+  it('the limit of open spans, and the documented one', () => {
+    const android = num(read(`${javaDir}/SpanHandles.java`), /MAX_LIVE = (\d+);/, 'Android span limit');
+    expect(num(read(`${swiftDir}/SpanHandles.swift`), /maxLive = (\d+)/, 'iOS span limit')).toBe(android);
+    const a40 = contract.slice(contract.indexOf('## A40.'));
+    expect(a40).toContain(`At most ${android} spans are open at a time`);
+    expect(read('src/apm.ts')).toContain(`keeps at most ${android} open spans`);
+    expect(read('src/core/bridge.ts')).toContain(`limit of ${android} open spans`);
+  });
+  it('the status integers are the same order on TypeScript, Android and the contract', () => {
+    const ts = Object.entries(SPAN_STATUS_CODES).sort((a, b) => a[1] - b[1]).map(([name]) => name);
+    expect(Object.values(SPAN_STATUS_CODES).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5]);
+    const upper = (name: string): string => name.replace(/([A-Z])/g, '_$1').toUpperCase();
+    const body = one(java(), /STATUSES = \{([\s\S]*?)\};/, 'Android status order');
+    expect([...body.matchAll(/SpanStatus\.([A-Z_]+)/g)].map((m) => m[1])).toEqual(ts.map(upper));
+    expect(contract).toContain(ts.map(upper).map((n, i) => `${i} ${n}`).join(', '));
+    // iOS passes the integer to the SDK's own enum (BGSSpanStatus declares the same order, checked against the pinned header by the real-SDK test).
+    expect(swift()).toMatch(/n\.doubleValue >= 0, n\.doubleValue <= 5/);
+  });
+  it('the update patch keys are the same on TypeScript, Android and iOS', () => {
+    const android = javaStringSet(java(), /PATCH_FIELDS = new java\.util\.HashSet<>\(java\.util\.Arrays\.asList\(([\s\S]*?)\)\);/, 'Android patch keys');
+    const ios = javaStringSet(swift(), /patchFields: Set<String> = \[([\s\S]*?)\]/, 'iOS patch keys');
+    const ts = new Set<string>();
+    for (const call of read('src/apm.ts').matchAll(/patch\(\{([^}]*)\}\)/g)) {
+      for (const key of (call[1] as string).matchAll(/(\w+):/g)) ts.add(key[1] as string);
+    }
+    expect(android).toEqual(ios);
+    expect([...ts].sort()).toEqual(android);
+  });
+  it('the iOS plugin and the Android glue read the contract field names of the span methods', () => {
+    const fields: Record<string, string[]> = {
+      startTransaction: ['name', 'operation', 'attributesJson'],
+      startChildSpan: ['handle', 'operation', 'description'],
+      updateSpan: ['handle', 'json'],
+      finishSpan: ['handle', 'status'],
+    };
+    const plugin = read(`${swiftDir}/BugseeWrapperBridge.swift`);
+    const glue = read(`${javaDir}/BridgeGlue.java`);
+    const bridge = read('src/core/bridge.ts');
+    for (const [method, names] of Object.entries(fields)) {
+      const start = plugin.indexOf(`@objc func ${method}(`);
+      expect(start, `iOS ${method}`).toBeGreaterThan(-1);
+      const next = plugin.indexOf('@objc func', start + 1);
+      const body = plugin.slice(start, next < 0 ? undefined : next);
+      expect([...new Set([...body.matchAll(/getValue\("(\w+)"\)/g)].map((m) => m[1] as string))].sort(), `iOS ${method}`).toEqual([...names].sort());
+      const g = glue.indexOf(`void ${method}(final Call call)`);
+      expect(g, `Android ${method}`).toBeGreaterThan(-1);
+      const gnext = glue.indexOf('\n    void ', g + 1);
+      const gbody = glue.slice(g, gnext < 0 ? undefined : gnext);
+      expect([...new Set([...gbody.matchAll(/call\.opt\("(\w+)"\)/g)].map((m) => m[1] as string))].sort(), `Android ${method}`).toEqual([...names].sort());
+      const sig = one(bridge, new RegExp(`\\b${method}\\(options: \\{([^}]*)\\}\\)`), `bridge.ts ${method}`);
+      expect([...sig.matchAll(/(\w+):/g)].map((m) => m[1] as string).sort(), `bridge.ts ${method}`).toEqual([...names].sort());
+    }
+  });
+  it('the bridge methods exist on all three sides', () => {
+    for (const m of ['startTransaction', 'startChildSpan', 'updateSpan', 'finishSpan']) {
+      expect(read('src/core/bridge.ts')).toMatch(new RegExp(`\\b${m}\\(`));
+      expect(read('src/core/native.ts')).toContain(m);
+      expect(read(`${javaDir}/BugseeWrapperBridge.java`)).toMatch(new RegExp(`@PluginMethod\\s*\\n\\s*public void ${m}\\(final PluginCall call\\)`));
+      expect(read(`${swiftDir}/BugseeWrapperBridge.swift`)).toContain(`CAPPluginMethod(name: "${m}"`);
+    }
   });
 });
 

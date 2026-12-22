@@ -7,7 +7,7 @@ and later steps have shipped more than the notes record (see `status.md`).
 ## Bridged today (phase 1)
 
 <!-- bridged:start -->
-`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startTransaction` `startChildSpan` `updateSpan` `finishSpan` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
 `publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
 <!-- bridged:end -->
 
@@ -42,7 +42,8 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Notifications | `notify` | B | added (contract A38); one bridge method, no report is created; fields cross as JSON text of an object of strings |
 | Created reports | `createReport` and the handle methods (`read`, setters, `addFileAttachment`, `addDataAttachment`, `upload`, `discard`) | B | added (contract A37); six bridge methods, native handle registry with a time to live; attachments keep the 5 x 3 MB limit |
 | Reports | `setReportHandler` | N | native to JS round trip, completes on a deadline; contract text says pass-through only today |
-| Performance | `startTransaction`, `startSpan`, `getActiveSpan`, span methods | N | handle-based; native owns the span objects |
+| Performance | `startTransaction`, child spans (`startChild`), span methods (`setName`, `setDescription`, `setAttribute`, `setStatus`, `finish`) | B | added (contract A40); four bridge methods, native handle table bounded at 128 open spans, open spans cancelled on stop, page reload and (Android) plugin destruction |
+| Performance | `startSpan`, `getActiveSpan` | - | deliberately not built: the SDKs keep the active span per native thread, which a bridge call cannot rely on (Flutter skipped spans for the same reason); a child is started from a held span |
 | View hierarchy | `captureViewHierarchy` | N | the DOM walk is JS (P2-5), the transport is a data request that already exists |
 
 ## Native methods to add (proposed contract amendment A28)
@@ -55,7 +56,7 @@ Grouped so each group is one PR with Android and iOS tests written first:
 3. **Privacy** (P2-3): `secure`, `setSecureRectangles` (done, A36), `startBlackout`, `endBlackout`, `isBlackout`, `addSecureActivity`, `removeSecureActivity`,
    `isSecureActivity`.
 4. **Reports** (P2-4): `upload`, `showReportDialog` (done, A31), `createReport` and handle methods (done, A37), `notify` (done, A38), report-handler phases.
-5. **Spans** (P2-5): span start, child, attribute, status, finish.
+5. **Spans** (P2-5): span start, child, attribute, status, finish (done, A40).
 6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A28).
 
 Dependency on the SDKs: every N call must be implemented through the public SDK API only. If a call has no public API

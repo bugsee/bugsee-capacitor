@@ -102,6 +102,19 @@ export interface BugseeWrapperBridge {
   uploadReport(options: { handle: string }): Promise<Empty>;
   discardReport(options: { handle: string }): Promise<Empty>;
 
+  /**
+   * A40: performance spans. `startTransaction` opens a transaction natively and answers its handle (`sp-<n>`), the SDK's span and trace ids
+   * and whether it is sampled; `startChildSpan` does the same for a child of a held span. `updateSpan` takes a patch (`json`: name,
+   * description, attributeName with attributeJson, status 0 to 5) and `finishSpan` ends the span (`status` null ends it `ok`) and releases
+   * the handle. `startTransaction` and `startChildSpan` reject `bugsee.<op>.unavailable` when the SDK gives no span (performance monitoring
+   * off); every call that takes a handle rejects `bugsee.<op>.stale` once it is gone: finished, cancelled with its parent, evicted at the
+   * limit of 128 open spans, or released by a stop of the SDK, a page reload or (Android) the destruction of the plugin.
+   */
+  startTransaction(options: { name: string; operation: string; attributesJson: string | null }): Promise<{ handle: string; spanId: string; traceId: string; sampled: boolean }>;
+  startChildSpan(options: { handle: string; operation: string; description: string | null }): Promise<{ handle: string; spanId: string; traceId: string }>;
+  updateSpan(options: { handle: string; json: string }): Promise<Empty>;
+  finishSpan(options: { handle: string; status: number | null }): Promise<Empty>;
+
   channelLog(options: {
     tag: string;
     message: string;

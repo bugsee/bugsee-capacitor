@@ -190,6 +190,15 @@ describe('Bugsee.testJsCrash', () => {
     expect(sent[0]!.frames.length).toBeGreaterThan(0);
     expect(mock.named('logException')).toHaveLength(0);
   });
+  it('two calls within the duplicate window are reported once', async () => {
+    const { mock, bugsee, runTasks } = rig();
+    await bugsee.launch(TOKEN);
+    bugsee.testJsCrash();
+    bugsee.testJsCrash();
+    expect(runTasks()).toHaveLength(2);
+    await flush();
+    expect(mock.named('logUnhandledException')).toHaveLength(1);
+  });
   it('is thrown but not reported before launch, after stop, and when crash detection is off', async () => {
     const early = rig();
     early.bugsee.testJsCrash();

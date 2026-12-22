@@ -41,7 +41,8 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 21 | Log an unhandled exception | A crash-type report |
 | 22 | Throw an uncaught JavaScript error | App keeps running; a report for `Uncaught demo error` |
 | 23 | Reject a promise nobody handles | App keeps running; a report for `Unhandled rejection demo` |
-| 24 | Untick Crash detection in Setup, Stop, Launch, repeat 22 and 23 | No report |
+| 23a | Test the JavaScript crash path (tap once) | App keeps running; exactly one report for `Bugsee test JS crash` |
+| 24 | Untick Crash detection in Setup, Stop, Launch, repeat 22, 23 and 23a | No report |
 | 25 | Crash the app natively (confirm dialog first) | App closes; after the next launch (auto-launch on) a native crash report appears |
 
 ## Capture tab (needs a launched session)

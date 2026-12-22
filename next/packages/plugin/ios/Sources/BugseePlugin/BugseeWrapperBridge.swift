@@ -44,6 +44,12 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "testNativeCrash", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "upload", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showReportDialog", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "createReport", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readReport", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "updateReport", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "addAttachment", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "uploadReport", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "discardReport", returnType: CAPPluginReturnPromise),
     ]
 
     private var core: BridgeCore { BridgeRuntime.shared.core }
@@ -198,6 +204,31 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
     @objc func showReportDialog(_ call: CAPPluginCall) {
         core.showReportDialog(summary: call.getValue("summary"), description: call.getValue("description"), severity: call.getValue("severity"),
                               labelsJson: call.getValue("labelsJson")) { r in Self.finish(call, r) }
+    }
+
+    @objc func createReport(_ call: CAPPluginCall) {
+        core.reports.create(timeToLiveMs: call.getValue("timeToLiveMs")) { r in Self.finish(call, r) }
+    }
+
+    @objc func readReport(_ call: CAPPluginCall) {
+        finish(call, core.reports.read(handle: call.getValue("handle")))
+    }
+
+    @objc func updateReport(_ call: CAPPluginCall) {
+        finish(call, core.reports.update(handle: call.getValue("handle"), json: call.getValue("json")))
+    }
+
+    @objc func addAttachment(_ call: CAPPluginCall) {
+        finish(call, core.reports.addAttachment(handle: call.getValue("handle"), name: call.getValue("name"), data: call.getValue("data"),
+                                                path: call.getValue("path")))
+    }
+
+    @objc func uploadReport(_ call: CAPPluginCall) {
+        core.reports.upload(handle: call.getValue("handle")) { r in Self.finish(call, r) }
+    }
+
+    @objc func discardReport(_ call: CAPPluginCall) {
+        finish(call, core.reports.discard(handle: call.getValue("handle")))
     }
 
     @objc func channelLog(_ call: CAPPluginCall) {

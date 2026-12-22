@@ -6,7 +6,8 @@
 //    Lone surrogates become U+FFFD, which is what direct string bridging did anyway.
 //  - A failure here is a stable CODE, never text derived from the input. `JSON.stringify` puts key names and, on some engines,
 //    fragments of the value into its own error message; every such error is caught and replaced by a code-only error.
-//  - Rejects are `bugsee.<operation>.<invalid|unavailable|failed>` and nothing else (bridge-contract.md).
+//  - Rejects are `bugsee.<operation>.<invalid|unavailable|failed>` and nothing else from this module (bridge-contract.md); `stale`
+//    (A21, A37) is a native answer to a held handle, never made here.
 //  - A caught error is named by CLASS only. Its message is never read.
 
 export type RejectReason = 'invalid' | 'unavailable' | 'failed';

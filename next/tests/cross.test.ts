@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { BODY_ABSENCE_REASONS, LOG_LEVEL, LOG_SOURCE, NETWORK_EVENT_FIELDS, WRAPPER_TYPE, WRAPPER_VERSION } from '../packages/plugin/src/core/index';
-import { SEVERITY_MAX, SEVERITY_MIN } from '../packages/plugin/src/privacy/report-values';
+import { CREATED_REPORT_TTL_MAX_MS, CREATED_REPORT_TTL_MIN_MS } from '../packages/plugin/src/created-report';
+import { ATTACHMENT_NAME_MAX_UNITS, ATTACHMENT_PATH_MAX_UNITS, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, SEVERITY_MAX, SEVERITY_MIN } from '../packages/plugin/src/privacy/report-values';
 import { MAX_RECTS_PER_PUBLISH } from '../packages/plugin/src/privacy/secure-regions';
 import enums from '../packages/plugin/src/privacy/generated/enums.json';
 
@@ -236,5 +237,132 @@ describe('the report severity range (A31) is the same on TypeScript, Android and
     const seams = read(`${swiftDir}/SDKSeams.swift`);
     expect(Number(one(seams, /raw\.intValue >= (\d+), raw\.intValue <= \d+/, 'iOS default lower'))).toBe(SEVERITY_MIN);
     expect(Number(one(seams, /raw\.intValue >= \d+, raw\.intValue <= (\d+)/, 'iOS default upper'))).toBe(SEVERITY_MAX);
+  });
+});
+
+describe('the created-report limits (A37) are the same on TypeScript, Android and iOS', () => {
+  const java = (): string => read(`${javaDir}/CreatedReportBridge.java`);
+  const swift = (): string => read(`${swiftDir}/CreatedReportOps.swift`);
+  it('time to live range', () => {
+    expect(Number(one(java(), /TTL_MIN_MS = ([\d_]+)L;/, 'Android ttl min').replace(/_/g, ''))).toBe(CREATED_REPORT_TTL_MIN_MS);
+    expect(Number(one(java(), /TTL_MAX_MS = ([\d_]+)L;/, 'Android ttl max').replace(/_/g, ''))).toBe(CREATED_REPORT_TTL_MAX_MS);
+    expect(Number(one(swift(), /ttlMinMs: Int64 = ([\d_]+)/, 'iOS ttl min').replace(/_/g, ''))).toBe(CREATED_REPORT_TTL_MIN_MS);
+    expect(Number(one(swift(), /ttlMaxMs: Int64 = ([\d_]+)/, 'iOS ttl max').replace(/_/g, ''))).toBe(CREATED_REPORT_TTL_MAX_MS);
+  });
+  it('attachment count, bytes and name length', () => {
+    expect(Number(one(java(), /MAX_ATTACHMENTS = (\d+);/, 'Android count'))).toBe(MAX_ATTACHMENTS);
+    expect(Number(one(swift(), /maxAttachments = (\d+)/, 'iOS count'))).toBe(MAX_ATTACHMENTS);
+    expect(MAX_ATTACHMENT_BYTES).toBe(3 * 1024 * 1024);
+    expect(java()).toMatch(/MAX_ATTACHMENT_BYTES = 3L \* 1024L \* 1024L;/);
+    expect(swift()).toMatch(/maxAttachmentBytes = 3 \* 1024 \* 1024/);
+    expect(Number(one(java(), /ATTACHMENT_NAME_MAX_UNITS = (\d+);/, 'Android name'))).toBe(ATTACHMENT_NAME_MAX_UNITS);
+    expect(Number(one(swift(), /attachmentNameMaxUnits = (\d+)/, 'iOS name'))).toBe(ATTACHMENT_NAME_MAX_UNITS);
+  });
+  it('the path length limit', () => {
+    expect(Number(one(java(), /MAX_PATH_UNITS = (\d+);/, 'Android path limit'))).toBe(ATTACHMENT_PATH_MAX_UNITS);
+    expect(Number(one(swift(), /maxPathUnits = (\d+)/, 'iOS path limit'))).toBe(ATTACHMENT_PATH_MAX_UNITS);
+  });
+  it('the start rate limit and the create and upload deadlines agree between Android and iOS', () => {
+    const num = (t: string, re: RegExp, what: string): number => Number(one(t, re, what).replace(/_/g, ''));
+    const registry = read(`${javaDir}/CreatedReports.java`);
+    const iosRegistry = read(`${swiftDir}/CreatedReports.swift`);
+    expect(num(registry, /RATE_LIMIT = (\d+);/, 'Android rate limit')).toBe(num(iosRegistry, /rateLimit = (\d+)/, 'iOS rate limit'));
+    expect(num(registry, /RATE_WINDOW_MS = ([\d_]+)L;/, 'Android window')).toBe(num(iosRegistry, /rateWindowMs: Int64 = ([\d_]+)/, 'iOS window'));
+    expect(num(java(), /CREATE_TIMEOUT_MS = ([\d_]+)L;/, 'Android create timeout') / 1000).toBe(num(swift(), /createTimeout: TimeInterval = (\d+)/, 'iOS create timeout'));
+    expect(num(java(), /UPLOAD_TIMEOUT_MS = ([\d_]+)L;/, 'Android upload timeout') / 1000).toBe(num(swift(), /uploadTimeout: TimeInterval = (\d+)/, 'iOS upload timeout'));
+  });
+  it('the documented limits are the ones the code has', () => {
+    const num = (t: string, re: RegExp, what: string): number => Number(one(t, re, what).replace(/_/g, ''));
+    const rate = num(read(`${javaDir}/CreatedReports.java`), /RATE_LIMIT = (\d+);/, 'rate limit');
+    const windowSeconds = num(read(`${javaDir}/CreatedReports.java`), /RATE_WINDOW_MS = ([\d_]+)L;/, 'window') / 1000;
+    const deadline = num(java(), /CREATE_TIMEOUT_MS = ([\d_]+)L;/, 'create timeout') / 1000;
+    expect(num(java(), /UPLOAD_TIMEOUT_MS = ([\d_]+)L;/, 'upload timeout') / 1000).toBe(deadline);
+    const a37 = contract.slice(contract.indexOf('## A37.'));
+    expect(a37).toContain(`when ${rate} were already started within the last ${windowSeconds} s`);
+    expect(a37).toContain(`within ${deadline} s`);
+    expect(read('src/created-report.ts')).toContain(`within ${deadline} s`);
+    expect(windowSeconds).toBe(60); // the facade doc says "within a minute"
+  });
+  it('the open-failure split is the same on Android and iOS and is the one A37 names', () => {
+    const named = ['EPERM', 'ENOENT', 'ENXIO', 'EACCES', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG', 'ELOOP'];
+    const linux: Record<string, number> = { EPERM: 1, ENOENT: 2, ENXIO: 6, EACCES: 13, ENOTDIR: 20, EISDIR: 21, ENAMETOOLONG: 36, ELOOP: 40 };
+    const jvm = [...java().matchAll(/case (\d+):\s*\/\/ (E[A-Z]+)/g)].map((m) => [m[2] as string, Number(m[1])] as const);
+    expect(jvm.map(([name]) => name).sort()).toEqual([...named].sort());
+    for (const [name, number] of jvm) expect(number, name).toBe(linux[name]);
+    const ios = one(swift(), /case ((?:E[A-Z]+(?:, )?)+): return \.invalid/, 'iOS invalid errnos').split(', ');
+    expect([...ios].sort()).toEqual([...named].sort());
+    const listed = [...((/\(EPERM[^)]*\)/.exec(contract) ?? [''])[0].matchAll(/E[A-Z]+/g))].map((m) => m[0]);
+    expect([...listed].sort()).toEqual([...named].sort());
+  });
+  it('the patch severity range is the shared one', () => {
+    expect(Number(one(swift(), /level >= (\d+), level <= \d+/, 'iOS patch severity lower'))).toBe(SEVERITY_MIN);
+    expect(Number(one(swift(), /level >= \d+, level <= (\d+)/, 'iOS patch severity upper'))).toBe(SEVERITY_MAX);
+    expect(java()).toContain('BridgeOps.SEVERITY_MIN');
+    expect(java()).toContain('BridgeOps.SEVERITY_MAX');
+  });
+  it('the update patch keys are the same on TypeScript, Android and iOS', () => {
+    const android = javaStringSet(java(), /PATCH_FIELDS = new java\.util\.HashSet<>\(java\.util\.Arrays\.asList\(([\s\S]*?)\)\);/, 'Android patch keys');
+    const ios = javaStringSet(swift(), /patchFields: Set<String> = \[([\s\S]*?)\]/, 'iOS patch keys');
+    const ts = new Set<string>();
+    for (const call of read('src/created-report.ts').matchAll(/patch\(\{([^}]*)\}\)/g)) {
+      for (const key of (call[1] as string).matchAll(/(\w+):/g)) ts.add(key[1] as string);
+    }
+    expect(android).toEqual(ios);
+    expect([...ts].sort()).toEqual(android);
+  });
+  it('the snapshot keys readReport returns are the same on TypeScript, Android and iOS', () => {
+    const javaText = read(`${javaDir}/CreatedReportBridge.java`);
+    const body = javaText.slice(javaText.indexOf('String snapshotJson('));
+    const android = [...body.matchAll(/\\"(\w+)\\":/g)].map((m) => m[1] as string);
+    const swiftText = read(`${swiftDir}/CreatedReportOps.swift`);
+    const literal = one(swiftText, /let object: \[String: Any\] = \[([\s\S]*?)\n        \]/, 'iOS snapshot literal');
+    const ios = [...literal.matchAll(/"(\w+)":/g)].map((m) => m[1] as string);
+    const tsText = read('src/created-report.ts');
+    const parse = tsText.slice(tsText.indexOf('export function parseSnapshot('), tsText.indexOf('/** The last path segment'));
+    const ts = [...parse.matchAll(/\bo\['(\w+)'\]/g)].map((m) => m[1] as string);
+    expect(android.length).toBeGreaterThan(5);
+    expect([...new Set(android)].sort()).toEqual([...new Set(ts)].sort());
+    expect([...new Set(ios)].sort()).toEqual([...new Set(ts)].sort());
+  });
+  it('the iOS plugin and the Android glue read the contract field names of the created-report methods', () => {
+    const plugin = read(`${swiftDir}/BugseeWrapperBridge.swift`);
+    const fields: Record<string, string[]> = {
+      createReport: ['timeToLiveMs'],
+      readReport: ['handle'],
+      updateReport: ['handle', 'json'],
+      addAttachment: ['handle', 'name', 'data', 'path'],
+      uploadReport: ['handle'],
+      discardReport: ['handle'],
+    };
+    for (const [method, names] of Object.entries(fields)) {
+      const start = plugin.indexOf(`@objc func ${method}(`);
+      expect(start).toBeGreaterThan(-1);
+      const next = plugin.indexOf('@objc func', start + 1);
+      const body = plugin.slice(start, next < 0 ? undefined : next);
+      const read = [...body.matchAll(/getValue\("(\w+)"\)/g)].map((m) => m[1] as string);
+      expect([...new Set(read)].sort()).toEqual([...names].sort());
+    }
+    expect(read('src/core/bridge.ts')).toMatch(/createReport\(options: \{ timeToLiveMs: number \}\)/);
+    // Android: the glue reads the same names with call.opt(...)
+    const glue = read(`${javaDir}/BridgeGlue.java`);
+    for (const [method, names] of Object.entries(fields)) {
+      const start = glue.indexOf(`void ${method}(final Call call)`);
+      expect(start).toBeGreaterThan(-1);
+      const next = glue.indexOf('\n    void ', start + 1);
+      const body = glue.slice(start, next < 0 ? undefined : next);
+      const readNames = [...body.matchAll(/call\.opt\("(\w+)"\)/g)].map((m) => m[1] as string);
+      expect([...new Set(readNames)].sort()).toEqual([...names].sort());
+    }
+  });
+  it('the bridge methods exist on all three sides', () => {
+    const methods = ['createReport', 'readReport', 'updateReport', 'addAttachment', 'uploadReport', 'discardReport'];
+    for (const m of methods) {
+      expect(read('src/core/bridge.ts')).toMatch(new RegExp(`\\b${m}\\(`));
+      expect(read('src/core/native.ts')).toContain(m);
+    }
+    for (const m of ['createReport', 'readReport', 'updateReport', 'addAttachment', 'uploadReport', 'discardReport']) {
+      expect(read(`${javaDir}/BugseeWrapperBridge.java`)).toMatch(new RegExp(`@PluginMethod\\s*\\n\\s*public void ${m}\\(final PluginCall call\\)`));
+      expect(read(`${swiftDir}/BugseeWrapperBridge.swift`)).toContain(`CAPPluginMethod(name: "${m}"`);
+    }
   });
 });

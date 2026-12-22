@@ -216,6 +216,14 @@ public class BridgeOpsTest {
             lastLabels = labels;
             report("showReportDialog");
         }
+
+        @Override
+        public void createReport(final com.bugsee.library.contracts.reporting.ReportCreationListener listener) {}
+
+        @Override
+        public void uploadReport(final com.bugsee.library.contracts.reporting.Report report,
+                     final com.bugsee.library.contracts.common.Callback1<Boolean> done) {}
+
         /** When set, launch keeps its completion and calls nothing (an asynchronous completion). */
         boolean deferLaunch;
         Callback1<Boolean> pendingLaunch;

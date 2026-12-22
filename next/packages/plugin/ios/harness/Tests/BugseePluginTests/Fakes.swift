@@ -65,6 +65,7 @@ final class FakeDriver: SDKDriver {
     private(set) var order: [String] = []
     private(set) var stops = 0
     var completeStop = true
+    private(set) var pendingStop: (() -> Void)?
     var accept = true
     func launch(token: String, options: [String: Any]) -> Bool {
         lock.lock(); launches.append((token, options, Thread.isMainThread)); order.append("launch"); lock.unlock()
@@ -73,7 +74,7 @@ final class FakeDriver: SDKDriver {
     func stop(completion: @escaping () -> Void) {
         lock.lock(); stops += 1; order.append("stop"); lock.unlock()
         XCTAssertTrue(Thread.isMainThread)
-        if completeStop { completion() }
+        if completeStop { completion() } else { lock.lock(); pendingStop = completion; lock.unlock() }
     }
 
     private(set) var deletes: [(intermediate: Bool, bundles: Bool, onMain: Bool)] = []
@@ -107,6 +108,10 @@ final class FakeDriver: SDKDriver {
     func showReportDialog(summary: String?, description: String?, severity: Int?, labels: [String]?) {
         reports.dialog(summary, description, severity, labels)
     }
+    // Created reports (A37).
+    let created = CreatedReportCallLog()
+    func createReport(completion: @escaping (ReportModel?) -> Void) { created.create(completion) }
+    func uploadReport(_ report: ReportModel, completion: @escaping () -> Void) { created.upload(report, completion) }
     /// How many times the SDK calls the completion (a misbehaving SDK may call it twice).
     var deleteCallbacks = 1
     func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
@@ -158,9 +163,10 @@ struct Rig {
     let state: BridgeState
     let core: BridgeCore
 
-    init(deadline: TimeInterval = WrapperConstants.dataRequestDeadline, stopDeadline: TimeInterval = 10) {
+    init(deadline: TimeInterval = WrapperConstants.dataRequestDeadline, stopDeadline: TimeInterval = 10,
+         scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
         state = BridgeState(registrar: registrar, rectangleSource: geometry, dataRequests: DataRequestBroker(deadline: deadline))
-        core = BridgeCore(state: state, driver: driver, breadcrumbs: crumbs, stopDeadline: stopDeadline)
+        core = BridgeCore(state: state, driver: driver, breadcrumbs: crumbs, stopDeadline: stopDeadline, scheduler: scheduler)
         state.registry.registerEarly(state: state)
     }
 
@@ -275,5 +281,95 @@ final class ReportCallLog {
     }
     func dialog(_ s: String?, _ d: String?, _ sev: Int?, _ l: [String]?) {
         lock.lock(); dialogs.append(Dialog(summary: s, description: d, severity: sev, labels: l, onMain: Thread.isMainThread)); lock.unlock()
+    }
+}
+
+/// A created report the plugin can drive without the SDK.
+final class FakeReport: ReportModel {
+    /// Two fakes with the same identity stand for one SDK report.
+    var identity = NSObject()
+    func isSame(as other: ReportModel) -> Bool { (other as? FakeReport).map { $0.identity === identity } ?? false }
+    var summary: String?
+    var reportDescription: String?
+    var severity = 0
+    var labels: [String] = []
+    var attributes: [String: Any] = [:]
+    var attachments: [(name: String, data: Data)] = []
+    var videoIncluded = true
+    private(set) var attachmentClears = 0
+    var refuseAttachment = false
+    var attachmentNames: [String] { attachments.map { $0.name } }
+    func setSummary(_ value: String?) { summary = value }
+    func setDescription(_ value: String?) { reportDescription = value }
+    func setSeverity(_ value: Int) { severity = value }
+    func setLabels(_ value: [String]) { labels = value }
+    func setVideoIncluded(_ value: Bool) { videoIncluded = value }
+    func setAttribute(_ name: String, value: Any) { attributes[name] = value }
+    func clearAttribute(_ name: String) { attributes[name] = nil }
+    func clearAllAttributes() { attributes = [:] }
+    /// Runs inside addAttachment, before it answers (tests hold the call there).
+    var onAddAttachment: (() -> Void)?
+    func addAttachment(name: String, data: Data) -> Bool {
+        onAddAttachment?()
+        if refuseAttachment { return false }
+        attachments.append((name, data))
+        return true
+    }
+    func clearAllAttachments() { attachmentClears += 1 }
+}
+
+/// What the fake SDK does when asked for or handed a created report (A37).
+final class CreatedReportCallLog {
+    private let lock = NSLock()
+    var answerCreate = true
+    var nextReport: FakeReport?
+    var autoUpload = true
+    private(set) var createCalls: [Bool] = []          // onMain of each createReport call
+    private(set) var pendingCreates: [(ReportModel?) -> Void] = []
+    private(set) var made: [FakeReport] = []
+    private(set) var uploaded: [(report: ReportModel, onMain: Bool)] = []
+    private(set) var pendingUploads: [() -> Void] = []
+
+    func newReport() -> FakeReport {
+        let r = nextReport ?? FakeReport()
+        nextReport = nil
+        lock.lock(); made.append(r); lock.unlock()
+        return r
+    }
+    func create(_ completion: @escaping (ReportModel?) -> Void) {
+        lock.lock(); createCalls.append(Thread.isMainThread); let answer = answerCreate; lock.unlock()
+        if answer { completion(newReport()) } else { lock.lock(); pendingCreates.append(completion); lock.unlock() }
+    }
+    func upload(_ report: ReportModel, _ completion: @escaping () -> Void) {
+        lock.lock(); uploaded.append((report, Thread.isMainThread)); let auto = autoUpload; lock.unlock()
+        if auto { completion() } else { lock.lock(); pendingUploads.append(completion); lock.unlock() }
+    }
+}
+
+/// Tasks run only when a test fires them.
+final class ManualScheduler {
+    private let lock = NSLock()
+    private var nextId = 1
+    private var tasks: [(id: Int, delay: TimeInterval, task: () -> Void)] = []
+    private(set) var cancels = 0
+
+    var scheduler: CreatedReports.Scheduler {
+        return { [self] delay, task in
+            lock.lock(); let id = nextId; nextId += 1; tasks.append((id, delay, task)); lock.unlock()
+            return { [self] in
+                lock.lock()
+                if let at = tasks.firstIndex(where: { $0.id == id }) { tasks.remove(at: at); cancels += 1 }
+                lock.unlock()
+            }
+        }
+    }
+    func has(_ delay: TimeInterval) -> Bool { lock.lock(); defer { lock.unlock() }; return tasks.contains { $0.delay == delay } }
+    /// Runs (and removes) every pending task scheduled with exactly this delay.
+    func fire(_ delay: TimeInterval) {
+        lock.lock()
+        let due = tasks.filter { $0.delay == delay }
+        tasks.removeAll { $0.delay == delay }
+        lock.unlock()
+        for t in due { t.task() }
     }
 }

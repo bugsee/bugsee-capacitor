@@ -1,4 +1,4 @@
-// Rejects carry a stable code only: `bugsee.<operation>.<invalid|unavailable|failed>` (bridge
+// Rejects carry a stable code only: `bugsee.<operation>.<invalid|unavailable|failed|stale>` (bridge
 // contract). Nothing else is ever put in a reject.
 import Foundation
 
@@ -7,7 +7,7 @@ struct BridgeFailure: Error, Equatable {
         case invalid
         case unavailable
         case failed
-        /// A21: a publish carrying a page token that is not the current generation.
+        /// A21: a publish carrying a page token that is not the current generation. A37: a created-report handle that names no held report.
         case stale
     }
 

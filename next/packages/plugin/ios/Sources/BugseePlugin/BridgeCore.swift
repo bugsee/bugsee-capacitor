@@ -28,8 +28,13 @@ final class BridgeState {
     let lifecycle = LifecycleForwarder()
     let rectangles: SecureRectangleStore
     private(set) var registry: WrapperRegistry!
+    /// The one created report (A37) this process may hold; it lives here so a re-created plugin cannot start a second.
+    let createdReports = CreatedReports()
+    /// Run after every page start (A37: the page that held a handle is gone).
+    private var onPageStarted: (() -> Void)?
 
     func setPageEmitter(_ e: ((Int) -> Void)?) { emitLock.lock(); pageEmitter = e; emitLock.unlock() }
+    func setPageStartHook(_ hook: (() -> Void)?) { emitLock.lock(); onPageStarted = hook; emitLock.unlock() }
 
     /// A26: tell the CURRENT page its token (through the same listener-gated emitter as a page
     /// start), without bumping anything.
@@ -41,7 +46,8 @@ final class BridgeState {
     /// Page start / renderer loss (A21, A22): bump, drop the old page's lanes, tell JS.
     func pageStarted() {
         let n = rectangles.pageStarted()
-        emitLock.lock(); let e = pageEmitter; emitLock.unlock()
+        emitLock.lock(); let e = pageEmitter; let hook = onPageStarted; emitLock.unlock()
+        hook?()
         e?(n)
     }
 
@@ -61,13 +67,20 @@ final class BridgeCore {
     private let driver: SDKDriver
     private let breadcrumbs: BreadcrumbFactory
     private let stopDeadline: TimeInterval
+    /// Created reports (A37).
+    let reports: CreatedReportOps
 
     init(state: BridgeState, driver: SDKDriver, breadcrumbs: BreadcrumbFactory,
-         stopDeadline: TimeInterval = WrapperConstants.stopSafetyDeadline) {
+         stopDeadline: TimeInterval = WrapperConstants.stopSafetyDeadline,
+         scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
         self.state = state
         self.driver = driver
         self.breadcrumbs = breadcrumbs
         self.stopDeadline = stopDeadline
+        let reports = CreatedReportOps(registry: state.createdReports, driver: driver, scheduler: scheduler)
+        self.reports = reports
+        // A37: a page reload drops the report the old page held.
+        state.setPageStartHook { reports.release() }
     }
 
     // MARK: threading
@@ -142,7 +155,15 @@ final class BridgeCore {
         }
     }
 
-    func stop(completion: @escaping (BridgeResult) -> Void) {
+    func stop(completion finish: @escaping (BridgeResult) -> Void) {
+        // A37: a created report does not outlive the SDK run it came from, whether or not the stop succeeds. A report created while the
+        // stop is still running (JS sends calls until the stop answers) is released when it answers.
+        let reports = self.reports
+        let stopSeq = reports.beginStop()
+        let completion: (BridgeResult) -> Void = { result in
+            reports.releaseAfterStop(stopSeq)
+            finish(result)
+        }
         let driver = self.driver
         let stopDeadline = self.stopDeadline
         // The deadline runs from the CALL, not from the main-thread hop: a stop whose completion
@@ -151,8 +172,11 @@ final class BridgeCore {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + stopDeadline) {
             if once.claim() { completion(.failure(.failed("stop"))) }
         }
+        let released = Once()
         Self.onMain {
             driver.stop {
+                // also for a stop that finishes after its deadline answered: the SDK run is over (once: a repeated completion releases nothing)
+                if released.claim() { reports.releaseAfterStop(stopSeq) }
                 if once.claim() { completion(.success([:])) }
             }
         }

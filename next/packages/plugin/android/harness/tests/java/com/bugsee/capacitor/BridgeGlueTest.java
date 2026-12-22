@@ -251,6 +251,14 @@ public class BridgeGlueTest {
                                          final ArrayList<String> labels) {
                 report("showReportDialog:" + summary + "|" + description + "|" + severity + "|" + labels);
             }
+
+            @Override
+            public void createReport(final com.bugsee.library.contracts.reporting.ReportCreationListener listener) {}
+
+            @Override
+            public void uploadReport(final com.bugsee.library.contracts.reporting.Report report,
+                                     final com.bugsee.library.contracts.common.Callback1<Boolean> done) {}
+
         }, (java.util.concurrent.Executor) posted::add);
         glue = new BridgeGlue(runtime, ops, host);
         glue.onLoad();

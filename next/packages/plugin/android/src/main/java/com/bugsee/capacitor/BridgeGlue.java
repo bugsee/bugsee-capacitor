@@ -56,6 +56,12 @@ final class BridgeGlue implements EventEmitter {
 
     void onDestroy() {
         runtime.hub.clearEmitter(this);
+        // A37: the page that held a handle goes with its WebView; native drops the report this instance handed out (not another
+        // instance's) instead of keeping its bytes until the time to live. A stale handle is answered stale and does nothing.
+        final String owned = ownedReport;
+        if (owned != null) {
+            ops.reports().discard(owned);
+        }
     }
 
     /**
@@ -117,6 +123,8 @@ final class BridgeGlue implements EventEmitter {
      */
     private void startNewPage() {
         pendingCommit.set(false);
+        // A37: the page that held the handle is gone; native drops the report with it.
+        ops.reports().release();
         emitPageChanged(runtime.secure.startNewPage());
     }
 
@@ -342,6 +350,40 @@ final class BridgeGlue implements EventEmitter {
     void showReportDialog(final Call call) {
         ops.showReportDialog(call.opt("summary"), call.opt("description"), call.opt("severity"), call.opt("labelsJson"),
                 outcome -> respond(call, "showReportDialog", outcome));
+    }
+
+    // ---- created reports (A37) ----------------------------------------------------------------------
+
+    /** The handle this instance handed out last (handles are never reused), so that its destruction drops only its own report. */
+    private volatile String ownedReport;
+
+    void createReport(final Call call) {
+        ops.reports().create(call.opt("timeToLiveMs"), outcome -> {
+            if (outcome.isOk() && outcome.result != null && outcome.result.get("handle") instanceof String) {
+                ownedReport = (String) outcome.result.get("handle");
+            }
+            respond(call, "createReport", outcome);
+        });
+    }
+
+    void readReport(final Call call) {
+        respond(call, "readReport", ops.reports().read(call.opt("handle")));
+    }
+
+    void updateReport(final Call call) {
+        respond(call, "updateReport", ops.reports().update(call.opt("handle"), call.opt("json")));
+    }
+
+    void addAttachment(final Call call) {
+        respond(call, "addAttachment", ops.reports().addAttachment(call.opt("handle"), call.opt("name"), call.opt("data"), call.opt("path")));
+    }
+
+    void uploadReport(final Call call) {
+        ops.reports().upload(call.opt("handle"), outcome -> respond(call, "uploadReport", outcome));
+    }
+
+    void discardReport(final Call call) {
+        respond(call, "discardReport", ops.reports().discard(call.opt("handle")));
     }
 
     void channelLog(final Call call) {

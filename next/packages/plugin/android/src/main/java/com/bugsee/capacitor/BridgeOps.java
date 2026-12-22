@@ -78,6 +78,13 @@ final class BridgeOps {
 
         /** Opens the dialog; called on the main thread. A null summary or description is passed on as null (iOS sends an empty string, A31). */
         void showReportDialog(String summary, String description, IssueSeverity severity, ArrayList<String> labels);
+
+        // Created reports (A37).
+        /** Asks the SDK for a report; the listener may answer on any thread, once, or never. */
+        void createReport(com.bugsee.library.contracts.reporting.ReportCreationListener listener);
+
+        /** Hands the report to the SDK; {@code done} gets whether it took it. */
+        void uploadReport(com.bugsee.library.contracts.reporting.Report report, Callback1<Boolean> done);
     }
 
     interface Done {
@@ -102,6 +109,7 @@ final class BridgeOps {
      */
     private final Executor uncaught;
     private final Scheduler scheduler;
+    private final CreatedReportBridge reports;
 
     BridgeOps(final WrapperRuntime runtime, final ChannelBridge channel, final SdkPort sdk) {
         this(runtime, channel, sdk, DeadlineThread.INSTANCE, new MainLooperExecutor());
@@ -122,6 +130,12 @@ final class BridgeOps {
         this.sdk = sdk;
         this.scheduler = scheduler;
         this.uncaught = uncaught;
+        this.reports = new CreatedReportBridge(runtime.createdReports, sdk, scheduler);
+    }
+
+    /** The created-report operations (A37). */
+    CreatedReportBridge reports() {
+        return reports;
     }
 
     /** Posts to the main looper; the Handler is made on first use. */
@@ -229,7 +243,14 @@ final class BridgeOps {
         }
     }
 
-    void stop(final Done done) {
+    void stop(final Done finalDone) {
+        // A report created while the stop is still running (JS sends calls until the stop answers) is released when it answers.
+        // A37: a created report does not outlive the SDK run it came from, whether or not the stop succeeds. A later run's report is left alone.
+        final int stopSeq = reports.beginStop();
+        final Done done = outcome -> {
+            reports.releaseAfterStop(stopSeq);
+            finalDone.done(outcome);
+        };
         final AtomicBoolean answered = new AtomicBoolean();
         // A17: no completion within 10 s rejects failed; a later completion is then ignored.
         final Runnable cancelDeadline = scheduler.schedule(() -> {
@@ -237,8 +258,12 @@ final class BridgeOps {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
         }, STOP_DEADLINE_MS);
+        final AtomicBoolean released = new AtomicBoolean();
         try {
             sdk.stop(() -> {
+                if (released.compareAndSet(false, true)) {
+                    reports.releaseAfterStop(stopSeq); // also for a stop that finishes after its deadline answered: the SDK run is over
+                }
                 if (answered.compareAndSet(false, true)) {
                     cancelDeadline.run();
                     done.done(Outcome.ok());
@@ -277,11 +302,11 @@ final class BridgeOps {
     // ---- data calls (A29) ---------------------------------------------------------------------------
 
     /** One SDK call that may throw; its outcome is code-only. */
-    private interface SdkCall {
+    interface SdkCall {
         Outcome run();
     }
 
-    private static Outcome guarded(final String operation, final SdkCall call) {
+    static Outcome guarded(final String operation, final SdkCall call) {
         try {
             return call.run();
         } catch (final Throwable t) {

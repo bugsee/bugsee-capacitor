@@ -12,7 +12,8 @@ final class PluginTests: XCTestCase {
                                                 "setUserIdentifier", "getUserIdentifier", "clearUserIdentifier", "setAttribute", "getAttribute", "getAllAttributes",
                                                 "clearAttribute", "clearAllAttributes", "event", "trace",
                                                 "logException", "logUnhandledException", "testNativeCrash", "upload", "showReportDialog",
-                                                "startBlackout", "endBlackout", "isBlackout"]
+                                                "startBlackout", "endBlackout", "isBlackout",
+                                                "createReport", "readReport", "updateReport", "addAttachment", "uploadReport", "discardReport"]
 
     func testPluginNameAndMethodsMatchTheBridgeContract() {
         let plugin = BugseeWrapperBridge()
@@ -64,6 +65,30 @@ final class PluginTests: XCTestCase {
             XCTAssertNil(err?.error)
             XCTAssertNil(err?.data)
         }
+    }
+
+    func testTheCreatedReportMethodsReadTheContractFields() {
+        let plugin = BugseeWrapperBridge()
+        // With no report held, a well-formed handle is `stale`: the answer shows the handle field (and the others each case sends) was
+        // read under its contract name (an unread one would be `invalid`). Which fields each plugin method reads is pinned by cross.test.ts.
+        let cases: [(String, [String: Any])] = [
+            ("readReport", ["handle": "cr-9"]),
+            ("updateReport", ["handle": "cr-9", "json": "{}"]),
+            ("addAttachment", ["handle": "cr-9", "name": "n", "data": "aGk=", "path": NSNull()]),
+            ("addAttachment", ["handle": "cr-9", "name": "n", "data": NSNull(), "path": "/tmp/x"]),
+            ("uploadReport", ["handle": "cr-9"]),
+            ("discardReport", ["handle": "cr-9"]),
+        ]
+        for (method, options) in cases {
+            let (ok, err) = call(plugin, method, options)
+            XCTAssertNil(ok, method)
+            XCTAssertEqual(err?.code, "bugsee.\(method).stale", method)
+        }
+        // Only argument validation is shown here for createReport (an out-of-range time to live is refused before the SDK); the
+        // `timeToLiveMs` name itself is pinned by cross.test.ts.
+        let (ok, err) = call(plugin, "createReport", ["timeToLiveMs": 5])
+        XCTAssertNil(ok)
+        XCTAssertEqual(err?.code, "bugsee.createReport.invalid")
     }
 
     func testWrapperReadyResolvesAndDoesNothingOnIos() {

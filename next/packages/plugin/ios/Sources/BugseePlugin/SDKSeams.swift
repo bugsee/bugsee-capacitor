@@ -46,6 +46,12 @@ protocol SDKDriver {
     func upload(summary: String, description: String, severity: Int?, labels: [String]?, videoIncluded: Bool)
     /// A nil summary or description leaves the dialog's field alone.
     func showReportDialog(summary: String?, description: String?, severity: Int?, labels: [String]?)
+
+    // Created reports (A37). Both are called on the main thread.
+    /// The completion may run on any thread, once, or never (the plugin bounds the wait with a deadline).
+    func createReport(completion: @escaping (ReportModel?) -> Void)
+    /// `completion` runs on main once the SDK has the report; it says the report is on its way, not that it was sent.
+    func uploadReport(_ report: ReportModel, completion: @escaping () -> Void)
 }
 
 protocol BreadcrumbFactory {
@@ -160,6 +166,59 @@ struct RealDriver: SDKDriver {
         default:
             Bugsee.showReportDialog(summary: summary ?? "", description: description ?? "", severity: Self.level(severity), labels: labels)
         }
+    }
+}
+
+/// The SDK's created report behind the plugin's seam.
+final class RealReport: ReportModel {
+    let report: BugseeExtendedReport
+    init(_ report: BugseeExtendedReport) { self.report = report }
+
+    var summary: String? { report.summary }
+    var reportDescription: String? { report.reportDescription }
+    var severity: Int { Int(report.severity.rawValue) }
+    var labels: [String] { report.labels ?? [] }
+    var attributes: [String: Any] { report.attributes as? [String: Any] ?? [:] }
+    var attachmentNames: [String] {
+        let list: [BugseeAttachment] = (report.attachments as? [BugseeAttachment]) ?? []
+        return list.map { $0.name }
+    }
+    var videoIncluded: Bool { report.videoIncluded }
+    func isSame(as other: ReportModel) -> Bool { (other as? RealReport).map { $0.report === report } ?? false }
+    func setSummary(_ value: String?) { report.setSummary(value) }
+    func setDescription(_ value: String?) { report.setDescription(value) }
+    func setSeverity(_ value: Int) { report.setSeverity(BugseeSeverityLevel(rawValue: UInt(value))) }
+    func setLabels(_ value: [String]) { report.labels = value }
+    func setVideoIncluded(_ value: Bool) { report.videoIncluded = value }
+    func setAttribute(_ name: String, value: Any) { report.setAttribute(name, value: value) }
+    func clearAttribute(_ name: String) { report.clearAttribute(name) }
+    func clearAllAttributes() { report.clearAllAttributes() }
+    func addAttachment(name: String, data: Data) -> Bool {
+        guard let attachment = BugseeAttachment(name: name, filename: Self.safeFilename(name), data: data) else { return false }
+        report.setAttachment(attachment)
+        return true
+    }
+    func clearAllAttachments() { report.clearAllAttachments() }
+
+    /// The name is a display name and may hold anything printable; the SDK gets a file name that is its last path component, with no
+    /// separator and no leading dot.
+    static func safeFilename(_ name: String) -> String {
+        // On unicode scalars: a separator or dot followed by a combining mark is one Character that equals neither.
+        let scalars = name.unicodeScalars
+        let last = scalars.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? Substring.UnicodeScalarView()
+        let trimmed = String(String.UnicodeScalarView(last.drop(while: { $0 == "." })))
+        return trimmed.isEmpty ? "attachment" : trimmed
+    }
+}
+
+extension RealDriver {
+    func createReport(completion: @escaping (ReportModel?) -> Void) {
+        Bugsee.createReport { report in completion(report.map { RealReport($0) }) }
+    }
+
+    func uploadReport(_ report: ReportModel, completion: @escaping () -> Void) {
+        guard let real = report as? RealReport else { completion(); return }
+        Bugsee.upload(real.report) { completion() }
     }
 }
 

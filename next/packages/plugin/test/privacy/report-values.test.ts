@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CodeOnlyError } from '../../src/privacy/safety';
 import {
+  ATTACHMENT_NAME_MAX_UNITS,
   ATTRIBUTE_MAX_STRING_UNITS,
   ATTRIBUTE_SAFE_ASCII_CHARS,
   AttachmentBudget,
@@ -21,6 +22,7 @@ import {
   normalizeUserId,
   readSeverity,
   readUserId,
+  validateAttachmentName,
   validateAttributeName,
   validateAttributeValue,
   validateAttributes,
@@ -269,7 +271,7 @@ describe('attachments: the wrapper enforces 5 and 3 MB (design rule 9, A14)', ()
     expect(failure(() => data(MAX_ATTACHMENT_BYTES + 1)).reason).toBe('size');
     expect(failure(() => new AttachmentBudget().reserve({ kind: 'data', data: '', sizeBytes: MAX_ATTACHMENT_BYTES + 1 })).reason).toBe('type'); // forged
   });
-  it('PATH attachments carry sizeUnknown and are NOT size-checked in JS (native stats the file)', () => {
+  it('PATH attachments carry sizeUnknown and are NOT size-checked in JS (native reads the file with a bound of 3 MB + 1 byte)', () => {
     const d = describePathAttachment('file:///tmp/huge.bin');
     expect(d).toEqual({ kind: 'path', path: '/tmp/huge.bin', sizeUnknown: true });
     const t = new AttachmentBudget().reserve(d);
@@ -445,5 +447,32 @@ describe('user identifier', () => {
     expect(readUserId('u-1')).toBe('u-1');
     expect(readUserId(' ')).toBe(' ');
     expect(() => readUserId(5)).toThrow(ReportValueError);
+  });
+});
+
+describe('attachment path length (A37)', () => {
+  it('accepts 4096 units and refuses one more, in every accepted form', () => {
+    const ok = '/' + 'a'.repeat(4095);
+    expect(normalizeAttachmentPath(ok)).toBe(ok);
+    expect(() => normalizeAttachmentPath(ok + 'a')).toThrow(ReportValueError);
+    expect(() => normalizeAttachmentPath('file://' + ok + 'a')).toThrow(ReportValueError);
+    expect(() => normalizeAttachmentPath('file:' + ok + 'a')).toThrow(ReportValueError);
+    expect(normalizeAttachmentPath('file://' + ok)).toBe(ok);
+  });
+});
+
+describe('attachment names (A37)', () => {
+  it('accepts 1 to 255 units and repairs lone surrogates', () => {
+    expect(validateAttachmentName('a')).toBe('a');
+    expect(validateAttachmentName('x'.repeat(ATTACHMENT_NAME_MAX_UNITS))).toHaveLength(255);
+    expect(validateAttachmentName('log \u00e9.txt')).toBe('log \u00e9.txt');
+    expect(validateAttachmentName('a\ud800b')).toBe('a\ufffdb');
+  });
+  it('refuses the wrong type, empty, too long and control characters, naming the rule and never the value', () => {
+    expect(failure(() => validateAttachmentName(5)).reason).toBe('type');
+    expect(failure(() => validateAttachmentName('')).reason).toBe('empty');
+    expect(failure(() => validateAttachmentName('x'.repeat(256))).reason).toBe('length');
+    for (const bad of ['a\u0000b', 'a\nb', 'a\u007fb', '\u001f']) expect(failure(() => validateAttachmentName(bad)).reason).toBe('encoding');
+    expect(failure(() => validateAttachmentName('secret\n')).message).not.toContain('secret');
   });
 });

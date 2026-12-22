@@ -3,11 +3,23 @@ import { reportActions } from './reports';
 import { checkCatalogue } from './types';
 import type { ReportApi } from 'bugsee-capacitor';
 
+function makeHandle(calls: unknown[][]) {
+  const rec = (name: string) => (...a: unknown[]) => (calls.push([`handle.${name}`, ...a]), Promise.resolve());
+  return {
+    setSummary: rec('setSummary'), setSeverity: rec('setSeverity'), addDataAttachment: rec('addDataAttachment'), upload: rec('upload'), discard: rec('discard'),
+  };
+}
+
 function fake(reject?: unknown) {
   const calls: unknown[][] = [];
   const api: ReportApi = {
     upload: (...a) => (calls.push(['upload', ...a]), reject ? Promise.reject(reject) : Promise.resolve()),
     showReportDialog: (...a) => (calls.push(['showReportDialog', ...a]), Promise.resolve()),
+    createReport: async (...a) => {
+      calls.push(['createReport', ...a]);
+      if (reject) throw reject;
+      return makeHandle(calls) as never;
+    },
   };
   return { api, calls };
 }
@@ -39,5 +51,37 @@ describe('report actions', () => {
   it('the bad-severity action shows the reject code instead of throwing', async () => {
     const { api } = fake(Object.assign(new Error('x'), { code: 'bugsee.upload.invalid' }));
     expect(await byId('upload-invalid').run(api)).toBe('bugsee.upload.invalid');
+  });
+  it('the created-report actions drive the handle in the order their call text shows', async () => {
+    const up = fake();
+    await byId('created-upload').run(up.api);
+    expect(up.calls).toEqual([
+      ['createReport', { timeToLiveMs: 60000 }],
+      ['handle.setSummary', 'Created report'],
+      ['handle.setSeverity', 2],
+      ['handle.addDataAttachment', btoa('hello'), { name: 'notes.txt' }],
+      ['handle.upload'],
+    ]);
+    const dis = fake();
+    await byId('created-discard').run(dis.api);
+    expect(dis.calls.map((c) => c[0])).toEqual(['createReport', 'handle.setSummary', 'handle.discard']);
+  });
+  it('the busy action shows the unavailable code and discards the first report', async () => {
+    const calls: unknown[][] = [];
+    let n = 0;
+    const api = {
+      createReport: async () => {
+        n += 1;
+        calls.push(['createReport', n]);
+        if (n === 2) throw Object.assign(new Error('x'), { code: 'bugsee.createReport.unavailable' });
+        return makeHandle(calls) as never;
+      },
+    } as unknown as ReportApi;
+    expect(await byId('created-busy').run(api)).toBe('bugsee.createReport.unavailable');
+    expect(calls).toEqual([['createReport', 1], ['createReport', 2], ['handle.discard']]);
+  });
+  it('the invalid action shows the reject code', async () => {
+    const { api } = fake(Object.assign(new Error('x'), { code: 'bugsee.createReport.invalid' }));
+    expect(await byId('created-invalid').run(api)).toBe('bugsee.createReport.invalid');
   });
 });

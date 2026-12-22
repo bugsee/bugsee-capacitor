@@ -9,7 +9,7 @@ final class Outcome {
         INVALID("invalid"),
         UNAVAILABLE("unavailable"),
         FAILED("failed"),
-        /** A publish carrying a page token that is not the current page (A21). */
+        /** A publish carrying a page token that is not the current page (A21), or a created-report handle that names no held report (A37). */
         STALE("stale");
 
         final String code;

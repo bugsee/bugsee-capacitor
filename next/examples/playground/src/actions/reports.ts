@@ -47,4 +47,70 @@ export const reportActions: ReadonlyArray<Action<ReportApi>> = [
       }
     },
   },
+  {
+    id: 'created-upload',
+    title: 'Create a report, fill it, attach data and upload',
+    call: "Bugsee.createReport({ timeToLiveMs: 60000 }) then setSummary, setSeverity, addDataAttachment, upload",
+    expect: 'A report titled "Created report" with severity 2 and the attachment notes.txt (the text "hello") appears on the dashboard.',
+    run: async (api) => {
+      const report = await api.createReport({ timeToLiveMs: 60000 });
+      try {
+        await report.setSummary('Created report');
+        await report.setSeverity(2);
+        await report.addDataAttachment(btoa('hello'), { name: 'notes.txt' });
+        await report.upload();
+      } catch (caught) {
+        await report.discard(); // a failed step must not leave the one outstanding report held
+        throw caught;
+      }
+      return done();
+    },
+  },
+  {
+    id: 'created-discard',
+    title: 'Create a report and discard it',
+    call: "Bugsee.createReport() then setSummary, discard",
+    expect: 'No report appears. A second tap works at once (the handle was released).',
+    run: async (api) => {
+      const report = await api.createReport();
+      try {
+        await report.setSummary('Discarded report');
+      } finally {
+        await report.discard();
+      }
+      return done();
+    },
+  },
+  {
+    id: 'created-busy',
+    title: 'Create two reports at once',
+    call: 'Bugsee.createReport() twice without finishing the first',
+    expect: 'The second call is refused with bugsee.createReport.unavailable; the first report is discarded afterwards.',
+    run: async (api) => {
+      const first = await api.createReport();
+      try {
+        const second = await api.createReport();
+        await second.discard();
+        return 'accepted (unexpected)';
+      } catch (caught) {
+        return (caught as { code?: string }).code ?? 'rejected';
+      } finally {
+        await first.discard();
+      }
+    },
+  },
+  {
+    id: 'created-invalid',
+    title: 'Create a report with a bad time to live',
+    call: 'Bugsee.createReport({ timeToLiveMs: 10 })',
+    expect: 'The call is refused with bugsee.createReport.invalid before anything reaches the SDK.',
+    run: async (api) => {
+      try {
+        await api.createReport({ timeToLiveMs: 10 });
+        return 'accepted (unexpected)';
+      } catch (caught) {
+        return (caught as { code?: string }).code ?? 'rejected';
+      }
+    },
+  },
 ];

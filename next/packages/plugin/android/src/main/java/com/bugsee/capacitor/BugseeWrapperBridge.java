@@ -154,6 +154,16 @@ public class BugseeWrapperBridge extends Plugin {
                 public boolean isBlackout() {
                     return Bugsee.isBlackout();
                 }
+
+                @Override
+                public void createReport(final com.bugsee.library.contracts.reporting.ReportCreationListener listener) {
+                    Bugsee.createReport(listener);
+                }
+
+                @Override
+                public void uploadReport(final com.bugsee.library.contracts.reporting.Report report, final Callback1<Boolean> done) {
+                    Bugsee.upload(report, done);
+                }
             }),
             new BridgeGlue.Host() {
                 @Override
@@ -371,6 +381,42 @@ public class BugseeWrapperBridge extends Plugin {
     public void showReportDialog(final PluginCall call) {
         ensurePageListener();
         glue.showReportDialog(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void createReport(final PluginCall call) {
+        ensurePageListener();
+        glue.createReport(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void readReport(final PluginCall call) {
+        ensurePageListener();
+        glue.readReport(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void updateReport(final PluginCall call) {
+        ensurePageListener();
+        glue.updateReport(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void addAttachment(final PluginCall call) {
+        ensurePageListener();
+        glue.addAttachment(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void uploadReport(final PluginCall call) {
+        ensurePageListener();
+        glue.uploadReport(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void discardReport(final PluginCall call) {
+        ensurePageListener();
+        glue.discardReport(new CallAdapter(call));
     }
 
     @PluginMethod

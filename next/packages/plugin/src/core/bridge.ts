@@ -80,6 +80,21 @@ export interface BugseeWrapperBridge {
   /** A31: opens the report dialog on the UI thread; a null field is left to the SDK (iOS sends an empty string for a missing summary or description next to a given field, A31). */
   showReportDialog(options: { summary: string | null; description: string | null; severity: number | null; labelsJson: string | null }): Promise<Empty>;
 
+  /**
+   * A37: created reports. At most one is outstanding at a time. `createReport` rejects `bugsee.createReport.unavailable` while one is
+   * outstanding (or too many were started in a minute) and `.failed` when the SDK does not answer within 45 s or gives no report, or when a stop or page reload ends the request while it is still waiting. Every other call takes the handle
+   * `createReport` returned and rejects `bugsee.<op>.stale` once it is gone: uploaded, discarded, expired, or invalidated by a stop of the
+   * SDK, a page reload or (Android) the destruction of the plugin. `json` of `updateReport` is a patch object (summary, description, severity, labels, videoIncluded,
+   * attributeName with attributeJson, removeAttribute, clearAttributes); `readReport` answers the JSON text of the report's fields.
+   * `addAttachment` carries exactly one of `data` (base64) and `path` (absolute path), the other null.
+   */
+  createReport(options: { timeToLiveMs: number }): Promise<{ handle: string }>;
+  readReport(options: { handle: string }): Promise<{ json: string }>;
+  updateReport(options: { handle: string; json: string }): Promise<Empty>;
+  addAttachment(options: { handle: string; name: string; data: string | null; path: string | null }): Promise<Empty>;
+  uploadReport(options: { handle: string }): Promise<Empty>;
+  discardReport(options: { handle: string }): Promise<Empty>;
+
   channelLog(options: {
     tag: string;
     message: string;

@@ -57,7 +57,7 @@ describe('checkDebugEndpoint', () => {
     expect(checkDebugEndpoint(undefined)).toBe('');
   });
   it('rejects what is not a plain http(s) base URL, without echoing the value', () => {
-    for (const bad of ['staging', 'ftp://x.example.invalid', 'https://u:p@x.example.invalid', 'https://x.example.invalid?a=1', 'https://x.example.invalid#f']) {
+    for (const bad of ['staging', 'ftp://x.example.invalid', 'https://u:p@x.example.invalid', 'https://x.example.invalid?a=1', 'https://x.example.invalid#f', 'https://x.example.invalid/?', 'https://x.example.invalid/#']) {
       expect(() => checkDebugEndpoint(bad), bad).toThrow(/BUGSEE_DEBUG_ENDPOINT/);
       try {
         checkDebugEndpoint(bad);

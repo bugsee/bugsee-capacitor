@@ -36,6 +36,7 @@ public class DebugEndpointTest {
         assertEquals("http://10.0.2.2:8080", norm("HTTP://10.0.2.2:8080/"));
         assertEquals("https://v2.example.invalid", norm("https://v2.example.invalid"));
         assertEquals("http://[::1]:9", norm("http://[::1]:9"));
+        assertEquals("http://bugsee_api:8000", norm("http://bugsee_api:8000/"));
         assertNull(norm(""));
         assertNull(norm("   "));
     }
@@ -48,6 +49,8 @@ public class DebugEndpointTest {
         invalid("https://user:pw@staging.example.invalid");
         invalid("https://staging.example.invalid?x=1");
         invalid("https://staging.example.invalid#f");
+        invalid("https://staging.example.invalid/?");
+        invalid("https://staging.example.invalid/#");
         invalid("https://staging example.invalid");
     }
 

@@ -33,7 +33,7 @@ BUGSEE_DEBUG_ENDPOINT=https://<your backend base URL> node scripts/prepare-nativ
 ```
 
 Use the backend's base URL, without an API version. From the Android emulator a backend on your computer is `http://10.0.2.2:<port>`; from the iOS simulator it is `http://localhost:<port>`.
-A plain `http` URL also switches on cleartext traffic (Android) or the local-networking exemption (iOS) in the generated project. Then build and run a **debug** build as above, set up the token of an application that exists on that backend, and launch.
+A plain `http` URL also switches on cleartext traffic (Android) or the local-networking exemption (iOS) in the generated project; on iOS that exemption covers local hosts only, so use `https` for a remote staging host. iOS honours the entry in a Debug-type build configuration (the plugin is compiled with `DEBUG`). Then build and run a **debug** build as above, set up the token of an application that exists on that backend, and launch.
 
 - The value is written only into the generated, git-ignored `android/` and `ios/` projects. Nothing is committed, and the web bundle never sees it. Do not put an endpoint or token in the repository.
 - Run the script again without the variable to remove it. Both platforms ignore it in a release build (Android: a non-debuggable app; iOS: a build without `DEBUG`), so a release build always uses the default backend.

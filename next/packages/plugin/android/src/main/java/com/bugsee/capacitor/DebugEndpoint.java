@@ -79,9 +79,13 @@ final class DebugEndpoint {
             throw new Invalid();
         }
         final String scheme = uri.getScheme();
+        // The authority is parsed here: java.net.URI leaves the host null for a name such as one with an underscore, which the other platform and the script accept.
+        final String authority = uri.getRawAuthority();
+        final java.util.regex.Matcher parts = authority == null ? null
+                : java.util.regex.Pattern.compile("([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\])(:[0-9]{1,5})?").matcher(authority);
         if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
-                || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
-                || uri.getRawFragment() != null) {
+                || parts == null || !parts.matches() || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || text.indexOf('?') >= 0 || text.indexOf('#') >= 0) {
             throw new Invalid();
         }
         String path = uri.getRawPath() == null ? "" : uri.getRawPath();
@@ -93,8 +97,8 @@ final class DebugEndpoint {
                 path = path.substring(0, path.length() - 3);
             }
         } while (!path.equals(before));
-        final String port = uri.getPort() < 0 ? "" : ":" + uri.getPort();
-        final String host = uri.getHost().contains(":") && !uri.getHost().startsWith("[") ? "[" + uri.getHost() + "]" : uri.getHost();
+        final String port = parts.group(2) == null ? "" : parts.group(2);
+        final String host = parts.group(1);
         return scheme.toLowerCase(java.util.Locale.ROOT) + "://" + host + port + path;
     }
 }

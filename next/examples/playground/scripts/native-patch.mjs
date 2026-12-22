@@ -36,7 +36,7 @@ export function checkDebugEndpoint(value) {
   } catch {
     throw new Error('BUGSEE_DEBUG_ENDPOINT is not a URL');
   }
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash) {
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash || text.includes('?') || text.includes('#')) {
     throw new Error('BUGSEE_DEBUG_ENDPOINT must be an http(s) base URL without credentials, query or fragment');
   }
   return text;

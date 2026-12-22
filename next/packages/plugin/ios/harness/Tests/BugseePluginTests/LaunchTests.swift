@@ -91,13 +91,14 @@ final class LaunchTests: XCTestCase {
         XCTAssertEqual(try DebugEndpoint.normalize("https://staging.example.invalid/api/v2/v2//"), "https://staging.example.invalid/api")
         XCTAssertEqual(try DebugEndpoint.normalize("HTTP://localhost:8080/"), "http://localhost:8080")
         XCTAssertEqual(try DebugEndpoint.normalize("https://v2.example.invalid"), "https://v2.example.invalid")
+        XCTAssertEqual(try DebugEndpoint.normalize("http://bugsee_api:8000/"), "http://bugsee_api:8000")
         XCTAssertNil(try DebugEndpoint.normalize(""))
         XCTAssertNil(try DebugEndpoint.normalize("   "))
     }
 
     func testRefusesWhatIsNotAPlainHttpBaseUrl() {
         for bad in ["staging.example.invalid", "ftp://staging.example.invalid", "https://", "https://user:pw@staging.example.invalid",
-                    "https://staging.example.invalid?x=1", "https://staging.example.invalid#f", "https://staging example.invalid"] {
+                    "https://staging.example.invalid?x=1", "https://staging.example.invalid#f", "https://staging.example.invalid/?", "https://staging.example.invalid/#", "https://staging example.invalid"] {
             XCTAssertThrowsError(try DebugEndpoint.normalize(bad), bad)
         }
     }

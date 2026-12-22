@@ -36,7 +36,7 @@ Use the backend's base URL, without an API version. From the Android emulator a 
 A plain `http` URL also switches on cleartext traffic (Android) or the local-networking exemption (iOS) in the generated project; on iOS that exemption covers local hosts only, so use `https` for a remote staging host. iOS honours the entry in a Debug-type build configuration (the plugin is compiled with `DEBUG`). Then build and run a **debug** build as above, set up the token of an application that exists on that backend, and launch.
 
 - The value is written only into the generated, git-ignored `android/` and `ios/` projects. Nothing is committed, and the web bundle never sees it. Do not put an endpoint or token in the repository.
-- Run the script again without the variable to remove it. Both platforms ignore it in a release build (Android: a non-debuggable app; iOS: a build without `DEBUG`), so a release build always uses the default backend.
+- Run the script again without the variable to remove it. Both platforms ignore it in a release build (Android: a non-debuggable app; iOS: a build without `DEBUG`), so a release build always uses the default backend. The cleartext and local-networking settings an `http` URL adds are not limited to debug builds of the generated project: use an `https` endpoint, or prepare the project again without the variable, before building anything you intend to keep.
 - It is not a launch option: launching with the internal endpoint option from JavaScript is still rejected in every build.
 - A value that is not an `http` or `https` base URL fails the script, and a bad one in a project that was prepared by hand refuses the launch (`bugsee.launch.invalid`) instead of falling back to the default backend.
 

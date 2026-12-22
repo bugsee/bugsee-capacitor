@@ -124,7 +124,7 @@ export function patchAppGradle(text) {
   if (from >= 0) {
     const to = text.indexOf(APP_MARK_END, from);
     if (to < 0) throw new Error('unterminated bugsee block in app build.gradle');
-    return text.slice(0, from) + block + text.slice(to + APP_MARK_END.length + 1);
+    return text.slice(0, from) + block + text.slice(to + APP_MARK_END.length).replace(/^\r?\n/, '');
   }
   return text.replace(/(apply plugin: ['"]com\.android\.application['"][^\n]*\n)/, (m) => `${m}\n${block}`);
 }

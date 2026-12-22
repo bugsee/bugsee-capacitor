@@ -22,7 +22,7 @@ Plugin Portal.
 
 Every 4.1.x release of the plugin (4.1.2 is the current one) needs AGP 8.6.0 and Gradle 8.7; on anything older it fails the build at once with a readable message. It also needs
 the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; without it the build fails with
-`NoClassDefFoundError: ...KotlinCompilerPluginSupportPlugin`. Use JDK 17 or 21.
+`NoClassDefFoundError: ...KotlinCompilerPluginSupportPlugin`. Use JDK 17 (Capacitor 6 and 7) or JDK 21 (the Capacitor 8 template needs it).
 
 ## Steps (Capacitor 7 and later)
 
@@ -89,7 +89,7 @@ modules, for example the NDK one, which are then absent from the merged manifest
 (`com.bugsee.capacitor.WrapperEarlyRegistrationProvider`, `initOrder` 200) and the `com.bugsee.wrapper-hold` meta-data are not touched; the Playground's
 CI checks that on every change (`next/examples/playground/scripts/check-android-integration.mjs`).
 
-The plugin also adds `com.bugsee:bugsee-android` to the app itself. That is the same version this plugin depends on (7.7.0 at the time of writing;
+The plugin also adds `com.bugsee:bugsee-android` (and `bugsee-android-ndk` when `ndk` is on) to the app itself. That is the same version this plugin depends on (7.7.0 at the time of writing;
 `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` shows one version, with no `->`). If you pin another version of the SDK
 yourself, keep both artefacts, `bugsee-android` and `bugsee-android-ndk`, on the same version.
 

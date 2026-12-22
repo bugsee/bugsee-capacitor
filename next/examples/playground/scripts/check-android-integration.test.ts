@@ -19,6 +19,12 @@ describe('checkMergedManifest', () => {
     const gone = MANIFEST.replace(/ *<provider[^>]*WrapperEarlyRegistrationProvider"\/>\n/, '');
     expect(checkMergedManifest(gone).join('\n')).toMatch(/appears 0 times/);
   });
+  it('counts only direct children of <application>: a hold or provider nested in a component is not the application\'s', () => {
+    const nested = MANIFEST.replace('<meta-data android:name="com.bugsee.wrapper-hold" android:value="true"/>', '<activity android:name="x.A"><meta-data android:name="com.bugsee.wrapper-hold" android:value="true"/></activity>');
+    expect(checkMergedManifest(nested).join()).toMatch(/wrapper-hold/);
+    const nestedProvider = MANIFEST.replace(/<provider[^>]*WrapperEarlyRegistrationProvider"\/>/, '<service android:name="x.S"><provider android:initOrder="200" android:exported="false" android:name="com.bugsee.capacitor.WrapperEarlyRegistrationProvider"/></service>');
+    expect(checkMergedManifest(nestedProvider).join()).toMatch(/appears 0 times/);
+  });
   it('fails on a changed initOrder, an exported provider, a missing core provider or a missing hold', () => {
     expect(checkMergedManifest(MANIFEST.replace('android:initOrder="200"', 'android:initOrder="50"')).join()).toMatch(/initOrder 200.*before the core/);
     expect(checkMergedManifest(MANIFEST.replace('android:exported="false" android:initOrder="200"', 'android:exported="true" android:initOrder="200"')).join()).toMatch(/exported/);
@@ -56,6 +62,13 @@ describe('checkSdkConvergence', () => {
     expect(checkSdkConvergence(LISTING, '7.8.0').length).toBeGreaterThan(0);
   });
   it('fails on an empty listing instead of passing vacuously', () => {
-    expect(checkSdkConvergence('FAILURE: Build failed', '7.7.0')).toEqual(['no com.bugsee:bugsee-android artefact in the dependency listing']);
+    expect(checkSdkConvergence('FAILURE: Build failed', '7.7.0')).toEqual([
+      'no com.bugsee:bugsee-android artefact in the dependency listing',
+      'no com.bugsee:bugsee-android-ndk artefact in the dependency listing',
+    ]);
+  });
+  it('requires both artefacts: a listing with only one of them fails', () => {
+    expect(checkSdkConvergence('+--- com.bugsee:bugsee-android:7.7.0\n', '7.7.0')).toEqual(['no com.bugsee:bugsee-android-ndk artefact in the dependency listing']);
+    expect(checkSdkConvergence('+--- com.bugsee:bugsee-android-ndk:7.7.0\n', '7.7.0')).toEqual(['no com.bugsee:bugsee-android artefact in the dependency listing']);
   });
 });

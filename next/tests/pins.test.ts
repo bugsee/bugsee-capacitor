@@ -42,7 +42,9 @@ describe('native version pins match versions.json', () => {
     expect(versions.length).toBeGreaterThan(0);
     for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
     expect(one(doc, /^Version: \*\*([^*]+)\*\*/m, 'doc version line')).toBe(pins.android.gradlePlugin);
-    expect(one(readFileSync(join(root, 'docs/design.md'), 'utf8'), /Gradle plugin ([0-9]+(?:\.[0-9]+)*)/, 'design.md gradle plugin')).toBe(pins.android.gradlePlugin);
+    const design = [...readFileSync(join(root, 'docs/design.md'), 'utf8').matchAll(/Gradle plugin ([0-9]+(?:\.[0-9]+)+)/g)].map((m) => m[1]);
+    expect(design.length).toBeGreaterThan(0);
+    for (const v of design) expect(v).toBe(pins.android.gradlePlugin);
   });
   it('the playground applies the plugin version from versions.json, not a literal', () => {
     const prepare = readFileSync(join(root, 'examples/playground/scripts/prepare-native.mjs'), 'utf8');

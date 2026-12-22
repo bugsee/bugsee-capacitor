@@ -48,7 +48,7 @@ A plain `http` URL also switches on cleartext traffic (Android) or the local-net
 BUGSEE_APP_TOKEN=<your token> ./gradlew assembleRelease   # in android/; or put app_token=<your token> in android/bugsee.properties
 ```
 
-Without a token the plugin uploads nothing and the build passes. The Playground release is not minified, so no mapping is uploaded. The setup, the options and the Capacitor 6 path are in `next/docs/android-gradle-plugin.md`.
+Without a token the plugin uploads nothing and the build passes. The plugin stays applied in an already generated `android/` project; to remove it, delete `android/` and run `prepare-native.mjs` again on the checkout you want. The Playground release is not minified, so no mapping is uploaded. The setup, the options and the Capacitor 6 path are in `next/docs/android-gradle-plugin.md`.
 
 ## Layout
 

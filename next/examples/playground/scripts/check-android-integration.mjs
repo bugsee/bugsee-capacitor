@@ -9,14 +9,26 @@ import { pathToFileURL } from 'node:url';
 const PROVIDER = 'com.bugsee.capacitor.WrapperEarlyRegistrationProvider';
 const CORE_PROVIDER = 'com.bugsee.library.BugseeInitProvider';
 
-/** The attributes of every `<tag ...>` element as name -> value maps (comments are skipped; the merged manifest is machine written). */
-function elements(xml, tag) {
+/**
+ * The attributes of every `<tag ...>` element that is a DIRECT child of `<application>`, as name -> value maps (comments are skipped; the merged
+ * manifest is machine written). A same-named element nested in an activity or service is not the application's and is not returned.
+ */
+function applicationChildren(xml, tag) {
   const bare = xml.replace(/<!--[\s\S]*?-->/g, '');
   const out = [];
-  for (const m of bare.matchAll(new RegExp(`<${tag}\\b([^>]*?)/?>`, 'g'))) {
-    const attrs = {};
-    for (const a of m[1].matchAll(/([A-Za-z_:][\w:.-]*)\s*=\s*"([^"]*)"/g)) attrs[a[1]] = a[2];
-    out.push(attrs);
+  const stack = [];
+  for (const m of bare.matchAll(/<(\/?)([A-Za-z_][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g)) {
+    const [, closing, name, rest, selfClosing] = m;
+    if (closing) {
+      stack.pop();
+      continue;
+    }
+    if (name === tag && stack[stack.length - 1] === 'application') {
+      const attrs = {};
+      for (const a of rest.matchAll(/([A-Za-z_:][\w:.-]*)\s*=\s*"([^"]*)"/g)) attrs[a[1]] = a[2];
+      out.push(attrs);
+    }
+    if (!selfClosing) stack.push(name);
   }
   return out;
 }
@@ -24,7 +36,7 @@ function elements(xml, tag) {
 /** Problems with the merged manifest of the host app; an empty list means the provider and the startup hold survived. */
 export function checkMergedManifest(xml) {
   const problems = [];
-  const providers = elements(xml, 'provider');
+  const providers = applicationChildren(xml, 'provider');
   const mine = providers.filter((p) => p['android:name'] === PROVIDER);
   if (mine.length !== 1) problems.push(`the wrapper provider appears ${mine.length} times in the merged manifest, expected 1`);
   else {
@@ -37,9 +49,9 @@ export function checkMergedManifest(xml) {
     problems.push('the wrapper provider does not run before the core SDK provider');
   }
   // Proof that this is the manifest AFTER the Bugsee plugin's transform: only the plugin adds its fallback build id meta-data.
-  const buildId = elements(xml, 'meta-data').filter((m) => m['android:name'] === 'com.bugsee.android.BUILD_UUID');
+  const buildId = applicationChildren(xml, 'meta-data').filter((m) => m['android:name'] === 'com.bugsee.android.BUILD_UUID');
   if (buildId.length !== 1) problems.push('the manifest has no com.bugsee.android.BUILD_UUID meta-data: it is not the Bugsee plugin\'s output (is the plugin applied?)');
-  const hold = elements(xml, 'meta-data').filter((m) => m['android:name'] === 'com.bugsee.wrapper-hold');
+  const hold = applicationChildren(xml, 'meta-data').filter((m) => m['android:name'] === 'com.bugsee.wrapper-hold');
   if (hold.length !== 1 || hold[0]['android:value'] !== 'true') problems.push('the com.bugsee.wrapper-hold meta-data is missing or not true');
   return problems;
 }
@@ -50,14 +62,16 @@ export function checkMergedManifest(xml) {
  */
 export function checkSdkConvergence(listing, pinned) {
   const problems = [];
-  let seen = 0;
+  const seen = new Set();
   for (const m of listing.matchAll(/com\.bugsee:(bugsee-android(?:-ndk)?):([^\s]+)(?:\s+->\s+([^\s]+))?/g)) {
-    seen += 1;
+    seen.add(m[1]);
     const resolved = m[3] ?? m[2];
     if (m[3] !== undefined) problems.push(`${m[1]} was requested as ${m[2]} and resolved to ${m[3]}`);
     if (resolved !== pinned) problems.push(`${m[1]} resolves to ${resolved}, the pin is ${pinned}`);
   }
-  if (seen === 0) problems.push('no com.bugsee:bugsee-android artefact in the dependency listing');
+  for (const artefact of ['bugsee-android', 'bugsee-android-ndk']) {
+    if (!seen.has(artefact)) problems.push(`no com.bugsee:${artefact} artefact in the dependency listing`);
+  }
   return problems;
 }
 

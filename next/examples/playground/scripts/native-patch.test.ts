@@ -177,6 +177,13 @@ describe('patchAppGradle', () => {
     expect(once).toContain('namespace = "x"');
     expect(patchAppGradle(once)).toBe(once);
   });
+  it('re-running on a file with CRLF line endings leaves the line ending after the block alone and stays stable', () => {
+    const once = patchAppGradle(APP_GRADLE.replace(/\n/g, '\r\n'));
+    const twice = patchAppGradle(once);
+    expect(twice).toBe(patchAppGradle(twice));
+    expect(twice.match(/com\.bugsee\.android\.gradle/g)).toHaveLength(1);
+    expect(twice).not.toMatch(/<<< bugsee gradle plugin\r?\n\r?\n\r?\n/);
+  });
   it('never writes a token: it only reads the environment at build time', () => {
     const out = patchAppGradle(APP_GRADLE);
     expect(out).toContain("System.getenv('BUGSEE_APP_TOKEN')");

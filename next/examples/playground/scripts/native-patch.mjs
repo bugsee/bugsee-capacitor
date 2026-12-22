@@ -26,17 +26,17 @@ export function patchAndroidManifest(text) {
 const ANDROID_META = 'com.bugsee.capacitor.DEBUG_ENDPOINT';
 const IOS_KEY = 'BugseeDebugEndpoint';
 
-/** The endpoint to write, or '' for none. Throws on a value that is not an http(s) URL, so a typo is caught here, not at launch. */
+// The one grammar all three validators share (this script, the Android class, the iOS twin): an ASCII http(s) URL, a host (a name of letters,
+// digits, dot, dash and underscore, or a bracketed IPv6 literal), an optional port of 1 to 65535, and a path of valid characters and percent
+// escapes. No user info, query, fragment, space or backslash can match.
+const GRAMMAR = /^(https?):\/\/([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::([0-9]{1,5}))?((?:\/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})*)*)$/i;
+
+/** The endpoint to write, or '' for none. Throws on a value that is not an http(s) base URL, so a typo is caught here, not at launch. */
 export function checkDebugEndpoint(value) {
-  const text = (value ?? '').trim();
+  const text = (value ?? '').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
   if (text === '') return '';
-  let url;
-  try {
-    url = new URL(text);
-  } catch {
-    throw new Error('BUGSEE_DEBUG_ENDPOINT is not a URL');
-  }
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash || text.includes('?') || text.includes('#')) {
+  const m = GRAMMAR.exec(text);
+  if (!m || (m[3] !== undefined && (Number(m[3]) < 1 || Number(m[3]) > 65535))) {
     throw new Error('BUGSEE_DEBUG_ENDPOINT must be an http(s) base URL without credentials, query or fragment');
   }
   return text;

@@ -101,4 +101,26 @@ public class DebugEndpointTest {
     public void anUnreadableAppIsNotConfigured() throws Exception {
         assertNull(DebugEndpoint.configured(mock(Context.class)));
     }
+
+    // The same table runs against the Playground script and the iOS twin: the three validators accept and refuse the same inputs.
+    @Test
+    public void sharedTableOfRefusedAndAcceptedValues() throws Exception {
+        for (final String bad : new String[] {
+            "https://x.example:/",
+            "https://x.example/a%zz",
+            "https://ex%41mple.com",
+            "https://exämple.com",
+            "https://x.example/a b",
+            "https://@x.example",
+            "http:x.example",
+            "https:///x.example",
+            "https://x.example\\path",
+            "https://x.example:99999",
+            "https://x.example:0"}) {
+            invalid(bad);
+        }
+        assertEquals("http://[::1]:9", norm("http://[::1]:9"));
+        assertEquals("https://x.example/a%20b", norm("https://x.example/a%20b/"));
+        assertEquals("https://x.example:80", norm("https://x.example:0080"));
+    }
 }

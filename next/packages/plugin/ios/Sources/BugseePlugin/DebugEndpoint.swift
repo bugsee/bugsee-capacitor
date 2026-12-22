@@ -37,23 +37,33 @@ enum DebugEndpoint {
         return try normalize(text)
     }
 
-    /// An absolute http(s) URL with a host, no user info, query or fragment; trailing slashes and API-version segments on the path
-    /// are removed. Nil for an empty value; `Invalid` for anything else that does not fit.
+    /// The one grammar all three validators share (the Playground script, the Android twin, this file): an ASCII http(s) URL, a host (a name of
+    /// letters, digits, dot, dash and underscore, or a bracketed IPv6 literal), an optional port of 1 to 65535, and a path of valid
+    /// characters and percent escapes. No user info, query, fragment, space or backslash can match.
+    private static let grammar = try! NSRegularExpression(
+        pattern: "^(https?)://([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\])(?::([0-9]{1,5}))?((?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})*)*)$",
+        options: [.caseInsensitive])
+
+    /// The base URL with trailing slashes and API-version segments on the path removed. Nil for an empty value (spaces, tabs and line breaks
+    /// around it are ignored); `Invalid` for anything else that does not fit the grammar.
     static func normalize(_ raw: String) throws -> String? {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = raw.trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n"))
         if text.isEmpty { return nil }
-        guard let parts = URLComponents(string: text), let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil
-        else { throw Invalid() }
-        var path = parts.percentEncodedPath
+        let whole = NSRange(text.startIndex..., in: text)
+        guard let match = grammar.firstMatch(in: text, options: [], range: whole), match.range == whole else { throw Invalid() }
+        func group(_ i: Int) -> String? { Range(match.range(at: i), in: text).map { String(text[$0]) } }
+        var port = ""
+        if let digits = group(3) {
+            guard let number = Int(digits), (1...65535).contains(number) else { throw Invalid() }
+            port = ":\(number)"
+        }
+        var path = group(4) ?? ""
         while true {
             let before = path
             while path.hasSuffix("/") { path.removeLast() }
             if path.hasSuffix("/v2") { path.removeLast(3) }
             if path == before { break }
         }
-        let shownHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-        let port = parts.port.map { ":\($0)" } ?? ""
-        return "\(scheme)://\(shownHost)\(port)\(path)"
+        return "\(group(1)!.lowercased())://\(group(2)!)\(port)\(path)"
     }
 }

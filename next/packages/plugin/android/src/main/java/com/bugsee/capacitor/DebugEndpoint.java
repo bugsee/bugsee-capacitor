@@ -5,8 +5,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 
-import java.net.URI;
-
 /**
  * A development-only endpoint for the SDK (A44). A host app may carry one manifest {@code <meta-data>} entry, named
  * {@link #META_DATA_KEY}, holding the base URL of another Bugsee backend (a staging or a local one). It is honoured only when the
@@ -64,31 +62,35 @@ final class DebugEndpoint {
     }
 
     /**
-     * An absolute http(s) URL with a host, no user info, query or fragment; trailing slashes and API-version segments on the path
-     * are removed. Null for an empty value; {@link Invalid} for anything else that does not fit.
+     * The one grammar all three validators share (the Playground script, this class, the iOS twin): an ASCII http(s) URL, a host (a name of
+     * letters, digits, dot, dash and underscore, or a bracketed IPv6 literal), an optional port of 1 to 65535, and a path of valid
+     * characters and percent escapes. No user info, query, fragment, space or backslash can match.
+     */
+    private static final java.util.regex.Pattern GRAMMAR = java.util.regex.Pattern.compile(
+            "(https?)://([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\])(?::([0-9]{1,5}))?((?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})*)*)",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * The base URL with trailing slashes and API-version segments on the path removed. Null for an empty value (spaces, tabs and line
+     * breaks around it are ignored); {@link Invalid} for anything else that does not fit the grammar.
      */
     static String normalize(final String raw) throws Invalid {
-        final String text = raw.trim();
+        final String text = raw.replaceAll("^[ \\t\\r\\n]+|[ \\t\\r\\n]+$", "");
         if (text.isEmpty()) {
             return null;
         }
-        final URI uri;
-        try {
-            uri = new URI(text);
-        } catch (final Exception e) {
+        final java.util.regex.Matcher parts = GRAMMAR.matcher(text);
+        if (!parts.matches()) {
             throw new Invalid();
         }
-        final String scheme = uri.getScheme();
-        // The authority is parsed here: java.net.URI leaves the host null for a name such as one with an underscore, which the other platform and the script accept.
-        final String authority = uri.getRawAuthority();
-        final java.util.regex.Matcher parts = authority == null ? null
-                : java.util.regex.Pattern.compile("([A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\])(:[0-9]{1,5})?").matcher(authority);
-        if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
-                || parts == null || !parts.matches() || uri.getRawQuery() != null || uri.getRawFragment() != null
-                || text.indexOf('?') >= 0 || text.indexOf('#') >= 0) {
-            throw new Invalid();
+        int port = -1;
+        if (parts.group(3) != null) {
+            port = Integer.parseInt(parts.group(3));
+            if (port < 1 || port > 65535) {
+                throw new Invalid();
+            }
         }
-        String path = uri.getRawPath() == null ? "" : uri.getRawPath();
+        String path = parts.group(4);
         String before;
         do {
             before = path;
@@ -97,8 +99,6 @@ final class DebugEndpoint {
                 path = path.substring(0, path.length() - 3);
             }
         } while (!path.equals(before));
-        final String port = parts.group(2) == null ? "" : parts.group(2);
-        final String host = parts.group(1);
-        return scheme.toLowerCase(java.util.Locale.ROOT) + "://" + host + port + path;
+        return parts.group(1).toLowerCase(java.util.Locale.ROOT) + "://" + parts.group(2) + (port < 0 ? "" : ":" + port) + path;
     }
 }

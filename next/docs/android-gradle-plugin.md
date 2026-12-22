@@ -20,7 +20,7 @@ Plugin Portal.
 | Capacitor 7 | 8.6.0 or later | 8.7 or later | The template's versions meet the minimum. Not built here. |
 | Capacitor 6 (template: AGP 8.2.1, Gradle 8.2.1) | raise to 8.6.0 or later | raise to 8.7 or later | See [Capacitor 6](#capacitor-6). |
 
-Every 4.x release of the plugin needs AGP 8.6.0 and Gradle 8.7; on anything older it fails the build at once with a readable message. It also needs
+Every 4.1.x release of the plugin (4.1.2 is the current one) needs AGP 8.6.0 and Gradle 8.7; on anything older it fails the build at once with a readable message. It also needs
 the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; without it the build fails with
 `NoClassDefFoundError: ...KotlinCompilerPluginSupportPlugin`. Use JDK 17 or 21.
 

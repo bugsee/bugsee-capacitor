@@ -198,12 +198,13 @@ jobs:
         run: |
           set -euo pipefail
           cd android
-          ./gradlew assembleRelease :app:processReleaseManifest --console=plain
+          ./gradlew assembleRelease --console=plain
           ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain -q > "$RUNNER_TEMP/deps.txt"
           cd ..
           SDK="$(node -p "require('../../versions.json').android.sdk")"
           node scripts/check-android-integration.mjs android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$RUNNER_TEMP/deps.txt" "$SDK"
-          unzip -l android/app/build/outputs/apk/release/app-release-unsigned.apk | grep -q 'assets/bugsee_build_id.properties'
+          unzip -l android/app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/apk.lst"
+          grep -q 'assets/bugsee_build_id.properties' "$RUNNER_TEMP/apk.lst"
 
   playground-ios:
     runs-on: macos-15

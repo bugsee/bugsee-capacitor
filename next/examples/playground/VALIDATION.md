@@ -67,8 +67,11 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | R7 | Create a report and discard it | No report appears; a second tap works at once |
 | R8 | Create two reports at once | The row shows `bugsee.createReport.unavailable`; no report appears |
 | R9 | Create a report with a bad time to live | The row shows `bugsee.createReport.invalid` |
+| R10 | Send a notification (no report) | No report appears; the messaging integration gets "Playground notification" with the body, severity 2 and the rows `screen` and `build` |
+| R11 | Send a title-only notification | The integration gets a message with only the title (with the next batch) |
+| R12 | Send a notification with a blank title | The row shows `bugsee.notify.invalid`; nothing is sent |
 
-The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts` (`upload` and the dialog) and `tests/created-report-api.test.ts` (`createReport`); the Reports tab is only enabled while launched.
+The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts` (`upload` and the dialog) and `tests/created-report-api.test.ts` (`createReport`) and `tests/notify-api.test.ts` (`notify`); the Reports tab is only enabled while launched.
 
 ## Lifecycle tab (listening works before launch)
 

@@ -211,6 +211,43 @@ export function validateLabels(labels: unknown, path = 'labels'): string[] {
   });
 }
 
+// -------------------------------------------------------------------------------------------------------------------- notify fields
+
+export const NOTIFY_FIELDS_MAX_COUNT = 100; // wrapper-chosen, no SDK limit found
+
+/**
+ * Validate the extra rows of a notification (contract A38): a plain object whose values are all strings. Names follow the attribute-name rules
+ * (non-empty, at most 1024 UTF-16 units) and values the attribute string cap (1024 units, empty accepted); lone surrogates are replaced. Returns
+ * the entries in the object's own key order (the SDK shows the rows in the order it is given on Android). A throwing getter or Proxy trap is
+ * `CodeOnlyError('bugsee.notify.invalid')`; its text is never read.
+ */
+export function validateNotifyFields(fields: unknown, path = 'fields'): [string, string][] {
+  if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) throw new ReportValueError(path, 'type', 'must be an object of strings');
+  let keys: string[];
+  try {
+    keys = Object.keys(fields);
+  } catch {
+    throw new CodeOnlyError('bugsee.notify.invalid');
+  }
+  if (keys.length > NOTIFY_FIELDS_MAX_COUNT) throw new ReportValueError(path, 'count', `at most ${NOTIFY_FIELDS_MAX_COUNT} fields`);
+  const seen = new Set<string>();
+  const out: [string, string][] = [];
+  for (const k of keys) {
+    const name = validateAttributeName(k, `${path}.name`);
+    if (seen.has(name)) throw new ReportValueError(path, 'collision', 'two names collide after sanitising');
+    seen.add(name);
+    let raw: unknown;
+    try {
+      raw = (fields as Record<string, unknown>)[k];
+    } catch {
+      throw new CodeOnlyError('bugsee.notify.invalid');
+    }
+    if (typeof raw !== 'string') throw new ReportValueError(k, 'type', 'must be a string');
+    out.push([name, validateAttributeValue(k, raw) as string]);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------------------------------------------------------ attachments
 
 export const MAX_ATTACHMENTS = 5;

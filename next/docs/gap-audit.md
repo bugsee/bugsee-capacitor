@@ -7,7 +7,7 @@ and later steps have shipped more than the notes record (see `status.md`).
 ## Bridged today (phase 1)
 
 <!-- bridged:start -->
-`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
 `publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
 <!-- bridged:end -->
 
@@ -38,6 +38,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Data | attributes (set, get, getAll, clear, clearAll) | N | |
 | Data | `event`, `trace` | N | |
 | Reports | `upload`, `showReportDialog` | B | added (contract A31); not-launched calls resolve and do nothing |
+| Notifications | `notify` | B | added (contract A38); one bridge method, no report is created; fields cross as JSON text of an object of strings |
 | Created reports | `createReport` and the handle methods (`read`, setters, `addFileAttachment`, `addDataAttachment`, `upload`, `discard`) | B | added (contract A37); six bridge methods, native handle registry with a time to live; attachments keep the 5 x 3 MB limit |
 | Reports | `setReportHandler` | N | native to JS round trip, completes on a deadline; contract text says pass-through only today |
 | Performance | `startTransaction`, `startSpan`, `getActiveSpan`, span methods | N | handle-based; native owns the span objects |
@@ -52,7 +53,7 @@ Grouped so each group is one PR with Android and iOS tests written first:
 2. **Errors** (P2-2): `logException`, `logUnhandledException`, `testNativeCrash`.
 3. **Privacy** (P2-3): `secure`, `setSecureRectangles` (done, A36), `startBlackout`, `endBlackout`, `isBlackout`, `addSecureActivity`, `removeSecureActivity`,
    `isSecureActivity`.
-4. **Reports** (P2-4): `upload`, `showReportDialog` (done, A31), `createReport` and handle methods (done, A37), report-handler phases.
+4. **Reports** (P2-4): `upload`, `showReportDialog` (done, A31), `createReport` and handle methods (done, A37), `notify` (done, A38), report-handler phases.
 5. **Spans** (P2-5): span start, child, attribute, status, finish.
 6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A28).
 

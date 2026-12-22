@@ -141,6 +141,12 @@ public class BugseeWrapperBridge extends Plugin {
                 }
 
                 @Override
+                public void notify(final String title, final String body, final IssueSeverity severity, final Map<String, String> fields,
+                                   final boolean urgent) {
+                    Bugsee.notify(title, body, severity, fields, urgent);
+                }
+
+                @Override
                 public void startBlackout() {
                     Bugsee.startBlackout();
                 }
@@ -381,6 +387,12 @@ public class BugseeWrapperBridge extends Plugin {
     public void showReportDialog(final PluginCall call) {
         ensurePageListener();
         glue.showReportDialog(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void notify(final PluginCall call) {
+        ensurePageListener();
+        glue.notify(new CallAdapter(call));
     }
 
     @PluginMethod

@@ -48,6 +48,37 @@ export const reportActions: ReadonlyArray<Action<ReportApi>> = [
     },
   },
   {
+    id: 'notify',
+    title: 'Send a notification (no report)',
+    call: "Bugsee.notify('Playground notification', { body: 'Sent from code, no report', severity: 2, fields: { screen: 'Reports', build: 'demo' }, urgent: true })",
+    expect: 'No report appears. The app\'s messaging integration (Slack, Teams) receives a message titled "Playground notification" with the body, severity 2 and the rows screen and build, shortly after (urgent skips the batch).',
+    run: async (api) => (
+      await api.notify('Playground notification', { body: 'Sent from code, no report', severity: 2, fields: { screen: 'Reports', build: 'demo' }, urgent: true }),
+      done()
+    ),
+  },
+  {
+    id: 'notify-title-only',
+    title: 'Send a title-only notification',
+    call: "Bugsee.notify('Playground ping')",
+    expect: 'The integration receives a message with only the title, delivered with the next batch.',
+    run: async (api) => (await api.notify('Playground ping'), done()),
+  },
+  {
+    id: 'notify-invalid',
+    title: 'Send a notification with a blank title',
+    call: "Bugsee.notify('   ')",
+    expect: 'The call is refused with bugsee.notify.invalid before anything reaches the SDK; nothing is sent.',
+    run: async (api) => {
+      try {
+        await api.notify('   ');
+        return 'accepted (unexpected)';
+      } catch (caught) {
+        return (caught as { code?: string }).code ?? 'rejected';
+      }
+    },
+  },
+  {
     id: 'created-upload',
     title: 'Create a report, fill it, attach data and upload',
     call: "Bugsee.createReport({ timeToLiveMs: 60000 }) then setSummary, setSeverity, addDataAttachment, upload",

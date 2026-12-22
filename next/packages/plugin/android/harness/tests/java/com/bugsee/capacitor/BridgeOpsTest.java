@@ -217,6 +217,22 @@ public class BridgeOpsTest {
             report("showReportDialog");
         }
 
+        String lastTitle;
+        String lastBody;
+        Map<String, String> lastFields;
+        Boolean lastUrgent;
+
+        @Override
+        public void notify(final String title, final String body, final com.bugsee.library.contracts.options.IssueSeverity severity,
+                           final Map<String, String> fields, final boolean urgent) {
+            lastTitle = title;
+            lastBody = body;
+            lastSeverity = severity;
+            lastFields = fields;
+            lastUrgent = urgent;
+            report("notify");
+        }
+
         @Override
         public void createReport(final com.bugsee.library.contracts.reporting.ReportCreationListener listener) {}
 
@@ -1413,6 +1429,86 @@ public class BridgeOpsTest {
     public void uploadFailsCodeOnlyWhenTheSdkThrows() {
         lifecycle.throwOnReport = true;
         final Outcome o = upload("s", "d", 1, null, true);
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        assertEquals(1, lifecycle.reportCalls.size());
+    }
+
+    // ---- notifications (A38) ----
+
+    @Test
+    public void notifyPassesEveryFieldToTheSdkOnTheCallingThreadAndKeepsTheRowOrder() {
+        assertTrue(ops.notify("title", "body", 4, "{\"zed\":\"1\",\"alpha\":\"2\",\"mid\":\"\"}", true).isOk());
+        assertEquals("title", lifecycle.lastTitle);
+        assertEquals("body", lifecycle.lastBody);
+        assertEquals(com.bugsee.library.contracts.options.IssueSeverity.Critical, lifecycle.lastSeverity);
+        assertEquals(java.util.Arrays.asList("zed", "alpha", "mid"), new ArrayList<>(lifecycle.lastFields.keySet()));
+        assertEquals("", lifecycle.lastFields.get("mid"));
+        assertEquals(Boolean.TRUE, lifecycle.lastUrgent);
+        assertTrue("notify is not posted anywhere", posted.isEmpty());
+    }
+
+    @Test
+    public void notifyNullsAndJsonNullsAreTheSdkDefaults() {
+        assertTrue(ops.notify("t", null, null, null, false).isOk());
+        assertNull(lifecycle.lastBody);
+        assertNull(lifecycle.lastSeverity);
+        assertNull(lifecycle.lastFields);
+        assertEquals(Boolean.FALSE, lifecycle.lastUrgent);
+        assertTrue(ops.notify(" ", org.json.JSONObject.NULL, org.json.JSONObject.NULL, org.json.JSONObject.NULL, false).isOk());
+        assertNull(lifecycle.lastBody);
+        assertNull(lifecycle.lastSeverity);
+        assertNull(lifecycle.lastFields);
+        assertEquals(" ", lifecycle.lastTitle);
+    }
+
+    @Test
+    public void notifyAcceptsAnEmptyBodyAndAnEmptyFieldMapAndEverySeverity() {
+        assertTrue(ops.notify("t", "", 1, "{}", false).isOk());
+        assertEquals("", lifecycle.lastBody);
+        assertTrue(lifecycle.lastFields.isEmpty());
+        assertEquals(com.bugsee.library.contracts.options.IssueSeverity.VeryLow, lifecycle.lastSeverity);
+        assertTrue(ops.notify("t", null, 5, null, false).isOk());
+        assertEquals(com.bugsee.library.contracts.options.IssueSeverity.Blocker, lifecycle.lastSeverity);
+    }
+
+    @Test
+    public void notifyRejectsEveryMalformedFieldInvalidAndNeverCallsTheSdk() {
+        final Object[][] bad = {
+                {null, null, null, null, false},
+                {"", null, null, null, false},
+                {5, null, null, null, false},
+                {"t", 3, null, null, false},
+                {"t", true, null, null, false},
+                {"t", null, 0, null, false},
+                {"t", null, 6, null, false},
+                {"t", null, 2.5, null, false},
+                {"t", null, "3", null, false},
+                {"t", null, true, null, false},
+                {"t", null, null, "not json", false},
+                {"t", null, null, "[\"a\"]", false},
+                {"t", null, null, "{\"a\":1}", false},
+                {"t", null, null, "{\"a\":null}", false},
+                {"t", null, null, "{\"a\":true}", false},
+                {"t", null, null, "{\"a\":{}}", false},
+                {"t", null, null, "{\"a\":\"b\"} x", false},
+                {"t", null, null, 7, false},
+                {"t", null, null, null, null},
+                {"t", null, null, null, "true"},
+                {"t", null, null, null, 1},
+        };
+        for (final Object[] a : bad) {
+            final Outcome o = ops.notify(a[0], a[1], a[2], a[3], a[4]);
+            assertEquals(java.util.Arrays.toString(a), Outcome.Reason.INVALID, o.reason);
+            assertEquals("bugsee.notify.invalid", Outcome.code("notify", o.reason));
+        }
+        assertTrue(lifecycle.reportCalls.isEmpty());
+    }
+
+    @Test
+    public void notifyFailsCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnReport = true;
+        final Outcome o = ops.notify("t", null, null, null, false);
         assertEquals(Outcome.Reason.FAILED, o.reason);
         assertNull(o.result);
         assertEquals(1, lifecycle.reportCalls.size());

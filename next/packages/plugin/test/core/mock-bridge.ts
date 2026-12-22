@@ -93,6 +93,7 @@ export class MockBridge {
       testNativeCrash: rec('testNativeCrash'),
       upload: rec('upload'),
       showReportDialog: rec('showReportDialog'),
+      notify: rec('notify'),
       updateReport: rec('updateReport'),
       addAttachment: rec('addAttachment'),
       uploadReport: rec('uploadReport'),

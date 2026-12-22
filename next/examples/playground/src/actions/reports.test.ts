@@ -15,6 +15,7 @@ function fake(reject?: unknown) {
   const api: ReportApi = {
     upload: (...a) => (calls.push(['upload', ...a]), reject ? Promise.reject(reject) : Promise.resolve()),
     showReportDialog: (...a) => (calls.push(['showReportDialog', ...a]), Promise.resolve()),
+    notify: (...a) => (calls.push(['notify', ...a]), reject ? Promise.reject(reject) : Promise.resolve()),
     createReport: async (...a) => {
       calls.push(['createReport', ...a]);
       if (reject) throw reject;
@@ -51,6 +52,17 @@ describe('report actions', () => {
   it('the bad-severity action shows the reject code instead of throwing', async () => {
     const { api } = fake(Object.assign(new Error('x'), { code: 'bugsee.upload.invalid' }));
     expect(await byId('upload-invalid').run(api)).toBe('bugsee.upload.invalid');
+  });
+  it('the notify actions send what their call text shows', async () => {
+    const { api, calls } = fake();
+    await byId('notify').run(api);
+    await byId('notify-title-only').run(api);
+    expect(calls[0]).toEqual(['notify', 'Playground notification', { body: 'Sent from code, no report', severity: 2, fields: { screen: 'Reports', build: 'demo' }, urgent: true }]);
+    expect(calls[1]).toEqual(['notify', 'Playground ping']);
+  });
+  it('the blank-title action shows the reject code', async () => {
+    const { api } = fake(Object.assign(new Error('x'), { code: 'bugsee.notify.invalid' }));
+    expect(await byId('notify-invalid').run(api)).toBe('bugsee.notify.invalid');
   });
   it('the created-report actions drive the handle in the order their call text shows', async () => {
     const up = fake();

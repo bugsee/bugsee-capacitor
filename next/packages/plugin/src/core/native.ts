@@ -28,6 +28,7 @@ export function createUnavailableBridge(): BugseeWrapperBridge {
     testNativeCrash: unavailable('testNativeCrash'),
     upload: unavailable('upload'),
     showReportDialog: unavailable('showReportDialog'),
+    notify: unavailable('notify'),
     createReport: unavailable('createReport'),
     readReport: unavailable('readReport'),
     updateReport: unavailable('updateReport'),

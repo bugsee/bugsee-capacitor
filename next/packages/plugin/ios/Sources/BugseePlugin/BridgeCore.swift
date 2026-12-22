@@ -420,6 +420,41 @@ final class BridgeCore {
         }
     }
 
+    // MARK: notifications (A38)
+
+    /// Relays a notification to the messaging integrations. `title` is a non-empty string, `body` absent/NSNull or a string, `severity`
+    /// absent/NSNull or an integral number 1...5, `fieldsJson` absent/NSNull or the JSON text of an object whose values are all strings,
+    /// `urgent` a real boolean. Whether a title is blank is the JS layer's check; native refuses only the empty one. Called on main.
+    func notify(title: Any?, body: Any?, severity: Any?, fieldsJson: Any?, urgent: Any?,
+                completion: @escaping (BridgeResult) -> Void) {
+        let op = "notify"
+        let text = Self.optionalText(body)
+        var fields: [String: String]?
+        var fieldsOk = true
+        if let raw = fieldsJson, !(raw is NSNull) {
+            if let json = raw as? String, let object = try? JSONPayload.object(json) {
+                var rows: [String: String] = [:]
+                for (key, value) in object {
+                    guard let row = value as? String else { fieldsOk = false; break }
+                    rows[key] = row
+                }
+                fields = rows
+            } else {
+                fieldsOk = false
+            }
+        }
+        guard let title = title as? String, !title.isEmpty, text.ok, fieldsOk,
+              let fixed = Self.reportFields(severity: severity, labelsJson: nil),
+              let flag = urgent, JSONPayload.isBool(flag), let isUrgent = (flag as? NSNumber)?.boolValue else {
+            completion(.failure(.invalid(op))); return
+        }
+        let driver = self.driver
+        Self.onMain {
+            driver.notify(title: title, body: text.text, severity: fixed.severity, fields: fields, urgent: isUrgent)
+            completion(.success([:]))
+        }
+    }
+
     // MARK: channel: never hops; dropped silently by the SDK before launch / after stop
 
     func channelLog(tag: String?, message: String?, level: Int64?, source: Int64?, timestamp: Int64?) -> BridgeResult {

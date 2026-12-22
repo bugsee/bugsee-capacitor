@@ -11,7 +11,7 @@ final class PluginTests: XCTestCase {
                                                 "channelNow", "dataReply", "publishSecureRectangles", "releaseSecureSurface", "wrapperReady", "getStatus", "deleteCollectedDataOnDevice",
                                                 "setUserIdentifier", "getUserIdentifier", "clearUserIdentifier", "setAttribute", "getAttribute", "getAllAttributes",
                                                 "clearAttribute", "clearAllAttributes", "event", "trace",
-                                                "logException", "logUnhandledException", "testNativeCrash", "upload", "showReportDialog",
+                                                "logException", "logUnhandledException", "testNativeCrash", "upload", "showReportDialog", "notify",
                                                 "startBlackout", "endBlackout", "isBlackout",
                                                 "createReport", "readReport", "updateReport", "addAttachment", "uploadReport", "discardReport"]
 

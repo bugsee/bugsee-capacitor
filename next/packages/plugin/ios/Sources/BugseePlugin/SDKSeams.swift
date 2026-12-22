@@ -47,6 +47,9 @@ protocol SDKDriver {
     /// A nil summary or description leaves the dialog's field alone.
     func showReportDialog(summary: String?, description: String?, severity: Int?, labels: [String]?)
 
+    // Notifications (A38). Called on the main thread. `severity` is nil (the SDK's own default) or 1...5.
+    func notify(title: String, body: String?, severity: Int?, fields: [String: String]?, urgent: Bool)
+
     // Created reports (A37). Both are called on the main thread.
     /// The completion may run on any thread, once, or never (the plugin bounds the wait with a deadline).
     func createReport(completion: @escaping (ReportModel?) -> Void)
@@ -166,6 +169,11 @@ struct RealDriver: SDKDriver {
         default:
             Bugsee.showReportDialog(summary: summary ?? "", description: description ?? "", severity: Self.level(severity), labels: labels)
         }
+    }
+
+    /// The SDK's shorter overloads all end in this call with severity 0 (unset), so an absent severity is sent as 0, not as a default priority.
+    func notify(title: String, body: String?, severity: Int?, fields: [String: String]?, urgent: Bool) {
+        Bugsee.notify(title: title, body: body, severity: BugseeSeverityLevel(rawValue: severity.map { UInt($0) } ?? 0), fields: fields, urgent: urgent)
     }
 }
 

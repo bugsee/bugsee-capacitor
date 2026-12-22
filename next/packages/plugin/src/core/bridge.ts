@@ -81,6 +81,13 @@ export interface BugseeWrapperBridge {
   showReportDialog(options: { summary: string | null; description: string | null; severity: number | null; labelsJson: string | null }): Promise<Empty>;
 
   /**
+   * A38: relays a notification to the app's messaging integrations (no report). `title` is a non-empty string, `body` a string or null,
+   * `severity` null (the SDK default) or an integer 1..5, `fieldsJson` null or the JSON text of an object whose values are all strings,
+   * `urgent` a real boolean. Native validates again (`bugsee.notify.invalid`) and rejects `bugsee.notify.failed` when the SDK throws.
+   */
+  notify(options: { title: string; body: string | null; severity: number | null; fieldsJson: string | null; urgent: boolean }): Promise<Empty>;
+
+  /**
    * A37: created reports. At most one is outstanding at a time. `createReport` rejects `bugsee.createReport.unavailable` while one is
    * outstanding (or too many were started in a minute) and `.failed` when the SDK does not answer within 45 s or gives no report, or when a stop or page reload ends the request while it is still waiting. Every other call takes the handle
    * `createReport` returned and rejects `bugsee.<op>.stale` once it is gone: uploaded, discarded, expired, or invalidated by a stop of the

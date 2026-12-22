@@ -17,6 +17,8 @@ import type { ViewportWindowLike } from './privacy/index.js';
 import { createErrorApi, installGlobalCapture } from './errors.js';
 import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
+import { createBlackoutApi } from './blackout.js';
+import type { BlackoutApi } from './blackout.js';
 import type { DataApi } from './data.js';
 import { createReportApi } from './reports.js';
 import type { ReportApi } from './reports.js';
@@ -88,7 +90,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, LifecycleApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, LifecycleApi, BlackoutApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
@@ -106,6 +108,9 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Lif
    * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (normally
    * `bugsee.stop.failed`) and native launch is not called, so the SDK is never started over a running one. The stop's code is used
    * rather than `bugsee.launch.failed` because stopping is what has to succeed before a retry.
+   *
+   * A blackout the app asked for that the SDK lost to a stop the facade made itself is asked for again just before the native launch; if that
+   * fails, launch() rejects `bugsee.startBlackout.failed` and native launch is not called (see `startBlackout`).
    */
   launch(token: string, options?: LaunchOptions): Promise<void>;
   /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch()) tries again. */
@@ -134,6 +139,31 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // same stop, so a launch() called during a later stop() starts again after it instead of returning the result that stop ends.
   let launchingAfter: Promise<void> | undefined;
   let warnedUnsupported = false;
+  // Blackout bookkeeping (contract A34). `blackoutWanted` is what the app asked for (set when a start or end call is MADE, so a call still
+  // in flight counts); `blackoutNative` is what native last confirmed. The SDK ends a blackout when it stops, so launch() re-asserts a
+  // wanted blackout that native does not hold, whether a facade stop ended it (retry or clean-up, which the app never asked for) or the
+  // app's own call is still unconfirmed.
+  // `blackoutCalls` numbers the calls: an app stop() uses it to tell whether a blackout call was made after it, a confirmation no longer
+  // says what native holds when a stop completed after its call was made (it still records what the app chose, see `blackoutAsked`),
+  // and an older call answering after a newer one is ignored.
+  let blackoutWanted = false;
+  let blackoutNative = false;
+  // What native last confirmed for the app, kept across the facade's own stops (only the app's stop clears it): the fallback when a call fails.
+  let blackoutAsked = false;
+  let blackoutCalls = 0;
+  // Calls numbered up to this were made before a stop that completed: that stop ended them, so their confirmations no longer say what native holds.
+  let blackoutEndedUpTo = 0;
+  // The same for the app's own stops only: a call confirmed after a facade stop still records what the app chose, but not after the app's stop.
+  let blackoutAppEndedUpTo = 0;
+  // The newest call (or read) number confirmed so far: an older answer arriving late (out of order) does not overwrite what native holds.
+  let blackoutConfirmedUpTo = 0;
+  // The same for the app's choice, fed by start and end calls only (a read says what native holds, never what the app chose).
+  let blackoutAskedUpTo = 0;
+  // The number of the last call that failed. While it is still the newest call (`=== blackoutCalls`), the wanted state follows `blackoutAsked`,
+  // also after an older answer lands later and changes it; a newer call makes it stale.
+  let blackoutFailedLast = 0;
+  // The clean-up stop of a failed launch, while it runs (it is not a stop() call, so it is not in `stopping`).
+  let cleaning: Promise<void> | undefined;
   let removeCapture: (() => void) | undefined;
   // Detaches the current runtime's hub from the customer's lifecycle listeners (after that runtime is stopped).
   let detachLifecycle: (() => void) | undefined;
@@ -171,6 +201,19 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     detachLifecycle = detach;
     try {
       await rt.start();
+      // The SDK honours a blackout asked for before launch; one it lost to a stop the facade made itself is asked for again here, so the
+      // session never starts unredacted. A failure rejects the launch (code only) and the wanted state stays for the next attempt.
+      if (blackoutWanted && !blackoutNative) {
+        try {
+          await bridge.startBlackout({});
+        } catch (caught) {
+          const code = codeOf(caught, 'startBlackout');
+          diag(sink, `startBlackout ${code}`);
+          throw new BugseeError(code);
+        }
+        // An app call made meanwhile reaches native after this one, answers after it, and sets the state itself.
+        blackoutNative = true;
+      }
       launchCalled = true;
       await bridge.launch({ token, optionsJson });
       nativeActive = true;
@@ -191,13 +234,22 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       // Native accepted the launch but a later step failed: stop native too, so the SDK is not left running unseen.
       // If that stop fails, nativeActive stays true and a later stop() tries again.
       if (nativeActive) {
-        await bridge.stop({}).then(
+        const callsAtCleanup = blackoutCalls;
+        // Tracked in `cleaning` so a blackout call made meanwhile waits for it (see `barrier`) instead of being ended by it.
+        cleaning = bridge.stop({}).then(
           () => {
             nativeActive = false;
             lifecycle.ended();
+            blackoutNative = false; // the SDK ended it; a wanted blackout is asked for again at the next launch
+            blackoutEndedUpTo = Math.max(blackoutEndedUpTo, callsAtCleanup); // calls sent before this stop that confirm later do not undo that
           },
           () => undefined,
         );
+        try {
+          await cleaning;
+        } finally {
+          cleaning = undefined;
+        }
       } else if (launchCalled) {
         // native refused the launch we asked for: status listeners must not stay on `launching`. A `launched` seeded from an SDK that
         // was already running, or a failure before native launch was called, does not say the SDK stopped, so those are left alone.
@@ -210,6 +262,40 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   };
 
   const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
+  const blackoutBookkeeping = {
+    begin: (on: boolean): number => {
+      blackoutWanted = on;
+      blackoutCalls += 1;
+      return blackoutCalls;
+    },
+    failed: (id: number): void => {
+      if (blackoutCalls !== id) return;
+      blackoutWanted = blackoutAsked;
+      blackoutFailedLast = id;
+    },
+    stamp: (): number => blackoutCalls,
+    confirmed: (on: boolean, id: number, read?: boolean): void => {
+      // What the app chose: only start and end calls, newest first.
+      if (!read && id >= blackoutAskedUpTo) {
+        blackoutAskedUpTo = id;
+        if (id > blackoutAppEndedUpTo) blackoutAsked = on;
+      }
+      // What native holds: any answer, newest first, and not for calls a completed stop already ended.
+      if (id >= blackoutConfirmedUpTo) {
+        blackoutConfirmedUpTo = id;
+        if (id > blackoutEndedUpTo) blackoutNative = on;
+      }
+      if (blackoutFailedLast === blackoutCalls) blackoutWanted = blackoutAsked;
+    },
+  };
+  const blackout = createBlackoutApi({
+    bridge: () => deps.bridge ?? nativeBridge(),
+    supported: platform === 'android' || platform === 'ios',
+    platform,
+    barrier: () => stopping ?? cleaning,
+    wanted: blackoutBookkeeping,
+    ...(sink ? { sink } : {}),
+  });
   const data = createDataApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
   const reports = createReportApi({
     bridge: () => deps.bridge ?? nativeBridge(),
@@ -221,10 +307,11 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
 
   const lifecycle = createLifecycleApi({ platform, supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}), status: () => runtime?.hub.status });
 
-  const stop = (): Promise<void> => {
+  const stop = (internal = false): Promise<void> => {
     const prior = stopping;
     // The launch this stop ends is the one current NOW; a launch() called later is queued behind this stop and must survive it.
     const pending = launching;
+    const callsAtStop = blackoutCalls;
     const body = (async (): Promise<void> => {
       if (prior) await prior.catch(() => undefined);
       if (pending) await pending.catch(() => undefined);
@@ -241,6 +328,16 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         await (deps.bridge ?? nativeBridge()).stop({});
         nativeActive = false;
         nativeStopped = true;
+        // The SDK ended the blackout with the stop (contract A34).
+        blackoutNative = false;
+        blackoutEndedUpTo = Math.max(blackoutEndedUpTo, callsAtStop);
+        // The facade's own retry stop (internal) is not the app ending its session: the wanted blackout stays and launch asks for it again.
+        // The app's own stop ends what the app had; a blackout call made after stop() was called is not undone by it.
+        if (!internal) {
+          blackoutAsked = false;
+          blackoutAppEndedUpTo = Math.max(blackoutAppEndedUpTo, callsAtStop);
+        }
+        if (!internal && blackoutCalls === callsAtStop) blackoutWanted = false;
       } finally {
         await rt?.stop().catch(() => undefined);
         detach?.();
@@ -265,6 +362,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     onLifecycleEvent: lifecycle.onLifecycleEvent,
     onStatusChange: lifecycle.onStatusChange,
     isLaunched: lifecycle.isLaunched,
+    ...blackout,
     async log(message, level = LOG_LEVEL.Info) {
       if (typeof message !== 'string' || !LOG_LEVEL_VALUES.has(level)) throw invalid('log');
       await runtime?.channel.log({ message, level });
@@ -301,7 +399,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (launching && launchingAfter === prior) return launching;
       // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
       // through stop() itself so concurrent calls keep sharing one native stop.
-      if (!prior && nativeActive) prior = stop();
+      if (!prior && nativeActive) prior = stop(true);
       const attempt = prior
         ? prior.then(
             () => run(token, options),
@@ -321,7 +419,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       });
       return attempt;
     },
-    stop,
+    stop: () => stop(),
     async deleteCollectedDataOnDevice(options) {
       const intermediate = options?.includingIntermediate ?? false;
       const bundles = options?.includingBundles ?? false;

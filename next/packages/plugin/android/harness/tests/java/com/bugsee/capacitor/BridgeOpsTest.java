@@ -120,6 +120,27 @@ public class BridgeOpsTest {
             lastTraceValue = value;
         }
 
+        // blackout (A34)
+        boolean blackout;
+
+        @Override
+        public void startBlackout() {
+            data("startBlackout");
+            blackout = true;
+        }
+
+        @Override
+        public void endBlackout() {
+            data("endBlackout");
+            blackout = false;
+        }
+
+        @Override
+        public boolean isBlackout() {
+            data("isBlackout");
+            return blackout;
+        }
+
         // error calls (A30)
         final List<String> errorCalls = new ArrayList<>();
         final List<Throwable> thrown = new ArrayList<>();
@@ -983,6 +1004,51 @@ public class BridgeOpsTest {
         final Outcome all = ops.clearAllAttributes();
         assertEquals("bugsee.clearAttribute.failed", Outcome.code("clearAttribute", one.reason));
         assertEquals("bugsee.clearAllAttributes.failed", Outcome.code("clearAllAttributes", all.reason));
+    }
+
+    // ---- blackout (A34) ----
+
+    @Test
+    public void startAndEndBlackoutCallTheSdkAndResolvePlain() {
+        final Outcome start = ops.startBlackout();
+        assertTrue(start.isOk());
+        assertNull(start.result);
+        assertTrue(lifecycle.blackout);
+        final Outcome end = ops.endBlackout();
+        assertTrue(end.isOk());
+        assertNull(end.result);
+        assertFalse(lifecycle.blackout);
+        assertEquals(java.util.Arrays.asList("startBlackout", "endBlackout"), lifecycle.dataCalls);
+    }
+
+    @Test
+    public void isBlackoutResolvesWithTheSdkStateAsABoolean() {
+        final Outcome off = ops.isBlackout();
+        assertTrue(off.isOk());
+        assertEquals(1, off.result.size());
+        assertEquals(Boolean.FALSE, off.result.get("blackout"));
+        lifecycle.blackout = true;
+        assertEquals(Boolean.TRUE, ops.isBlackout().result.get("blackout"));
+    }
+
+    @Test
+    public void blackoutCallsNeedNoLaunchAndTakeNoInput() {
+        // The ops never ask for the SDK state or a launch: the SDK holds a blackout made before launch.
+        assertTrue(ops.startBlackout().isOk());
+        assertTrue(ops.isBlackout().isOk());
+        assertEquals(0, lifecycle.launches);
+    }
+
+    @Test
+    public void blackoutCallsFailCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome[] outs = {ops.startBlackout(), ops.endBlackout(), ops.isBlackout()};
+        final String[] names = {"startBlackout", "endBlackout", "isBlackout"};
+        for (int i = 0; i < outs.length; i++) {
+            assertEquals(names[i], Outcome.Reason.FAILED, outs[i].reason);
+            assertNull(outs[i].result);
+            assertEquals("bugsee." + names[i] + ".failed", Outcome.code(names[i], outs[i].reason));
+        }
     }
 
     // ---- events (A29) ----

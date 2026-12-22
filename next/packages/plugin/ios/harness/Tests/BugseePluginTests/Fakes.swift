@@ -61,15 +61,17 @@ final class FakeRegistrar: WrapperRegistrar {
 final class FakeDriver: SDKDriver {
     private let lock = NSLock()
     private(set) var launches: [(token: String, options: [String: Any], onMain: Bool)] = []
+    /// Every launch, stop and blackout call in the order the SDK saw it.
+    private(set) var order: [String] = []
     private(set) var stops = 0
     var completeStop = true
     var accept = true
     func launch(token: String, options: [String: Any]) -> Bool {
-        lock.lock(); launches.append((token, options, Thread.isMainThread)); lock.unlock()
+        lock.lock(); launches.append((token, options, Thread.isMainThread)); order.append("launch"); lock.unlock()
         return accept
     }
     func stop(completion: @escaping () -> Void) {
-        lock.lock(); stops += 1; lock.unlock()
+        lock.lock(); stops += 1; order.append("stop"); lock.unlock()
         XCTAssertTrue(Thread.isMainThread)
         if completeStop { completion() }
     }
@@ -88,6 +90,12 @@ final class FakeDriver: SDKDriver {
     func getAllAttributes() -> [String: Any]? { data.getAllAttributes() }
     func event(_ name: String, params: [String: Any]?) { data.event(name, params) }
     func trace(_ name: String, value: Any) { data.trace(name, value) }
+    /// Blackout (A34): the state the fake SDK holds, and every call with the thread it ran on.
+    private(set) var blackout = false
+    private(set) var blackoutCalls: [(call: String, onMain: Bool)] = []
+    func startBlackout() { lock.lock(); blackoutCalls.append(("start", Thread.isMainThread)); order.append("start"); blackout = true; lock.unlock() }
+    func endBlackout() { lock.lock(); blackoutCalls.append(("end", Thread.isMainThread)); order.append("end"); blackout = false; lock.unlock() }
+    func isBlackout() -> Bool { lock.lock(); defer { lock.unlock() }; blackoutCalls.append(("is", Thread.isMainThread)); return blackout }
     let errors = ErrorCallLog()
     func logException(name: String, reason: String, options: [String: Any]?) { errors.log(name, reason, options) }
     func logUnhandledException(name: String, reason: String) { errors.unhandled(name, reason) }

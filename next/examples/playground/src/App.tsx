@@ -7,6 +7,7 @@ import { errorActions } from './actions/errors';
 import { captureActions } from './actions/capture';
 import { reportActions } from './actions/reports';
 import { lifecycleActions } from './actions/lifecycle';
+import { privacyActions } from './actions/privacy';
 import { Scanner } from './Scanner';
 import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
@@ -22,7 +23,7 @@ export function App() {
   const [scanning, setScanning] = useState(false);
   const [auto, setAuto] = useState(false);
   const [launch, setLaunch] = useState<Launch>('not launched');
-  const [tab, setTab] = useState<'setup' | 'capture' | 'data' | 'errors' | 'reports' | 'lifecycle'>('setup');
+  const [tab, setTab] = useState<'setup' | 'capture' | 'data' | 'privacy' | 'errors' | 'reports' | 'lifecycle'>('setup');
   const [options, setOptions] = useState<LaunchOptions>({});
   // While launching or launched the SDK keeps the token and options it started with: Stop first to change them.
   const busy = launch === 'launching' || launch === 'launched' || launch === 'stop failed';
@@ -81,8 +82,10 @@ export function App() {
         <button disabled={tab === 'data'} onClick={() => setTab('data')}>Data</button>{' '}
         <button disabled={tab === 'errors'} onClick={() => setTab('errors')}>Errors</button>{' '}
         <button disabled={tab === 'reports'} onClick={() => setTab('reports')}>Reports</button>{' '}
-        <button disabled={tab === 'lifecycle'} onClick={() => setTab('lifecycle')}>Lifecycle</button>
+        <button disabled={tab === 'lifecycle'} onClick={() => setTab('lifecycle')}>Lifecycle</button>{' '}
+        <button disabled={tab === 'privacy'} onClick={() => setTab('privacy')}>Privacy</button>
       </nav>
+      {tab === 'privacy' && <ActionList actions={privacyActions} api={Bugsee} ready />}
       {tab === 'data' && <ActionList actions={dataActions} api={Bugsee} ready={launch === 'launched'} />}
       {tab === 'reports' && <ActionList actions={reportActions} api={Bugsee} ready={launch === 'launched'} />}
       {tab === 'lifecycle' && <ActionList actions={lifecycleActions} api={Bugsee} ready={true} />}

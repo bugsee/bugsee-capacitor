@@ -58,6 +58,14 @@ export interface BugseeWrapperBridge {
   event(options: { name: string; paramsJson: string | null }): Promise<Empty>;
   trace(options: { name: string; json: string }): Promise<Empty>;
 
+  /**
+   * A34: blackout. `startBlackout` and `endBlackout` resolve `{}`; `isBlackout` resolves `{ blackout: boolean }`. Allowed before launch
+   * (the SDKs hold the state and apply it at launch). Rejects `bugsee.<method>.failed` when the SDK call throws.
+   */
+  startBlackout(options: Record<string, never>): Promise<Empty>;
+  endBlackout(options: Record<string, never>): Promise<Empty>;
+  isBlackout(options: Record<string, never>): Promise<{ blackout: boolean }>;
+
   /** A30: `json` is `{ name, message, frames: [{ function, file, line, column }], domain?, skipFrames? }`, built by the JS layer. */
   logException(options: { json: string }): Promise<Empty>;
   logUnhandledException(options: { json: string }): Promise<Empty>;

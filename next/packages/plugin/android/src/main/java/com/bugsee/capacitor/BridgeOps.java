@@ -55,6 +55,13 @@ final class BridgeOps {
 
         void trace(String name, Object value);
 
+        // Blackout (A34). Synchronous, called on the plugin thread; honoured before launch by the SDK; any exception is a failure.
+        void startBlackout();
+
+        void endBlackout();
+
+        boolean isBlackout();
+
         // The error calls (A30). Synchronous, called on the plugin thread; any exception is a failure.
         void logException(Throwable throwable);
 
@@ -302,6 +309,26 @@ final class BridgeOps {
             sdk.clearUserIdentifier();
             return Outcome.ok();
         });
+    }
+
+    // ---- blackout (A34) -----------------------------------------------------------------------------
+
+    Outcome startBlackout() {
+        return guarded("startBlackout", () -> {
+            sdk.startBlackout();
+            return Outcome.ok();
+        });
+    }
+
+    Outcome endBlackout() {
+        return guarded("endBlackout", () -> {
+            sdk.endBlackout();
+            return Outcome.ok();
+        });
+    }
+
+    Outcome isBlackout() {
+        return guarded("isBlackout", () -> Outcome.with("blackout", sdk.isBlackout()));
     }
 
     private static boolean validName(final Object name) {

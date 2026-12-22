@@ -139,6 +139,21 @@ public class BugseeWrapperBridge extends Plugin {
                                              final ArrayList<String> labels) {
                     Bugsee.showReportDialog(summary, description, severity, labels);
                 }
+
+                @Override
+                public void startBlackout() {
+                    Bugsee.startBlackout();
+                }
+
+                @Override
+                public void endBlackout() {
+                    Bugsee.endBlackout();
+                }
+
+                @Override
+                public boolean isBlackout() {
+                    return Bugsee.isBlackout();
+                }
             }),
             new BridgeGlue.Host() {
                 @Override
@@ -248,6 +263,24 @@ public class BugseeWrapperBridge extends Plugin {
     public void deleteCollectedDataOnDevice(final PluginCall call) {
         ensurePageListener();
         glue.deleteCollectedDataOnDevice(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void startBlackout(final PluginCall call) {
+        ensurePageListener();
+        glue.startBlackout(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void endBlackout(final PluginCall call) {
+        ensurePageListener();
+        glue.endBlackout(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void isBlackout(final PluginCall call) {
+        ensurePageListener();
+        glue.isBlackout(new CallAdapter(call));
     }
 
     @PluginMethod

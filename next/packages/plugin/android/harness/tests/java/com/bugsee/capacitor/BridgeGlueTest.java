@@ -92,6 +92,7 @@ public class BridgeGlueTest {
     private Object attributeValue;
     private Map<String, Object> allAttributes = new HashMap<>();
     private boolean throwOnData;
+    private boolean blackout;
 
     private void data(final String call) {
         dataCalls.add(call);
@@ -197,6 +198,24 @@ public class BridgeGlueTest {
             @Override
             public void trace(final String name, final Object value) {
                 data("trace:" + name + "=" + value);
+            }
+
+            @Override
+            public void startBlackout() {
+                data("startBlackout");
+                blackout = true;
+            }
+
+            @Override
+            public void endBlackout() {
+                data("endBlackout");
+                blackout = false;
+            }
+
+            @Override
+            public boolean isBlackout() {
+                data("isBlackout");
+                return blackout;
             }
 
             @Override
@@ -891,6 +910,40 @@ public class BridgeGlueTest {
                 BridgeGlue::event, BridgeGlue::trace};
         for (int i = 0; i < names.length; i++) {
             final FakeCall call = new FakeCall().with("name", "n").with("identifier", "i").with("json", "1");
+            calls[i].run(glue, call);
+            assertEquals(names[i], java.util.Collections.singletonList("bugsee." + names[i] + ".failed"), call.rejects);
+            assertEquals(names[i], 0, call.resolves + call.resolveWiths);
+        }
+    }
+
+    // ---- blackout calls (A34) ----
+
+    @Test
+    public void blackoutCallsResolveAndIsBlackoutResolvesWithABoolean() {
+        final FakeCall start = new FakeCall();
+        glue.startBlackout(start);
+        assertEquals(1, start.resolves);
+        final FakeCall get = new FakeCall();
+        glue.isBlackout(get);
+        assertEquals(1, get.resolveWiths);
+        assertEquals(0, get.resolves);
+        assertEquals(Boolean.TRUE, get.resolved.get("blackout"));
+        final FakeCall end = new FakeCall();
+        glue.endBlackout(end);
+        assertEquals(1, end.resolves);
+        final FakeCall off = new FakeCall();
+        glue.isBlackout(off);
+        assertEquals(Boolean.FALSE, off.resolved.get("blackout"));
+        assertEquals(java.util.Arrays.asList("startBlackout", "isBlackout", "endBlackout", "isBlackout"), dataCalls);
+    }
+
+    @Test
+    public void blackoutCallsRejectWithTheCodeOnlyWhenTheSdkThrows() {
+        throwOnData = true;
+        final String[] names = {"startBlackout", "endBlackout", "isBlackout"};
+        final DataGlueCall[] calls = {BridgeGlue::startBlackout, BridgeGlue::endBlackout, BridgeGlue::isBlackout};
+        for (int i = 0; i < names.length; i++) {
+            final FakeCall call = new FakeCall();
             calls[i].run(glue, call);
             assertEquals(names[i], java.util.Collections.singletonList("bugsee." + names[i] + ".failed"), call.rejects);
             assertEquals(names[i], 0, call.resolves + call.resolveWiths);

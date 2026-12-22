@@ -304,6 +304,20 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "trace", ops.trace(call.opt("name"), call.opt("json")));
     }
 
+    // ---- blackout calls (A34) -----------------------------------------------------------------------
+
+    void startBlackout(final Call call) {
+        respond(call, "startBlackout", ops.startBlackout());
+    }
+
+    void endBlackout(final Call call) {
+        respond(call, "endBlackout", ops.endBlackout());
+    }
+
+    void isBlackout(final Call call) {
+        respond(call, "isBlackout", ops.isBlackout());
+    }
+
     // ---- error calls (A30) --------------------------------------------------------------------------
 
     void logException(final Call call) {

@@ -200,7 +200,8 @@ Capacitor plugin methods on either platform or version in these tests.
 The measurements above hold for plugin methods that run to completion on the plugin thread. Since contract A30, Android
 `logException` and `logUnhandledException` do not: they return the plugin thread at once and run on their own lanes
 (handled and unhandled each have one single-thread executor and a bounded queue), so a fatal report is never queued behind
-handled reports or behind any other plugin call that is slow. What this means for ordering:
+handled reports, and a slow report never holds later plugin calls (a plugin call issued before the fatal one that is itself slow
+still runs first). What this means for ordering:
 - Within each lane, calls run in issue order (a handled report never overtakes an earlier handled report; likewise unhandled).
 - Between the lanes, and against every other plugin call, there is no order. A call made after `logException` (for example
   `setAttribute`) can run before the report is filed. An unhandled report is handed to its lane in issue order, after every

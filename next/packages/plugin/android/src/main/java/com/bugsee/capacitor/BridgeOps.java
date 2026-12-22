@@ -62,7 +62,7 @@ final class BridgeOps {
 
         boolean isBlackout();
 
-        // The error calls (A30). Synchronous, called on the plugin thread; any exception is a failure.
+        // The error calls (A30). Synchronous, called on the handled or unhandled lane thread (see ExceptionLanes); any exception is a failure.
         void logException(Throwable throwable);
 
         void logException(Throwable throwable, String domain, int skipFrames);

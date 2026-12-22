@@ -1096,6 +1096,21 @@ public class BridgeGlueTest {
     }
 
     @Test
+    public void unhandledReportsKeepTheirCallOrderOnTheirLane() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        final FakeCall[] calls = new FakeCall[4];
+        for (int i = 0; i < calls.length; i++) {
+            calls[i] = new FakeCall().with("json", ERR_JSON.replace("\"m\"", "\"m" + i + "\""));
+            glue.logUnhandledException(calls[i]);
+        }
+        for (final FakeCall call : calls) {
+            assertTrue(call.answered.await(5, SEC));
+        }
+        assertEquals(java.util.Arrays.asList("logUnhandledException:E: m0", "logUnhandledException:E: m1",
+                "logUnhandledException:E: m2", "logUnhandledException:E: m3"), errorCalls);
+    }
+
+    @Test
     public void aFullLaneRefusesWithFailedAndTheOtherLaneIsUnaffected() throws Exception {
         glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 2), ExceptionLanes.lane("t-fatal", 2));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
@@ -1116,7 +1131,8 @@ public class BridgeGlueTest {
         holdHandled.countDown();
         assertTrue(q1.answered.await(5, SEC));
         assertTrue(q2.answered.await(5, SEC));
-        assertEquals(1, q1.resolves + q2.resolves - 1);
+        assertEquals(1, q1.resolves);
+        assertEquals(1, q2.resolves);
     }
 
     @Test

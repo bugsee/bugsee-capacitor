@@ -8,8 +8,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * Where {@code logException} and {@code logUnhandledException} reach the SDK.
  *
- * <p>The SDK call files the report on the caller's thread. Capacitor runs every plugin call on one serial thread, so on that
- * thread a handled report that takes a while would hold every later call, a fatal one included. Handled and unhandled reports
+ * <p>The SDK call files the report on the caller's thread and its duration is not bounded here. Capacitor runs every plugin call on
+ * one serial thread, so on that thread a report that takes a while would hold every later call, a fatal one included. Handled and unhandled reports
  * therefore each get their own single thread and a bounded queue: a backlog of handled reports never delays an unhandled one, and
  * each lane keeps its own call order. A full queue refuses the call (the caller answers {@code failed}) instead of growing
  * without bound.

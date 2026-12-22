@@ -9,7 +9,7 @@
 // (their SHA-256) and enum-constants.json (public enum constants the manifests do not carry). Nothing is fetched here; see
 // refresh-fixtures.mjs for that.
 //
-// Outputs: packages/plugin/src/privacy/generated/{options.json,enums.json,data.ts} and
+// Outputs: packages/plugin/src/privacy/generated/{options.json,enums.json,data.ts,launch-options.ts} and
 // packages/plugin/android/src/main/java/com/bugsee/capacitor/GeneratedOptions.java and
 // packages/plugin/ios/Sources/BugseePlugin/GeneratedOptions.swift.
 //
@@ -20,6 +20,12 @@
 //    plugin's native allow-list does not list it, so the wrapper never forwards it);
 //  - Swift allow-list: the emitted iOS keys (names only);
 //  - Java allow-list: the emitted keys except those of the modules in allowListExcludesModules, as {key, type, enum names joined by '|'};
+//  - launch-options.ts (the typed launch options): a camelCase name per option, derived from the key suffix (`capture.crash-signals` ->
+//    `captureCrashSignals`; a clash fails the generation). Keys both platforms register are shared fields (same type required), the rest go
+//    to `ios` / `android`; Android options flagged nativeUnsupported are left out (the raw key is still accepted and value-checked, then not forwarded).
+//    A shared enum is typed as the union of both platforms' constant names; a name a platform has is its own, and a name it lacks
+//    maps only through a declared alias (ENUM_ALIASES: Android `VeryLow` is iOS `Low`); any other name the platform lacks (Android `Raw` frame rate) is not mapped and so is refused at launch.
+//    (A future SDK that gives one enum name different values on the two platforms fails the generation: that needs a decision, not a guess.)
 //  - enums.json: every enum an option references (Android by its manifest name and constant names; iOS with the SDK's constant
 //    prefix from enum-constants.json) plus the extra constant tables of enum-constants.json.
 import { createHash } from 'node:crypto';
@@ -39,6 +45,7 @@ export const OUTPUTS = {
   enums: join(NEXT, 'packages/plugin/src/privacy/generated/enums.json'),
   data: join(NEXT, 'packages/plugin/src/privacy/generated/data.ts'),
   java: join(NEXT, 'packages/plugin/android/src/main/java/com/bugsee/capacitor/GeneratedOptions.java'),
+  launch: join(NEXT, 'packages/plugin/src/privacy/generated/launch-options.ts'),
   swift: join(NEXT, 'packages/plugin/ios/Sources/BugseePlugin/GeneratedOptions.swift'),
 };
 
@@ -172,6 +179,7 @@ export function generate() {
     [OUTPUTS.enums]: enumsText,
     [OUTPUTS.data]: renderData(options, enums),
     [OUTPUTS.java]: renderJava(javaRows),
+    [OUTPUTS.launch]: renderLaunch(options),
     [OUTPUTS.swift]: renderSwift(options.ios.options),
   };
 }
@@ -204,6 +212,131 @@ export interface EnumsData {
 }
 export const optionsData: OptionsData = ${indent(options)};
 export const enumsData: EnumsData = ${indent(enums)};
+`;
+}
+
+const KEY_PREFIX = 'com.bugsee.option.';
+/** Constant names that mean the same value on the two platforms (the SDKs name the lowest severity differently). Declared, never guessed from equal numbers. */
+const ENUM_ALIASES = [{ android: 'VeryLow', ios: 'Low' }];
+/** Options the plugin requires at launch (no default is chosen for them; the SDK's own default is not shown). */
+const REQUIRED_AT_LAUNCH = ['com.bugsee.option.capture.crash-signals'];
+
+/** `capture.crash-signals` -> `captureCrashSignals`; `detect.exit.bg_low_memory_as_error` -> `detectExitBgLowMemoryAsError`. */
+function camelName(key) {
+  if (!key.startsWith(KEY_PREFIX)) fail(`key ${key} is outside ${KEY_PREFIX}`);
+  const parts = key.slice(KEY_PREFIX.length).split(/[.\-_]+/).filter((p) => p !== '');
+  const name = parts.map((p, i) => (i === 0 ? p : p[0].toUpperCase() + p.slice(1))).join('');
+  if (!/^[a-z][A-Za-z0-9]*$/.test(name) || name === 'ios' || name === 'android') fail(`key ${key} gives the unusable typed name ${JSON.stringify(name)}`);
+  return name;
+}
+
+/** Text inside a block comment of the emitted file. */
+const doc = (s) => String(s).replace(/\*\//g, '*\\/');
+const lit = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+const union = (names) => names.map(lit).join(' | ');
+const showDefault = (e) => (e.type === 'enum' && typeof e.default === 'string' ? e.default : JSON.stringify(e.default));
+
+/** The shared enum mapping as a TypeScript object literal (single quotes, trailing commas, like the other emitted tables). */
+function enumTableText(enumNames) {
+  const row = (t, pad) => Object.entries(t).map(([k, v]) => `${pad}${lit(k)}: ${lit(v)},`).join('\n');
+  const body = Object.entries(enumNames)
+    .map(([key, by]) => `  ${lit(key)}: {\n    android: {\n${row(by.android, '      ')}\n    },\n    ios: {\n${row(by.ios, '      ')}\n    },\n  },`)
+    .join('\n');
+  return `{\n${body}\n}`;
+}
+
+export function renderLaunch(options) {
+  const byKey = {};
+  for (const p of PLATFORMS) byKey[p] = new Map(options[p].options.map((e) => [e.key, e]));
+  const groups = { shared: [], ios: [], android: [] };
+  const enumNames = {};
+  const seenNames = new Map();
+  const usedAliases = new Set();
+  const keys = [...new Set([...byKey.android.keys(), ...byKey.ios.keys()])].sort(byCodeUnit);
+  for (const key of keys) {
+    const a = byKey.android.get(key);
+    const i = byKey.ios.get(key);
+    if (i?.nativeUnsupported) fail(`${key} is flagged nativeUnsupported on iOS, which the typed options do not expect`);
+    if (a?.nativeUnsupported) {
+      if (i) fail(`${key} is nativeUnsupported on Android and registered on iOS`);
+      continue;
+    }
+    const name = camelName(key);
+    if (seenNames.has(name)) fail(`typed name ${name} is produced by both ${seenNames.get(name)} and ${key}`);
+    seenNames.set(name, key);
+    const group = a && i ? 'shared' : i ? 'ios' : 'android';
+    if (a && i && a.type !== i.type) fail(`${key} has type ${a.type} on Android and ${i.type} on iOS`);
+    const e = a ?? i;
+    let ts;
+    if (e.type === 'enum') {
+      if (group === 'shared') {
+        const friendly = { android: {}, ios: {} };
+        const names = new Set([...Object.keys(a.enum.values), ...Object.keys(i.enum.values)]);
+        for (const n of [...names].sort(byCodeUnit)) {
+          if (a.enum.values[n] !== undefined && i.enum.values[n] !== undefined && a.enum.values[n] !== i.enum.values[n]) fail(`${key}: ${n} has different values on the platforms`);
+          for (const [p, entry, other] of [['android', a, 'ios'], ['ios', i, 'android']]) {
+            if (entry.enum.values[n] !== undefined) {
+              friendly[p][n] = n;
+              continue;
+            }
+            // Only a declared alias maps a name the platform lacks to one it has; any other name is unavailable there.
+            const alias = ENUM_ALIASES.find((x) => x[other] === n && entry.enum.values[x[p]] !== undefined);
+            if (alias) {
+              if (entry.enum.values[alias[p]] !== (p === 'android' ? i : a).enum.values[n]) fail(`${key}: alias ${alias.android}/${alias.ios} has different values`);
+              friendly[p][n] = alias[p];
+              usedAliases.add(alias);
+            }
+          }
+        }
+        enumNames[key] = friendly;
+        ts = union([...names].sort(byCodeUnit));
+      } else {
+        ts = union(Object.keys(e.enum.values).sort(byCodeUnit));
+      }
+    } else {
+      ts = { boolean: 'boolean', int: 'number', float: 'number', string: 'string', map: 'Readonly<Record<string, unknown>>', list: 'readonly unknown[]' }[e.type];
+    }
+    if (group === 'shared' ? a.default === null && i.default === null : e.default === null) ts += ' | null';
+    const notes = [`Option \`${key}\`.`];
+    if (REQUIRED_AT_LAUNCH.includes(key)) notes.push('Required at launch: the plugin has no default value for it yet.');
+    else if (group === 'shared' && showDefault(a) !== showDefault(i)) notes.push(`Default: Android ${showDefault(a)}, iOS ${showDefault(i)}.`);
+    else notes.push(`Default: ${showDefault(e)}.`);
+    if (enumNames[key]) {
+      for (const [p, label] of [['android', 'Android'], ['ios', 'iOS']]) {
+        const lacking = Object.keys(enumNames[key][p === 'android' ? 'ios' : 'android']).filter((n) => enumNames[key][p][n] === undefined);
+        if (lacking.length > 0) notes.push(`Not on ${label}: ${lacking.join(', ')} (refused there).`);
+      }
+    }
+    for (const x of ENUM_ALIASES) if (enumNames[key]?.ios[x.android] === x.ios && enumNames[key]?.android[x.ios] === x.android) notes.push(`\`${x.android}\` (Android) and \`${x.ios}\` (iOS) are the same value; either name works on both.`);
+    if (group === 'shared' && !a.deprecated !== !i.deprecated) notes.push(`Deprecated on ${a.deprecated ? 'Android' : 'iOS'} since ${(a.deprecated ?? i.deprecated).since}.`);
+    const dep = group === 'shared' ? (a.deprecated && i.deprecated ? a.deprecated : undefined) : (a ?? i).deprecated;
+    // TypeScript reads a tag only at the start of a comment line, so a deprecated option gets a multi-line comment.
+    const head = dep
+      ? [`  /**`, `   * ${doc(notes.join(' '))}`, `   * @deprecated since ${doc(dep.since)}${dep.replacement ? doc(`; use ${dep.replacement}`) : ''}.`, `   */`]
+      : [`  /** ${doc(notes.join(' '))} */`];
+    const lines = [...head, `  ${name}?: ${ts};`];
+    groups[group].push({ name, key, lines });
+  }
+  for (const k of REQUIRED_AT_LAUNCH) if (!seenNames.has(camelName(k))) fail(`REQUIRED_AT_LAUNCH names ${k}, which no option has`);
+  for (const x of ENUM_ALIASES) if (!usedAliases.has(x)) fail(`ENUM_ALIASES names ${x.android}/${x.ios}, which no shared enum option has`);
+  const iface = (title, doc, g) =>
+    `/** ${doc} */\nexport interface ${title} {\n${g.flatMap((o) => o.lines).join('\n')}\n}\n`;
+  const names = (g) => `{\n${g.map((o) => `    ${o.name}: ${lit(o.key)},`).join('\n')}\n  }`;
+  return `// ${COMMENT}
+// The typed launch options: a camelCase name per option of the pinned SDK versions (see tools/options/generate.mjs for the rules).
+
+${iface('SharedLaunchOptions', 'Options both platforms have: set them at the top level of the launch options.', groups.shared)}
+${iface('IosLaunchOptions', 'Options only the iOS SDK has: set them under \`ios\`. On Android the section is read and its names are checked, it counts in the typed-versus-raw conflict check, then it is dropped (its keys are named in the \`dropped\` diagnostic, which lists at most 20 dropped keys, then the non-forwarded ones).', groups.ios)}
+${iface('AndroidLaunchOptions', 'Options only the Android SDK has: set them under \`android\`. On iOS the section is read and its names are checked, it counts in the typed-versus-raw conflict check, then it is dropped (its keys are named in the \`dropped\` diagnostic, which lists at most 20 dropped keys, then the non-forwarded ones).', groups.android)}
+/** Typed name -> raw option key, per section. */
+export const typedOptionNames = {
+  shared: ${names(groups.shared)},
+  ios: ${names(groups.ios)},
+  android: ${names(groups.android)},
+} as const;
+
+/** For each shared enum option (raw key): the constant name a typed name means on each platform (the same name, or a declared alias). A name absent here is not available there. */
+export const sharedEnumNames: Readonly<Record<string, { readonly android: Readonly<Record<string, string>>; readonly ios: Readonly<Record<string, string>> }>> = ${enumTableText(enumNames)};
 `;
 }
 

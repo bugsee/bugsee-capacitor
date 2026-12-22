@@ -1,4 +1,4 @@
-// The committed option tables (options.json, enums.json, data.ts, GeneratedOptions.java, GeneratedOptions.swift) are exactly what the generator produces from the
+// The committed option tables (options.json, enums.json, data.ts, launch-options.ts, GeneratedOptions.java, GeneratedOptions.swift) are exactly what the generator produces from the
 // committed copies of the published option manifests, and those copies are the versions versions.json pins. Offline: nothing is fetched.
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
@@ -14,7 +14,7 @@ const pins = JSON.parse(readFileSync(join(resolve(__dirname, '..'), 'versions.js
 
 describe('option tables are generated from the published manifests', () => {
   const fresh = generate() as Record<string, string>;
-  it('generates the five tables', () => expect(Object.keys(fresh)).toHaveLength(5));
+  it('generates the six tables', () => expect(Object.keys(fresh)).toHaveLength(6));
   for (const [path, text] of Object.entries(fresh)) {
     it(`${relative(NEXT as string, path)} equals a fresh generation (run node tools/options/generate.mjs)`, () => {
       expect(readFileSync(path, 'utf8') === text).toBe(true);

@@ -53,7 +53,7 @@ export function createSessionStore(kv: KeyValue) {
       if (on) await kv.set(K.auto, '1');
       else await kv.remove(K.auto);
     },
-    async saveOptions(options: Record<string, unknown>): Promise<void> {
+    async saveOptions(options: object): Promise<void> {
       await kv.set(K.options, JSON.stringify(options));
     },
   };

@@ -1,11 +1,35 @@
-// The launch options the sample's owner picks in Setup. The plugin has no default crash-signal mask (that is an open owner decision),
-// so the sample never invents one: launch stays blocked until a mask is chosen here, and the choice is stored with the other options.
+// The launch options the sample's owner picks in Setup, typed with the plugin's `LaunchOptions` (readable names, no raw
+// `com.bugsee.option.*` strings). The plugin has no default crash-signal mask (that is an open owner decision), so the sample never
+// invents one: launch stays blocked until a mask is chosen here, and the choice is stored with the other options.
+import type { LaunchOptions, SharedLaunchOptions } from 'bugsee-capacitor';
 
-export const CRASH_SIGNALS = 'com.bugsee.option.capture.crash-signals';
-export const DETECT_CRASH = 'com.bugsee.option.detect.crash';
-export const BREADCRUMBS = 'com.bugsee.option.capture.breadcrumbs';
+export type { LaunchOptions };
 
-export type LaunchOptions = Record<string, unknown>;
+/** The log levels offered in Setup: the enum constants both platforms have. */
+export const LOG_LEVELS = ['Verbose', 'Debug', 'Info', 'Warning', 'Error'] as const satisfies ReadonlyArray<NonNullable<SharedLaunchOptions['captureLogsLevel']>>;
+
+const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+// Earlier versions of the sample stored the raw keys; they are read as the typed names.
+const LEGACY: Readonly<Record<string, keyof SharedLaunchOptions>> = {
+  'com.bugsee.option.capture.crash-signals': 'captureCrashSignals',
+  'com.bugsee.option.detect.crash': 'detectCrash',
+  'com.bugsee.option.capture.breadcrumbs': 'captureBreadcrumbs',
+};
+
+/** The stored options as typed launch options: a raw key of an earlier version becomes its typed name (a typed name already stored wins). */
+export function restoreOptions(stored: Record<string, unknown>): LaunchOptions {
+  const out: Record<string, unknown> = {};
+  const put = (k: string, v: unknown): void => void Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
+  for (const [k, v] of Object.entries(stored)) if (!own(LEGACY, k)) put(k, v);
+  for (const [k, v] of Object.entries(stored)) {
+    const typed = own(LEGACY, k) ? LEGACY[k] : undefined;
+    if (typed !== undefined && !own(out, typed)) put(typed, v);
+  }
+  // A stored log level this version does not offer would be sent and refused at launch with nothing in Setup to show why: leave it unset.
+  if (!(LOG_LEVELS as readonly unknown[]).includes(out.captureLogsLevel)) delete out.captureLogsLevel;
+  return out as LaunchOptions;
+}
 
 /** Masks offered in Setup, built from the SDK's public crash-signal constants (the same values on Android and iOS). */
 export const SIGNAL_CHOICES: ReadonlyArray<{ readonly label: string; readonly value: number }> = [
@@ -16,13 +40,16 @@ export const SIGNAL_CHOICES: ReadonlyArray<{ readonly label: string; readonly va
 
 /** The chosen mask, or undefined when none was chosen (or the stored value is not a non-negative integer). */
 export function chosenSignals(options: LaunchOptions): number | undefined {
-  const v = options[CRASH_SIGNALS];
+  const v: unknown = options.captureCrashSignals;
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined;
 }
 
-/** A copy of `options` with one key set. */
-export function withOption(options: LaunchOptions, key: string, value: unknown): LaunchOptions {
-  return { ...options, [key]: value };
+/** A copy of `options` with one typed option set; `undefined` removes it (the SDK default applies). */
+export function withOption<K extends keyof SharedLaunchOptions>(options: LaunchOptions, key: K, value: SharedLaunchOptions[K] | undefined): LaunchOptions {
+  const next: Record<string, unknown> = { ...options };
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next as LaunchOptions;
 }
 
 export type LaunchPlan = { readonly ok: true; readonly options: LaunchOptions } | { readonly ok: false; readonly message: string };

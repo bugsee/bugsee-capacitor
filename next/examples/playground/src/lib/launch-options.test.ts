@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BREADCRUMBS, CRASH_SIGNALS, DETECT_CRASH, SIGNAL_CHOICES, chosenSignals, planLaunch, withOption } from './launch-options';
+import { LOG_LEVELS, SIGNAL_CHOICES, chosenSignals, planLaunch, restoreOptions, withOption } from './launch-options';
 import { createSessionStore, type KeyValue } from './session';
 
 function memory(): KeyValue {
@@ -10,7 +10,7 @@ function memory(): KeyValue {
 describe('launch options chosen in Setup', () => {
   it('a fresh install has no crash-signal mask, so launch is blocked with a message instead of reaching native', async () => {
     const { options } = await createSessionStore(memory()).load();
-    expect(options[CRASH_SIGNALS]).toBeUndefined();
+    expect(options.captureCrashSignals).toBeUndefined();
     const plan = planLaunch(options, true);
     expect(plan.ok).toBe(false);
     if (!plan.ok) expect(plan.message).toMatch(/crash signals/i);
@@ -18,26 +18,51 @@ describe('launch options chosen in Setup', () => {
 
   it('once a mask is chosen and saved, the launch carries it together with the toggles', async () => {
     const store = createSessionStore(memory());
-    let options = (await store.load()).options;
-    options = withOption(options, CRASH_SIGNALS, SIGNAL_CHOICES[0]!.value);
-    options = withOption(options, DETECT_CRASH, false);
-    options = withOption(options, BREADCRUMBS, true);
+    let options = restoreOptions((await store.load()).options);
+    options = withOption(options, 'captureCrashSignals', SIGNAL_CHOICES[0]!.value);
+    options = withOption(options, 'detectCrash', false);
+    options = withOption(options, 'captureBreadcrumbs', true);
     await store.saveOptions(options);
-    const plan = planLaunch((await store.load()).options, true);
-    expect(plan).toEqual({ ok: true, options: { [CRASH_SIGNALS]: SIGNAL_CHOICES[0]!.value, [DETECT_CRASH]: false, [BREADCRUMBS]: true } });
+    const plan = planLaunch(restoreOptions((await store.load()).options), true);
+    expect(plan).toEqual({ ok: true, options: { captureCrashSignals: SIGNAL_CHOICES[0]!.value, detectCrash: false, captureBreadcrumbs: true } });
   });
 
   it('withOption does not change the object it was given', () => {
-    const before = { [BREADCRUMBS]: true };
-    const after = withOption(before, BREADCRUMBS, false);
-    expect(before[BREADCRUMBS]).toBe(true);
-    expect(after[BREADCRUMBS]).toBe(false);
+    const before = { captureBreadcrumbs: true };
+    const after = withOption(before, 'captureBreadcrumbs', false);
+    expect(before.captureBreadcrumbs).toBe(true);
+    expect(after.captureBreadcrumbs).toBe(false);
+  });
+
+  it('withOption with undefined removes the option, so the SDK default applies', () => {
+    const after = withOption({ captureLogsLevel: 'Info', captureLogs: false }, 'captureLogsLevel', undefined);
+    expect(after).toEqual({ captureLogs: false });
+    expect('captureLogsLevel' in after).toBe(false);
+  });
+
+  it('options stored by an earlier version under the raw keys are read as the typed names; a typed name wins', () => {
+    expect(restoreOptions({ 'com.bugsee.option.capture.crash-signals': 63, 'com.bugsee.option.detect.crash': false, 'com.bugsee.option.capture.breadcrumbs': true })).toEqual({
+      captureCrashSignals: 63,
+      detectCrash: false,
+      captureBreadcrumbs: true,
+    });
+    expect(restoreOptions({ 'com.bugsee.option.capture.crash-signals': 63, captureCrashSignals: 0 })).toEqual({ captureCrashSignals: 0 });
+    expect(restoreOptions({ 'com.bugsee.option.capture.logs': false })).toEqual({ 'com.bugsee.option.capture.logs': false });
+  });
+
+  it('a stored log level the Setup does not offer is dropped instead of being sent and refused', () => {
+    expect(restoreOptions({ captureLogsLevel: 'warning', captureLogs: true })).toEqual({ captureLogs: true });
+    expect(restoreOptions({ captureLogsLevel: 'Warning' })).toEqual({ captureLogsLevel: 'Warning' });
+  });
+
+  it('the log levels offered are the enum names the plugin types', () => {
+    expect([...LOG_LEVELS].sort()).toEqual(['Debug', 'Error', 'Info', 'Verbose', 'Warning']);
   });
 
   it('only a non-negative integer counts as a chosen mask', () => {
-    for (const bad of [undefined, null, '63', -1, 1.5, Number.NaN, true]) expect(chosenSignals({ [CRASH_SIGNALS]: bad })).toBeUndefined();
-    expect(chosenSignals({ [CRASH_SIGNALS]: 0 })).toBe(0);
-    expect(chosenSignals({ [CRASH_SIGNALS]: 63 })).toBe(63);
+    for (const bad of [undefined, null, '63', -1, 1.5, Number.NaN, true]) expect(chosenSignals({ captureCrashSignals: bad } as never)).toBeUndefined();
+    expect(chosenSignals({ captureCrashSignals: 0 })).toBe(0);
+    expect(chosenSignals({ captureCrashSignals: 63 })).toBe(63);
   });
 
   it('the offered masks use the SDK constants: none, all six signals, the SDK default marker', () => {
@@ -46,7 +71,7 @@ describe('launch options chosen in Setup', () => {
   });
 
   it('in a browser nothing is launched and the message says why', () => {
-    const plan = planLaunch({ [CRASH_SIGNALS]: 63 }, false);
+    const plan = planLaunch({ captureCrashSignals: 63 }, false);
     expect(plan.ok).toBe(false);
     if (!plan.ok) expect(plan.message).toMatch(/Android or iOS/);
   });

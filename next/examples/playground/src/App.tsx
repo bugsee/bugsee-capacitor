@@ -11,7 +11,8 @@ import { privacyActions } from './actions/privacy';
 import { Scanner } from './Scanner';
 import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
-import { BREADCRUMBS, CRASH_SIGNALS, DETECT_CRASH, SIGNAL_CHOICES, chosenSignals, planLaunch, withOption, type LaunchOptions } from './lib/launch-options';
+import { LOG_LEVELS, SIGNAL_CHOICES, chosenSignals, planLaunch, restoreOptions, withOption, type LaunchOptions } from './lib/launch-options';
+import type { SharedLaunchOptions } from 'bugsee-capacitor';
 
 // 'stop failed': native may still be running with the old token, so token and launch changes stay blocked until a Stop succeeds.
 type Launch = 'not launched' | 'launching' | 'launched' | 'failed' | 'stop failed';
@@ -28,14 +29,14 @@ export function App() {
   // While launching or launched the SDK keeps the token and options it started with: Stop first to change them.
   const busy = launch === 'launching' || launch === 'launched' || launch === 'stop failed';
 
-  const changeOption = (key: string, value: unknown) => {
+  const changeOption = <K extends keyof SharedLaunchOptions>(key: K, value: SharedLaunchOptions[K] | undefined) => {
     const next = withOption(options, key, value);
     setOptions(next);
     void session.saveOptions(next);
   };
 
   const doLaunch = async (t: string) => {
-    const plan = planLaunch((await session.load()).options, Capacitor.isNativePlatform());
+    const plan = planLaunch(restoreOptions((await session.load()).options), Capacitor.isNativePlatform());
     if (!plan.ok) {
       setLaunch('not launched');
       setMessage(plan.message);
@@ -55,7 +56,7 @@ export function App() {
     void session.load().then((s) => {
       setToken(s.token);
       setAuto(s.autoLaunch);
-      setOptions(s.options);
+      setOptions(restoreOptions(s.options));
       if (s.token && s.autoLaunch) void doLaunch(s.token);
     });
   }, []);
@@ -141,7 +142,7 @@ export function App() {
             Crash signals (required, the SDK has no default yet):{' '}
             <select
               value={chosenSignals(options) === undefined ? '' : String(chosenSignals(options))}
-              onChange={(e) => changeOption(CRASH_SIGNALS, e.target.value === '' ? undefined : Number(e.target.value))}
+              onChange={(e) => changeOption('captureCrashSignals', e.target.value === '' ? undefined : Number(e.target.value))}
             >
               <option value="">Not chosen</option>
               {SIGNAL_CHOICES.map((c) => (
@@ -151,17 +152,33 @@ export function App() {
               ))}
             </select>
           </label>{' '}
-          <button onClick={() => changeOption(CRASH_SIGNALS, SIGNAL_CHOICES[0]!.value)}>Use all six signals</button>
+          <button onClick={() => changeOption('captureCrashSignals', SIGNAL_CHOICES[0]!.value)}>Use all six signals</button>
         </p>
         <p>
           <label>
-            <input type="checkbox" checked={options[DETECT_CRASH] !== false} onChange={(e) => changeOption(DETECT_CRASH, e.target.checked)} /> Crash
+            <input type="checkbox" checked={options.detectCrash !== false} onChange={(e) => changeOption('detectCrash', e.target.checked)} /> Crash
             detection (native crashes and uncaught JavaScript errors)
           </label>
         </p>
         <p>
           <label>
-            <input type="checkbox" checked={options[BREADCRUMBS] === true} onChange={(e) => changeOption(BREADCRUMBS, e.target.checked)} /> Breadcrumbs
+            <input type="checkbox" checked={options.captureBreadcrumbs === true} onChange={(e) => changeOption('captureBreadcrumbs', e.target.checked)} /> Breadcrumbs
+          </label>
+        </p>
+        <p>
+          <label>
+            Log level:{' '}
+            <select
+              value={options.captureLogsLevel !== undefined && (LOG_LEVELS as readonly string[]).includes(options.captureLogsLevel) ? options.captureLogsLevel : ''}
+              onChange={(e) => changeOption('captureLogsLevel', e.target.value === '' ? undefined : (e.target.value as (typeof LOG_LEVELS)[number]))}
+            >
+              <option value="">SDK default</option>
+              {LOG_LEVELS.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
           </label>
         </p>
       </fieldset>

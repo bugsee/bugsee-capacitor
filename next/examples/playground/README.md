@@ -24,6 +24,22 @@ Android needs JDK 21 and Capacitor 8's Android toolchain; iOS needs a current Xc
 
 Without a token the app still runs and says "Bugsee not launched". If the camera is unavailable, paste the token instead.
 
+## Send reports to a staging or local backend (debug builds only)
+
+To check a Bugsee backend end to end, point a debug build at it when the native projects are prepared:
+
+```sh
+BUGSEE_DEBUG_ENDPOINT=https://<your backend base URL> node scripts/prepare-native.mjs android   # or ios
+```
+
+Use the backend's base URL, without an API version. From the Android emulator a backend on your computer is `http://10.0.2.2:<port>`; from the iOS simulator it is `http://localhost:<port>`.
+A plain `http` URL also switches on cleartext traffic (Android) or the local-networking exemption (iOS) in the generated project. Then build and run a **debug** build as above, set up the token of an application that exists on that backend, and launch.
+
+- The value is written only into the generated, git-ignored `android/` and `ios/` projects. Nothing is committed, and the web bundle never sees it. Do not put an endpoint or token in the repository.
+- Run the script again without the variable to remove it. Both platforms ignore it in a release build (Android: a non-debuggable app; iOS: a build without `DEBUG`), so a release build always uses the default backend.
+- It is not a launch option: launching with the internal endpoint option from JavaScript is still rejected in every build.
+- A value that is not an `http` or `https` base URL fails the script, and a bad one in a project that was prepared by hand refuses the launch (`bugsee.launch.invalid`) instead of falling back to the default backend.
+
 ## Layout
 
 - `src/lib/token.ts`: the token and QR payload parser. `session.ts`: what is remembered. `scan.ts`: frame decoding. Each has unit tests (`npm test`).

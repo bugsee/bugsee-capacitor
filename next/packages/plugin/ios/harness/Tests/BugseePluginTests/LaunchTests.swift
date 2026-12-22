@@ -58,6 +58,62 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(rig.driver.launches.isEmpty)
     }
 
+    // A44: a development endpoint configured on the host app
+    func testAConfiguredDevelopmentEndpointIsSentUnderTheHiddenKey() {
+        let rig = Rig(endpointSource: { "https://staging.example.invalid" })
+        XCTAssertSuccess(launch(rig, options: [sig: 63]))
+        XCTAssertEqual(rig.driver.launches.first?.options[DebugEndpoint.optionKey] as? String, "https://staging.example.invalid")
+        XCTAssertEqual(DebugEndpoint.optionKey, "com.bugsee.option.$$ENDPOINT")
+    }
+
+    func testNoConfiguredEndpointSendsNoEndpointKey() {
+        let rig = Rig()
+        XCTAssertSuccess(launch(rig, options: [sig: 63]))
+        XCTAssertNil(rig.driver.launches.first?.options[DebugEndpoint.optionKey])
+    }
+
+    func testABadConfiguredEndpointRefusesTheLaunch() {
+        let rig = Rig(endpointSource: { throw DebugEndpoint.Invalid() })
+        XCTAssertFailure(launch(rig, options: [sig: 63]), "bugsee.launch.invalid")
+        XCTAssertTrue(rig.driver.launches.isEmpty)
+    }
+
+    func testTheEndpointStillCannotComeFromTheLaunchOptionsEvenWhenOneIsConfigured() {
+        let rig = Rig(endpointSource: { "https://staging.example.invalid" })
+        XCTAssertFailure(launch(rig, options: [sig: 63, DebugEndpoint.optionKey: "https://other.example.invalid"]), "bugsee.launch.invalid")
+        XCTAssertTrue(rig.driver.launches.isEmpty)
+    }
+
+    func testNormalisesLikeThePeerWrappers() throws {
+        XCTAssertEqual(try DebugEndpoint.normalize("https://staging.example.invalid"), "https://staging.example.invalid")
+        XCTAssertEqual(try DebugEndpoint.normalize("  https://staging.example.invalid/  "), "https://staging.example.invalid")
+        XCTAssertEqual(try DebugEndpoint.normalize("https://staging.example.invalid/v2"), "https://staging.example.invalid")
+        XCTAssertEqual(try DebugEndpoint.normalize("https://staging.example.invalid/api/v2/v2//"), "https://staging.example.invalid/api")
+        XCTAssertEqual(try DebugEndpoint.normalize("HTTP://localhost:8080/"), "http://localhost:8080")
+        XCTAssertEqual(try DebugEndpoint.normalize("https://v2.example.invalid"), "https://v2.example.invalid")
+        XCTAssertNil(try DebugEndpoint.normalize(""))
+        XCTAssertNil(try DebugEndpoint.normalize("   "))
+    }
+
+    func testRefusesWhatIsNotAPlainHttpBaseUrl() {
+        for bad in ["staging.example.invalid", "ftp://staging.example.invalid", "https://", "https://user:pw@staging.example.invalid",
+                    "https://staging.example.invalid?x=1", "https://staging.example.invalid#f", "https://staging example.invalid"] {
+            XCTAssertThrowsError(try DebugEndpoint.normalize(bad), bad)
+        }
+    }
+
+    func testAReleaseBuildIgnoresTheEntryWhateverItHolds() throws {
+        XCTAssertNil(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: "https://staging.example.invalid"], isDebug: false))
+        XCTAssertNil(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: "nonsense"], isDebug: false))
+        XCTAssertNil(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: 5], isDebug: false))
+        XCTAssertEqual(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: "https://staging.example.invalid/"], isDebug: true),
+                       "https://staging.example.invalid")
+        XCTAssertNil(try DebugEndpoint.configured(info: [:], isDebug: true))
+        XCTAssertNil(try DebugEndpoint.configured(info: nil, isDebug: true))
+        XCTAssertThrowsError(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: "nonsense"], isDebug: true))
+        XCTAssertThrowsError(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: 5], isDebug: true))
+    }
+
     // the SDK's synchronous refusal is a failure; accepted (including deferred) resolves
     func testASynchronousSdkRefusalIsLaunchFailed() {
         let rig = Rig(); rig.driver.accept = false

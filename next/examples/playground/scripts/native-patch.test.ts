@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { patchAndroidManifest, patchInfoPlist } from './native-patch.mjs';
+import { checkDebugEndpoint, patchAndroidDebugEndpoint, patchAndroidManifest, patchInfoPlist, patchIosDebugEndpoint } from './native-patch.mjs';
 
 const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
@@ -45,5 +45,68 @@ describe('patchAndroidManifest', () => {
   });
   it('throws when there is no manifest element to patch', () => {
     expect(() => patchAndroidManifest('<x/>')).toThrow();
+  });
+});
+
+describe('checkDebugEndpoint', () => {
+  it('accepts an http(s) base URL and treats empty or unset as none', () => {
+    expect(checkDebugEndpoint(' https://staging.example.invalid/ ')).toBe('https://staging.example.invalid/');
+    expect(checkDebugEndpoint('http://10.0.2.2:8080')).toBe('http://10.0.2.2:8080');
+    expect(checkDebugEndpoint('')).toBe('');
+    expect(checkDebugEndpoint('  ')).toBe('');
+    expect(checkDebugEndpoint(undefined)).toBe('');
+  });
+  it('rejects what is not a plain http(s) base URL, without echoing the value', () => {
+    for (const bad of ['staging', 'ftp://x.example.invalid', 'https://u:p@x.example.invalid', 'https://x.example.invalid?a=1', 'https://x.example.invalid#f']) {
+      expect(() => checkDebugEndpoint(bad), bad).toThrow(/BUGSEE_DEBUG_ENDPOINT/);
+      try {
+        checkDebugEndpoint(bad);
+      } catch (e) {
+        expect(String((e as Error).message)).not.toContain(bad);
+      }
+    }
+  });
+});
+
+describe('patchAndroidDebugEndpoint', () => {
+  it('writes the meta-data entry once and removes it when the value is cleared', () => {
+    const once = patchAndroidDebugEndpoint(MANIFEST, 'https://staging.example.invalid');
+    expect(once).toContain('<meta-data android:name="com.bugsee.capacitor.DEBUG_ENDPOINT" android:value="https://staging.example.invalid" />');
+    expect(once).not.toContain('usesCleartextTraffic');
+    expect(patchAndroidDebugEndpoint(once, 'https://staging.example.invalid')).toBe(once);
+    expect(patchAndroidDebugEndpoint(once, '')).toBe(MANIFEST);
+  });
+  it('replaces an earlier value and allows cleartext only for an http endpoint', () => {
+    const http = patchAndroidDebugEndpoint(MANIFEST, 'http://10.0.2.2:8080');
+    expect(http).toContain('android:usesCleartextTraffic="true"');
+    const https = patchAndroidDebugEndpoint(http, 'https://staging.example.invalid');
+    expect(https).not.toContain('usesCleartextTraffic');
+    expect(https.match(/DEBUG_ENDPOINT/g)).toHaveLength(1);
+    expect(https).not.toContain('10.0.2.2');
+  });
+  it('adds nothing without a value and throws on a bad file or value', () => {
+    expect(patchAndroidDebugEndpoint(MANIFEST, '')).toBe(MANIFEST);
+    expect(() => patchAndroidDebugEndpoint('<x/>', 'https://a.example.invalid')).toThrow();
+    expect(() => patchAndroidDebugEndpoint(MANIFEST, 'nope')).toThrow();
+  });
+});
+
+describe('patchIosDebugEndpoint', () => {
+  it('writes the Info.plist entry once and removes it when the value is cleared', () => {
+    const once = patchIosDebugEndpoint(PLIST, 'https://staging.example.invalid');
+    expect(once).toContain('<key>BugseeDebugEndpoint</key>\n\t<string>https://staging.example.invalid</string>');
+    expect(once).not.toContain('NSAppTransportSecurity');
+    expect(patchIosDebugEndpoint(once, 'https://staging.example.invalid')).toBe(once);
+    expect(patchIosDebugEndpoint(once, '')).toBe(PLIST);
+  });
+  it('exempts local networking for an http endpoint, and only then', () => {
+    const http = patchIosDebugEndpoint(PLIST, 'http://localhost:8080');
+    expect(http).toContain('NSAllowsLocalNetworking');
+    expect(patchIosDebugEndpoint(http, 'https://staging.example.invalid')).not.toContain('NSAppTransportSecurity');
+    expect(patchIosDebugEndpoint(http, '')).toBe(PLIST);
+  });
+  it('escapes the value and throws on a bad file', () => {
+    expect(patchIosDebugEndpoint(PLIST, 'https://a.example.invalid/p&q')).toContain('p&amp;q');
+    expect(() => patchIosDebugEndpoint('hello', 'https://a.example.invalid')).toThrow();
   });
 });

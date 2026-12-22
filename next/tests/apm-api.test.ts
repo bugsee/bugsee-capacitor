@@ -217,6 +217,22 @@ describe('the span handle', () => {
     expect(mock.calls.map((c) => c.method).filter((m) => /Span/.test(m) && m !== 'startTransaction')).toEqual(['updateSpan', 'updateSpan', 'finishSpan']);
     expect(args(mock, 'finishSpan')).toEqual([{ handle: 'sp-1', status: 2 }]);
   });
+  it('a parent finish goes after what was already asked of its children', async () => {
+    const { mock, span } = await tx();
+    mock.spanAnswer = { handle: 'sp-2', spanId: 's2', traceId: 't1' };
+    const child = await span.startChild('db');
+    const gate = deferred<void>();
+    mock.holds['updateSpan'] = gate.promise;
+    const a = child.setStatus('error');
+    const b = child.finish();
+    const c = span.finish();
+    await flushMicrotasks();
+    expect(mock.calls.map((x) => x.method).filter((m) => m === 'finishSpan')).toEqual([]);
+    delete mock.holds['updateSpan'];
+    gate.resolve();
+    await Promise.all([a, b, c]);
+    expect(args(mock, 'finishSpan').map((x) => (x as { handle: string }).handle)).toEqual(['sp-2', 'sp-1']);
+  });
   it('finish without a status sends null; a second finish resolves and sends nothing', async () => {
     const { mock, span } = await tx();
     await span.finish();

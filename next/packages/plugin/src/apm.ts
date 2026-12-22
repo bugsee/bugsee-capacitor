@@ -31,7 +31,7 @@ export const SPAN_STATUS_CODES: Readonly<Record<SpanStatus, number>> = {
 };
 
 /**
- * A unit of work in a transaction. Calls on one span run in the order they were made.
+ * A unit of work in a transaction. Calls on one span run in the order they were made, and a parent's finish goes after what was already asked of its children.
  *
  * Rejects name the bridge operation: `startChild` is `startChildSpan`, every setter is `updateSpan`, `finish` is `finishSpan`. A bad
  * argument rejects `bugsee.<op>.invalid` and changes nothing. Once the span is finished, or native dropped it, every call except
@@ -149,12 +149,15 @@ export function createApmApi(deps: ApmDeps): ApmApi {
     };
   };
 
+  /** What each span still has on its way to native (its queue), by span: a parent's finish waits for its children's. */
+  const idles = new WeakMap<object, () => Promise<void>>();
   /** A live span (`answer.handle` is native's id) or an inert one (`answer` null: nothing native to talk to). */
   const makeSpan = (answer: SpanAnswer | null, transaction: boolean): Span & { sampled?: boolean } => {
     const handle = answer === null ? null : answer.handle;
     let closed = false;
     // Every native call of this span waits for the one before it, so the order the caller used is the order native sees.
     let tail: Promise<void> = Promise.resolve();
+    const children: Array<() => Promise<void>> = [];
     const open = (op: string): void => {
       if (closed) {
         say(`${op} stale`);
@@ -222,7 +225,10 @@ export function createApmApi(deps: ApmDeps): ApmApi {
           },
           () => null,
         );
-        return child ?? makeSpan(null, false);
+        const made = child ?? makeSpan(null, false);
+        const idle = idles.get(made);
+        if (idle !== undefined) children.push(idle);
+        return made;
       },
       async finish(status) {
         const op = 'finishSpan';
@@ -230,13 +236,22 @@ export function createApmApi(deps: ApmDeps): ApmApi {
         if (closed) return;
         closed = true; // before the call crosses: a second finish() resolves here, and a later call is refused here
         try {
-          await enqueue(op, async (b, id): Promise<void> => void (await b.finishSpan({ handle: id, status: code })), noop);
+          await enqueue(
+            op,
+            async (b, id): Promise<void> => {
+              // The SDK cancels the children still open when a parent ends: what the caller already asked of them (a status, a finish) goes first.
+              await Promise.all(children.map((idle) => idle()));
+              await b.finishSpan({ handle: id, status: code });
+            },
+            noop,
+          );
         } catch (caught) {
           // Already gone natively is the state finish asks for.
           if ((caught as BugseeError).code !== `bugsee.${op}.stale`) throw caught;
         }
       },
     };
+    idles.set(span, () => tail);
     if (transaction) span.sampled = answer !== null && answer.sampled;
     return span;
   };

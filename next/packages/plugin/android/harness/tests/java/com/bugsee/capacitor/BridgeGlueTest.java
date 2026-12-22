@@ -1163,6 +1163,14 @@ public class BridgeGlueTest {
     }
 
     @Test
+    public void productionOpsUseTheTwoDistinctStaticLanes() {
+        final BridgeOps fresh = new BridgeOps(runtime, null, null);
+        assertTrue(fresh.handledLane() == ExceptionLanes.HANDLED);
+        assertTrue(fresh.unhandledLane() == ExceptionLanes.UNHANDLED);
+        assertFalse(fresh.handledLane() == fresh.unhandledLane());
+    }
+
+    @Test
     public void theLanesAreDistinctDaemonThreads() throws Exception {
         final String[] names = new String[2];
         final boolean[] daemon = new boolean[2];

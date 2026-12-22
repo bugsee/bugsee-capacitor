@@ -55,7 +55,7 @@ export interface Span {
   setStatus(status: SpanStatus): Promise<void>;
   /** Starts a child span of this one. */
   startChild(operation: string, description?: string | null): Promise<Span>;
-  /** Ends the span with `status` (default `ok`; a status set before is replaced). Resolves when the span is already gone. */
+  /** Ends the span with `status`; without one the SDK's own no-argument finish is used. Resolves when the span is already gone. */
   finish(status?: SpanStatus): Promise<void>;
 }
 

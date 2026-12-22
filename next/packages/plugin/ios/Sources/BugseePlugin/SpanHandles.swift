@@ -74,15 +74,16 @@ final class SpanHandles {
         return removeLocked { $0.span.isFinished }
     }
 
-    /// How many times everything was dropped (a page start or a stop beginning): a start that was queued before one must not add its span after it.
+    /// How many pages have started: a start that was queued before a page start must not add its span after it. (A stop does not bump it:
+    /// a span started while a stop is running is released when the stop answers, through the stop number.)
     var generation: Int {
         lock.lock(); defer { lock.unlock() }
         return epoch
     }
 
-    func removeAll() -> [Entry] {
+    func removeAll(endingPage: Bool) -> [Entry] {
         lock.lock(); defer { lock.unlock() }
-        epoch += 1
+        if endingPage { epoch += 1 }
         return removeLocked { _ in true }
     }
 

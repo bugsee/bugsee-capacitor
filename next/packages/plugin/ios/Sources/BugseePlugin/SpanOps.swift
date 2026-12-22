@@ -80,7 +80,7 @@ final class SpanOps {
         let driver = self.driver
         let generation = table.generation
         BridgeCore.onMain { [self] in
-            // A page start or a stop that began between the call and this hop already ended what the call belonged to: the SDK is not asked.
+            // A page start between the call and this hop already ended the page the call came from: the SDK is not asked.
             guard table.generation == generation else { completion(.failure(.failed(op))); return }
             guard let transaction = driver.startTransaction(name: n, operation: o, attributes: attributes) else {
                 completion(.failure(.unavailable(op))); return // the SDK gives no span (performance monitoring is off)
@@ -180,16 +180,18 @@ final class SpanOps {
 
     // MARK: release
 
-    /// A page reload, or a stop of the SDK: every open span is cancelled and dropped (the SDK is told on main).
-    func release() {
-        let gone = table.removeAll()
+    /// A page reload: every open span is cancelled and dropped (the SDK is told on main), and a start still queued for main is refused.
+    func release() { release(endingPage: true) }
+
+    private func release(endingPage: Bool) {
+        let gone = table.removeAll(endingPage: endingPage)
         if !gone.isEmpty { BridgeCore.onMain { Self.cancel(gone) } }
     }
 
     /// A stop begins; see `SpanHandles.beginStop()`.
     func beginStop() -> Int {
         let stop = table.beginStop()
-        release()
+        release(endingPage: false)
         return stop
     }
 

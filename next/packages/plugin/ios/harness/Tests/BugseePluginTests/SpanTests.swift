@@ -121,6 +121,26 @@ final class SpanTests: XCTestCase {
         XCTAssertSuccess(start()) // a start made after the page start works
     }
 
+    func testAStartQueuedBeforeAStopIsReleasedWhenTheStopAnswers() {
+        // Both calls come from the bridge queue: the start's hop to main is queued before the stop's, so it runs first.
+        let queued = DispatchSemaphore(value: 0)
+        let started = expectation(description: "start")
+        let stopped = expectation(description: "stop")
+        var out: [BridgeResult] = []
+        DispatchQueue.global().async {
+            self.ops.startTransaction(name: "n", operation: "o", attributesJson: nil) { r in out.append(r); started.fulfill() }
+            self.rig.core.stop { _ in stopped.fulfill() }
+            queued.signal()
+        }
+        queued.wait()
+        wait(for: [started, stopped], timeout: 10)
+        XCTAssertSuccess(out[0]) // the stop beginning does not turn a start that was already made into a failure
+        drainMain()
+        XCTAssertEqual(rig.state.spanHandles.count, 0, "released when the stop answered")
+        XCTAssertTrue(log.started[0].isFinished)
+        XCTAssertEqual(log.started[0].status, 3)
+    }
+
     // MARK: children
 
     func testAChildIsStartedUnderItsParentWithOrWithoutADescription() {

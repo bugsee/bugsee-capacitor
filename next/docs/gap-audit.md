@@ -20,7 +20,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 
 | Group | Call | Class | Notes |
 |---|---|---|---|
-| Lifecycle | `launch`, `stop`, `getStatus` | B | typed options and the startup hold are JS work (P2-1) |
+| Lifecycle | `launch`, `stop`, `getStatus` | B | the startup hold is JS work (P2-1); typed options (A35, generated from the option tables) are done (#50) |
 | Lifecycle | `relaunch` | J | `stop` then `launch`; no new native method |
 | Lifecycle | `onStatusChange`, `onLifecycleEvent`, `isLaunched` | B | done (#48): TS facade over the `lifecycle` event, no new native method; listeners kept by the facade across stop and relaunch; no replay (see `bridge-contract.md`, A33) |
 | Lifecycle | `getLaunchOptions` | J | the wrapper remembers the options it sent |

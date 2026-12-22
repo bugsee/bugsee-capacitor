@@ -3,3 +3,4 @@ export * from './safety.js';
 export * from './secure-regions.js';
 export * from './report-values.js';
 export * from './options-registry.js';
+export * from './typed-options.js';

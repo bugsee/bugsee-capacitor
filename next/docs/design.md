@@ -41,7 +41,7 @@ next/
 Later phases: DOM view-hierarchy walker, customer-facing API, symbol upload, build integrations .
 
 ## Public API surface
-- `src/index.ts` is the whole public API: one explicit list of names, never `export *`. Values: `Bugsee`, `LogLevel`, `BugseeError`, and the constant `LIFECYCLE_EVENT_NAMES` (the known lifecycle event names a customer matches on). Types: every type that appears in a facade method signature (`BugseeApi` and its parts, option and event shapes).
+- `src/index.ts` is the whole public API: one explicit list of names, never `export *`. Values: `Bugsee`, `LogLevel`, `BugseeError`, and the constant `LIFECYCLE_EVENT_NAMES` (the known lifecycle event names a customer matches on). Types: every type that appears in a facade method signature (`BugseeApi` and its parts, option and event shapes: `LaunchOptions` with `SharedLaunchOptions`, `IosLaunchOptions`, `AndroidLaunchOptions`, generated from the option tables).
 - Runtime, bridge, registry, option helpers, channel/filter classes and all other constants are internal. Tests import them by source path (`packages/plugin/src/...`).
 - `createBugsee` (a facade over an injected bridge/platform) is not customer API. It lives in the `bugsee-capacitor/testing` subpath (`src/testing.ts`, with `BugseeDeps`) for tests that inject a mock bridge.
 - The rule for later PRs: a new facade method adds the types its signature uses to `index.ts` and the names to the pinned lists in `tests/public-api.test.ts` in the same PR. The test fails with the added and removed names when they differ.

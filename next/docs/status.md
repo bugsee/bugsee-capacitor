@@ -12,8 +12,9 @@ Delivered as a stack of seven pull requests, merged into `main` in order: 1 work
 | P2-1 | Facade: launch, stop, status, typed option gate, startup hold after page settle; Playground Setup with paste or QR | done (#16) |
 | P2-2 | Data (A29), errors (A30), capture, `deleteCollectedDataOnDevice` (A28); Playground Capture, Data and Errors tabs | done on TS, Android and iOS (#16) |
 | SDK adoption | Android 7.7.0 and iOS 7.2.0 (pins, manifests, checksum) | done (#16) |
-| Launch options in Setup | Explicit crash-signals choice, crash-detection and breadcrumb toggles (stored) | done (#16 review fixes); a full typed options editor is still open |
+| Launch options in Setup | Explicit crash-signals choice, crash-detection and breadcrumb toggles (stored) | done (#16 review fixes); Setup also sets the log level through the typed options; a full editor for every option is not planned (Setup offers the options a sample needs) |
 | Lifecycle API | `onLifecycleEvent`, `onStatusChange`, `isLaunched` on the facade (A33, #48); Playground Lifecycle tab | done (TS only; no new native method) |
+| Typed launch options | `LaunchOptions` with generated camelCase names, `ios` / `android` sections and the raw keys (A35, #50); Setup uses them | done on TS (JS only, no native change) |
 | P2-3 | Privacy: `Bugsee.secure()`, `<bugsee-secure>`, blackout, secure activities; Privacy tab | blackout done on TS, Android and iOS with a Privacy tab (A34); secure helpers and secure activities not started |
 | P2-4 | Reports and feedback: upload, createReport, dialog, report handler, attachments; Reports tab and demo shop | `upload` and `showReportDialog` done on TS, Android, iOS and the Playground (A31); createReport, report handler and attachments not started |
 | P2-5 | Performance spans, DOM view-hierarchy walker; Perf tab; run through `VALIDATION.md` | not started |

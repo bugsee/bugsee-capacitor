@@ -12,8 +12,9 @@ import type {
   NetworkEventData,
   SdkStatus,
 } from './core/index.js';
-import { OptionValueError, toNativeOptions, validateOptionValues } from './privacy/index.js';
+import { OptionValueError, expandLaunchOptions, toNativeOptions, validateOptionValues } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
+import type { AndroidLaunchOptions, IosLaunchOptions, SharedLaunchOptions } from './privacy/generated/launch-options.js';
 import { createErrorApi, installGlobalCapture } from './errors.js';
 import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
@@ -27,7 +28,28 @@ import type { LifecycleApi } from './lifecycle-api.js';
 import { createRuntime } from './runtime.js';
 import type { Runtime } from './runtime.js';
 
-export type LaunchOptions = Record<string, unknown>;
+/**
+ * The launch options. Three ways to say the same thing, mixable in one object:
+ *  - typed names (`captureLogs`, `captureCrashSignals`, ...) for the options both platforms have, at the top level;
+ *  - `ios` and `android` sections (typed names too) for the options one platform has: the section of the other platform is dropped
+ *    after its names are checked (its keys are named in the `dropped` diagnostic, which lists at most 20 dropped keys, then the non-forwarded ones), so one object serves both;
+ *  - the raw `com.bugsee.option.*` keys, as before.
+ * The typed names are generated from the same option tables as the launch gate, so a new SDK option appears here with the next table
+ * refresh. Types are a convenience: every value for the running platform is still checked at launch (the other platform's section and keys are only dropped, apart from the typed-versus-raw conflict check). An unknown name, a wrong value or the same option given
+ * twice with different values (typed and raw) rejects `bugsee.launch.invalid`.
+ * Enum options take the constant names as strings (`'High'`). The shared options accept a name exactly as spelled; inside `ios` / `android` the value goes to the same check as a raw value, which on Android also ignores case. A name only one platform has (`'Raw'` frame rate) is
+ * refused on the other, so an object using it must be built per platform. A typed value of `undefined` means not set (a raw key of the running
+ * platform set to `undefined` is still refused). A typed value and its raw key are equal only if identical once the name is translated.
+ * `captureCrashSignals` is required at launch (there is no default mask yet).
+ */
+export interface LaunchOptions extends SharedLaunchOptions {
+  /** Options only the iOS SDK has. On Android the section is read and checked for names, counts in the typed-versus-raw conflict check, then is dropped. */
+  ios?: IosLaunchOptions;
+  /** Options only the Android SDK has. On iOS the section is read and checked for names, counts in the typed-versus-raw conflict check, then is dropped. */
+  android?: AndroidLaunchOptions;
+  /** A raw option key, for compatibility and for any option without a typed name. */
+  [rawKey: `com.bugsee.option.${string}`]: unknown;
+}
 
 /** Log levels for `Bugsee.log`. */
 export const LogLevel = LOG_LEVEL;
@@ -94,10 +116,12 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Lif
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
-   * Option keys: an internal key, a key outside `com.bugsee.option.*` or a key no platform registers rejects `bugsee.launch.invalid`
-   * (native is not called); a key registered for the other platform only is dropped and named in a diagnostic.
+   * Options: typed names, `ios` / `android` sections and raw keys, see `LaunchOptions`.
    *
-   * `options` must contain `com.bugsee.option.capture.crash-signals` (the crash-signal mask, a number). There is no default yet:
+   * Option keys, once typed names are turned into raw keys: an internal key, a key outside `com.bugsee.option.*` (a name that is neither
+   * typed nor raw) or a key no platform registers rejects `bugsee.launch.invalid` (native is not called); a key registered for the other platform only is dropped and named in a diagnostic.
+   *
+   * `options` must contain the crash-signal mask, `captureCrashSignals` (a number; the raw key is `com.bugsee.option.capture.crash-signals`). There is no default yet:
    * without it native rejects `bugsee.launch.invalid`.
    *
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
@@ -173,14 +197,16 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     const native = platform as 'android' | 'ios';
     // Decided now, from the same options native gets, so a caller changing its object during launch changes nothing.
     let jsCrash: boolean;
+    let raw: unknown;
     let gated: ReturnType<typeof validateOptionValues>;
     let nativeOptions: Record<string, unknown>;
     try {
-      jsCrash = options?.['com.bugsee.option.detect.crash'] !== false;
-      gated = validateOptionValues(native, options);
-      nativeOptions = toNativeOptions(native, options);
+      raw = expandLaunchOptions(native, options);
+      jsCrash = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.detect.crash'] !== false;
+      gated = validateOptionValues(native, raw);
+      nativeOptions = toNativeOptions(native, raw);
     } catch (caught) {
-      // A rejected option (unregistered or internal key, wrong type): a BugseeError with the code only; the key (never the value) goes to the diagnostic.
+      // A rejected option (unregistered or internal key, wrong type, an enum name the platform lacks, a malformed section, a typed-versus-raw conflict): a BugseeError with the code only; the key (never the value) goes to the diagnostic.
       // Anything thrown while reading the options (a throwing getter or Proxy) is the same code-only launch rejection.
       const code = 'bugsee.launch.invalid';
       const key = caught instanceof OptionValueError ? caught.key : undefined;

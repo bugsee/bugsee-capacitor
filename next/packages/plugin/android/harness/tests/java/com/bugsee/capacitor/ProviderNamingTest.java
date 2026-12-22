@@ -21,7 +21,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * The early provider must survive the Bugsee Gradle plugin: plugin 4.0.6 strips providers by
- * REGEX, 4.0.7 and 4.1.1 strip a fixed list of nine class names (read from the published plugin
+ * REGEX, 4.0.7 to 4.1.2 strip a fixed list of nine class names (read from the published plugin
  * jars). We guard against both, and against any future growth of the list towards our name by
  * keeping the stricter regex rule.
  */
@@ -29,8 +29,8 @@ public class ProviderNamingTest {
     /** Plugin <= 4.0.6 (published plugin jar). */
     static final Pattern STRIP_REGEX = Pattern.compile("^.*\\.Bugsee[A-Za-z0-9_]+InitProvider$");
 
-    /** Plugin 4.0.7 and 4.1.1  (published plugin jar). */
-    static final List<String> STRIPPED_BY_411 = Arrays.asList(
+    /** Plugin 4.0.7 to 4.1.2 (published plugin jars). */
+    static final List<String> STRIPPED_BY_412 = Arrays.asList(
             "com.bugsee.library.BugseeFeedbackInitProvider",
             "com.bugsee.library.BugseeRemotingInitProvider",
             "com.bugsee.library.compose.BugseeComposeInitProvider",
@@ -42,13 +42,13 @@ public class ProviderNamingTest {
             "com.bugsee.library.BugseeLeakInitProvider");
 
     private static boolean survivesPlugin(final String fqn) {
-        return !STRIP_REGEX.matcher(fqn).matches() && !STRIPPED_BY_411.contains(fqn);
+        return !STRIP_REGEX.matcher(fqn).matches() && !STRIPPED_BY_412.contains(fqn);
     }
 
     @Test
     public void theGuardIsNotVacuous() {
         // Every name the plugin strips is caught by the regex, and the guard rejects a name that would be stripped.
-        for (final String stripped : STRIPPED_BY_411) {
+        for (final String stripped : STRIPPED_BY_412) {
             assertTrue(stripped, STRIP_REGEX.matcher(stripped).matches());
             assertFalse(stripped, survivesPlugin(stripped));
         }

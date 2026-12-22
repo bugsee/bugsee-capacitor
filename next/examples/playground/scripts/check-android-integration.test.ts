@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { checkMergedManifest, checkSdkConvergence } from './check-android-integration.mjs';
+
+const MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- <provider android:name="com.bugsee.capacitor.WrapperEarlyRegistrationProvider" android:initOrder="1"/> -->
+    <meta-data android:name="com.bugsee.wrapper-hold" android:value="true"/>
+    <provider android:authorities="x.w" android:directBootAware="true" android:exported="false" android:initOrder="200" android:name="com.bugsee.capacitor.WrapperEarlyRegistrationProvider"/>
+    <provider android:authorities="x.c" android:directBootAware="true" android:exported="false" android:initOrder="100" android:name="com.bugsee.library.BugseeInitProvider"/>
+  </application>
+</manifest>`;
+
+describe('checkMergedManifest', () => {
+  it('accepts a manifest where the provider, the core provider and the hold survived', () => {
+    expect(checkMergedManifest(MANIFEST)).toEqual([]);
+  });
+  it('fails when the plugin removed the wrapper provider (a commented-out copy does not count)', () => {
+    const gone = MANIFEST.replace(/ *<provider[^>]*WrapperEarlyRegistrationProvider"\/>\n/, '');
+    expect(checkMergedManifest(gone).join('\n')).toMatch(/appears 0 times/);
+  });
+  it('fails on a changed initOrder, an exported provider, a missing core provider or a missing hold', () => {
+    expect(checkMergedManifest(MANIFEST.replace('android:initOrder="200"', 'android:initOrder="50"')).join()).toMatch(/initOrder 200.*before the core/);
+    expect(checkMergedManifest(MANIFEST.replace('android:exported="false" android:initOrder="200"', 'android:exported="true" android:initOrder="200"')).join()).toMatch(/exported/);
+    expect(checkMergedManifest(MANIFEST.replace('com.bugsee.library.BugseeInitProvider', 'x.Other')).join()).toMatch(/core SDK provider appears 0/);
+    expect(checkMergedManifest(MANIFEST.replace('android:value="true"', 'android:value="false"')).join()).toMatch(/wrapper-hold/);
+  });
+});
+
+const LISTING = `releaseRuntimeClasspath - Runtime classpath of compilation 'release'.
++--- project :bugsee-capacitor
+|    +--- com.bugsee:bugsee-android:7.7.0
+|    \--- com.bugsee:bugsee-android-ndk:7.7.0
+|         \--- com.bugsee:bugsee-android:7.7.0
++--- com.bugsee:bugsee-android:7.7.0
+\--- com.bugsee:bugsee-android-ndk:7.7.0 (*)
+`;
+
+describe('checkSdkConvergence', () => {
+  it('accepts every Bugsee artefact at the pinned version', () => {
+    expect(checkSdkConvergence(LISTING, '7.7.0')).toEqual([]);
+  });
+  it('fails when the plugin brings another version (conflict resolution shown with an arrow)', () => {
+    const bumped = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:7.8.0 -> 7.9.0\n');
+    const out = checkSdkConvergence(bumped, '7.7.0').join('\n');
+    expect(out).toMatch(/requested as 7.8.0 and resolved to 7.9.0/);
+    expect(out).toMatch(/resolves to 7.9.0, the pin is 7.7.0/);
+    expect(checkSdkConvergence(LISTING, '7.8.0').length).toBeGreaterThan(0);
+  });
+  it('fails on an empty listing instead of passing vacuously', () => {
+    expect(checkSdkConvergence('FAILURE: Build failed', '7.7.0')).toEqual(['no com.bugsee:bugsee-android artefact in the dependency listing']);
+  });
+});

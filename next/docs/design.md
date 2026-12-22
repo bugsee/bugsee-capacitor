@@ -4,12 +4,13 @@ Status: scaffold. Built in parallel with the legacy SDK (repo root), which is un
 Design notes for the wrapper layer. The decision history of the JS <-> native protocol is `bridge-contract.md`.
 
 ## Pins (one file: `../versions.json`, guarded by `../tests/pins.test.ts`)
-Android SDK + NDK 7.7.0, Gradle plugin 4.1.1; iOS 7.2.0 (SPM tag 7.2.0 of the public SPM package). Checked 2026-12-08.
+Android SDK + NDK 7.7.0, Gradle plugin 4.1.2 (apply it in the host app: `android-gradle-plugin.md`); iOS 7.2.0 (SPM tag 7.2.0 of the public SPM package). Checked 2026-12-23 (Gradle plugin; the rest 2026-12-08).
 
 ## Floors (owner decision 2026-11-30)
 - Capacitor `>=6.0.0` (same range as Sentry Capacitor). Share of `@capacitor/core` downloads last week: v8 78.1%, v7 13.5%, v6 6.2%. v6 is end-of-support upstream; v7 extended support ends 2026-12-08.
 - Node `>=18` for consumers (Capacitor 6 CLI needs 18; 7 needs 20; 8 needs 22). Workspace tooling runs on Node 22.
 - TypeScript: emitted `.d.ts` must typecheck under 5.0 (94.4% of downloads are >= 5.0). NOT confirmed by the owner.
+- Bugsee Gradle plugin (build-time upload of the R8 mapping, native symbols and build info; the host app applies it): every 4.x release needs AGP 8.6+ and Gradle 8.7+, so it works with the Capacitor 7 and 8 templates, and a Capacitor 6 host (template AGP 8.2.1) must raise AGP and Gradle first. The earlier note "4.0.7 or later" was wrong as a floor. Steps and the Capacitor 6 decision (raise the host's toolchain; the CLI-only route is unverified): `android-gradle-plugin.md`.
 - iOS 15 (Bugsee SDK floor; Capacitor 6 and 7 templates default to 13 and 14, so those apps must raise it, and Xcode 27 refuses below 15 anyway). Android: the SDK's minSdk 21 is below every Capacitor floor, so Capacitor's own minSdk governs.
 - iOS packaging: SPM, plus a CocoaPods path for Capacitor 6 (Pods-only) that pulls the published xcframework zip. The Bugsee SDK itself is SPM-only.
 - Verified on this machine: a bare Capacitor 6.2.4 app builds on Node 18.20.6 + JDK 17 (Android `assembleDebug`) and on Xcode 27.1 (iOS simulator, deployment target raised to 15). Not yet verified: Capacitor 7 and 8, Node 20/22 consumers, any plugin code.
@@ -17,7 +18,7 @@ Android SDK + NDK 7.7.0, Gradle plugin 4.1.1; iOS 7.2.0 (SPM tag 7.2.0 of the pu
 ## Architecture rules
 1. Two layers. Customer API forwards to PUBLIC native APIs. Everything the wrapper exchanges with the SDK itself (own filters, logs, network events, breadcrumbs, lifecycle events, requestData, secure rectangles, report handlers) goes ONLY through the object registered with `setWrapper`.
 2. Filters run in JS before submit; submit through the wrapper channel with `requiresFiltering = true` so the embedder's native filter still runs. Fail closed. Wrapper-owned filter getters are NOT shipped on either platform.
-3. Register natively before launch. Android: a `ContentProvider` at `initOrder` 200 extending `BugseeExtensionInitProviderBase`. Plugin 4.0.7+ strips only nine known class names, but the name still avoids `Bugsee*InitProvider`. iOS: register at plugin load, before any launch; never `dispatch_sync` to main from the bridge queue. Adopt the Android `com.bugsee.wrapper-hold` startup hold and call `onWrapperReady()` once secure regions are known.
+3. Register natively before launch. Android: a `ContentProvider` at `initOrder` 200 extending `BugseeExtensionInitProviderBase`. Plugin 4.0.7 to 4.1.2 strip only nine known class names, but the name still avoids `Bugsee*InitProvider`. iOS: register at plugin load, before any launch; never `dispatch_sync` to main from the bridge queue. Adopt the Android `com.bugsee.wrapper-hold` startup hold and call `onWrapperReady()` once secure regions are known.
 4. iOS wrapper SPI is imported as `import Bugsee.SPI` / `@import Bugsee.SPI;`, has no compatibility promise: pin SPM `exact:`.
 5. Crash signals: explicit `capture.crash-signals` (Android int bitset, default 128 = all six). The iOS default depends on the wrapper type; the plugin requires an explicit mask. THE DEFAULT MASK AND THE WRAPPER TYPE STRING FOR A WEBVIEW HOST ARE AN OPEN OWNER QUESTION. Nothing is invented here.
 6. A Capacitor app is a WebView. Secure regions come from DOM elements (`getBoundingClientRect`), converted per platform (iOS points, Android physical pixels) before rounding outward, re-measured continuously, per webview and modal, fail closed on unknown origin. The `vh` payload comes from the DOM/app framework tree, never text content.
@@ -38,7 +39,7 @@ next/
     ios/**, Package.swift, BugseeCapacitor.podspec   WP-ios
   docs/                    orchestrator
 ```
-Later phases: DOM view-hierarchy walker, customer-facing API, symbol upload, build integrations .
+Later phases: DOM view-hierarchy walker, customer-facing API, symbol upload and build integrations (Android: the Gradle plugin in the host app, `android-gradle-plugin.md`; iOS and the JS bundle: open).
 
 ## Public API surface
 - `src/index.ts` is the whole public API: one explicit list of names, never `export *`. Values: `Bugsee`, `LogLevel`, `BugseeError`, and the constant `LIFECYCLE_EVENT_NAMES` (the known lifecycle event names a customer matches on). Types: every type that appears in a facade method signature (`BugseeApi` and its parts, option and event shapes: `LaunchOptions` with `SharedLaunchOptions`, `IosLaunchOptions`, `AndroidLaunchOptions`, generated from the option tables).

@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// Checks of a built Playground Android project once the Bugsee Gradle plugin is applied (issue 98):
+//   1. the merged manifest still has the wrapper's early-registration provider (the plugin rewrites the merged manifest),
+//   2. the Bugsee SDK artefacts resolve to the version this repository pins (the plugin can add the SDK itself).
+// Usage: node scripts/check-android-integration.mjs <merged AndroidManifest.xml> <`gradlew :app:dependencies` output> <android sdk version>
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const PROVIDER = 'com.bugsee.capacitor.WrapperEarlyRegistrationProvider';
+const CORE_PROVIDER = 'com.bugsee.library.BugseeInitProvider';
+
+/** The attributes of every `<tag ...>` element as name -> value maps (comments are skipped; the merged manifest is machine written). */
+function elements(xml, tag) {
+  const bare = xml.replace(/<!--[\s\S]*?-->/g, '');
+  const out = [];
+  for (const m of bare.matchAll(new RegExp(`<${tag}\\b([^>]*?)/?>`, 'g'))) {
+    const attrs = {};
+    for (const a of m[1].matchAll(/([A-Za-z_:][\w:.-]*)\s*=\s*"([^"]*)"/g)) attrs[a[1]] = a[2];
+    out.push(attrs);
+  }
+  return out;
+}
+
+/** Problems with the merged manifest of the host app; an empty list means the provider and the startup hold survived. */
+export function checkMergedManifest(xml) {
+  const problems = [];
+  const providers = elements(xml, 'provider');
+  const mine = providers.filter((p) => p['android:name'] === PROVIDER);
+  if (mine.length !== 1) problems.push(`the wrapper provider appears ${mine.length} times in the merged manifest, expected 1`);
+  else {
+    if (mine[0]['android:initOrder'] !== '200') problems.push('the wrapper provider is not at initOrder 200');
+    if (mine[0]['android:exported'] !== 'false') problems.push('the wrapper provider is not exported="false"');
+  }
+  const core = providers.filter((p) => p['android:name'] === CORE_PROVIDER);
+  if (core.length !== 1) problems.push(`the core SDK provider appears ${core.length} times, expected 1`);
+  else if (mine.length === 1 && !(Number(mine[0]['android:initOrder']) > Number(core[0]['android:initOrder']))) {
+    problems.push('the wrapper provider does not run before the core SDK provider');
+  }
+  const hold = elements(xml, 'meta-data').filter((m) => m['android:name'] === 'com.bugsee.wrapper-hold');
+  if (hold.length !== 1 || hold[0]['android:value'] !== 'true') problems.push('the com.bugsee.wrapper-hold meta-data is missing or not true');
+  return problems;
+}
+
+/**
+ * Problems with the Bugsee artefacts in a `gradlew :app:dependencies [--configuration releaseRuntimeClasspath]` listing: every
+ * com.bugsee:bugsee-android and bugsee-android-ndk node must be the pinned version, with no version conflict resolution (`->`) in either direction.
+ */
+export function checkSdkConvergence(listing, pinned) {
+  const problems = [];
+  let seen = 0;
+  for (const m of listing.matchAll(/com\.bugsee:(bugsee-android(?:-ndk)?):([^\s]+)(?:\s+->\s+([^\s]+))?/g)) {
+    seen += 1;
+    const resolved = m[3] ?? m[2];
+    if (m[3] !== undefined) problems.push(`${m[1]} was requested as ${m[2]} and resolved to ${m[3]}`);
+    if (resolved !== pinned) problems.push(`${m[1]} resolves to ${resolved}, the pin is ${pinned}`);
+  }
+  if (seen === 0) problems.push('no com.bugsee:bugsee-android artefact in the dependency listing');
+  return problems;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [manifest, listing, pinned] = process.argv.slice(2);
+  if (!manifest || !listing || !pinned) {
+    console.error('usage: check-android-integration.mjs <merged manifest> <dependencies listing> <sdk version>');
+    process.exit(2);
+  }
+  const problems = [...checkMergedManifest(readFileSync(manifest, 'utf8')), ...checkSdkConvergence(readFileSync(listing, 'utf8'), pinned)];
+  for (const p of problems) console.error(`FAIL: ${p}`);
+  if (problems.length > 0) process.exit(1);
+  console.log(`android integration OK: wrapper provider and hold in the merged manifest, Bugsee artefacts at ${pinned}`);
+}

@@ -191,6 +191,19 @@ jobs:
           node scripts/prepare-native.mjs android
           echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
           (cd android && ./gradlew assembleDebug --console=plain)
+      # The generated project applies the Bugsee Gradle plugin. No token is set here, so it must be a no-op: the release build passes, nothing is
+      # uploaded, and the plugin still rewrites the merged manifest, which must keep the wrapper's early-registration provider.
+      - name: Release build with the Bugsee Gradle plugin (no token), merged manifest and SDK version convergence
+        working-directory: next/examples/playground
+        run: |
+          set -euo pipefail
+          cd android
+          ./gradlew assembleRelease :app:processReleaseManifest --console=plain
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain -q > "$RUNNER_TEMP/deps.txt"
+          cd ..
+          SDK="$(node -p "require('../../versions.json').android.sdk")"
+          node scripts/check-android-integration.mjs android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$RUNNER_TEMP/deps.txt" "$SDK"
+          unzip -l android/app/build/outputs/apk/release/app-release-unsigned.apk | grep -q 'assets/bugsee_build_id.properties'
 
   playground-ios:
     runs-on: macos-15

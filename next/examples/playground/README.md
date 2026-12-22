@@ -40,12 +40,22 @@ A plain `http` URL also switches on cleartext traffic (Android) or the local-net
 - It is not a launch option: launching with the internal endpoint option from JavaScript is still rejected in every build.
 - A value that is not an `http` or `https` base URL fails the script, and a bad one in a project that was prepared by hand refuses the launch (`bugsee.launch.invalid`) instead of falling back to the default backend.
 
+## Symbols and build info for Android (release builds)
+
+`prepare-native.mjs` applies the Bugsee Gradle plugin to the generated Android project (version from `next/versions.json`, the Kotlin Gradle plugin it needs, `ndk { enabled = true }`). Nothing is written about your token. To upload symbols and register the build, give the release build a token:
+
+```sh
+BUGSEE_APP_TOKEN=<your token> ./gradlew assembleRelease   # in android/; or put app_token=<your token> in android/bugsee.properties
+```
+
+Without a token the plugin uploads nothing and the build passes. The Playground release is not minified, so no mapping is uploaded. The setup, the options and the Capacitor 6 path are in `next/docs/android-gradle-plugin.md`.
+
 ## Layout
 
 - `src/lib/token.ts`: the token and QR payload parser. `session.ts`: what is remembered. `scan.ts`: frame decoding. Each has unit tests (`npm test`).
-- `scripts/prepare-native.mjs`: generates and patches the native projects.
+- `scripts/prepare-native.mjs`: generates and patches the native projects. `scripts/check-android-integration.mjs`: the merged-manifest and SDK-version checks CI runs on the release build.
 - `VALIDATION.md`: the manual checks, one row per behaviour, with the expected result.
 
 ## Not covered yet
 
-Symbol upload for native crashes (crashes are unsymbolicated), and the capability tabs that are not built yet, which arrive with the matching SDK features. Capture, Data, Errors, Reports, Perf, Lifecycle and Privacy tabs exist.
+Symbol upload for iOS native crashes and for the JS bundle (source maps), and the capability tabs that are not built yet, which arrive with the matching SDK features. Capture, Data, Errors, Reports, Perf, Lifecycle and Privacy tabs exist.

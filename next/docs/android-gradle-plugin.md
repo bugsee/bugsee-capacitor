@@ -1,0 +1,140 @@
+# Android: apply the Bugsee Gradle plugin in your app
+
+The Capacitor plugin does not apply `com.bugsee.android.gradle` for you: a Gradle plugin has to be declared by the app. Without it the app still
+records and sends reports, but nothing is uploaded at build time, so Java and native crash stacks stay unsymbolicated and the build is not
+registered. With it, a release build:
+
+- uploads the R8 `mapping.txt` when the build is minified (task `uploadBugsee<Variant>Mapping`),
+- uploads the native libraries' symbols when `ndk { enabled = true }` is set (task `uploadBugsee<Variant>Native`, non-debuggable builds),
+- registers the build with its version control, machine and dependency information (task `uploadBugsee<Variant>Apk` or `...Bundle`), and
+- writes `assets/bugsee_build_id.properties` into the app, so a crash report and the uploaded files carry the same build id.
+
+Version: **4.1.2** (the version this repository is tested with; `next/versions.json`). The plugin is published on **Maven Central**, not on the Gradle
+Plugin Portal.
+
+## Requirements
+
+| Host | Android Gradle Plugin | Gradle | Status |
+|---|---|---|---|
+| Capacitor 8 (template: AGP 8.13, Gradle 8.14) | 8.6.0 or later | 8.7 or later | Works as is. Built and checked with the Playground (below). |
+| Capacitor 7 | 8.6.0 or later | 8.7 or later | The template's versions meet the minimum. Not built here. |
+| Capacitor 6 (template: AGP 8.2.1, Gradle 8.2.1) | raise to 8.6.0 or later | raise to 8.7 or later | See [Capacitor 6](#capacitor-6). |
+
+Every 4.x release of the plugin needs AGP 8.6.0 and Gradle 8.7; on anything older it fails the build at once with a readable message. It also needs
+the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; without it the build fails with
+`NoClassDefFoundError: ...KotlinCompilerPluginSupportPlugin`. Use JDK 17 or 21.
+
+## Steps (Capacitor 7 and later)
+
+1. `android/build.gradle`: add the Kotlin Gradle plugin and the Bugsee Gradle plugin beside the Android Gradle plugin.
+
+   ```groovy
+   buildscript {
+       repositories {
+           google()
+           mavenCentral()
+       }
+       dependencies {
+           classpath 'com.android.tools.build:gradle:8.13.0'                  // keep the version your project has
+           classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'      // required by the Bugsee plugin, also for Java-only apps
+           classpath 'com.bugsee:bugsee-android-gradle-plugin:4.1.2'
+       }
+   }
+   ```
+
+   The Android and Bugsee plugins must be declared at the same level (both in the root `buildscript`, or both in a `plugins { ... apply false }` block).
+   If you use the `plugins` block, add `mavenCentral()` to `pluginManagement { repositories { ... } }` in `settings.gradle`.
+
+2. `android/app/build.gradle`: apply it after the Android application plugin and turn on the native symbol upload.
+
+   ```groovy
+   apply plugin: 'com.android.application'
+   apply plugin: 'com.bugsee.android.gradle'
+
+   bugsee {
+       ndk { enabled = true }        // uploads the symbols of the native libraries in your APK (yours and the SDK's); off by default
+       // buildInfo { enabled = false }   // opt out of the build registration (VCS, machine, dependencies)
+   }
+   ```
+
+3. Give the build your app token (the one you pass to `launch`). Do not commit it.
+
+   - **`android/bugsee.properties`** (next to the root `build.gradle`; add it to `.gitignore`): `app_token=<your token>`. Per build variant:
+     `variant.<name>.app_token=<token>`.
+   - **Environment**, for CI: the plugin has no environment lookup of its own, so pass it on in `android/app/build.gradle`:
+
+     ```groovy
+     bugsee {
+         ndk { enabled = true }
+         def token = System.getenv('BUGSEE_APP_TOKEN')
+         if (token != null && !token.trim().isEmpty()) appToken(token.trim())
+     }
+     ```
+
+   A value set in the `bugsee { }` block wins over `bugsee.properties`. **With no token the plugin does nothing at upload time and the build passes**
+   (the log says it skipped the upload). Debug builds are not uploaded.
+
+4. Build a release: `cd android && ./gradlew assembleRelease` (or `bundleRelease`). A failed upload only warns; set
+   `failOnUploadError = true` in the `bugsee { }` block to make it fail the build.
+
+### R8 mapping
+
+Capacitor's templates build release with `minifyEnabled false`, so there is no mapping to upload until you turn R8 on. When you do, the mapping is uploaded
+by the same plugin with no further setting. Check your keep rules for the Capacitor bridge and your own plugins before shipping a minified build.
+
+## What the plugin changes in your manifest
+
+The plugin rewrites the merged manifest (it adds a fallback `com.bugsee.android.BUILD_UUID` meta-data and removes the providers of the Bugsee extension
+modules, for example the NDK one, which are then absent from the merged manifest). The Capacitor plugin's own early-registration provider
+(`com.bugsee.capacitor.WrapperEarlyRegistrationProvider`, `initOrder` 200) and the `com.bugsee.wrapper-hold` meta-data are not touched; the Playground's
+CI checks that on every change (`next/examples/playground/scripts/check-android-integration.mjs`).
+
+The plugin also adds `com.bugsee:bugsee-android` to the app itself. That is the same version this plugin depends on (7.7.0 at the time of writing;
+`./gradlew :app:dependencies --configuration releaseRuntimeClasspath` shows one version, with no `->`). If you pin another version of the SDK
+yourself, keep both artefacts, `bugsee-android` and `bugsee-android-ndk`, on the same version.
+
+## Capacitor 6
+
+The Capacitor 6 template ships AGP 8.2.1 and Gradle 8.2.1, which the plugin refuses. **Recommended: raise the host's toolchain** in `android/build.gradle`
+and `android/gradle/wrapper/gradle-wrapper.properties`, then follow the steps above:
+
+```groovy
+classpath 'com.android.tools.build:gradle:8.6.0'          // or later
+```
+
+```
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-all.zip
+```
+
+A bare Capacitor 6.2.1 app with this plugin on JDK 17, AGP 8.6.0 and Gradle 8.7 built a release APK with the plugin applied (no token): the build id asset was
+written, the SDK resolved to one version and the upload was skipped. Raising AGP can need other changes in your project (`compileSdk`, other plugins); that is your
+project's decision and was not exercised beyond the bare app.
+
+If you cannot raise AGP and Gradle, the plugin cannot be applied, and the build then does none of the above: no build registration, no automatic mapping
+(there is no mapping anyway while R8 is off) and no build id asset. The only part you can do by hand is the native symbols, from CI with `@bugsee/cli`:
+
+```sh
+bugsee-cli debug-files upload --type elf --version <versionName> --build <versionCode> --uuid <build id> --app-token "$BUGSEE_APP_TOKEN" <android/app/build/intermediates/merged_native_libs/release>
+```
+
+The CLI requires `--uuid`, and it has to be the build id the app reports at run time. Without the plugin nothing in the build writes that id for you, so this path is
+**not verified** here and a crash can stay unsymbolicated if the ids differ. Prefer raising the toolchain.
+
+## Verifying your setup
+
+- `./gradlew :app:tasks --all | grep -i bugsee` lists the `createBugsee...`, `resolveBugsee...`, `injectBugsee...` and `uploadBugsee...` tasks of every variant.
+- After `assembleRelease`, `unzip -l app/build/outputs/apk/release/*.apk | grep bugsee_build_id` shows `assets/bugsee_build_id.properties`.
+- `./gradlew :app:processReleaseManifest`, then look for `WrapperEarlyRegistrationProvider` in
+  `app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml`.
+- `./gradlew :app:dependencies --configuration releaseRuntimeClasspath | grep bugsee` shows a single version of each Bugsee artefact.
+
+## The Playground
+
+`next/examples/playground/scripts/prepare-native.mjs` applies the plugin to the generated Android project, with the version from `versions.json`, the Kotlin
+Gradle plugin and `ndk { enabled = true }`. It writes no token: set `BUGSEE_APP_TOKEN` (or create `android/bugsee.properties`) when you build a release to upload.
+Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping.
+
+## Not verified
+
+A real upload to the Bugsee backend and a symbolicated crash report were not run: the checks above ran with no token, and the token path only against a stand-in
+`bugsee-cli` that recorded its arguments. A native crash with the plugin applied was not triggered on a device, so it is not shown that native crash capture still starts once the plugin has removed the NDK module's provider from the manifest.

@@ -1,9 +1,9 @@
 // Owned by the Android work package. Native versions are pinned in ../../versions.json;
 // tests/pins.test.ts fails on drift. No local-repository resolution of any kind
 //; enforced by the guard test.
-// The Bugsee Gradle plugin version a host app should apply (>= 4.0.7). Pinned here for the drift
-// guard and the docs; this library does NOT apply it and does not put it on any classpath.
-ext.bugseeGradlePluginVersion = "4.1.1"
+// The Bugsee Gradle plugin version a host app should apply (Capacitor 7 and later; the plugin needs AGP 8.6+ and Gradle 8.7+).
+// Pinned here for the drift guard and the docs; this library does NOT apply it and does not put it on any classpath.
+ext.bugseeGradlePluginVersion = "4.1.2"
 
 buildscript {
     repositories {

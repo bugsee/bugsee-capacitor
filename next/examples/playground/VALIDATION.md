@@ -54,6 +54,15 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 29 | Make a real web request | The request and a 200 response appear (captured for the web view by the SDK) |
 | 30 | Redact "secret", then log a line containing it | The line arrives as `******`; after Remove the filter it arrives unchanged |
 
+### Console capture (Capture tab, needs a launched session)
+
+| # | Action | Expected |
+|---|---|---|
+| C1 | Print with console.log | The session log has "Playground console line {cart: {items: 2}}" at Info, tag `console`. Note whether the native console mirror adds a second copy (Android logcat reader, iOS stdout/WebView capture): the duplicate behaviour is unverified on a device. In a debug build an uncaught error is also printed by Capacitor with `console.error`, so it can appear once as an exception report and once as a console Error line. In a debug build also check whether Capacitor's per-call logging (its `console.dir` lines for the two plugin calls per forwarded line) reaches logcat and the session |
+| C2 | Print an Error with console.error | "Playground console error Error: boom" plus up to 8 stack lines at Error |
+| C3 | Turn console capture off, print with console.log | No wrapper line (the browser console still shows it); Turn on restores it |
+| C4 | Redact "secret", then print `console.log('card secret')` from a debugger | The captured line arrives redacted |
+
 ## Reports tab (needs a launched session)
 
 | # | Action | Expected |

@@ -118,4 +118,8 @@ describe('public API surface', () => {
     expect(typeof facade.secure).toBe('function');
     expect(typeof facade.setSecureRectangles).toBe('function');
   });
+  it('the facade instance carries setConsoleCapture', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.setConsoleCapture).toBe('function');
+  });
 });

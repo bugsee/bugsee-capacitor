@@ -12,6 +12,8 @@ function fake() {
     setLogFilter: (f) => void calls.push(['setLogFilter', f === null ? null : 'fn']),
     setNetworkFilter: () => undefined,
     setBreadcrumbFilter: () => undefined,
+    setConsoleCapture: (on) => void calls.push(['setConsoleCapture', on]),
+    console: { log: (...a) => void calls.push(['console.log', ...a]), error: (...a) => void calls.push(['console.error', ...a]) },
     fetchDemo: () => (calls.push(['fetchDemo']), Promise.resolve(200)),
   };
   return { api, calls };
@@ -40,6 +42,13 @@ describe('capture actions', () => {
     const { api, calls } = fake();
     for (const id of ['log-error', 'log-warning', 'log-info', 'log-debug']) await byId(id).run(api);
     expect(calls.map((c) => c[2])).toEqual([1, 2, 3, 4]);
+  });
+  it('the console actions print through the harness console and flip the switch', async () => {
+    const { api, calls } = fake();
+    for (const id of ['console-log', 'console-error', 'console-off', 'console-on']) await byId(id).run(api);
+    expect(calls.map((c) => c[0])).toEqual(['console.log', 'console.error', 'setConsoleCapture', 'setConsoleCapture']);
+    expect(calls.slice(2).map((c) => c[1])).toEqual([false, true]);
+    expect(calls[1]![2]).toBeInstanceOf(Error);
   });
   it('the redaction filter action installs a filter, and the clear action removes it', async () => {
     const { api, calls } = fake();

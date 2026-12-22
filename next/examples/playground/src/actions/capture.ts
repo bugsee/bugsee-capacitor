@@ -5,6 +5,8 @@ import type { Action } from './types';
 export interface CaptureHarness extends CaptureApi {
   /** A real request to a public echo endpoint, so the SDK's own web view network capture has something to show. */
   fetchDemo(): Promise<number>;
+  /** The page's console, which the SDK patches after launch (automatic console capture). */
+  console: Pick<Console, 'log' | 'error'>;
 }
 
 const done = (): string => 'done';
@@ -45,6 +47,34 @@ export const captureActions: ReadonlyArray<Action<CaptureHarness>> = [
     call: "fetch('https://httpbin.org/get')",
     expect: 'The session shows the request and a 200 response, captured by the SDK for the web view.',
     run: async (api) => `HTTP ${await api.fetchDemo()}`,
+  },
+  {
+    id: 'console-log',
+    title: 'Print with console.log',
+    call: "console.log('Playground console line', { cart: { items: 2 } })",
+    expect: 'The line prints in the console and the session log shows "Playground console line {cart: {items: 2}}" at level Info with tag console. A second copy from the native console mirror is possible (see docs).',
+    run: async (api) => (api.console.log('Playground console line', { cart: { items: 2 } }), done()),
+  },
+  {
+    id: 'console-error',
+    title: 'Print an Error with console.error',
+    call: "console.error('Playground console error', new Error('boom'))",
+    expect: 'The session log shows "Playground console error Error: boom" and its first stack lines at level Error, tag console.',
+    run: async (api) => (api.console.error('Playground console error', new Error('boom')), done()),
+  },
+  {
+    id: 'console-off',
+    title: 'Turn console capture off',
+    call: 'Bugsee.setConsoleCapture(false)',
+    expect: 'Console lines printed after this are not added by the wrapper (the native console mirror, if any, is not affected).',
+    run: async (api) => (api.setConsoleCapture(false), done()),
+  },
+  {
+    id: 'console-on',
+    title: 'Turn console capture on',
+    call: 'Bugsee.setConsoleCapture(true)',
+    expect: 'Console lines are added again (not when the SDK was launched with the log capture option off).',
+    run: async (api) => (api.setConsoleCapture(true), done()),
   },
   {
     id: 'log-secret',

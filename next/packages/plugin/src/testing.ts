@@ -3,3 +3,4 @@
 export { createBugsee } from './bugsee.js';
 export type { BugseeDeps } from './bugsee.js';
 export type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';
+export type { SecureDom } from './secure.js';

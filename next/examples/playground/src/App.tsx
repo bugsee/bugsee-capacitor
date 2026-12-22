@@ -7,7 +7,7 @@ import { errorActions } from './actions/errors';
 import { captureActions } from './actions/capture';
 import { reportActions } from './actions/reports';
 import { lifecycleActions } from './actions/lifecycle';
-import { privacyActions } from './actions/privacy';
+import { SECURE_RECT_SAMPLE_ID, SECURE_SAMPLE_ID, privacyActions } from './actions/privacy';
 import { Scanner } from './Scanner';
 import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
@@ -86,6 +86,13 @@ export function App() {
         <button disabled={tab === 'lifecycle'} onClick={() => setTab('lifecycle')}>Lifecycle</button>{' '}
         <button disabled={tab === 'privacy'} onClick={() => setTab('privacy')}>Privacy</button>
       </nav>
+      {/* Always on screen (every tab), so a secure call made on the Privacy tab still has its box after a tab change, a Stop or a Launch. */}
+      <div id={SECURE_SAMPLE_ID} style={{ border: '2px dashed #c00', padding: 6, margin: '6px 0' }}>
+        Element box. Card 4111 1111 1111 1111 (a test number).
+      </div>
+      <div id={SECURE_RECT_SAMPLE_ID} style={{ border: '2px dashed #06c', padding: 6, margin: '6px 0' }}>
+        Rectangle box.
+      </div>
       {tab === 'privacy' && <ActionList actions={privacyActions} api={Bugsee} ready />}
       {tab === 'data' && <ActionList actions={dataActions} api={Bugsee} ready={launch === 'launched'} />}
       {tab === 'reports' && <ActionList actions={reportActions} api={Bugsee} ready={launch === 'launched'} />}

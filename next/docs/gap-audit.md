@@ -25,7 +25,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Lifecycle | `onStatusChange`, `onLifecycleEvent`, `isLaunched` | B | done (#48): TS facade over the `lifecycle` event, no new native method; listeners kept by the facade across stop and relaunch; no replay (see `bridge-contract.md`, A33) |
 | Lifecycle | `getLaunchOptions` | J | the wrapper remembers the options it sent |
 | Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A28) |
-| Privacy | `setSecureRectangles`, secure DOM elements | B | registry exists; DOM tracker is JS (P2-3) |
+| Privacy | `setSecureRectangles`, secure DOM elements | B | done (contract A36): `Bugsee.secure(element)`, the `data-bugsee-secure` attribute and `setSecureRectangles(rects)`; TS only, no new native method |
 | Privacy | `startBlackout`, `endBlackout`, `isBlackout` | B | added (contract A34); allowed before launch, SDK ends it on stop |
 | Privacy | `addSecureActivity` family (Android) | N | Android only; iOS resolves a no-op |
 | Capture | `log`, `addNetworkEvent`, `addBreadcrumb` | B | channel exists |
@@ -50,7 +50,7 @@ Grouped so each group is one PR with Android and iOS tests written first:
 1. **Data** (P2-2): `setUserIdentifier`, `clearUserIdentifier`, `getUserIdentifier`, `setAttribute`, `getAttribute`,
    `getAllAttributes`, `clearAttribute`, `clearAllAttributes`, `event`, `trace`.
 2. **Errors** (P2-2): `logException`, `logUnhandledException`, `testNativeCrash`.
-3. **Privacy** (P2-3): `startBlackout`, `endBlackout`, `isBlackout`, `addSecureActivity`, `removeSecureActivity`,
+3. **Privacy** (P2-3): `secure`, `setSecureRectangles` (done, A36), `startBlackout`, `endBlackout`, `isBlackout`, `addSecureActivity`, `removeSecureActivity`,
    `isSecureActivity`.
 4. **Reports** (P2-4): `upload`, `showReportDialog` (done, A31), `createReport` and handle methods, report-handler phases.
 5. **Spans** (P2-5): span start, child, attribute, status, finish.

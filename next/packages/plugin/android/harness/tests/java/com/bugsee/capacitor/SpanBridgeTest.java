@@ -433,11 +433,39 @@ public class SpanBridgeTest {
     @Test
     public void aChildTooCountsAgainstTheLimit() {
         final String parent = begin();
-        for (int i = 0; i < SpanHandles.MAX_LIVE; i++) {
+        for (int i = 0; i < SpanHandles.MAX_LIVE - 1; i++) {
             assertTrue(spans.startChild(parent, "c", null).isOk());
         }
         assertEquals(SpanHandles.MAX_LIVE, runtime.spans.size());
+        // The next child evicts its own parent, which cancels every child (the new one too): nothing is left and no dead handle is given.
+        assertReason(Outcome.Reason.STALE, spans.startChild(parent, "c", null));
+        assertEquals(0, runtime.spans.size());
         assertReason(Outcome.Reason.STALE, spans.update(parent, "{}"));
+    }
+
+    @Test
+    public void evictingAParentAlsoDropsTheChildrenTheSdkCancelledWithIt() {
+        final String t1 = begin();
+        for (int i = 0; i < 64; i++) {
+            assertTrue(spans.startChild(t1, "c", null).isOk());
+        }
+        final List<String> others = new ArrayList<>();
+        for (int i = 0; i < 63; i++) {
+            others.add(begin());
+        }
+        assertEquals(SpanHandles.MAX_LIVE, runtime.spans.size());
+        final String t2 = begin(); // evicts t1: its 64 children were cancelled with it and do not keep their places
+        assertEquals(64, runtime.spans.size());
+        assertReason(Outcome.Reason.STALE, spans.update(t1, "{}"));
+        for (final String h : others) {
+            assertTrue(spans.update(h, "{}").isOk());
+        }
+        assertTrue(spans.update(t2, "{}").isOk());
+        for (int i = 0; i < 64; i++) {
+            begin(); // fills the table back to the limit without cancelling any of the 64 open ones
+        }
+        assertEquals(SpanHandles.MAX_LIVE, runtime.spans.size());
+        assertFalse(started.get(1).finished); // the first of the others
     }
 
     @Test

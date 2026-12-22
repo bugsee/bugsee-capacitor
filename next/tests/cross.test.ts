@@ -163,7 +163,8 @@ describe('the span limits and fields (A40) are the same on TypeScript, Android a
     const body = one(java(), /STATUSES = \{([\s\S]*?)\};/, 'Android status order');
     expect([...body.matchAll(/SpanStatus\.([A-Z_]+)/g)].map((m) => m[1])).toEqual(ts.map(upper));
     expect(contract).toContain(ts.map(upper).map((n, i) => `${i} ${n}`).join(', '));
-    // iOS passes the integer to the SDK's own enum (BGSSpanStatus declares the same order, checked against the pinned header by the real-SDK test).
+    // iOS passes the integer to the SDK's own enum, whose published order is the same (OK, Error, Timeout, Cancelled, DeadlineExceeded, Unknown);
+    // no test can read the order back from the SDK without a launched session, so this checks the range the plugin accepts.
     expect(swift()).toMatch(/n\.doubleValue >= 0, n\.doubleValue <= 5/);
   });
   it('the update patch keys are the same on TypeScript, Android and iOS', () => {

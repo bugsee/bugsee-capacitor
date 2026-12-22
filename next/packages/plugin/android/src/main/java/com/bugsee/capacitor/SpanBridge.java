@@ -111,6 +111,11 @@ final class SpanBridge {
         final List<SpanHandles.Entry> evicted = new ArrayList<>();
         final String handle = table.add(span, owner, evicted);
         cancel(evicted);
+        // Cancelling an evicted parent cancels the children still open under it (the span being made may be one of them): their handles go too.
+        table.removeFinished();
+        if (table.get(handle) == null) {
+            return Outcome.fail(Outcome.Reason.STALE); // its parent was the span evicted for it
+        }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("handle", handle);
         result.put("spanId", spanId);

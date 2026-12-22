@@ -61,6 +61,9 @@ final class SpanOps {
         if span.isFinished { return .failure(.unavailable(op)) }
         let added = table.add(span)
         Self.cancel(added.evicted)
+        // Cancelling an evicted parent cancels the children still open under it (the span being made may be one of them): their handles go too.
+        _ = table.removeFinished()
+        if table.get(added.handle) == nil { return .failure(.stale(op)) } // its parent was the span evicted for it
         var result: [String: Any] = ["handle": added.handle, "spanId": span.spanId, "traceId": span.traceId]
         if let sampled = span.sampled { result["sampled"] = sampled }
         return .success(result)

@@ -300,9 +300,28 @@ final class SpanTests: XCTestCase {
 
     func testAChildTooCountsAgainstTheLimit() {
         let parent = begin()
-        for _ in 0..<SpanHandles.maxLive { XCTAssertSuccess(child(parent)) }
+        for _ in 0..<(SpanHandles.maxLive - 1) { XCTAssertSuccess(child(parent)) }
         XCTAssertEqual(rig.state.spanHandles.count, SpanHandles.maxLive)
+        // The next child evicts its own parent, which cancels every child (the new one too): nothing is left and no dead handle is given.
+        XCTAssertFailure(child(parent), "bugsee.startChildSpan.stale")
+        XCTAssertEqual(rig.state.spanHandles.count, 0)
         XCTAssertFailure(update(parent, "{}"), "bugsee.updateSpan.stale")
+    }
+
+    func testEvictingAParentAlsoDropsTheChildrenTheSdkCancelledWithIt() {
+        let t1 = begin()
+        for _ in 0..<64 { XCTAssertSuccess(child(t1)) }
+        var others: [String] = []
+        for _ in 0..<63 { others.append(begin()) }
+        XCTAssertEqual(rig.state.spanHandles.count, SpanHandles.maxLive)
+        let t2 = begin() // evicts t1: its 64 children were cancelled with it and do not keep their places
+        XCTAssertEqual(rig.state.spanHandles.count, 64)
+        XCTAssertFailure(update(t1, "{}"), "bugsee.updateSpan.stale")
+        for h in others { XCTAssertSuccess(update(h, "{}")) }
+        XCTAssertSuccess(update(t2, "{}"))
+        for _ in 0..<64 { _ = begin() } // fills the table back to the limit without cancelling any of the 64 open ones
+        XCTAssertEqual(rig.state.spanHandles.count, SpanHandles.maxLive)
+        XCTAssertFalse(log.started[1].isFinished)
     }
 
     // MARK: release

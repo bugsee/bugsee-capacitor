@@ -57,6 +57,7 @@ project(':bugsee-plugin') {
             // The tests read these files at run time; they must invalidate the up-to-date check.
             inputs.dir(new File(project.projectDir, 'src/main')).withPropertyName('shippedSources')
             inputs.file(new File(project.projectDir.parentFile, 'package.json')).withPropertyName('pluginPackageJson')
+            inputs.dir(new File(project.projectDir.parentFile.parentFile.parentFile, 'tests/fixtures')).withPropertyName('sharedFixtures')
         }
     }
 }

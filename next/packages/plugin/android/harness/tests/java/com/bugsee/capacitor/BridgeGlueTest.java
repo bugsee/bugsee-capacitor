@@ -1060,13 +1060,23 @@ public class BridgeGlueTest {
 
     // ---- error calls (A30) ----
 
-    private static final String ERR_JSON = "{\"name\":\"E\",\"message\":\"m\",\"frames\":[]}";
+    /** The A43 document text for an error named E with the given message. */
+    private static String doc(final String message) {
+        return "{\"name\":\"E\",\"message\":\"" + message + "\",\"frames\":[],\"signature\":\"abc\"}";
+    }
+
+    /** The A43 bridge payload (document as text) plus top-level extras. */
+    private static String err(final String message, final String extra) {
+        return "{\"document\":" + org.json.JSONObject.quote(doc(message)) + extra + "}";
+    }
+
+    private static final String ERR_JSON = err("m", "");
 
     @Test
     public void errorCallsReadTheJsonFieldAndResolveWithNothing() {
         final FakeCall a = new FakeCall().with("json", ERR_JSON);
         glue.logException(a);
-        final FakeCall b = new FakeCall().with("json", ERR_JSON.replace("}", ",\"domain\":\"D\",\"skipFrames\":2}"));
+        final FakeCall b = new FakeCall().with("json", err("m", ",\"domain\":\"D\",\"skipFrames\":2"));
         glue.logException(b);
         final FakeCall c = new FakeCall().with("json", ERR_JSON);
         glue.logUnhandledException(c);
@@ -1079,8 +1089,8 @@ public class BridgeGlueTest {
             assertEquals(0, call.resolveWiths);
             assertTrue(call.rejects.isEmpty());
         }
-        assertEquals(java.util.Arrays.asList("logException:E: m", "logException:E: m:D:2",
-                "logUnhandledException:E: m", "testCrash"), errorCalls);
+        assertEquals(java.util.Arrays.asList("logException:" + doc("m"), "logException:" + doc("m") + ":D:2",
+                "logUnhandledException:" + doc("m"), "testCrash"), errorCalls);
     }
 
     @Test
@@ -1127,7 +1137,7 @@ public class BridgeGlueTest {
         glue.logUnhandledException(fatal);
         assertTrue("the fatal report is answered while handled reports are still blocked", fatal.answered.await(5, SEC));
         assertEquals(1, fatal.resolves);
-        assertEquals(java.util.Arrays.asList("logUnhandledException:E: m"), errorCalls);
+        assertEquals(java.util.Arrays.asList("logUnhandledException:" + doc("m")), errorCalls);
         assertEquals(0, first.resolves);
         assertEquals(0, second.resolves);
         holdHandled.countDown();
@@ -1154,14 +1164,14 @@ public class BridgeGlueTest {
         glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
         final FakeCall[] calls = new FakeCall[5];
         for (int i = 0; i < calls.length; i++) {
-            calls[i] = new FakeCall().with("json", ERR_JSON.replace("\"m\"", "\"m" + i + "\""));
+            calls[i] = new FakeCall().with("json", err("m" + i, ""));
             glue.logException(calls[i]);
         }
         for (final FakeCall call : calls) {
             assertTrue(call.answered.await(5, SEC));
         }
-        assertEquals(java.util.Arrays.asList("logException:E: m0", "logException:E: m1", "logException:E: m2",
-                "logException:E: m3", "logException:E: m4"), errorCalls);
+        assertEquals(java.util.Arrays.asList("logException:" + doc("m0"), "logException:" + doc("m1"), "logException:" + doc("m2"),
+                "logException:" + doc("m3"), "logException:" + doc("m4")), errorCalls);
     }
 
     @Test
@@ -1169,14 +1179,14 @@ public class BridgeGlueTest {
         glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
         final FakeCall[] calls = new FakeCall[4];
         for (int i = 0; i < calls.length; i++) {
-            calls[i] = new FakeCall().with("json", ERR_JSON.replace("\"m\"", "\"m" + i + "\""));
+            calls[i] = new FakeCall().with("json", err("m" + i, ""));
             glue.logUnhandledException(calls[i]);
         }
         for (final FakeCall call : calls) {
             assertTrue(call.answered.await(5, SEC));
         }
-        assertEquals(java.util.Arrays.asList("logUnhandledException:E: m0", "logUnhandledException:E: m1",
-                "logUnhandledException:E: m2", "logUnhandledException:E: m3"), errorCalls);
+        assertEquals(java.util.Arrays.asList("logUnhandledException:" + doc("m0"), "logUnhandledException:" + doc("m1"),
+                "logUnhandledException:" + doc("m2"), "logUnhandledException:" + doc("m3")), errorCalls);
     }
 
     @Test

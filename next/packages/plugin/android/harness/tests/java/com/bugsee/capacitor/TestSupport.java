@@ -119,6 +119,14 @@ final class TestSupport {
         return new File(dir);
     }
 
+    static File pluginDir() {
+        final String dir = System.getProperty("bugsee.pluginDir");
+        if (dir == null) {
+            throw new AssertionError("system property bugsee.pluginDir is not set");
+        }
+        return new File(dir);
+    }
+
     static String read(final File file) {
         try {
             return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);

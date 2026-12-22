@@ -1,6 +1,7 @@
 // Customer error reporting (phase 2, P2-2): stack parsing, payloads, logException, global capture.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildPayload, installGlobalCapture, parseStack } from '../packages/plugin/src/errors';
+import { buildDocument, buildPayload, installGlobalCapture, MAX_DOCUMENT, MAX_FRAMES, parseStack, stableFile } from '../packages/plugin/src/errors';
+import { sha1Hex } from '../packages/plugin/src/sha1';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import { MockBridge } from '../packages/plugin/test/core/mock-bridge';
 
@@ -59,34 +60,265 @@ describe('parseStack', () => {
   });
 });
 
-describe('buildPayload', () => {
+describe('sha1Hex', () => {
+  it('matches the published SHA-1 test vectors', () => {
+    expect(sha1Hex('')).toBe('da39a3ee5e6b4b0d3255bfef95601890afd80709');
+    expect(sha1Hex('abc')).toBe('a9993e364706816aba3e25717850c26c9cd0d89d');
+    expect(sha1Hex('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')).toBe('84983e441c3bd26ebaae4aa1f95129e5e54670f1');
+    expect(sha1Hex('a'.repeat(1_000_000))).toBe('34aa973cd4c4daa4f61eeb2bdbad27316534016f');
+  });
+  it('hashes the UTF-8 bytes, and a lone surrogate as U+FFFD', () => {
+    expect(sha1Hex('\u00e9')).toBe('bf15be717ac1b080b4f1c456692825891ff5073d');
+    expect(sha1Hex('\ud800')).toBe(sha1Hex('\ufffd'));
+    expect(sha1Hex('\ud83d\ude00')).not.toBe(sha1Hex('\ufffd'));
+  });
+});
+
+describe('stableFile', () => {
+  it('removes the origin, the query and the fragment', () => {
+    expect(stableFile('https://localhost/assets/app.js?v=3#x')).toBe('/assets/app.js');
+    expect(stableFile('capacitor://localhost/assets/app.js')).toBe('/assets/app.js');
+    expect(stableFile('http://localhost:5173/src/a.ts')).toBe('/src/a.ts');
+    expect(stableFile('file:///android_asset/public/app.js')).toBe('/android_asset/public/app.js');
+    expect(stableFile('app.js')).toBe('app.js');
+  });
+  it('removes a bundler content hash but not an ordinary file name part', () => {
+    expect(stableFile('https://localhost/assets/index-DxK3a9Zq.js')).toBe('/assets/index.js');
+    expect(stableFile('https://localhost/assets/index-a1b2c3d4.mjs')).toBe('/assets/index.mjs');
+    expect(stableFile('/assets/vendor-react-DxK3a9Zq.js')).toBe('/assets/vendor-react.js');
+    expect(stableFile('/static/js/main.3f9a1c2b.chunk.js')).toBe('/static/js/main.chunk.js');
+    expect(stableFile('/static/js/main.3f9a1c2b4d5e6f708192.js')).toBe('/static/js/main.js');
+    expect(stableFile('/assets/main-3f9a1c2b4d.js')).toBe('/assets/main.js');
+    expect(stableFile('/assets/index.DxK3a9Zq.js')).toBe('/assets/index.js');
+    expect(stableFile('/assets/react.production.min.js')).toBe('/assets/react.production.min.js');
+    expect(stableFile('/assets/react-dom-production.js')).toBe('/assets/react-dom-production.js');
+    expect(stableFile('/assets/index-abcdefgh.js')).toBe('/assets/index-abcdefgh.js');
+    expect(stableFile('/assets/main.deadbeef.js')).toBe('/assets/main.deadbeef.js');
+    expect(stableFile('/dir-DxK3a9Zq/app.js')).toBe('/dir-DxK3a9Zq/app.js');
+    // known trade-off (A43): a camel-case suffix of exactly eight characters is taken for a hash
+    expect(stableFile('/assets/use-Settings.js')).toBe('/assets/use.js');
+  });
+});
+
+const STACK_A = 'TypeError: x\n    at render (https://localhost/assets/index-DxK3a9Zq.js:1:2345)\n    at https://localhost/assets/index-DxK3a9Zq.js:1:9000';
+const STACK_A_REBUILT = 'TypeError: x\n    at render (capacitor://localhost/assets/index-Zz81QpLm.js:1:2345)\n    at capacitor://localhost/assets/index-Zz81QpLm.js:1:9000';
+const errorWith = (name: string, message: string, stack: string, cause?: unknown): Error => {
+  const e = new Error(message, cause === undefined ? undefined : { cause });
+  e.name = name;
+  e.stack = stack;
+  return e;
+};
+
+describe('buildDocument', () => {
   it('uses the name, message and frames of an Error', () => {
     const e = new RangeError('too far');
     e.stack = V8;
-    const p = buildPayload(e);
-    expect(p.name).toBe('RangeError');
-    expect(p.message).toBe('too far');
-    expect(p.frames.length).toBe(3);
+    const d = buildDocument(e, true);
+    expect(d.name).toBe('RangeError');
+    expect(d.message).toBe('too far');
+    expect(d.frames.length).toBe(3);
+    expect(d.frames[0]).toEqual({ function: 'render', file: 'https://app.example.test/assets/index.js', line: 10, column: 15 });
+    expect(d.cause).toBeUndefined();
+    expect(d.debug_ids).toBeUndefined();
+    expect(d.signature).toMatch(/^[0-9a-f]{40}$/);
   });
   it('accepts a thrown string, number, object and null without losing the fact that something was thrown', () => {
-    expect(buildPayload('boom')).toMatchObject({ name: 'Error', message: 'boom', frames: [] });
-    expect(buildPayload(42)).toMatchObject({ name: 'Error', message: '42' });
-    expect(buildPayload({ code: 7 }).message).toBe('[object Object]');
-    expect(buildPayload(null)).toMatchObject({ name: 'Error', message: 'null' });
+    expect(buildDocument('boom', true)).toMatchObject({ name: 'Error', message: 'boom', frames: [] });
+    expect(buildDocument(42, true)).toMatchObject({ name: 'Error', message: '42' });
+    expect(buildDocument({ code: 7 }, true).message).toBe('[object Object]');
+    expect(buildDocument(null, true)).toMatchObject({ name: 'Error', message: 'null' });
   });
   it('caps the message and survives a hostile error whose getters throw', () => {
-    const long = buildPayload(new Error('x'.repeat(10_000)));
+    const long = buildDocument(new Error('x'.repeat(10_000)), true);
     expect(long.message.length).toBeLessThanOrEqual(4096);
     const hostile = {
       get message(): string { throw new Error('secret'); },
       get name(): string { throw new Error('secret'); },
       get stack(): string { throw new Error('secret'); },
+      get cause(): unknown { throw new Error('secret'); },
     };
-    expect(buildPayload(hostile)).toMatchObject({ name: 'Error', frames: [] });
+    expect(buildDocument(hostile, true)).toMatchObject({ name: 'Error', frames: [] });
+  });
+  it('follows the cause chain to a bounded depth, with no cycles, and shares one frame budget', () => {
+    const inner = errorWith('RangeError', 'inner', 'RangeError: inner\n    at deep (a.js:3:4)');
+    const outer = errorWith('TypeError', 'outer', 'TypeError: outer\n    at top (a.js:1:2)', inner);
+    const d = buildDocument(outer, true);
+    expect(d.cause).toMatchObject({ name: 'RangeError', message: 'inner', frames: [{ function: 'deep', line: 3, column: 4 }] });
+    expect(d.cause?.cause).toBeUndefined();
+    const a: { name: string; message: string; cause?: unknown } = { name: 'A', message: 'a' };
+    a.cause = { name: 'B', message: 'b', cause: a };
+    expect(buildDocument(a, true).cause?.cause).toBeUndefined();
+    let chain: unknown = 'end';
+    for (let i = 0; i < 20; i++) chain = errorWith('E', `m${i}`, `E\n    at f (a.js:${i + 1}:1)`, chain);
+    let depth = 0;
+    for (let n = buildDocument(chain, true) as { cause?: unknown }; n.cause; n = n.cause as { cause?: unknown }) depth++;
+    expect(depth).toBe(4);
+    const many = Array.from({ length: 50 }, (_, i) => `    at f${i} (a.js:${i + 1}:1)`).join('\n');
+    const heavy = buildDocument(errorWith('E', 'm', many, errorWith('C', 'c', many)), true);
+    expect(heavy.frames.length + (heavy.cause?.frames.length ?? 0)).toBe(MAX_FRAMES);
+    expect(heavy.frames.length).toBe(50);
+  });
+  it('an unreadable cause (a revoked Proxy) does not stop the root error from being reported', () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const d = buildDocument(errorWith('E', 'm', 'E\n    at f (a.js:1:1)', revoked.proxy), true);
+    expect(d).toMatchObject({ name: 'E', message: 'm', frames: [{ function: 'f' }] });
+    expect(d.cause).toMatchObject({ name: 'Error', frames: [] });
+    expect(() => buildPayload(revoked.proxy, false)).not.toThrow();
+  });
+  it('a cause that is not an Error is described like any thrown value', () => {
+    expect(buildDocument(errorWith('E', 'm', 'E\n    at f (a.js:1:1)', 'plain text'), true).cause).toEqual({ name: 'Error', message: 'plain text', frames: [] });
+    expect(buildDocument(errorWith('E', 'm', 'E\n    at f (a.js:1:1)', null), true).cause).toBeUndefined();
+  });
+  it('shrinks an oversize document to its own frames, keeping the signature of the full one', () => {
+    const file = (i: number): string => `${'u'.repeat(400)}${String(i).padStart(4, '0')}.js`;
+    const frames = Array.from({ length: 64 }, (_, i) => `    at ${'f'.repeat(400)}${String(i).padStart(4, '0')} (${file(i)}:1:1)`).join('\n');
+    const reg: Record<string, string> = {};
+    for (let i = 0; i < 64; i++) reg[`Error\n    at x (${file(i)}:1:1)`] = 'i'.repeat(256);
+    (globalThis as { _bugseeDebugIds?: unknown })._bugseeDebugIds = reg;
+    try {
+      let cause: unknown;
+      for (let i = 0; i < 4; i++) cause = errorWith('C', '\u0001'.repeat(4096), 'C', cause);
+      const thrown = errorWith('E', '\u0001'.repeat(4096), frames, cause);
+      expect(JSON.stringify(buildDocument(thrown, true)).length).toBeGreaterThan(MAX_DOCUMENT);
+      const payload = buildPayload(thrown, true);
+      expect(payload.document.length).toBeLessThanOrEqual(MAX_DOCUMENT);
+      const doc = JSON.parse(payload.document);
+      expect(doc).toMatchObject({ name: 'E' });
+      expect(doc.frames).toHaveLength(64);
+      expect(doc.frames[0].debug_id).toBeUndefined();
+      expect(doc.cause).toBeUndefined();
+      expect(doc.debug_ids).toBeUndefined();
+      expect(doc.signature).toBe(buildDocument(thrown, true).signature);
+    } finally {
+      delete (globalThis as { _bugseeDebugIds?: unknown })._bugseeDebugIds;
+    }
+  });
+});
+
+describe('the document bound with hostile control characters', () => {
+  it('stays under the limit even when the frames themselves are too long once escaped, and keeps the full signature', () => {
+    const ctl = '\u0001'.repeat(500);
+    const frames = Array.from({ length: 64 }, (_, i) => `    at ${ctl}${i} (${ctl}${i}.js:1:1)`).join('\n');
+    const thrown = errorWith('E', '\u0001'.repeat(4096), frames);
+    const doc = JSON.parse(buildPayload(thrown, true).document);
+    expect(buildPayload(thrown, true).document.length).toBeLessThanOrEqual(MAX_DOCUMENT);
+    expect(doc).toMatchObject({ name: 'E', frames: [] });
+    expect(doc.message.length).toBe(256);
+    expect(doc.signature).toBe(buildDocument(thrown, true).signature);
+  });
+});
+
+describe('text cut and cleaned for the document', () => {
+  const registry = (globalThis as { _bugseeDebugIds?: unknown });
+  afterEach(() => {
+    delete registry._bugseeDebugIds;
+  });
+  it('never cuts inside a surrogate pair and never leaves a lone one', () => {
+    const d = buildDocument(errorWith('E', `${'a'.repeat(4095)}\ud83d\ude00`, 'E'), true);
+    expect(d.message).toBe('a'.repeat(4095));
+    expect(buildDocument(errorWith('E', 'a\ud800b', 'E'), true).message).toBe('a\ufffdb');
+    const long = `${'a'.repeat(511)}\ud83d\ude00`;
+    expect(buildDocument(errorWith('E', 'm', `E\n    at f (${long}.js:1:1)`), true).frames[0]?.file).toBe('a'.repeat(511));
+  });
+  it('two files that differ only by a character the cut removes still send, with one debug id entry', async () => {
+    const base = 'a'.repeat(511);
+    registry._bugseeDebugIds = { [`Error\n    at x (${base}\ud83d\ude00.js:1:1)`]: 'id-1', [`Error\n    at x (${base}\ud83d\ude01.js:1:1)`]: 'id-2' };
+    const e = errorWith('E', 'm', `E\n    at a (${base}\ud83d\ude00.js:1:1)\n    at b (${base}\ud83d\ude01.js:2:2)`);
+    const payload = buildPayload(e, true);
+    expect(() => JSON.parse(payload.document)).not.toThrow();
+    expect(Object.keys(JSON.parse(payload.document).debug_ids)).toEqual([base]);
+  });
+});
+
+describe('document signature', () => {
+  const sig = (e: unknown, handled = true): string => buildDocument(e, handled).signature;
+  it('is the same for the same error after a rebuild changed the chunk hash and the host', () => {
+    expect(sig(errorWith('TypeError', 'x', STACK_A))).toBe(sig(errorWith('TypeError', 'x', STACK_A_REBUILT)));
+  });
+  it('differs for different errors at the same frame', () => {
+    expect(sig(errorWith('TypeError', 'x', STACK_A))).not.toBe(sig(errorWith('RangeError', 'x', STACK_A)));
+    expect(sig(errorWith('TypeError', 'x', STACK_A))).not.toBe(sig(errorWith('TypeError', 'x', STACK_A.replace(':2345', ':2346'))));
+    expect(sig(errorWith('TypeError', 'x', STACK_A))).not.toBe(sig(errorWith('TypeError', 'x', STACK_A.replace('render', 'draw'))));
+  });
+  it('groups an iOS (JavaScriptCore) stack across a rebuild too', () => {
+    const jsc = (hash: string): string => `TypeError: x\nhandleClick@capacitor://localhost/assets/index-${hash}.js:1:2345\nglobal code@capacitor://localhost/assets/index-${hash}.js:1:9000`;
+    expect(sig(errorWith('TypeError', 'x', jsc('DxK3a9Zq')))).toBe(sig(errorWith('TypeError', 'x', jsc('Zz81QpLm'))));
+  });
+  it('leaves the top skipFrames frames of the root error out of the signature, but not out of the document', () => {
+    const a = errorWith('E', 'm', 'E\n    at wrapper (a.js:1:1)\n    at real (a.js:5:5)');
+    const b = errorWith('E', 'm', 'E\n    at otherWrapper (a.js:9:9)\n    at real (a.js:5:5)');
+    expect(buildDocument(a, true, 1).signature).toBe(buildDocument(b, true, 1).signature);
+    expect(buildDocument(a, true, 0).signature).not.toBe(buildDocument(b, true, 0).signature);
+    expect(buildDocument(a, true, 1).frames).toHaveLength(2);
+    expect(buildDocument(a, true, 5).signature).toBe(buildDocument(a, true, 0).signature);
+    expect(JSON.parse(buildPayload(a, true, { skipFrames: 1 }).document).signature).toBe(buildDocument(a, true, 1).signature);
+    expect(JSON.parse(buildPayload(a, true, { skipFrames: -1 }).document).signature).toBe(buildDocument(a, true, 0).signature);
+  });
+  it('differs for a different cause, and between handled and unhandled', () => {
+    expect(sig(errorWith('TypeError', 'x', STACK_A, new Error('a')))).not.toBe(sig(errorWith('TypeError', 'x', STACK_A, new RangeError('a'))));
+    expect(sig(errorWith('TypeError', 'x', STACK_A), true)).not.toBe(sig(errorWith('TypeError', 'x', STACK_A), false));
+  });
+  it('an error without frames is told apart by its message, digits ignored', () => {
+    expect(sig('first failure 12')).toBe(sig('first failure 99'));
+    expect(sig('first failure')).not.toBe(sig('second failure'));
+    expect(sig(errorWith('TypeError', 'x', 'TypeError: x'))).not.toBe(sig(errorWith('TypeError', 'y', 'TypeError: y')));
+  });
+});
+
+describe('debug ids', () => {
+  const registry = (globalThis as { _bugseeDebugIds?: unknown });
+  afterEach(() => {
+    delete registry._bugseeDebugIds;
+  });
+  it('adds the id of each frame file named by globalThis._bugseeDebugIds, and lists only those files', () => {
+    registry._bugseeDebugIds = {
+      'Error\n    at foo (https://localhost/assets/index-DxK3a9Zq.js:1:1)': 'id-main',
+      'Error\n    at bar (https://localhost/assets/other.js?x=1:1:1)': 'id-other',
+      'Error\n    at baz (https://localhost/assets/unused.js:1:1)': 'id-unused',
+      'not a stack': 'id-bad',
+    };
+    const e = errorWith('E', 'm', 'E\n    at a (https://localhost/assets/index-DxK3a9Zq.js:1:5)\n    at b (https://localhost/assets/other.js?x=2:3:4)\n    at c (https://localhost/x.js:1:1)', errorWith('C', 'c', 'C\n    at d (https://localhost/assets/index-DxK3a9Zq.js:9:9)'));
+    const d = buildDocument(e, true);
+    expect(d.frames.map((f) => f.debug_id)).toEqual(['id-main', 'id-other', undefined]);
+    expect(d.cause?.frames[0]?.debug_id).toBe('id-main');
+    expect(d.debug_ids).toEqual({ 'https://localhost/assets/index-DxK3a9Zq.js': 'id-main', 'https://localhost/assets/other.js?x=2': 'id-other' });
+  });
+  it('finds the id of a file registered after the first sixty-four registrations', () => {
+    const reg: Record<string, string> = {};
+    for (let i = 0; i < 100; i++) reg[`Error\n    at x (https://localhost/assets/chunk${i}.js:1:1)`] = `id-${i}`;
+    registry._bugseeDebugIds = reg;
+    const d = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/assets/chunk97.js:1:5)'), true);
+    expect(d.frames[0]?.debug_id).toBe('id-97');
+    expect(d.debug_ids).toEqual({ 'https://localhost/assets/chunk97.js': 'id-97' });
+  });
+  it('reads a registration made from JavaScriptCore stacks, and frames written that way', () => {
+    registry._bugseeDebugIds = { 'a@capacitor://localhost/assets/index-DxK3a9Zq.js:1:1': 'id-ios' };
+    const d = buildDocument(errorWith('E', 'm', 'handleClick@capacitor://localhost/assets/index-DxK3a9Zq.js:1:2345\nglobal code@capacitor://localhost/assets/index-DxK3a9Zq.js:1:9000'), true);
+    expect(d.frames.map((f) => f.debug_id)).toEqual(['id-ios', 'id-ios']);
+    expect(d.debug_ids).toEqual({ 'capacitor://localhost/assets/index-DxK3a9Zq.js': 'id-ios' });
+  });
+  it('is absent without the registration, and a hostile or malformed registration is ignored', () => {
+    const e = errorWith('E', 'm', 'E\n    at a (https://localhost/a.js:1:1)');
+    expect(buildDocument(e, true).debug_ids).toBeUndefined();
+    for (const bad of [null, 5, 'x', [], { 'E\n    at a (https://localhost/a.js:1:1)': 7 }, { 'E\n    at a (https://localhost/a.js:1:1)': '' }]) {
+      registry._bugseeDebugIds = bad;
+      expect(buildDocument(e, true).debug_ids).toBeUndefined();
+    }
+    Object.defineProperty(globalThis, '_bugseeDebugIds', { configurable: true, get: () => { throw new Error('secret'); } });
+    expect(buildDocument(e, true).debug_ids).toBeUndefined();
+    delete registry._bugseeDebugIds;
+  });
+});
+
+describe('buildPayload', () => {
+  it('carries the document as JSON text', () => {
+    const p = buildPayload(errorWith('TypeError', 'x', STACK_A), true);
+    expect(JSON.parse(p.document)).toEqual(buildDocument(errorWith('TypeError', 'x', STACK_A), true));
   });
   it('carries domain and skipFrames only when valid', () => {
-    expect(buildPayload(new Error('a'), { domain: 'checkout', skipFrames: 2 })).toMatchObject({ domain: 'checkout', skipFrames: 2 });
-    const p = buildPayload(new Error('a'), { domain: '', skipFrames: -1 });
+    expect(buildPayload(new Error('a'), true, { domain: 'checkout', skipFrames: 2 })).toMatchObject({ domain: 'checkout', skipFrames: 2 });
+    const p = buildPayload(new Error('a'), true, { domain: '', skipFrames: -1 });
     expect(p.domain).toBeUndefined();
     expect(p.skipFrames).toBeUndefined();
   });
@@ -99,6 +331,7 @@ function setup(platform = 'android') {
   return { mock, bugsee };
 }
 const payload = (mock: MockBridge, method: string) => JSON.parse((mock.named(method)[0]!.args as { json: string }).json);
+const documentOf = (mock: MockBridge, method: string) => JSON.parse(payload(mock, method).document);
 
 describe('Bugsee.logException and logUnhandledException', () => {
   it('sends the payload as JSON text', async () => {
@@ -106,15 +339,23 @@ describe('Bugsee.logException and logUnhandledException', () => {
     const e = new Error('bad');
     e.stack = V8;
     await bugsee.logException(e, { domain: 'checkout' });
-    const p = payload(mock, 'logException');
-    expect(p).toMatchObject({ name: 'Error', message: 'bad', domain: 'checkout' });
-    expect(p.frames[0]).toEqual({ function: 'render', file: 'https://app.example.test/assets/index.js', line: 10, column: 15 });
+    expect(payload(mock, 'logException')).toMatchObject({ domain: 'checkout' });
+    const d = documentOf(mock, 'logException');
+    expect(d).toMatchObject({ name: 'Error', message: 'bad' });
+    expect(d.frames[0]).toEqual({ function: 'render', file: 'https://app.example.test/assets/index.js', line: 10, column: 15 });
   });
   it('logUnhandledException uses its own method', async () => {
     const { mock, bugsee } = setup('ios');
     await bugsee.logUnhandledException(new Error('x'));
     expect(mock.named('logUnhandledException')).toHaveLength(1);
     expect(mock.named('logException')).toHaveLength(0);
+  });
+  it('handled and unhandled calls of one error carry different signatures', async () => {
+    const { mock, bugsee } = setup();
+    const e = errorWith('TypeError', 'x', STACK_A);
+    await bugsee.logException(e);
+    await bugsee.logUnhandledException(e);
+    expect(documentOf(mock, 'logException').signature).not.toBe(documentOf(mock, 'logUnhandledException').signature);
   });
   it('a native failure rejects with a code only; a platform without a native SDK resolves', async () => {
     const { mock, bugsee } = setup();
@@ -127,7 +368,7 @@ describe('Bugsee.logException and logUnhandledException', () => {
   it('lone surrogates in the message never reach native as invalid JSON', async () => {
     const { mock, bugsee } = setup();
     await bugsee.logException(new Error('bad \ud800 text'));
-    expect(() => payload(mock, 'logException')).not.toThrow();
+    expect(() => documentOf(mock, 'logException')).not.toThrow();
     expect(JSON.stringify(payload(mock, 'logException'))).not.toContain('\\ud800');
   });
 });
@@ -184,7 +425,7 @@ describe('Bugsee.testJsCrash', () => {
     bugsee.testJsCrash();
     runTasks();
     await flush();
-    const sent = mock.named('logUnhandledException').map((c) => JSON.parse((c.args as { json: string }).json) as { name: string; message: string; frames: unknown[] });
+    const sent = mock.named('logUnhandledException').map((c) => JSON.parse((JSON.parse((c.args as { json: string }).json) as { document: string }).document) as { name: string; message: string; frames: unknown[] });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ name: 'Error', message: 'Bugsee test JS crash' });
     expect(sent[0]!.frames.length).toBeGreaterThan(0);
@@ -267,7 +508,7 @@ describe('global error capture', () => {
     win.fire('error', { error: new Error('from window'), message: 'from window' });
     win.fire('unhandledrejection', { reason: new Error('from promise') });
     await flush();
-    const sent = mock.named('logUnhandledException').map((c) => JSON.parse((c.args as { json: string }).json).message);
+    const sent = mock.named('logUnhandledException').map((c) => JSON.parse(JSON.parse((c.args as { json: string }).json).document).message);
     expect(sent).toEqual(['from window', 'from promise']);
   });
   it('captures nothing before launch and nothing after stop', async () => {
@@ -292,7 +533,7 @@ describe('global error capture', () => {
     await bugsee.launch(TOKEN);
     win.fire('error', { message: 'Script error.', error: null });
     await flush();
-    expect(JSON.parse((mock.named('logUnhandledException')[0]!.args as { json: string }).json).message).toBe('Script error.');
+    expect(JSON.parse(JSON.parse((mock.named('logUnhandledException')[0]!.args as { json: string }).json).document).message).toBe('Script error.');
   });
   it('one launch installs one set of listeners, and a relaunch does not double them', async () => {
     const { win, bugsee } = withWindow();

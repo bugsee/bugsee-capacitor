@@ -15,14 +15,14 @@ export const errorActions: ReadonlyArray<Action<ErrorsApi>> = [
     id: 'handled',
     title: 'Log a handled exception',
     call: "Bugsee.logException(new Error('Handled demo error'), { domain: 'playground' })",
-    expect: 'A report appears with the error name, message and JavaScript frames, in the domain "playground".',
+    expect: 'A report appears in the domain "playground" for a `CapacitorWebException` whose reason is the JSON document: error name, message and JavaScript frames.',
     run: async (api) => (await api.logException(new Error('Handled demo error'), { domain: 'playground' }), done()),
   },
   {
     id: 'handled-string',
     title: 'Log a thrown string',
     call: "Bugsee.logException('Something was thrown as a string')",
-    expect: 'A report appears whose message is the string, with no JavaScript frames (iOS still records the native stack).',
+    expect: 'A report appears for a `CapacitorWebException` whose document carries the string as its message, with no JavaScript frames.',
     run: async (api) => (await api.logException('Something was thrown as a string'), done()),
   },
   {

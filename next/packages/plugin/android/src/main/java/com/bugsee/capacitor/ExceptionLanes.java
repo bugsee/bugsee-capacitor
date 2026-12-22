@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 final class ExceptionLanes {
     /** Handled reports queued behind the one being filed; the JS layer does not throttle them. */
     static final int HANDLED_CAPACITY = 64;
-    /** Unhandled reports; global capture is throttled in JS to 10 per second, so this is generous. */
+    /** Unhandled reports; global capture is throttled in JS to 10 per second, but the customer's own calls are not, so it is a bound, not a promise. */
     static final int UNHANDLED_CAPACITY = 32;
 
     static final Executor HANDLED = lane("bugsee-capacitor-exceptions", HANDLED_CAPACITY);

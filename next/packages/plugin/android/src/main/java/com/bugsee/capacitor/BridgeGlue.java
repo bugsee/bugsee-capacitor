@@ -333,21 +333,24 @@ final class BridgeGlue implements EventEmitter {
 
     /**
      * A30: both calls leave the plugin thread at once and answer from their own lane, so a slow handled report cannot hold a
-     * later fatal one (see {@link ExceptionLanes}). The answer comes after the SDK call returns, as before; a call the lane
-     * refuses (queue full, shut down) answers {@code failed}.
+     * later fatal one (see {@link ExceptionLanes}). The answer comes after the SDK call returns, as before; a payload that is not the documented shape
+     * answers {@code invalid} at once on the plugin thread, and a valid call the lane refuses (queue full) answers {@code failed}.
      */
     void logException(final Call call) {
-        final Object json = call.opt("json");
-        onLane(ops.handledLane(), call, "logException", () -> ops.logException(json));
+        onLane(ops.handledLane(), call, "logException", ops.prepareLogException(call.opt("json")));
     }
 
     void logUnhandledException(final Call call) {
-        final Object json = call.opt("json");
-        onLane(ops.unhandledLane(), call, "logUnhandledException", () -> ops.logUnhandledException(json));
+        onLane(ops.unhandledLane(), call, "logUnhandledException", ops.prepareLogUnhandledException(call.opt("json")));
     }
 
     private static void onLane(final java.util.concurrent.Executor lane, final Call call, final String operation,
             final java.util.function.Supplier<Outcome> work) {
+        if (work == null) {
+            // Not the documented shape: answered here, before and regardless of the lane's queue.
+            respond(call, operation, Outcome.fail(Outcome.Reason.INVALID));
+            return;
+        }
         try {
             lane.execute(() -> {
                 try {

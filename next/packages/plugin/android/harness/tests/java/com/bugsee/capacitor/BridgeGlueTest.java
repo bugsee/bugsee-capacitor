@@ -1136,6 +1136,22 @@ public class BridgeGlueTest {
     }
 
     @Test
+    public void anInvalidPayloadAnswersInvalidEvenWhenItsLaneIsFull() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 1), ExceptionLanes.lane("t-fatal", 1));
+        holdHandled = new java.util.concurrent.CountDownLatch(1);
+        glue.logException(new FakeCall().with("json", ERR_JSON));
+        assertTrue(handledEntered.await(5, SEC));
+        glue.logException(new FakeCall().with("json", ERR_JSON)); // fills the queue
+        final FakeCall bad = new FakeCall().with("json", "{\"name\":\"E\"}");
+        glue.logException(bad);
+        assertEquals(java.util.Arrays.asList("bugsee.logException.invalid"), bad.rejects);
+        final FakeCall valid = new FakeCall().with("json", ERR_JSON);
+        glue.logException(valid);
+        assertEquals(java.util.Arrays.asList("bugsee.logException.failed"), valid.rejects);
+        holdHandled.countDown();
+    }
+
+    @Test
     public void aRefusedFatalReportAnswersFailedCodeOnly() {
         glueOps.useErrorLanes(Runnable::run, task -> {
             throw new java.util.concurrent.RejectedExecutionException();

@@ -128,6 +128,12 @@ final class BridgeOps {
     private volatile Executor unhandledLane = ExceptionLanes.UNHANDLED;
     private final CreatedReportBridge reports;
     private final SpanBridge spans;
+    /** Where the development endpoint comes from (A44); a seam for the harness. */
+    interface EndpointSource {
+        String endpoint(Context context) throws DebugEndpoint.Invalid;
+    }
+
+    volatile EndpointSource endpointSource = DebugEndpoint::configured;
 
     BridgeOps(final WrapperRuntime runtime, final ChannelBridge channel, final SdkPort sdk) {
         this(runtime, channel, sdk, DeadlineThread.INSTANCE, new MainLooperExecutor());
@@ -257,6 +263,16 @@ final class BridgeOps {
             // The plugin has no Context before it is attached: fail like any other launch failure.
             Diag.failure("launch", NullPointerException.class);
             done.done(Outcome.fail(Outcome.Reason.FAILED));
+            return;
+        }
+        // A44: a debuggable host app may carry a development endpoint in its manifest; a bad one refuses the launch.
+        try {
+            final String endpoint = endpointSource.endpoint(context);
+            if (endpoint != null) {
+                options.put(DebugEndpoint.OPTION_KEY, endpoint);
+            }
+        } catch (final DebugEndpoint.Invalid bad) {
+            done.done(Outcome.fail(Outcome.Reason.INVALID));
             return;
         }
         // A27: only a refusal the SDK makes synchronously (inside sdk.launch) rejects. A completion that

@@ -366,6 +366,40 @@ public class BridgeOpsTest {
         assertEquals(0, lifecycle.launches);
     }
 
+    private static final String ENDPOINT_KEY = "com.bugsee.option.$$ENDPOINT";
+
+    @Test
+    public void aConfiguredDevelopmentEndpointIsSentUnderTheHiddenKey() {
+        ops.endpointSource = c -> "https://staging.example.invalid";
+        assertTrue(launch("T", "{\"" + CRASH + "\":128}").isOk());
+        assertEquals("https://staging.example.invalid", lifecycle.options.get(ENDPOINT_KEY));
+        assertEquals(Integer.valueOf(128), lifecycle.options.get(CRASH));
+    }
+
+    @Test
+    public void noConfiguredEndpointSendsNoEndpointKey() {
+        ops.endpointSource = c -> null;
+        assertTrue(launch("T", "{\"" + CRASH + "\":128}").isOk());
+        assertFalse(lifecycle.options.containsKey(ENDPOINT_KEY));
+    }
+
+    @Test
+    public void aBadConfiguredEndpointRefusesTheLaunchInsteadOfUsingTheDefaultBackend() {
+        ops.endpointSource = c -> {
+            throw new DebugEndpoint.Invalid();
+        };
+        assertEquals(Outcome.Reason.INVALID, launch("T", "{\"" + CRASH + "\":128}").reason);
+        assertEquals(0, lifecycle.launches);
+    }
+
+    @Test
+    public void theEndpointStillCannotComeFromTheLaunchOptionsEvenWhenOneIsConfigured() {
+        ops.endpointSource = c -> "https://staging.example.invalid";
+        assertEquals(Outcome.Reason.INVALID,
+                launch("T", "{\"" + CRASH + "\":128,\"" + ENDPOINT_KEY + "\":\"https://other.example.invalid\"}").reason);
+        assertEquals(0, lifecycle.launches);
+    }
+
     @Test
     public void launchRejectsMalformedPayloadsAndBadTokens() {
         assertEquals(Outcome.Reason.INVALID, launch("T", "not json").reason);

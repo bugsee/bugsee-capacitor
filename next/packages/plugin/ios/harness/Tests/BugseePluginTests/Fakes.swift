@@ -179,9 +179,11 @@ struct Rig {
     let core: BridgeCore
 
     init(deadline: TimeInterval = WrapperConstants.dataRequestDeadline, stopDeadline: TimeInterval = 10,
-         scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
+         scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler,
+         endpointSource: @escaping DebugEndpoint.Source = { nil }) {
         state = BridgeState(registrar: registrar, rectangleSource: geometry, dataRequests: DataRequestBroker(deadline: deadline))
-        core = BridgeCore(state: state, driver: driver, breadcrumbs: crumbs, stopDeadline: stopDeadline, scheduler: scheduler)
+        core = BridgeCore(state: state, driver: driver, breadcrumbs: crumbs, stopDeadline: stopDeadline, scheduler: scheduler,
+                          endpointSource: endpointSource)
         state.registry.registerEarly(state: state)
     }
 

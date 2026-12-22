@@ -69,6 +69,8 @@ final class BridgeCore {
     private let driver: SDKDriver
     private let breadcrumbs: BreadcrumbFactory
     private let stopDeadline: TimeInterval
+    /// The development endpoint of a debug build (A44).
+    private let endpointSource: DebugEndpoint.Source
     /// Created reports (A37).
     let reports: CreatedReportOps
     /// Performance spans (A40).
@@ -76,7 +78,9 @@ final class BridgeCore {
 
     init(state: BridgeState, driver: SDKDriver, breadcrumbs: BreadcrumbFactory,
          stopDeadline: TimeInterval = WrapperConstants.stopSafetyDeadline,
-         scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
+         scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler,
+         endpointSource: @escaping DebugEndpoint.Source = { try DebugEndpoint.fromMainBundle() }) {
+        self.endpointSource = endpointSource
         self.state = state
         self.driver = driver
         self.breadcrumbs = breadcrumbs
@@ -147,6 +151,10 @@ final class BridgeCore {
             if value is NSNull { continue }
             options[key] = value
         }
+        // A44: a debug build of the host app may carry a development endpoint; a bad one refuses the launch.
+        do {
+            if let endpoint = try endpointSource() { options[DebugEndpoint.optionKey] = endpoint }
+        } catch { completion(.failure(.invalid(op))); return }
         let identity = state.registry.currentIdentity ?? .initial
         // Identify the wrapper in the launch options.
         options[WrapperConstants.launchWrapperInfoKey] = [

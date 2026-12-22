@@ -373,8 +373,6 @@ final class SpanTests: XCTestCase {
     }
 }
 
-/// The real SDK's span objects, never launched: the SDK hands out a span that accepts every call, which shows each selector the plugin
-/// reaches (two of them by key-value coding, since Swift hides the setters) exists on the pinned SDK.
 private final class NoSetters: NSObject {
     @objc var spanDescription: String? { "kept" }
 }
@@ -385,6 +383,8 @@ private final class WithSetter: NSObject {
     @objc func setHeld(_ value: String?) { kept = value }
 }
 
+/// The real SDK's span objects, never launched: the SDK hands out a span that accepts every call, which shows each selector the plugin
+/// reaches (two of them by key-value coding, since Swift hides the setters) exists on the pinned SDK.
 final class RealSpanTests: XCTestCase {
     func testAnObjectWithoutTheSetterIsLeftAloneAndCounted() {
         // A read-only key would raise NSUnknownKeyException through key-value coding and end the app: the guard asks for the setter first.
@@ -393,7 +393,6 @@ final class RealSpanTests: XCTestCase {
         XCTAssertFalse(GuardedSetter.set("x", forKey: "spanDescription", setter: "setSpanDescription:", on: object))
         XCTAssertFalse(GuardedSetter.set(3, forKey: "status", setter: "setStatus:", on: object))
         XCTAssertEqual(GuardedSetter.skipped, before + 2, "each skipped set is counted")
-        XCTAssertEqual(object.spanDescription, "kept", "nothing was set")
     }
 
     func testAnObjectWithTheSetterIsSet() {
@@ -404,6 +403,8 @@ final class RealSpanTests: XCTestCase {
 
     func testTheRealSdkSpanAcceptsEveryCallTheSeamMakes() {
         let driver = RealDriver()
+        let skippedBefore = GuardedSetter.skipped
+        defer { XCTAssertEqual(GuardedSetter.skipped, skippedBefore, "the SDK's span answers both setters: none was skipped by the guard") }
         guard let transaction = driver.startTransaction(name: "t", operation: "o", attributes: ["a": 1]) else { return XCTFail("no span") }
         transaction.setName("n")
         transaction.setDescription("d")

@@ -1,15 +1,17 @@
 import UIKit
 import XCTest
 
-/// Runs first (XCTest orders classes by name) and pays, once per test process, for UIKit's first-use set-up.
+/// Runs first (XCTest orders classes by name; CI runs the harness serially) and pays, once per test run, for
+/// UIKit's first-use set-up.
 ///
-/// This harness has no host app, so the first time a test process touches UIKit (a view, the application
-/// object, the main screen) UIKit connects to the simulator's display and window services. On a hosted macOS
-/// runner that connection sometimes takes close to a minute, and the first test that happened to touch UIKit
-/// (`testTheRealScreenMapperHasNoMappingForAViewOutsideAWindow`, which does nothing else) was killed by the
-/// one-minute default allowance. Locally the same call takes under a millisecond. Doing it here, in a test
-/// with the maximum allowance, keeps the cost out of every other test's allowance; it is not a plugin
-/// behaviour and an app has a UIApplication from the start.
+/// This harness has no host app. On hosted macOS runners the first test that touched UIKit
+/// (`testTheRealScreenMapperHasNoMappingForAViewOutsideAWindow`, which does nothing else; later, after the
+/// process was restarted, a plugin test that reads the screen size) took 50 to 60 s and ran out of the
+/// one-minute default allowance; normally the same test takes about 0.3 s. Presumably UIKit's first connection
+/// to the simulator's display services is what stalls; it could not be reproduced locally. Doing the first
+/// touch here, in a test with the maximum allowance, keeps that cost out of every other test's allowance. It is
+/// not plugin behaviour: an app has a UIApplication from the start. The duration is printed so a CI log shows
+/// whether this is where the time goes. A process restarted after some other test is killed is not warmed again.
 final class AAUIKitWarmUpTests: XCTestCase {
     override func setUp() {
         super.setUp()
@@ -17,8 +19,10 @@ final class AAUIKitWarmUpTests: XCTestCase {
     }
 
     func testTouchTheUIKitSingletonsOnce() {
+        let start = Date()
         _ = UIView()
         _ = UIApplication.shared.connectedScenes.count
         XCTAssertGreaterThan(UIScreen.main.bounds.width, 0)
+        print("UIKit warm-up took \(String(format: "%.3f", Date().timeIntervalSince(start))) s")
     }
 }

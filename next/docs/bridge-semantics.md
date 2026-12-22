@@ -198,7 +198,7 @@ Capacitor plugin methods on either platform or version in these tests.
 
 ## Exception: error reports leave the serial order (Android)
 The measurements above hold for plugin methods that run to completion on the plugin thread. Since contract A30, Android
-`logException` and `logUnhandledException` do not: they return the plugin thread at once and run on their own lanes
+`logException` and `logUnhandledException` do not: they release the plugin thread at once and run on their own lanes
 (handled and unhandled each have one single-thread executor and a bounded queue), so a fatal report is never queued behind
 handled reports, and a slow report never holds later plugin calls (a plugin call issued before the fatal one that is itself slow
 still runs first). What this means for ordering:
@@ -206,7 +206,7 @@ still runs first). What this means for ordering:
 - Between the lanes, and against every other plugin call, there is no order. A call made after `logException` (for example
   `setAttribute`) can run before the report is filed. An unhandled report is handed to its lane in issue order, after every
   earlier plugin call has run on the plugin thread.
-- Each call still answers once, after the SDK call returns (or `failed` at once when its queue is full). Answers of these calls
+- Each call still answers once, after the SDK call returns (or `failed` at once when its queue is full, or `invalid` at once, on the plugin thread, for a payload of the wrong shape). Answers of these calls
   may arrive after answers of later calls. iOS is unchanged: both calls run on the serial `bridge` queue.
 This path is covered by the JVM harness only (fake SDK, real lane executors), not by a device run.
 

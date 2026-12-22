@@ -233,6 +233,24 @@ describe('the span handle', () => {
     await Promise.all([a, b, c]);
     expect(args(mock, 'finishSpan').map((x) => (x as { handle: string }).handle)).toEqual(['sp-2', 'sp-1']);
   });
+  it('a parent finish also waits for its grandchildren', async () => {
+    const { mock, span } = await tx();
+    mock.spanAnswer = { handle: 'sp-2', spanId: 's2', traceId: 't1' };
+    const child = await span.startChild('a');
+    mock.spanAnswer = { handle: 'sp-3', spanId: 's3', traceId: 't1' };
+    const grand = await child.startChild('b');
+    const gate = deferred<void>();
+    mock.holds['updateSpan'] = gate.promise;
+    const a = grand.setStatus('error');
+    const b = grand.finish();
+    const c = span.finish();
+    await flushMicrotasks();
+    expect(args(mock, 'finishSpan')).toEqual([]);
+    delete mock.holds['updateSpan'];
+    gate.resolve();
+    await Promise.all([a, b, c]);
+    expect(args(mock, 'finishSpan').map((x) => (x as { handle: string }).handle)).toEqual(['sp-3', 'sp-1']);
+  });
   it('finish without a status sends null; a second finish resolves and sends nothing', async () => {
     const { mock, span } = await tx();
     await span.finish();

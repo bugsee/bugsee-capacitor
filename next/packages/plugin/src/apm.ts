@@ -31,7 +31,7 @@ export const SPAN_STATUS_CODES: Readonly<Record<SpanStatus, number>> = {
 };
 
 /**
- * A unit of work in a transaction. Calls on one span run in the order they were made, and a parent's finish goes after what was already asked of its children.
+ * A unit of work in a transaction. Calls on one span run in the order they were made, and a parent's finish goes after what was asked of its children and theirs before finish() was called.
  *
  * Rejects name the bridge operation: `startChild` is `startChildSpan`, every setter is `updateSpan`, `finish` is `finishSpan`. A bad
  * argument rejects `bugsee.<op>.invalid` and changes nothing. Once the span is finished, or native dropped it, every call except
@@ -235,12 +235,14 @@ export function createApmApi(deps: ApmDeps): ApmApi {
         const code = status === undefined ? null : statusCode(op, status);
         if (closed) return;
         closed = true; // before the call crosses: a second finish() resolves here, and a later call is refused here
+        // What was asked of the children (and theirs) up to now: the SDK cancels the ones still open when this span ends, so it goes first.
+        const before = children.map((idle) => idle());
+        children.length = 0;
         try {
           await enqueue(
             op,
             async (b, id): Promise<void> => {
-              // The SDK cancels the children still open when a parent ends: what the caller already asked of them (a status, a finish) goes first.
-              await Promise.all(children.map((idle) => idle()));
+              await Promise.all(before);
               await b.finishSpan({ handle: id, status: code });
             },
             noop,
@@ -251,7 +253,7 @@ export function createApmApi(deps: ApmDeps): ApmApi {
         }
       },
     };
-    idles.set(span, () => tail);
+    idles.set(span, () => Promise.all([tail, ...children.map((idle) => idle())]).then(noop));
     if (transaction) span.sampled = answer !== null && answer.sampled;
     return span;
   };

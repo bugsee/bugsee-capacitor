@@ -8,8 +8,7 @@ import XCTest
 /// `testTheRealScreenMapperHasNoMappingForAViewOutsideAWindow` (which does nothing else) was killed at the
 /// one-minute default allowance in one run and passed at 55 s in another, and in the process xcodebuild
 /// restarted after the kill, a plugin test that reads the screen size stalled about 50 s. Normally such a test
-/// takes about 0.3 s. Presumably UIKit's first connection to the simulator's display services is what stalls;
-/// it could not be reproduced locally. Doing the first touch here, in a test with the maximum allowance, keeps
+/// takes about 0.3 s. Presumably the first UIKit use in a process is what stalls; it could not be reproduced locally. Doing the first touch here, in a test with the maximum allowance, keeps
 /// that cost out of every other test's allowance. It is not plugin behaviour: an app has a UIApplication from
 /// the start. The duration is printed so a CI log shows whether this is where the time goes. A process
 /// restarted after some other test is killed is not warmed again.

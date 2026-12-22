@@ -115,6 +115,11 @@ final class FakeDriver: SDKDriver {
     let created = CreatedReportCallLog()
     func createReport(completion: @escaping (ReportModel?) -> Void) { created.create(completion) }
     func uploadReport(_ report: ReportModel, completion: @escaping () -> Void) { created.upload(report, completion) }
+    // Performance spans (A40).
+    let spans = SpanCallLog()
+    func startTransaction(name: String, operation: String, attributes: [String: Any]?) -> SpanModel? {
+        spans.startTransaction(name, operation, attributes)
+    }
     /// How many times the SDK calls the completion (a misbehaving SDK may call it twice).
     var deleteCallbacks = 1
     func deleteCollectedData(includingIntermediate: Bool, includingBundles: Bool, completion: @escaping (Bool) -> Void) {
@@ -379,5 +384,70 @@ final class ManualScheduler {
         tasks.removeAll { $0.delay == delay }
         lock.unlock()
         for t in due { t.task() }
+    }
+}
+
+
+/// A span the way the SDK behaves: a parent's finish cancels the children still open.
+final class FakeSpan: SpanModel {
+    let spanId: String
+    let traceId: String
+    let sampled: Bool?
+    private let lock = NSLock()
+    private(set) var calls: [String] = []
+    private(set) var threads: [Bool] = []
+    private(set) var children: [FakeSpan] = []
+    private(set) var status = 0
+    var isFinished = false
+    var noChild = false
+    var childrenBornFinished = false
+
+    init(id: String, sampled: Bool?) {
+        spanId = id
+        traceId = "trace-\(id.split(separator: ".")[0])"
+        self.sampled = sampled
+    }
+
+    private func record(_ call: String) { lock.lock(); calls.append(call); threads.append(Thread.isMainThread); lock.unlock() }
+    func setName(_ value: String) { record("setName:\(value)") }
+    func setDescription(_ value: String?) { record("setDescription:\(value ?? "nil")") }
+    func setAttribute(_ name: String, value: Any) { record("setAttribute:\(name)=\(value):\(type(of: value))") }
+    func setStatus(_ status: Int) { record("setStatus:\(status)"); self.status = status }
+    func startChild(operation: String, description: String?) -> SpanModel? {
+        record("startChild:\(operation)|\(description ?? "nil")")
+        if noChild { return nil }
+        let child = FakeSpan(id: "\(spanId).\(children.count)", sampled: nil)
+        child.isFinished = childrenBornFinished
+        children.append(child)
+        return child
+    }
+    func finish(status: Int?) {
+        record("finish:\(status.map(String.init) ?? "nil")")
+        end(status)
+    }
+    private func end(_ given: Int?) {
+        isFinished = true
+        if let given = given { status = given }
+        for child in children where !child.isFinished { child.end(3) }
+    }
+}
+
+final class SpanCallLog {
+    private let lock = NSLock()
+    var gives = true
+    var bornFinished = false
+    private(set) var started: [FakeSpan] = []
+    private(set) var args: [String] = []
+    private(set) var attributes: [[String: Any]?] = []
+    private(set) var onMain: [Bool] = []
+
+    func startTransaction(_ name: String, _ operation: String, _ attrs: [String: Any]?) -> SpanModel? {
+        lock.lock(); defer { lock.unlock() }
+        args.append("\(name)|\(operation)"); attributes.append(attrs); onMain.append(Thread.isMainThread)
+        guard gives else { return nil }
+        let span = FakeSpan(id: "s\(started.count + 1)", sampled: true)
+        span.isFinished = bornFinished
+        started.append(span)
+        return span
     }
 }

@@ -15,6 +15,8 @@ final class WrapperRuntime {
     final DisplayEnvironment environment;
     /** The one created report (A37) this process may hold; it lives here, outside the plugin instance, so a re-created plugin cannot start a second. */
     final CreatedReports createdReports = new CreatedReports();
+    /** The open spans (A40) this process holds; outside the plugin instance for the same reason. */
+    final SpanHandles spans = new SpanHandles();
 
     WrapperRuntime(final DisplayEnvironment environment, final WrapperRegistry.Sink sink) {
         this.environment = environment;

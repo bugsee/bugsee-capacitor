@@ -32,4 +32,4 @@ Without a token the app still runs and says "Bugsee not launched". If the camera
 
 ## Not covered yet
 
-Symbol upload for native crashes (crashes are unsymbolicated), and the capability tabs that are not built yet (Perf), which arrive with the matching SDK features. Capture, Data, Errors, Reports, Lifecycle and Privacy tabs exist.
+Symbol upload for native crashes (crashes are unsymbolicated), and the capability tabs that are not built yet, which arrive with the matching SDK features. Capture, Data, Errors, Reports, Perf, Lifecycle and Privacy tabs exist.

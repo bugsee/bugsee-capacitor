@@ -170,6 +170,12 @@ public class BugseeWrapperBridge extends Plugin {
                 public void uploadReport(final com.bugsee.library.contracts.reporting.Report report, final Callback1<Boolean> done) {
                     Bugsee.upload(report, done);
                 }
+
+                @Override
+                public com.bugsee.library.contracts.performance.Transaction startTransaction(final String name, final String operation,
+                                                                                            final Map<String, Object> attributes) {
+                    return attributes == null ? Bugsee.startTransaction(name, operation) : Bugsee.startTransaction(name, operation, attributes);
+                }
             }),
             new BridgeGlue.Host() {
                 @Override
@@ -429,6 +435,30 @@ public class BugseeWrapperBridge extends Plugin {
     public void discardReport(final PluginCall call) {
         ensurePageListener();
         glue.discardReport(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void startTransaction(final PluginCall call) {
+        ensurePageListener();
+        glue.startTransaction(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void startChildSpan(final PluginCall call) {
+        ensurePageListener();
+        glue.startChildSpan(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void updateSpan(final PluginCall call) {
+        ensurePageListener();
+        glue.updateSpan(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void finishSpan(final PluginCall call) {
+        ensurePageListener();
+        glue.finishSpan(new CallAdapter(call));
     }
 
     @PluginMethod

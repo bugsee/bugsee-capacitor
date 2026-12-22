@@ -51,6 +51,10 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "addAttachment", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "uploadReport", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "discardReport", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startTransaction", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startChildSpan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "updateSpan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finishSpan", returnType: CAPPluginReturnPromise),
     ]
 
     private var core: BridgeCore { BridgeRuntime.shared.core }
@@ -235,6 +239,24 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func discardReport(_ call: CAPPluginCall) {
         finish(call, core.reports.discard(handle: call.getValue("handle")))
+    }
+
+    @objc func startTransaction(_ call: CAPPluginCall) {
+        core.spans.startTransaction(name: call.getValue("name"), operation: call.getValue("operation"),
+                                    attributesJson: call.getValue("attributesJson")) { r in Self.finish(call, r) }
+    }
+
+    @objc func startChildSpan(_ call: CAPPluginCall) {
+        core.spans.startChild(handle: call.getValue("handle"), operation: call.getValue("operation"),
+                              description: call.getValue("description")) { r in Self.finish(call, r) }
+    }
+
+    @objc func updateSpan(_ call: CAPPluginCall) {
+        core.spans.update(handle: call.getValue("handle"), json: call.getValue("json")) { r in Self.finish(call, r) }
+    }
+
+    @objc func finishSpan(_ call: CAPPluginCall) {
+        core.spans.finish(handle: call.getValue("handle"), status: call.getValue("status")) { r in Self.finish(call, r) }
     }
 
     @objc func channelLog(_ call: CAPPluginCall) {

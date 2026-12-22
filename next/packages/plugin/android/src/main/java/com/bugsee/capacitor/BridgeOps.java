@@ -89,6 +89,9 @@ final class BridgeOps {
 
         /** Hands the report to the SDK; {@code done} gets whether it took it. */
         void uploadReport(com.bugsee.library.contracts.reporting.Report report, Callback1<Boolean> done);
+
+        // Performance spans (A40). Synchronous, called on the plugin thread; any exception is a failure; null means the SDK gave no span.
+        com.bugsee.library.contracts.performance.Transaction startTransaction(String name, String operation, Map<String, Object> attributes);
     }
 
     interface Done {
@@ -114,6 +117,7 @@ final class BridgeOps {
     private final Executor uncaught;
     private final Scheduler scheduler;
     private final CreatedReportBridge reports;
+    private final SpanBridge spans;
 
     BridgeOps(final WrapperRuntime runtime, final ChannelBridge channel, final SdkPort sdk) {
         this(runtime, channel, sdk, DeadlineThread.INSTANCE, new MainLooperExecutor());
@@ -135,6 +139,12 @@ final class BridgeOps {
         this.scheduler = scheduler;
         this.uncaught = uncaught;
         this.reports = new CreatedReportBridge(runtime.createdReports, sdk, scheduler);
+        this.spans = new SpanBridge(runtime.spans, sdk);
+    }
+
+    /** The span operations (A40). */
+    SpanBridge spans() {
+        return spans;
     }
 
     /** The created-report operations (A37). */
@@ -250,9 +260,12 @@ final class BridgeOps {
     void stop(final Done finalDone) {
         // A report created while the stop is still running (JS sends calls until the stop answers) is released when it answers.
         // A37: a created report does not outlive the SDK run it came from, whether or not the stop succeeds. A later run's report is left alone.
+        // A40: open spans are cancelled the same way, with the same stop numbering.
         final int stopSeq = reports.beginStop();
+        final int spanStop = spans.beginStop();
         final Done done = outcome -> {
             reports.releaseAfterStop(stopSeq);
+            spans.releaseAfterStop(spanStop);
             finalDone.done(outcome);
         };
         final AtomicBoolean answered = new AtomicBoolean();
@@ -267,6 +280,7 @@ final class BridgeOps {
             sdk.stop(() -> {
                 if (released.compareAndSet(false, true)) {
                     reports.releaseAfterStop(stopSeq); // also for a stop that finishes after its deadline answered: the SDK run is over
+                    spans.releaseAfterStop(spanStop);
                 }
                 if (answered.compareAndSet(false, true)) {
                     cancelDeadline.run();

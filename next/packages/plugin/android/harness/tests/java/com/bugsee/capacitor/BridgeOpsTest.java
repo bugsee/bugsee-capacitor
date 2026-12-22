@@ -240,6 +240,12 @@ public class BridgeOpsTest {
         public void uploadReport(final com.bugsee.library.contracts.reporting.Report report,
                      final com.bugsee.library.contracts.common.Callback1<Boolean> done) {}
 
+        @Override
+        public com.bugsee.library.contracts.performance.Transaction startTransaction(final String name, final String operation,
+                final java.util.Map<String, Object> attributes) {
+            return null;
+        }
+
         /** When set, launch keeps its completion and calls nothing (an asynchronous completion). */
         boolean deferLaunch;
         Callback1<Boolean> pendingLaunch;

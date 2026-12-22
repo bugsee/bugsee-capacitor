@@ -57,6 +57,8 @@ export class MockBridge {
   blackoutAnswer: unknown = false;
   /** What createReport and readReport answer (A37). */
   createdHandle: unknown = 'cr-1';
+  /** What startTransaction and startChildSpan answer (A40). */
+  spanAnswer: unknown = { handle: 'sp-1', spanId: 's1', traceId: 't1', sampled: true };
   reportJson: unknown = '{"summary":null,"description":null,"severity":null,"labels":[],"attributes":{},"attachmentNames":[],"videoIncluded":true}';
 
   private answer(method: string, args: unknown, value: unknown): Promise<unknown> {
@@ -100,6 +102,10 @@ export class MockBridge {
       discardReport: rec('discardReport'),
       createReport: (args: unknown) => this.answer('createReport', args, { handle: this.createdHandle }),
       readReport: (args: unknown) => this.answer('readReport', args, { json: this.reportJson }),
+      updateSpan: rec('updateSpan'),
+      finishSpan: rec('finishSpan'),
+      startTransaction: (args: unknown) => this.answer('startTransaction', args, this.spanAnswer),
+      startChildSpan: (args: unknown) => this.answer('startChildSpan', args, this.spanAnswer),
       trace: rec('trace'),
       startBlackout: rec('startBlackout'),
       endBlackout: rec('endBlackout'),

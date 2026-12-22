@@ -265,6 +265,12 @@ public class BridgeGlueTest {
             public void uploadReport(final com.bugsee.library.contracts.reporting.Report report,
                                      final com.bugsee.library.contracts.common.Callback1<Boolean> done) {}
 
+            @Override
+            public com.bugsee.library.contracts.performance.Transaction startTransaction(final String name, final String operation,
+                    final java.util.Map<String, Object> attributes) {
+                return null;
+            }
+
         }, (java.util.concurrent.Executor) posted::add);
         glue = new BridgeGlue(runtime, ops, host);
         glue.onLoad();

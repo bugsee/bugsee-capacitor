@@ -55,6 +55,9 @@ protocol SDKDriver {
     func createReport(completion: @escaping (ReportModel?) -> Void)
     /// `completion` runs on main once the SDK has the report; it says the report is on its way, not that it was sent.
     func uploadReport(_ report: ReportModel, completion: @escaping () -> Void)
+
+    // Performance spans (A40). Called on main. nil = the SDK gave no span (performance monitoring is off).
+    func startTransaction(name: String, operation: String, attributes: [String: Any]?) -> SpanModel?
 }
 
 protocol BreadcrumbFactory {
@@ -227,6 +230,66 @@ extension RealDriver {
     func uploadReport(_ report: ReportModel, completion: @escaping () -> Void) {
         guard let real = report as? RealReport else { completion(); return }
         Bugsee.upload(real.report) { completion() }
+    }
+}
+
+/// Sets a property through its declared setter by key-value coding, and only when the object answers that exact setter selector:
+/// an object without it would raise an Objective-C exception, which Swift cannot catch and which would end the host app.
+/// Without the setter nothing is set, `skipped` counts it and the answer is false (the span keeps what it had).
+enum GuardedSetter {
+    private static let lock = NSLock()
+    private static var count = 0
+    /// How many sets were skipped because the object lacked the setter.
+    static var skipped: Int {
+        lock.lock(); defer { lock.unlock() }
+        return count
+    }
+
+    @discardableResult
+    static func set(_ value: Any?, forKey key: String, setter: String, on object: AnyObject) -> Bool {
+        guard object.responds(to: NSSelectorFromString(setter)) else {
+            lock.lock(); count += 1; lock.unlock()
+            return false
+        }
+        object.setValue(value, forKey: key)
+        return true
+    }
+}
+
+/// The SDK's span behind the plugin's seam.
+final class RealSpan: SpanModel {
+    private let span: Span
+    init(_ span: Span) { self.span = span }
+
+    var spanId: String { span.spanId }
+    var traceId: String { span.traceId }
+    var isFinished: Bool { span.isFinished }
+    var sampled: Bool? { (span as? Transaction)?.isSampled }
+    func setName(_ value: String) { _ = span.setName(value) }
+    // The SDK's header declares the setters `setSpanDescription:` and `setStatus:` next to read-only properties of the same names, and
+    // Swift imports neither as callable (the property is get-only and the setter is hidden). Key-value coding reaches the declared setter.
+    func setDescription(_ value: String?) { GuardedSetter.set(value, forKey: "spanDescription", setter: "setSpanDescription:", on: span as AnyObject) }
+    func setAttribute(_ name: String, value: Any) { _ = span.setAttribute(name, value: value) }
+    func setStatus(_ status: Int) {
+        guard let value = SpanStatus(rawValue: status) else { return }
+        GuardedSetter.set(value.rawValue, forKey: "status", setter: "setStatus:", on: span as AnyObject)
+    }
+    func startChild(operation: String, description: String?) -> SpanModel? {
+        let child = description.map { span.startChildSpan(operation: operation, description: $0) } ?? span.startChildSpan(operation: operation)
+        return RealSpan(child)
+    }
+    func finish(status: Int?) {
+        guard let status = status else { span.finish(); return }
+        guard let value = SpanStatus(rawValue: status) else { return }
+        span.finish(status: value)
+    }
+}
+
+extension RealDriver {
+    func startTransaction(name: String, operation: String, attributes: [String: Any]?) -> SpanModel? {
+        let transaction = attributes.map { Bugsee.startTransaction(name: name, operation: operation, attributes: $0) }
+            ?? Bugsee.startTransaction(name: name, operation: operation)
+        return RealSpan(transaction)
     }
 }
 

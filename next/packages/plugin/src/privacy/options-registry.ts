@@ -28,7 +28,7 @@ export type { OptionEntry } from './generated/data.js';
 
 export const OPTION_PREFIX = 'com.bugsee.option.';
 /** Marker of internal keys: a key containing it is never accepted from customers. */
-const INTERNAL_MARK = '$$';
+export const INTERNAL_MARK = '$$';
 
 const tables: Record<Platform, ReadonlyMap<string, OptionEntry>> = {
   android: new Map(optionsData.android.options.map((o) => [o.key, o])),
@@ -286,9 +286,21 @@ export function validateOptionValues(platform: Platform, options: unknown): Gate
   return result;
 }
 
+/** An Android enum name the gate accepted in another case, as the constant's own name (the native Android check is exact). */
+function canonicalAndroidEnumName(entry: OptionEntry, value: string): string {
+  const table = entry.enum!.values;
+  if (Object.prototype.hasOwnProperty.call(table, value)) return value;
+  const lower = value.toLowerCase();
+  for (const name of Object.keys(table)) {
+    if (name.toLowerCase() === lower) return name;
+  }
+  return value;
+}
+
 /**
  * The options exactly as they cross to native (A20): `validateOptionValues`, then each ENUM option's constant NAME is translated to the
- * platform's own number for iOS (iOS takes enum options as numbers); Android keeps the name.
+ * platform's own number for iOS (iOS takes enum options as numbers); Android sends the name (an Android name the
+ * gate accepted in another case is sent as the constant's own name: the native Android check is exact).
  * Values come from the generated per-platform tables, never from this file. Everything else is forwarded untouched.
  */
 export function toNativeOptions(platform: Platform, options: unknown): Record<string, unknown> {
@@ -297,7 +309,44 @@ export function toNativeOptions(platform: Platform, options: unknown): Record<st
   for (const [key, value] of Object.entries(accepted)) {
     const entry = tables[platform].get(key)!;
     if (entry.nativeUnsupported) continue;
-    out[key] = platform === 'ios' && entry.type === 'enum' && typeof value === 'string' ? entry.enum!.values[value] : value;
+    if (entry.type === 'enum' && typeof value === 'string') {
+      // iOS takes the platform number; Android takes the exact constant name, so a name the gate accepted in another case is sent as the constant's own name.
+      out[key] = platform === 'ios' ? entry.enum!.values[value] : canonicalAndroidEnumName(entry, value);
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** The map iOS adds to describe the wrapper; never part of what a customer reads (A42). */
+export const WRAPPER_INFO_KEY = 'wrapper_info';
+
+/** An enum option's reported value as the constant NAME a customer passes (A42). Any other value, and a number or text no constant has, is returned as it is. */
+function reportedEnumValue(platform: Platform, entry: OptionEntry, value: unknown): unknown {
+  if (entry.type !== 'enum' || entry.enum === undefined) return value;
+  if (typeof value !== 'string' && typeof value !== 'number') return value;
+  const table = entry.enum.values;
+  if (typeof value === 'string' && Object.prototype.hasOwnProperty.call(table, value)) return value;
+  for (const [name, constant] of Object.entries(table)) if (constant === value) return name;
+  if (platform === 'android' && typeof value === 'string') {
+    const lower = value.toLowerCase();
+    for (const name of Object.keys(table)) if (name.toLowerCase() === lower) return name;
+  }
+  return value;
+}
+
+/**
+ * The options as a customer reads them (A42): internal keys (any key containing `$$`) and the iOS wrapper identification map are left
+ * out, and an enum option reads as its constant NAME on both platforms (iOS reports the number, Android the constant; a number is mapped back on either platform), the same name
+ * `launch` accepts. Keys are the platform's own: they are not renamed between platforms.
+ */
+export function reportedLaunchOptions(platform: Platform, raw: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (isInternalKey(key) || key === WRAPPER_INFO_KEY) continue;
+    const entry = tables[platform].get(key);
+    Object.defineProperty(out, key, { value: entry ? reportedEnumValue(platform, entry, value) : value, enumerable: true, writable: true, configurable: true });
   }
   return out;
 }

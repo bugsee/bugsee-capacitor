@@ -453,7 +453,8 @@ describe('A16: option VALUE types (validateOptionValues)', () => {
     // iOS: exact names (they are translated to numbers); a different case or a display string is not accepted
     expect(() => validateOptionValues('ios', { [K2('capture.logs.level')]: 'verbose' })).toThrow(OptionValueError);
     expect(() => validateOptionValues('ios', { [K2('capture.logs.level')]: 'Verbose' })).not.toThrow();
-    expect(toNativeOptions('android', { [K2('capture.logs.level')]: 'verbose' })[K2('capture.logs.level')]).toBe('verbose'); // forwarded as given
+    expect(toNativeOptions('android', { [K2('capture.logs.level')]: 'verbose' })[K2('capture.logs.level')]).toBe('Verbose'); // sent as the constant's own name: the native Android check is exact
+    expect(toNativeOptions('android', { [K2('capture.logs.level')]: 'Verbose' })[K2('capture.logs.level')]).toBe('Verbose');
   });
   it('enum names are checked against THIS platform: Android FrameRate Raw is refused on iOS, accepted on Android', () => {
     expect(() => validateOptionValues('android', { [K('capture.video.frame-rate')]: 'Raw' })).not.toThrow();

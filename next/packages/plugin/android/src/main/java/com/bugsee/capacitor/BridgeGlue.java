@@ -299,6 +299,14 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "getAllAttributes", ops.getAllAttributes());
     }
 
+    void getLaunchOptions(final Call call) {
+        respond(call, "getLaunchOptions", ops.getLaunchOptions());
+    }
+
+    void getHostLaunchOptions(final Call call) {
+        respond(call, "getHostLaunchOptions", ops.getHostLaunchOptions());
+    }
+
     void clearAttribute(final Call call) {
         respond(call, "clearAttribute", ops.clearAttribute(call.opt("name")));
     }

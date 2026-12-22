@@ -7,10 +7,10 @@ import type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';
 export interface BlackoutApi {
   /**
    * Suppresses video, report screenshots, touch recording and the view hierarchy until `endBlackout()` or `stop()`. Allowed before
-   * `launch()`: the first captured frame is then already blacked out. A `stop()` of a launched SDK ends the blackout, so call this
+   * `launch()`: the first captured frame is then already blacked out. A `stop()` of a launched SDK ends the blackout (`relaunch()` is different: it asks for a wanted blackout again before the new launch), so call this
    * again after the next `launch()`; a `stop()` of an SDK that is stopped with no launch pending leaves a blackout made before launch in
-   * place. If `launch()` has to stop the SDK itself (a retry after a failed `stop()`, or the clean-up of a launch that failed after the SDK
-   * started), the next native launch asks for the blackout again first; if that fails the launch rejects. A call made while a `stop()` (or the clean-up stop of a failed launch) is running waits for that stop, so the stop cannot end it. Call it before `launch()`, or after
+   * place. If the facade has to stop the SDK itself (a retry inside `launch()` after a failed `stop()`, the clean-up of a launch that failed after the SDK
+   * started, or the stop inside `relaunch()`), the next native launch asks for the blackout again first; if that fails the launch rejects. A call made while a `stop()` (or the clean-up stop of a failed launch, or the stop inside `relaunch()`) is running waits for that stop, so the stop cannot end it. Call it before `launch()`, or after
    * `launch()` resolved. On a platform without a native SDK it does nothing.
    */
   startBlackout(): Promise<void>;
@@ -25,7 +25,7 @@ export interface BlackoutDeps {
   /** False on a platform without a native SDK: calls do nothing and say so once. */
   readonly supported: boolean;
   readonly platform: string;
-  /** The facade's stop in progress, if any (a `stop()` call, or the clean-up stop of a failed launch): a blackout call waits for it, so JS call order is native order (a stop ends a blackout). */
+  /** The facade's stop in progress, if any (a `stop()` call, the clean-up stop of a failed launch, or the stop inside `relaunch()`): a blackout call waits for it, so JS call order is native order (a stop ends a blackout). */
   readonly barrier?: () => Promise<unknown> | undefined;
   /**
    * The facade's blackout bookkeeping: `begin` runs when a start or end call is MADE (before it waits or answers) and returns the call's

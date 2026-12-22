@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Bugsee } from 'bugsee-capacitor';
 import { ActionList } from './ActionList';
@@ -12,11 +12,9 @@ import { SECURE_RECT_SAMPLE_ID, SECURE_SAMPLE_ID, privacyActions } from './actio
 import { Scanner } from './Scanner';
 import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
+import { nextLaunchState, resolvedLaunchState, type Launch } from './lib/launch-state';
 import { LOG_LEVELS, SIGNAL_CHOICES, chosenSignals, planLaunch, restoreOptions, withOption, type LaunchOptions } from './lib/launch-options';
 import type { SharedLaunchOptions } from 'bugsee-capacitor';
-
-// 'stop failed': native may still be running with the old token, so token and launch changes stay blocked until a Stop succeeds.
-type Launch = 'not launched' | 'launching' | 'launched' | 'failed' | 'stop failed';
 
 export function App() {
   const [token, setToken] = useState<string | null>(null);
@@ -25,6 +23,9 @@ export function App() {
   const [scanning, setScanning] = useState(false);
   const [auto, setAuto] = useState(false);
   const [launch, setLaunch] = useState<Launch>('not launched');
+  const ownLaunch = useRef(false);
+  // Bumped by Stop: a Launch still reading its stored options (before the SDK was asked) is abandoned instead of starting the SDK after the Stop.
+  const stopEpoch = useRef(0);
   const [tab, setTab] = useState<'setup' | 'capture' | 'data' | 'privacy' | 'errors' | 'reports' | 'perf' | 'lifecycle'>('setup');
   const [options, setOptions] = useState<LaunchOptions>({});
   // While launching or launched the SDK keeps the token and options it started with: Stop first to change them.
@@ -36,34 +37,53 @@ export function App() {
     void session.saveOptions(next);
   };
 
-  const doLaunch = async (t: string) => {
-    const plan = planLaunch(restoreOptions((await session.load()).options), Capacitor.isNativePlatform());
+  const doLaunch = async (t: string, epoch = stopEpoch.current) => {
+    const stored = await session.load();
+    if (epoch !== stopEpoch.current) return; // Stop was pressed while the stored options were read
+    const plan = planLaunch(restoreOptions(stored.options), Capacitor.isNativePlatform());
     if (!plan.ok) {
       setLaunch('not launched');
       setMessage(plan.message);
       return;
     }
     setLaunch('launching');
+    ownLaunch.current = true;
     try {
+      const before = Bugsee.getStatus();
       await Bugsee.launch(t, plan.options);
-      setLaunch('launched');
+      const after = resolvedLaunchState(before, Bugsee.getStatus());
+      setLaunch(after);
+      if (after === 'not launched') setMessage('The SDK is stopped (it stopped on its own): press Stop, then Launch, or use Relaunch on the Lifecycle tab.');
     } catch (e) {
       setLaunch('failed');
       setMessage(`Launch failed: ${(e as { code?: string }).code ?? 'unknown'}`);
+    } finally {
+      ownLaunch.current = false;
     }
   };
 
+  // A relaunch from the Lifecycle tab changes the SDK's state without going through the Setup buttons: follow the SDK's own status.
   useEffect(() => {
+    const sub = Bugsee.onStatusChange((status) => {
+      const own = ownLaunch.current; // read now: a state updater may run in a later render
+      setLaunch((now) => nextLaunchState(now, status, own));
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    const epoch = stopEpoch.current; // a Stop pressed while this first read runs abandons the startup auto-launch too
     void session.load().then((s) => {
       setToken(s.token);
       setAuto(s.autoLaunch);
       setOptions(restoreOptions(s.options));
-      if (s.token && s.autoLaunch) void doLaunch(s.token);
+      if (s.token && s.autoLaunch) void doLaunch(s.token, epoch);
     });
   }, []);
 
   const accept = async (result: ReturnType<typeof parsePastedToken>) => {
-    if (busy) return setMessage('Stop Bugsee first: a running session keeps the token it was launched with.');
+    const live = Bugsee.getStatus();
+    if (busy || live === 'launching' || live === 'launched' || live === 'stopping') return setMessage('Stop Bugsee first: a running session keeps the token it was launched with.');
     if (!result.ok) return setMessage('Not a Bugsee app token');
     await session.saveToken(result.token);
     setToken(result.token);
@@ -210,16 +230,17 @@ export function App() {
           Launch Bugsee
         </button>{' '}
         <button
-          disabled={launch !== 'launched' && launch !== 'failed' && launch !== 'stop failed'}
-          onClick={() =>
-            void Bugsee.stop().then(
+          // Always enabled: a Stop queues behind a launch in flight, and it is the way out after the SDK stopped on its own or a relaunch left Setup on 'launching'.
+          onClick={() => {
+            stopEpoch.current += 1;
+            return void Bugsee.stop().then(
               () => setLaunch('not launched'),
               (e: unknown) => {
                 setLaunch('stop failed');
                 setMessage(`Stop failed: ${(e as { code?: string }).code ?? 'unknown'}. Press Stop to try again.`);
               },
-            )
-          }
+            );
+          }}
         >
           Stop
         </button>{' '}

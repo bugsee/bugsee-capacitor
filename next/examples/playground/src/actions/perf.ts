@@ -83,7 +83,7 @@ export const perfActions: ReadonlyArray<Action<ApmApi>> = [
     id: 'left-open',
     title: 'Start a transaction and leave it open',
     call: "Bugsee.startTransaction('Playground left open', 'ui.action')",
-    expect: 'No finish is called. The transaction is cancelled when you Stop the SDK or reload the page; at most 128 open spans are kept, the oldest cancelled first.',
+    expect: 'No finish is called. The transaction is cancelled when you Stop the SDK, Relaunch it from the Lifecycle tab or reload the page; at most 128 open spans are kept, the oldest cancelled first.',
     run: async (api) => (await api.startTransaction('Playground left open', 'ui.action'), done()),
   },
   {

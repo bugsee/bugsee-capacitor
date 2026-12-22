@@ -60,6 +60,9 @@ export class MockBridge {
   /** What startTransaction and startChildSpan answer (A40). */
   spanAnswer: unknown = { handle: 'sp-1', spanId: 's1', traceId: 't1', sampled: true };
   reportJson: unknown = '{"summary":null,"description":null,"severity":null,"labels":[],"attributes":{},"attachmentNames":[],"videoIncluded":true}';
+  /** What the launch-option getters answer (A42). */
+  launchOptionsJson = '{}';
+  hostLaunchOptionsJson = '{}';
 
   private answer(method: string, args: unknown, value: unknown): Promise<unknown> {
     this.calls.push({ method, args });
@@ -113,6 +116,8 @@ export class MockBridge {
       getUserIdentifier: (args: unknown) => this.answer('getUserIdentifier', args, { identifier: this.userIdentifier }),
       getAttribute: (args: unknown) => this.answer('getAttribute', args, { json: this.attributeJson }),
       getAllAttributes: (args: unknown) => this.answer('getAllAttributes', args, { json: this.allAttributesJson }),
+      getLaunchOptions: (args: unknown) => this.answer('getLaunchOptions', args, { json: this.launchOptionsJson }),
+      getHostLaunchOptions: (args: unknown) => this.answer('getHostLaunchOptions', args, { json: this.hostLaunchOptionsJson }),
       channelLog: rec('channelLog'),
       channelNetworkEvent: rec('channelNetworkEvent'),
       channelBreadcrumb: rec('channelBreadcrumb'),

@@ -43,6 +43,8 @@ export function createUnavailableBridge(): BugseeWrapperBridge {
     startBlackout: unavailable('startBlackout'),
     endBlackout: unavailable('endBlackout'),
     isBlackout: unavailable('isBlackout'),
+    getLaunchOptions: unavailable('getLaunchOptions'),
+    getHostLaunchOptions: unavailable('getHostLaunchOptions'),
     channelLog: unavailable('channelLog'),
     channelNetworkEvent: unavailable('channelNetworkEvent'),
     channelBreadcrumb: unavailable('channelBreadcrumb'),

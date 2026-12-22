@@ -62,6 +62,13 @@ final class BridgeOps {
 
         boolean isBlackout();
 
+        // The launch-option reads (A42). Synchronous, called on the plugin thread; any exception is a failure; a null answer is a failure for getLaunchOptions only (getHostLaunchOptions reads it as the empty object).
+        /** The options in effect: the SDK's defaults with the host's merged over them. */
+        Map<String, ?> getLaunchOptions();
+
+        /** Only the options the app passed. */
+        Map<String, ?> getHostLaunchOptions();
+
         // The error calls (A30). Synchronous, called on the handled or unhandled lane thread (see ExceptionLanes); any exception is a failure.
         void logException(Throwable throwable);
 
@@ -419,6 +426,44 @@ final class BridgeOps {
     /** A JSON object text of the scalar attributes; a non-scalar value is left out. */
     Outcome getAllAttributes() {
         return guarded("getAllAttributes", () -> Outcome.with("json", ScalarJson.toObjectText(sdk.getAllAttributes())));
+    }
+
+    // ---- launch options (A42) ------------------------------------------------------------------------
+
+    /** The options in effect as JSON object text (internal keys left out, see {@link ReportedOptions}). A null answer from the SDK is a failure. */
+    Outcome getLaunchOptions() {
+        return guarded("getLaunchOptions", () -> optionsOutcome(sdk.getLaunchOptions()));
+    }
+
+    /** Only the options the app passed, as JSON object text. */
+    Outcome getHostLaunchOptions() {
+        // Nothing passed (before any launch) reads as the empty object; only the options in effect can fail for lack of an answer.
+        return guarded("getHostLaunchOptions", () -> {
+            final Map<String, ?> host = sdk.getHostLaunchOptions();
+            return optionsOutcome(host == null ? java.util.Collections.<String, Object>emptyMap() : host);
+        });
+    }
+
+    /** The options in effect: {@code defaults} with {@code set} laid over them (either may be null). */
+    static Map<String, java.io.Serializable> mergeOptions(final Map<String, java.io.Serializable> defaults,
+            final Map<String, java.io.Serializable> set) {
+        final Map<String, java.io.Serializable> merged = new HashMap<>();
+        if (defaults != null) {
+            merged.putAll(defaults);
+        }
+        if (set != null) {
+            for (final Map.Entry<String, java.io.Serializable> entry : set.entrySet()) {
+                // An unset option (null) leaves its default in place.
+                if (entry.getValue() != null) {
+                    merged.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        return merged;
+    }
+
+    private static Outcome optionsOutcome(final Map<String, ?> options) {
+        return options == null ? Outcome.fail(Outcome.Reason.FAILED) : Outcome.with("json", ReportedOptions.toObjectText(options));
     }
 
     Outcome clearAttribute(final Object name) {

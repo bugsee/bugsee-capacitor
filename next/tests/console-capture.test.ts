@@ -1192,6 +1192,59 @@ describe('Bugsee console capture (facade)', () => {
     await bugsee.stop();
     expect(console.log).toBe(before);
   });
+  it('relaunch() restores the console in its stop and patches it again, only after the new launch succeeded', async () => {
+    quietConsole();
+    const { mock, bugsee } = make();
+    const before = console.log;
+    await up(bugsee, mock);
+    const patched = console.log;
+    expect(patched).not.toBe(before);
+    const gate = Promise.withResolvers<unknown>();
+    mock.bridge.launch = (() => gate.promise) as never;
+    const re = bugsee.relaunch();
+    for (let i = 0; i < 10; i += 1) await flushMicrotasks();
+    expect(console.log).toBe(before); // the relaunch's stop restored it; the new launch is still pending
+    gate.resolve({});
+    await re;
+    mock.emitLifecycle({ name: 'Launching', data: null });
+    mock.emitLifecycle({ name: 'Launched', data: null });
+    await flushMicrotasks();
+    expect(console.log).not.toBe(before);
+    expect(console.log).not.toBe(patched); // the new runtime's patch
+    console.log('after relaunch');
+    await flushMicrotasks();
+    expect(sent(mock).map((s) => s.message)).toEqual(['after relaunch']);
+    await bugsee.stop();
+    expect(console.log).toBe(before);
+  });
+  it('a relaunch whose stop fails, or whose launch fails, leaves the console unpatched', async () => {
+    quietConsole();
+    const { mock, bugsee } = make();
+    const before = console.log;
+    await up(bugsee, mock);
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    await expect(bugsee.relaunch()).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
+    expect(console.log).toBe(before);
+    delete mock.rejects['stop'];
+    mock.rejects['launch'] = { code: 'bugsee.launch.failed' };
+    await expect(bugsee.relaunch()).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    expect(console.log).toBe(before);
+  });
+  it('relaunch decides the console capture again from its own options; a bare relaunch replays the last ones', async () => {
+    quietConsole();
+    const { mock, bugsee } = make();
+    const before = console.log;
+    await up(bugsee, mock);
+    await bugsee.relaunch({ captureCrashSignals: 128, captureLogs: false });
+    expect(console.log).toBe(before);
+    await bugsee.relaunch(); // replays captureLogs: false
+    expect(console.log).toBe(before);
+    await bugsee.relaunch({ captureCrashSignals: 128 });
+    expect(console.log).not.toBe(before);
+    bugsee.setConsoleCapture(false); // the app's switch is kept across the next relaunch
+    await bugsee.relaunch();
+    expect(console.log).toBe(before);
+  });
   it('captureLogs: false at launch leaves the console alone', async () => {
     quietConsole();
     const { mock, bugsee } = make();

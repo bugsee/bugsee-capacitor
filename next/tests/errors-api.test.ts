@@ -203,6 +203,21 @@ describe('global error capture', () => {
     await bugsee.launch(TOKEN);
     expect(win.count()).toBe(first);
   });
+  it('Bugsee.relaunch() keeps exactly one set of listeners and reports an error once; a relaunch whose stop failed has removed them', async () => {
+    const { mock, win, bugsee } = withWindow();
+    const options = { 'com.bugsee.option.capture.crash-signals': 128 };
+    await bugsee.launch(TOKEN, options);
+    const first = win.count();
+    expect(first).toBeGreaterThan(0);
+    await bugsee.relaunch();
+    expect(win.count()).toBe(first);
+    win.fire('error', { error: new Error('after relaunch'), message: 'after relaunch' });
+    await flush();
+    expect(mock.named('logUnhandledException')).toHaveLength(1);
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    await expect(bugsee.relaunch()).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
+    expect(win.count()).toBe(0);
+  });
   it('a failing native report never becomes an unhandled rejection of its own', async () => {
     const { mock, win, bugsee } = withWindow();
     await bugsee.launch(TOKEN);

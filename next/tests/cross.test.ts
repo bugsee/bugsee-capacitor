@@ -8,6 +8,7 @@ import { BODY_ABSENCE_REASONS, LOG_LEVEL, LOG_SOURCE, NETWORK_EVENT_FIELDS, WRAP
 import { SPAN_STATUS_CODES, SPAN_TEXT_MAX_UNITS } from '../packages/plugin/src/apm';
 import { CREATED_REPORT_TTL_MAX_MS, CREATED_REPORT_TTL_MIN_MS } from '../packages/plugin/src/created-report';
 import { ATTACHMENT_NAME_MAX_UNITS, ATTACHMENT_PATH_MAX_UNITS, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, SEVERITY_MAX, SEVERITY_MIN } from '../packages/plugin/src/privacy/report-values';
+import { INTERNAL_MARK, WRAPPER_INFO_KEY } from '../packages/plugin/src/privacy/options-registry';
 import { MAX_RECTS_PER_PUBLISH } from '../packages/plugin/src/privacy/secure-regions';
 import enums from '../packages/plugin/src/privacy/generated/enums.json';
 
@@ -449,5 +450,32 @@ describe('the created-report limits (A37) are the same on TypeScript, Android an
       expect(read(`${javaDir}/BugseeWrapperBridge.java`)).toMatch(new RegExp(`@PluginMethod\\s*\\n\\s*public void ${m}\\(final PluginCall call\\)`));
       expect(read(`${swiftDir}/BugseeWrapperBridge.swift`)).toContain(`CAPPluginMethod(name: "${m}"`);
     }
+  });
+});
+
+describe('the reported launch options (A42) hide the same keys on TypeScript, Android and iOS', () => {
+  it('Android constants', () => {
+    const java = read(`${javaDir}/ReportedOptions.java`);
+    expect(one(java, /HIDDEN_MARKER = "([^"]+)";/, 'Android hidden marker')).toBe(INTERNAL_MARK);
+    expect(one(java, /WRAPPER_INFO_KEY = "([^"]+)";/, 'Android wrapper key')).toBe(WRAPPER_INFO_KEY);
+  });
+  it('iOS constants', () => {
+    const swift = read(`${swiftDir}/ReportedOptions.swift`);
+    expect(one(swift, /hiddenMarker = "([^"]+)"/, 'iOS hidden marker')).toBe(INTERNAL_MARK);
+    expect(one(swift, /wrapperInfoKey = WrapperConstants\.(\w+)/, 'iOS wrapper key constant')).toBe('launchWrapperInfoKey');
+    expect(one(read(`${swiftDir}/Constants.swift`), /launchWrapperInfoKey = "([^"]+)"/, 'iOS wrapper key')).toBe(WRAPPER_INFO_KEY);
+  });
+  it('the Android launch gate uses the same hidden-key marker', () => {
+    expect(one(read(`${javaDir}/LaunchOptions.java`), /HIDDEN_MARKER = "([^"]+)";/, 'Android launch marker')).toBe(INTERNAL_MARK);
+  });
+  it('the crash-signals key relaunch requires in JS is the one iOS requires', () => {
+    expect(one(read(`${swiftDir}/Constants.swift`), /crashSignalsOption = "([^"]+)"/, 'iOS crash-signals key')).toBe('com.bugsee.option.capture.crash-signals');
+    // Android: the key is the SDK constant, pinned to the same string by BridgeOpsTest.theRequiredKeyIsTheCrashSignalsOptionString.
+    expect(read('src/bugsee.ts')).toContain("const CRASH_SIGNALS_KEY = 'com.bugsee.option.capture.crash-signals';");
+  });
+  it('both platforms cut nesting at the same depth', () => {
+    const android = Number(one(read(`${javaDir}/ReportedOptions.java`), /MAX_DEPTH = (\d+);/, 'Android depth'));
+    const ios = Number(one(read(`${swiftDir}/ReportedOptions.swift`), /maxDepth = (\d+)/, 'iOS depth'));
+    expect(ios).toBe(android);
   });
 });

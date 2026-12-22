@@ -12,7 +12,7 @@ import type {
   NetworkEventData,
   SdkStatus,
 } from './core/index.js';
-import { OptionValueError, expandLaunchOptions, toNativeOptions, validateOptionValues } from './privacy/index.js';
+import { OptionValueError, expandLaunchOptions, hasLoneSurrogate, toNativeOptions, validateOptionValues } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
 import type { AndroidLaunchOptions, IosLaunchOptions, SharedLaunchOptions } from './privacy/generated/launch-options.js';
 import {
@@ -38,6 +38,8 @@ import { createApmApi } from './apm.js';
 import type { ApmApi } from './apm.js';
 import { createReportApi } from './reports.js';
 import type { ReportApi } from './reports.js';
+import { createLaunchOptionsApi } from './launch-options.js';
+import type { LaunchOptionsApi } from './launch-options.js';
 import { createLifecycleApi } from './lifecycle-api.js';
 import type { LifecycleApi } from './lifecycle-api.js';
 import { createRuntime } from './runtime.js';
@@ -65,6 +67,8 @@ export interface LaunchOptions extends SharedLaunchOptions {
   /** A raw option key, for compatibility and for any option without a typed name. */
   [rawKey: `com.bugsee.option.${string}`]: unknown;
 }
+
+const CRASH_SIGNALS_KEY = 'com.bugsee.option.capture.crash-signals';
 
 /** Log levels for `Bugsee.log`. */
 export const LogLevel = LOG_LEVEL;
@@ -154,7 +158,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi, LaunchOptionsApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
@@ -168,7 +172,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    *
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
    * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
-   * `await stop()` and then call launch(). A launch called while stop() is still running waits for it.
+   * `await stop()` and then call launch() (or call `relaunch()`). A launch called while stop() is still running waits for it.
    *
    * If an earlier native stop failed, the SDK is still running: launch() first tries that stop again (shared with any concurrent
    * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (normally
@@ -179,7 +183,37 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * fails, launch() rejects `bugsee.startBlackout.failed` and native launch is not called (see `startBlackout`).
    */
   launch(token: string, options?: LaunchOptions): Promise<void>;
-  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch()) tries again. */
+  /**
+   * Stops the SDK and starts it again with the token of the last `launch()` or `relaunch()` of this page session whose launch step started and passed option validation (even if native then refused it; a `launch()` that only shared a running launch's result, and a relaunch whose stop failed, do not count).
+   * The facade composes an internal stop (the one `launch()` uses to retry a failed stop: a blackout the app asked for is kept) and `launch()`; there is no native relaunch.
+   *
+   * Options: `relaunch(options)` REPLACES the whole option set, exactly like a new `launch(token, options)`: an option not passed goes back
+   * to the SDK default, and `options` must contain `capture.crash-signals` like any launch. `relaunch()` with no argument starts again
+   * with the options the last `launch()` or `relaunch()` passed (not the SDK defaults, which is what a bare native relaunch does); what the SDK
+   * accepted of them can be inspected with `getHostLaunchOptions()` (a snapshot for reading, not a copy to pass back). `relaunch({})` is an explicit empty set and rejects `bugsee.relaunch.invalid` like any set without
+   * a crash-signals mask. The options are validated before anything stops (typed names and sections are turned into raw keys first, as in `launch()`): any set `launch()` would refuse (for example a missing crash-signals mask, a bad value, an internal key, a key outside
+   * `com.bugsee.option.*` or one no platform registers, a typed-name conflict or malformed section, a throwing getter), a set that is not an object, and on iOS a string value with a lone surrogate (native refuses that text), all reject `bugsee.relaunch.invalid` and leave the running SDK alone; a key of the
+   * other platform only is dropped, as in `launch()`.
+   *
+   * A bare `relaunch()` rejects `bugsee.relaunch.invalid` before stopping if the options of the last `launch()` or `relaunch()` had no `capture.crash-signals`. While a launch is still in progress that cannot be known: the relaunch queues behind it and, if that launch had no mask, replays it: native refuses the mask-less set again, so it ends with that rejection and the SDK stopped.
+   *
+   * A `launch()` called while a relaunch is running shares the relaunch's result like any launch in progress (its own token and options are ignored); a `stop()` called meanwhile runs after it and wins.
+   *
+   * Sequencing: the stop waits for a launch in progress and for a stop in progress, so calls run in order and the last one wins; two
+   * relaunches in a row end with the second one's options. If the facade has already stopped the SDK it just launches; after the SDK stopped on its own the native stop is still called first, and its failure rejects as below. If a stop fails (normally
+   * `bugsee.stop.failed`) the SDK is still running and nothing is launched, and the wrapper's runtime is already torn down as after a failed `stop()` (the last secure set stays in force but is no longer followed, and JS errors and console lines are no longer captured, until a later `launch()` or `relaunch()` retries the stop); a launch failure rejects with the launch's own code
+   * (`bugsee.launch.invalid|failed`). After the options check above, a relaunch with no previous launch in this page session rejects `bugsee.relaunch.unavailable`
+   * and does nothing. Resolves once the SDK has launched, like `launch()`.
+   *
+   * What is kept and what is not (open spans and created reports are not kept: the stop releases them, and later calls on their handles reject `stale`, except `finish()` on a span and `discard()` on a report, which resolve): status and lifecycle listeners (when the SDK was running they hear `stopped`, usually after `stopping`, then `launching` and `launched`), the log,
+   * network and breadcrumb filters, user identifier (the SDK keeps it, inferred from the published iOS header, which says it is persisted across app restarts; Android not checked, nothing verified on a device). The runtime of the old launch is replaced, so
+   * the secure regions the app asked for are applied to the new runtime before its native launch, and an SDK blackout the app asked for is asked for again before the new native launch (the stop ends it in the SDK, and the facade asks again, as a native relaunch would; if that fails the relaunch rejects `bugsee.startBlackout.failed`; an app `stop()` of the launched SDK before the relaunch ended the blackout, so that relaunch starts without one). The native relaunch calls are not used: they would bypass
+   * the wrapper's own start and stop (the wrapper channel, the Android startup hold, the page's secure regions).
+   * The console capture is restored by the stop and patched again after the new launch succeeded (decided by the new set's `captureLogs` and level; the app's `setConsoleCapture` choice is kept).
+   * On a platform without a native SDK it checks that `options` is an object, then resolves and does nothing (the facade's one `unsupported` diagnostic, shared with `launch()`).
+   */
+  relaunch(options?: LaunchOptions): Promise<void>;
+  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch() / relaunch()) tries again. */
   stop(): Promise<void>;
   /**
    * Deletes the data the SDK collected on the device. The SDK must be stopped first (`await Bugsee.stop()`); otherwise, or when a bundle is
@@ -208,10 +242,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // The stop() that `launching` was queued behind (undefined: none). A launch() is shared only with an attempt queued behind the
   // same stop, so a launch() called during a later stop() starts again after it instead of returning the result that stop ends.
   let launchingAfter: Promise<void> | undefined;
+  // Launch attempts begun and not yet settled: a bare relaunch cannot tell what it will replay while one may still set it.
+  let unsettledStarts = 0;
   let warnedUnsupported = false;
   // Blackout bookkeeping (contract A34). `blackoutWanted` is what the app asked for (set when a start or end call is MADE, so a call still
   // in flight counts); `blackoutNative` is what native last confirmed. The SDK ends a blackout when it stops, so launch() re-asserts a
-  // wanted blackout that native does not hold, whether a facade stop ended it (retry or clean-up, which the app never asked for) or the
+  // wanted blackout that native does not hold, whether a facade stop ended it (retry, clean-up or the stop inside `relaunch()`, which the app never asked for) or the
   // app's own call is still unconfirmed.
   // `blackoutCalls` numbers the calls: an app stop() uses it to tell whether a blackout call was made after it, a confirmation no longer
   // says what native holds when a stop completed after its call was made (it still records what the app chose, see `blackoutAsked`),
@@ -304,8 +340,15 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let detachSecure: (() => void) | undefined;
   const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
 
-  const run = async (token: string, options: LaunchOptions | undefined): Promise<void> => {
+  // The token and (a private copy of) the options of the most recent launch that passed option validation: what a bare relaunch() replays.
+  let lastLaunch: { readonly token: string; readonly options: LaunchOptions | undefined } | undefined;
+
+  // `source` is read when the launch starts (after any stop it was queued behind), so a bare relaunch() replays what the launches before it set.
+  // `dropped`: keys of the other platform a relaunch already removed from its copy; named in the same diagnostic line as the rest.
+  type LaunchSource = () => { token: string; options: LaunchOptions | undefined; dropped?: readonly string[] };
+  const run = async (op: 'launch' | 'relaunch', source: LaunchSource): Promise<void> => {
     const native = platform as 'android' | 'ios';
+    const { token, options, dropped } = source();
     // Decided now, from the same options native gets, so a caller changing its object during launch changes nothing.
     let jsCrash: boolean;
     let raw: unknown;
@@ -316,16 +359,22 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       jsCrash = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.detect.crash'] !== false;
       gated = validateOptionValues(native, raw);
       nativeOptions = toNativeOptions(native, raw);
+      // Only the accepted keys are copied (as raw keys): a key of the other platform is dropped by the gate and must not be able to fail the launch here.
+      // The copy is what a bare relaunch replays later, so it is checked too: a JSON round trip can change a value's type (a Date in a map option).
+      const replay = options === undefined ? undefined : (JSON.parse(JSON.stringify(gated.accepted)) as LaunchOptions);
+      if (replay !== undefined) validateOptionValues(native, replay);
+      lastLaunch = { token, options: replay };
     } catch (caught) {
       // A rejected option (unregistered or internal key, wrong type, an enum name the platform lacks, a malformed section, a typed-versus-raw conflict): a BugseeError with the code only; the key (never the value) goes to the diagnostic.
       // Anything thrown while reading the options (a throwing getter or Proxy) is the same code-only launch rejection.
+      // (A relaunch cannot get here: its copy was checked against the same tables before anything stopped.)
       const code = 'bugsee.launch.invalid';
       const key = caught instanceof OptionValueError ? caught.key : undefined;
-      if (key !== undefined) diag(sink, `launch.options rejected ${key}`);
+      if (key !== undefined) diag(sink, `${op}.options rejected ${key}`);
       throw new BugseeError(code);
     }
-    const notForwarded = [...gated.droppedKeys, ...gated.unsupportedKeys];
-    if (notForwarded.length > 0) diag(sink, `launch.options dropped ${notForwarded.join(',')}`);
+    const notForwarded = [...(dropped ?? []), ...gated.droppedKeys, ...gated.unsupportedKeys];
+    if (notForwarded.length > 0) diag(sink, `${op}.options dropped ${notForwarded.join(',')}`);
     const optionsJson = JSON.stringify(nativeOptions);
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
@@ -417,7 +466,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         lifecycle.ended('launching');
       }
       const code = codeOf(caught, 'launch');
-      diag(sink, `launch ${code}`);
+      diag(sink, `${op} ${code}`);
       throw new BugseeError(code);
     }
   };
@@ -475,6 +524,14 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...(sink ? { sink } : {}),
   });
 
+  const launchOptions = createLaunchOptionsApi({
+    bridge: () => deps.bridge ?? nativeBridge(),
+    platform,
+    supported: platform === 'android' || platform === 'ios',
+    active: () => nativeActive,
+    ...(sink ? { sink } : {}),
+  });
+
   const lifecycle = createLifecycleApi({ platform, supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}), status: () => runtime?.hub.status });
 
   const stop = (internal = false): Promise<void> => {
@@ -527,6 +584,36 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     return body;
   };
 
+  // Starts a launch for `source`, shared with a launch already in progress for the same stop, queued behind a stop in progress.
+  const begin = (op: 'launch' | 'relaunch', source: LaunchSource): Promise<void> => {
+    let prior = stopping;
+    if (launching && launchingAfter === prior) return launching;
+    // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
+    // through stop() itself so concurrent calls keep sharing one native stop.
+    if (!prior && nativeActive) prior = stop(true);
+    const attempt = prior
+      ? prior.then(
+          () => run(op, source),
+          (caught: unknown) => {
+            // The stop failed and native still runs: launching now would start the SDK over the running one.
+            if (!nativeActive) return run(op, source);
+            const code = codeOf(caught, 'stop');
+            diag(sink, `${op} ${code}`);
+            throw new BugseeError(code);
+          },
+        )
+      : run(op, source);
+    launching = attempt;
+    launchingAfter = prior;
+    unsettledStarts += 1;
+    const settled = (): void => void (unsettledStarts -= 1);
+    attempt.then(settled, settled);
+    attempt.catch(() => {
+      if (launching === attempt) launching = undefined;
+    });
+    return attempt;
+  };
+
   const invalid = (op: string): BugseeError => new BugseeError(`bugsee.${op}.invalid`);
 
   return {
@@ -534,6 +621,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...errors,
     ...reports,
     ...apm,
+    ...launchOptions,
     onLifecycleEvent: lifecycle.onLifecycleEvent,
     onStatusChange: lifecycle.onStatusChange,
     isLaunched: lifecycle.isLaunched,
@@ -576,29 +664,73 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         warnedUnsupported = true;
         return Promise.resolve();
       }
-      let prior = stopping;
-      if (launching && launchingAfter === prior) return launching;
-      // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
-      // through stop() itself so concurrent calls keep sharing one native stop.
-      if (!prior && nativeActive) prior = stop(true);
-      const attempt = prior
-        ? prior.then(
-            () => run(token, options),
-            (caught: unknown) => {
-              // The stop failed and native still runs: launching now would start the SDK over the running one.
-              if (!nativeActive) return run(token, options);
-              const code = codeOf(caught, 'stop');
-              diag(sink, `launch ${code}`);
-              throw new BugseeError(code);
-            },
-          )
-        : run(token, options);
-      launching = attempt;
-      launchingAfter = prior;
-      attempt.catch(() => {
-        if (launching === attempt) launching = undefined;
+      return begin('launch', () => ({ token, options }));
+    },
+    relaunch(options) {
+      let notAnObject = false;
+      try {
+        notAnObject = options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options)); // Array.isArray throws for a revoked Proxy
+      } catch {
+        notAnObject = true;
+      }
+      if (notAnObject) {
+        diag(sink, 'relaunch.options rejected: not an object');
+        return Promise.reject(new BugseeError('bugsee.relaunch.invalid'));
+      }
+      if (platform !== 'android' && platform !== 'ios') {
+        if (!warnedUnsupported) diag(sink, `relaunch unsupported on ${platform}`);
+        warnedUnsupported = true;
+        return Promise.resolve();
+      }
+      // Checked and copied NOW, before anything is stopped: an invalid set must leave the running SDK alone, and a caller changing its
+      // object while the stop runs changes nothing. (`launch` validates again when it starts, which cannot differ for the same copy.)
+      let copy: LaunchOptions | undefined;
+      let dropped: readonly string[] = [];
+      try {
+        if (options !== undefined) {
+          // Typed names and sections are turned into raw keys first, exactly as launch does.
+          const gated = validateOptionValues(platform, expandLaunchOptions(platform, options));
+          const accepted = gated.accepted;
+          // Named by the launch that follows, in one line with the keys the native list lacks (nothing is logged for a relaunch that is then refused).
+          dropped = gated.droppedKeys;
+          // The same requirement as launch (native rejects a set without it): checked now so the running SDK is not stopped for a set that cannot launch.
+          if (accepted[CRASH_SIGNALS_KEY] === undefined) throw new OptionValueError(CRASH_SIGNALS_KEY);
+          copy = JSON.parse(JSON.stringify(accepted)) as LaunchOptions;
+          // What launches is the copy, and a JSON round trip can change a value's type (a Date in a map option): check the copy too (no current option is a map or list, so this guards the option tables growing one).
+          validateOptionValues(platform, copy);
+          // iOS native refuses an options text that holds a lone UTF-16 surrogate in a string value (launch gets that refusal): do not stop the SDK for it.
+          if (platform === 'ios') {
+            const bad = Object.entries(copy).find(([, v]) => typeof v === 'string' && hasLoneSurrogate(v));
+            if (bad) throw new OptionValueError(bad[0]);
+          }
+        }
+      } catch (caught) {
+        const key = caught instanceof OptionValueError ? caught.key : undefined;
+        if (key !== undefined) diag(sink, `relaunch.options rejected ${key}`);
+        return Promise.reject(new BugseeError('bugsee.relaunch.invalid'));
+      }
+      if (!lastLaunch && !launching) {
+        diag(sink, 'relaunch skipped: no earlier launch');
+        return Promise.reject(new BugseeError('bugsee.relaunch.unavailable'));
+      }
+      // A bare relaunch replays a set that may lack a crash-signals mask (a launch(token) without options is refused by native): do not stop for it.
+      if (options === undefined && unsettledStarts === 0 && lastLaunch && lastLaunch.options?.[CRASH_SIGNALS_KEY] === undefined) {
+        diag(sink, `relaunch.options rejected ${CRASH_SIGNALS_KEY}`);
+        return Promise.reject(new BugseeError('bugsee.relaunch.invalid'));
+      }
+      // Stop first, then queue the launch in the same tick: `launch` waits for this stop (and a failed stop stops it), so the whole thing
+      // is the existing launch/stop state machine, and a second relaunch queues behind this one.
+      // An internal stop, like the facade's own retry stop: the wanted blackout stays, and the launch asks for it again before native launch
+      // (a relaunch is not the app ending its session, and a blackout is a privacy control that must not drop silently).
+      stop(true).catch(() => undefined);
+      return begin('relaunch', () => {
+        const last = lastLaunch;
+        if (!last) {
+          diag(sink, 'relaunch skipped: no earlier launch');
+          throw new BugseeError('bugsee.relaunch.unavailable');
+        }
+        return options === undefined ? last : { token: last.token, options: copy, dropped };
       });
-      return attempt;
     },
     stop: () => stop(),
     async deleteCollectedDataOnDevice(options) {

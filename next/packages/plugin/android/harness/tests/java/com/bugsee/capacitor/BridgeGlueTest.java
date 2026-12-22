@@ -96,6 +96,8 @@ public class BridgeGlueTest {
     private String userId;
     private Object attributeValue;
     private Map<String, Object> allAttributes = new HashMap<>();
+    private Map<String, Object> launchOptions = new HashMap<>();
+    private Map<String, Object> hostLaunchOptions = new HashMap<>();
     private boolean throwOnData;
     private boolean blackout;
 
@@ -196,6 +198,18 @@ public class BridgeGlueTest {
             public Map<String, ?> getAllAttributes() {
                 data("getAllAttributes");
                 return allAttributes;
+            }
+
+            @Override
+            public Map<String, ?> getLaunchOptions() {
+                data("getLaunchOptions");
+                return launchOptions;
+            }
+
+            @Override
+            public Map<String, ?> getHostLaunchOptions() {
+                data("getHostLaunchOptions");
+                return hostLaunchOptions;
             }
 
             @Override
@@ -904,6 +918,30 @@ public class BridgeGlueTest {
         assertEquals(1, clearAll.resolves);
         assertEquals(java.util.Arrays.asList("setAttribute:plan=7:Long", "getAttribute:plan", "getAttribute:plan",
                 "getAllAttributes", "clearAttribute:plan", "clearAllAttributes"), dataCalls);
+    }
+
+    @Test
+    public void launchOptionReadsAnswerOneJsonTextEach() {
+        launchOptions.put("a", Long.valueOf(1));
+        hostLaunchOptions.put("$$x", "hidden");
+        hostLaunchOptions.put("b", Boolean.TRUE);
+        final FakeCall all = new FakeCall();
+        glue.getLaunchOptions(all);
+        assertEquals("{\"a\":1}", all.resolved.get("json"));
+        assertEquals(1, all.resolveWiths);
+        final FakeCall host = new FakeCall();
+        glue.getHostLaunchOptions(host);
+        assertEquals("{\"b\":true}", host.resolved.get("json"));
+        assertEquals(1, host.resolveWiths);
+        assertEquals(java.util.Arrays.asList("getLaunchOptions", "getHostLaunchOptions"), dataCalls);
+        throwOnData = true;
+        final FakeCall bad = new FakeCall();
+        glue.getLaunchOptions(bad);
+        assertEquals(java.util.Collections.singletonList("bugsee.getLaunchOptions.failed"), bad.rejects);
+        final FakeCall badHost = new FakeCall();
+        glue.getHostLaunchOptions(badHost);
+        assertEquals(java.util.Collections.singletonList("bugsee.getHostLaunchOptions.failed"), badHost.rejects);
+        assertEquals(0, bad.resolves + bad.resolveWiths + badHost.resolves + badHost.resolveWiths);
     }
 
     @Test

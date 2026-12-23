@@ -7,11 +7,11 @@
 //     exit 0 = clean, 1 = findings or unreadable files, 2 = usage (an unknown `--` option is a usage error, so a misspelt --strict can
 //     never run non-strict) / package not found.
 //     DEFAULT: a shipped file in a language or extension the scanner cannot read is a FAILURE (exit 1), never a skip.
-//     --strict additionally fails on the two allow-listed build-script gaps below and on listed paths that do not exist. Each can be
+//     --strict additionally fails on the three allow-listed build-script gaps below and on listed paths that do not exist. Each can be
 //     waived explicitly, so CI is usable and the waiver is visible in the command line:
 //       --allow-absent                      listed paths that do not exist yet (dist/ before a build, a native dir not written yet)
-//       --allow-gaps=.gradle,.podspec       exactly these allow-listed extensions (anything not named still fails)
-//     CI line for this package: node tools/privacy/raw-messages.mjs packages/plugin --strict --allow-absent --allow-gaps=.gradle,.podspec
+//       --allow-gaps=.gradle,.podspec,.sh   exactly these allow-listed extensions (anything not named still fails)
+//     CI line for this package: node tools/privacy/raw-messages.mjs packages/plugin --strict --allow-absent --allow-gaps=.gradle,.podspec,.sh
 //
 // WHAT IS SCANNED: the package.json `files` list (dist/, android/src/main/, ios/Sources/, Package.swift, ...) plus `src/`.
 //   A listed path that does not exist is a warning (dist/ before a build); `--strict` makes it a failure.
@@ -19,10 +19,10 @@
 //   Kotlin (.kt .kts), Swift (.swift), Objective-C (.m .mm .h).
 //   A file whose extension is neither readable, nor a known data type, nor a listed gap is an UNREADABLE failure: the scanner never
 //   skips what it cannot read. A file the lexer cannot finish (unterminated string/comment) is also a failure, not a skip.
-//   ALLOW-LIST of two unread extensions, `.gradle` (Groovy) and `.podspec` (Ruby): NOT scanned, listed in the output, and a failure under
-//   --strict. Reason they are allowed by default: they are build-time scripts that run on the developer's machine inside Gradle/CocoaPods,
+//   ALLOW-LIST of three unread extensions, `.gradle` (Groovy), `.podspec` (Ruby) and `.sh` (the Xcode build-phase script): NOT scanned, listed in the output, and a failure under
+//   --strict. Reason they are allowed by default: they are build-time scripts that run on the developer's machine inside Gradle/CocoaPods/Xcode,
 //   never in the app process whose log output the SDK captures, and the package's own scripts hold no error handling that reaches a
-//   reject. A change that adds code to one of them must be reviewed by hand; a test pins this allow-list to exactly these two.
+//   reject. A change that adds code to one of them must be reviewed by hand; a test pins this allow-list to exactly these three.
 //   Data types treated as inert (cannot reject or log): .json .md .txt .xml .plist .map .pro .png .jpg .jpeg .gif .webp .svg, and
 //   the extension-less LICENSE / NOTICE / README / CHANGELOG.
 //
@@ -60,7 +60,7 @@
 //   - Regex-literal detection in JS is heuristic (previous-token rule); a regex the heuristic misreads as division can desynchronise the
 //     lexer, which surfaces as an unterminated-string failure rather than a miss.
 //   - Objective-C preprocessor lines with an apostrophe (`#error don't`) are read as a char literal and fail to lex (reported).
-//   - Groovy (.gradle) and Ruby (.podspec) build scripts are NOT scanned (listed as known gaps in the output); they are build-time files.
+//   - Groovy (.gradle), Ruby (.podspec) and shell (.sh) build scripts are NOT scanned (listed as known gaps in the output); they are build-time files.
 //   - Kotlin implicit `it` and Swift `$0..$3` are treated as the failure ONLY inside the lambda/closure that follows an error callback, and
 //     only when used BARE (`$it`, `print($0)`; `it.id` / `$0.count` are not the failure). Error callbacks: Kotlin onFailure exceptionOrNull
 //     addOnFailureListener onFailureListener catch mapError recover recoverCatching onError fold subscribeBy doOnError failureListener
@@ -117,7 +117,7 @@ export const LANG_BY_EXT = {
 };
 export const INERT_EXT = new Set(['.json', '.md', '.txt', '.xml', '.plist', '.map', '.pro', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
 export const INERT_NAMES = new Set(['LICENSE', 'NOTICE', 'README', 'CHANGELOG']);
-export const GAP_EXT = new Set(['.gradle', '.podspec']);
+export const GAP_EXT = new Set(['.gradle', '.podspec', '.sh']);
 
 export class LexError extends Error {
   constructor(what, line) {

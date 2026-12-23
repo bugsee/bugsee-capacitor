@@ -297,8 +297,8 @@ describe('classification', () => {
     expect(classify('Package.swift')).toEqual({ kind: 'scan', lang: 'swift' });
     for (const f of ['a.m', 'a.mm', 'a.h']) expect(classify(f)).toEqual({ kind: 'scan', lang: 'objc' });
     for (const f of ['a.json', 'AndroidManifest.xml', 'LICENSE', 'x.png', 'a.js.map']) expect(classify(f).kind).toBe('inert');
-    for (const f of ['build.gradle', 'X.podspec']) expect(classify(f).kind).toBe('gap');
-    for (const f of ['a.rb', 'a.py', 'a.cpp', 'a.c', 'a.scala', 'a.groovy', 'a.sh', 'a.so', 'a.class', 'a.jar', 'noext', 'a.TS.bak']) expect(classify(f).kind, f).toBe('unreadable');
+    for (const f of ['build.gradle', 'X.podspec', 'upload.sh']) expect(classify(f).kind).toBe('gap');
+    for (const f of ['a.rb', 'a.py', 'a.cpp', 'a.c', 'a.scala', 'a.groovy', 'a.so', 'a.class', 'a.jar', 'noext', 'a.TS.bak']) expect(classify(f).kind, f).toBe('unreadable');
   });
 });
 
@@ -382,9 +382,9 @@ describe('package scan: as it ships (a clean package passes, each hostile fixtur
     expect(r.gaps.sort()).toEqual(['P.podspec', 'android/build.gradle']);
   });
 
-  it('the allow-list of unread extensions is EXACTLY .gradle and .podspec', () => {
-    expect([...GAP_EXT].sort()).toEqual(['.gradle', '.podspec']);
-    for (const ext of ['.rb', '.groovy', '.sh', '.py', '.c', '.cpp', '.kts.bak']) expect(classify(`x${ext}`).kind).toBe('unreadable');
+  it('the allow-list of unread extensions is EXACTLY .gradle, .podspec and .sh', () => {
+    expect([...GAP_EXT].sort()).toEqual(['.gradle', '.podspec', '.sh']);
+    for (const ext of ['.rb', '.groovy', '.bash', '.py', '.c', '.cpp', '.kts.bak']) expect(classify(`x${ext}`).kind).toBe('unreadable');
   });
 
   it('--strict fails on the allow-listed gaps; the default does not; an unreadable language fails in BOTH modes', () => {
@@ -463,8 +463,8 @@ describe('CLI', () => {
     expect(ok.status).toBe(0);
     expect(ok.stdout).toContain('android/missing/  absent (warning)');
   });
-  it('the CI line for the real package passes: --strict --allow-absent --allow-gaps=.gradle,.podspec', () => {
-    expect(run(['packages/plugin', '--strict', '--allow-absent', '--allow-gaps=.gradle,.podspec'], NEXT).status).toBe(0);
+  it('the CI line for the real package passes: --strict --allow-absent --allow-gaps=.gradle,.podspec,.sh', () => {
+    expect(run(['packages/plugin', '--strict', '--allow-absent', '--allow-gaps=.gradle,.podspec,.sh'], NEXT).status).toBe(0);
   });
   it('an unreadable language still fails with every waiver given', () => {
     const dir = makePkg({ ...CLEAN_FILES, 'ios/Sources/x.rb': 'x' });

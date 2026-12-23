@@ -18,6 +18,7 @@
     "bugsee-capacitor": "file:../../packages/plugin"
   },
   "devDependencies": {
+    "@bugsee/cli": "^0.10.0",
     "@capacitor/android": "^8.0.0",
     "@capacitor/cli": "^8.7.1",
     "@capacitor/ios": "^8.0.0",

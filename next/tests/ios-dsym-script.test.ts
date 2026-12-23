@@ -1,0 +1,230 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+
+// The Run Script helper shipped in the package (#99): no token, no CLI and a failing upload are all non-events for the build.
+const SCRIPT = resolve(__dirname, '../packages/plugin/scripts/bugsee-upload-dsyms.sh');
+const SECRET = 'BGSAPT:11111111-2222-3333-4444-555555555555';
+
+const roots: string[] = [];
+afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+function stub(path: string, exit = 0): void {
+  mkdirSync(dirname(path), { recursive: true });
+  // Records the argv, the token it received in the environment (a fake value, only in the test's temp folder) and where it ran from.
+  writeFileSync(
+    path,
+    `#!/bin/sh\n{ echo "args: $*"; echo "token: $BUGSEE_APP_TOKEN"; echo "from: $0"; } >> "$STUB_LOG"\nexit ${exit}\n`,
+  );
+  chmodSync(path, 0o755);
+}
+
+interface Setup {
+  /** The Xcode project folder (ios/App). */
+  srcroot: string;
+  /** A directory first on PATH (a fake `bugsee-cli` goes here when asked for). */
+  bin: string;
+  log: string;
+  run: (env?: Record<string, string | undefined>) => { status: number | null; out: string; calls: string[] };
+}
+
+function setup(): Setup {
+  const root = mkdtempSync(join(tmpdir(), 'dsym-'));
+  roots.push(root);
+  const srcroot = join(root, 'app', 'ios', 'App');
+  const bin = join(root, 'bin');
+  mkdirSync(srcroot, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  const log = join(root, 'calls.log');
+  const run: Setup['run'] = (env = {}) => {
+    const merged: Record<string, string | undefined> = {
+      PATH: `${bin}:/usr/bin:/bin`,
+      HOME: root,
+      SRCROOT: srcroot,
+      DEBUG_INFORMATION_FORMAT: 'dwarf-with-dsym',
+      BUGSEE_APP_TOKEN: SECRET,
+      // The script adds the Homebrew directories to PATH by default; none here, so the machine's own node or bugsee-cli never takes part.
+      BUGSEE_DSYM_EXTRA_PATH: '',
+      STUB_LOG: log,
+      ...env,
+    };
+    for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
+    const r = spawnSync('/bin/sh', [SCRIPT], { env: merged as Record<string, string>, encoding: 'utf8', cwd: srcroot });
+    const calls = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('from: ')) : [];
+    return { status: r.status, out: `${r.stdout}${r.stderr}`, calls };
+  };
+  return { srcroot, bin, log, run };
+}
+
+describe('bugsee-upload-dsyms.sh', () => {
+  it('is a no-op without a token (unset, empty or blank) and never calls the CLI', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    for (const token of [undefined, '', '   ', '\n']) {
+      const r = s.run({ BUGSEE_APP_TOKEN: token });
+      expect(r.status, JSON.stringify(token)).toBe(0);
+      expect(r.out).toContain('note: Bugsee: BUGSEE_APP_TOKEN is not set');
+      expect(r.calls).toEqual([]);
+    }
+  });
+
+  it('is a no-op when the build produces no dSYMs (Debug, or the format unset)', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    for (const format of ['dwarf', 'dwarf-with-dsym-x', '', undefined]) {
+      const r = s.run({ DEBUG_INFORMATION_FORMAT: format });
+      expect(r.status, String(format)).toBe(0);
+      expect(r.out).toContain('there are no dSYMs to upload');
+      expect(r.calls).toEqual([]);
+    }
+  });
+
+  it('calls bugsee-cli xcode upload-dsyms synchronously, with the failure reported in its exit status, and the token in the environment only', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const r = s.run({ BUGSEE_APP_TOKEN: `  ${SECRET}\n` });
+    expect(r.status).toBe(0);
+    const log = readFileSync(s.log, 'utf8');
+    expect(log).toContain('args: xcode upload-dsyms --fail --no-background\n');
+    expect(log).toContain(`token: ${SECRET}\n`); // trimmed
+    expect(log.match(/^args: /gm)).toHaveLength(1);
+    expect(r.out).not.toContain(SECRET);
+    expect(r.out).not.toContain('warning:');
+  });
+
+  it('prefers the native binary of the @bugsee/cli devDependency, searching node_modules upwards from the project (hoisted installs)', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    // node_modules two levels above ios/App is the usual place; one more level up is a monorepo root.
+    const nm = join(s.srcroot, '..', '..', '..', 'node_modules');
+    stub(join(nm, '@bugsee/cli-darwin-arm64/bin/bugsee-cli'));
+    stub(join(nm, '.bin/bugsee-cli'));
+    const r = s.run();
+    expect(r.status).toBe(0);
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]).toContain('@bugsee/cli-darwin-arm64/bin/bugsee-cli');
+    // x64 hosts get the other package.
+    rmSync(join(nm, '@bugsee/cli-darwin-arm64'), { recursive: true });
+    stub(join(nm, '@bugsee/cli-darwin-x64/bin/bugsee-cli'));
+    rmSync(s.log);
+    expect(s.run().calls[0]).toContain('@bugsee/cli-darwin-x64/bin/bugsee-cli');
+  });
+
+  it('applies the lookup order across folders: a native binary higher up beats a Node wrapper nearer the project', () => {
+    const s = setup();
+    stub(join(s.bin, 'node'));
+    stub(join(s.srcroot, '..', '..', 'node_modules/.bin/bugsee-cli'));
+    stub(join(s.srcroot, '..', '..', '..', 'node_modules/@bugsee/cli-darwin-arm64/bin/bugsee-cli'));
+    const r = s.run();
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]).toContain('@bugsee/cli-darwin-arm64/bin/bugsee-cli');
+  });
+
+  it('uses node_modules/.bin/bugsee-cli when there is no native package and node is available, else a CLI on PATH', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const nm = join(s.srcroot, '..', '..', 'node_modules');
+    stub(join(nm, '.bin/bugsee-cli'));
+    stub(join(s.bin, 'node')); // only has to exist: the script checks `command -v node`
+    const r = s.run();
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]).toContain('node_modules/.bin/bugsee-cli');
+    // without node the Node wrapper is useless, and the CLI on PATH is used. The PATH holds only symlinks to the tools the script calls,
+    // so a node in /usr/bin or /bin on the machine running the test cannot take part.
+    rmSync(join(s.bin, 'node'));
+    rmSync(s.log);
+    const tools = join(dirname(s.bin), 'tools');
+    mkdirSync(tools);
+    for (const tool of ['dirname', 'tr', 'sed']) {
+      const found = ['/usr/bin', '/bin'].map((d) => join(d, tool)).find((f) => existsSync(f));
+      if (!found) throw new Error(`${tool} not found`);
+      symlinkSync(found, join(tools, tool));
+    }
+    expect(s.run({ PATH: `${s.bin}:${tools}` }).calls).toEqual([`from: ${join(s.bin, 'bugsee-cli')}`]);
+  });
+
+  it('adds the extra directories (Homebrew by default) to PATH for the node and CLI lookups', () => {
+    const s = setup();
+    const extra = join(dirname(s.bin), 'extra');
+    stub(join(extra, 'bugsee-cli'));
+    const r = s.run({ BUGSEE_DSYM_EXTRA_PATH: extra });
+    expect(r.calls).toEqual([`from: ${join(extra, 'bugsee-cli')}`]);
+    // and node found there makes the Node wrapper usable
+    const t = setup();
+    const nm = join(t.srcroot, '..', '..', 'node_modules');
+    stub(join(nm, '.bin/bugsee-cli'));
+    stub(join(dirname(t.bin), 'extra2', 'node'));
+    expect(t.run({ BUGSEE_DSYM_EXTRA_PATH: join(dirname(t.bin), 'extra2') }).calls[0]).toContain('node_modules/.bin/bugsee-cli');
+  });
+
+  it('falls back to a bugsee-cli on PATH', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const r = s.run();
+    expect(r.status).toBe(0);
+    expect(r.calls).toEqual([`from: ${join(s.bin, 'bugsee-cli')}`]);
+  });
+
+  it('warns and succeeds when no CLI can be found, naming the fix and never the token', () => {
+    const s = setup();
+    const r = s.run();
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('warning: Bugsee: bugsee-cli was not found');
+    expect(r.out).toContain('@bugsee/cli');
+    expect(r.out).not.toContain(SECRET);
+    expect(r.calls).toEqual([]);
+  });
+
+  it.each([1, 2, 11, 20, 31, 127])('succeeds with a warning when the CLI exits %i', (code) => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), code);
+    const r = s.run();
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`warning: Bugsee: the dSYM upload did not complete (bugsee-cli exit status ${code})`);
+    expect(r.out).not.toContain(SECRET);
+  });
+
+  it('shows the CLI output with its error lines turned into warnings, so Xcode does not count a build error', () => {
+    const s = setup();
+    const cli = join(s.bin, 'bugsee-cli');
+    writeFileSync(cli, '#!/bin/sh\necho "INFO uploading"\necho "error: upload failed: refused" >&2\necho "  error: indented" >&2\necho "x.swift:1: error: inline" >&2\necho "tracing error=kept" >&2\nexit 31\n');
+    chmodSync(cli, 0o755);
+    const r = s.run();
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('INFO uploading');
+    expect(r.out).toContain('warning: upload failed: refused');
+    expect(r.out).toContain('  warning: indented');
+    expect(r.out).toContain('x.swift:1: warning: inline');
+    expect(r.out).toContain('tracing error=kept');
+    expect(r.out).not.toMatch(/(^|: |\s)error:/m);
+    expect(r.out).toContain('exit status 31');
+  });
+
+  it('succeeds with a warning when the found CLI cannot be executed', () => {
+    const s = setup();
+    const broken = join(s.srcroot, '..', '..', 'node_modules/@bugsee/cli-darwin-arm64/bin/bugsee-cli');
+    mkdirSync(dirname(broken), { recursive: true });
+    writeFileSync(broken, '#!/nonexistent/interpreter\n');
+    chmodSync(broken, 0o755);
+    const r = s.run();
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('warning: Bugsee:');
+  });
+
+  it('works without SRCROOT, searching node_modules upwards from the current directory (no CLI on PATH, so only that search can succeed)', () => {
+    const s = setup();
+    stub(join(s.srcroot, '..', '..', 'node_modules/@bugsee/cli-darwin-arm64/bin/bugsee-cli'));
+    const r = s.run({ SRCROOT: undefined });
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]).toContain('@bugsee/cli-darwin-arm64/bin/bugsee-cli');
+  });
+
+  it('is shipped in the npm package and is POSIX sh', () => {
+    const pkg = JSON.parse(readFileSync(resolve(__dirname, '../packages/plugin/package.json'), 'utf8')) as { files: string[] };
+    expect(pkg.files).toContain('scripts/bugsee-upload-dsyms.sh');
+    expect(readFileSync(SCRIPT, 'utf8').split('\n')[0]).toBe('#!/bin/sh');
+    expect(spawnSync('/bin/sh', ['-n', SCRIPT]).status).toBe(0);
+  });
+});

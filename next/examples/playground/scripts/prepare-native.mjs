@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Builds the web app, adds the Android and iOS projects when missing, syncs, applies the camera permissions and (Android) the Bugsee Gradle plugin.
+// Builds the web app, adds the Android and iOS projects when missing, syncs, applies the camera permissions, (Android) the Bugsee Gradle plugin and (iOS) the dSYM upload phase.
 // The native projects are generated, never committed. Usage: node scripts/prepare-native.mjs [android] [ios]
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkDebugEndpoint, patchAndroidDebugEndpoint, patchAndroidManifest, patchAppGradle, patchRootGradle, patchInfoPlist, patchIosDebugEndpoint } from './native-patch.mjs';
+import { checkDebugEndpoint, patchAndroidDebugEndpoint, patchAndroidManifest, patchAppGradle, patchRootGradle, patchInfoPlist, patchIosDebugEndpoint, patchIosDsymUpload } from './native-patch.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const wanted = process.argv.slice(2).filter((a) => a === 'android' || a === 'ios');
@@ -30,5 +30,7 @@ for (const platform of platforms) {
     patch(join(root, 'android/app/src/main/AndroidManifest.xml'), (t) => patchAndroidDebugEndpoint(patchAndroidManifest(t), endpoint));
   } else {
     patch(join(root, 'ios/App/App/Info.plist'), (t) => patchIosDebugEndpoint(patchInfoPlist(t), endpoint));
+    // The dSYM upload phase (#99): inert without BUGSEE_APP_TOKEN in the build's environment; no token is written to the project.
+    patch(join(root, 'ios/App/App.xcodeproj/project.pbxproj'), patchIosDsymUpload);
   }
 }

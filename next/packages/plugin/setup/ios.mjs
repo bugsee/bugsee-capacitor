@@ -262,17 +262,6 @@ export function patchProject(text, { target, configs, release, wanted, recorded 
   const foreign = hasForeignDsymPhase(out);
   const phase = wanted.phase && !foreign;
   if (wanted.phase && foreign) notes.push('the project already runs bugsee-upload-dsyms.sh from a Run Script phase of its own; that phase is left as it is.');
-  if (wanted.post && !wanted.phase) {
-    const own = target && targetHasForeignDsymPhase(text, target);
-    // The advice is moot once every Release-named configuration of the target already tells the phase to leave archives to the post-action.
-    const releases = configs.filter((c) => /release/i.test(c.name));
-    const leaves = releases.length > 0 && releases.every((c) => normValue(settingOf(configBlock(out, c.id), SKIP_DSYM_PHASE_SETTING) ?? '') === 'YES');
-    if (!own) {
-      notes.push('the post-action records nothing in the app, so the launch-time warning for a build token that differs from the launch token stays silent on iOS; it needs the dSYM Run Script phase (--ios-mode dsym-phase or both, docs/build-token-check.md).');
-    } else if (!leaves) {
-      notes.push(`the app target runs bugsee-upload-dsyms.sh from a Run Script phase of its own, next to the post-action, so an archive uploads its dSYMs from both. To leave archives to the post-action set ${SKIP_DSYM_PHASE_SETTING} = YES on the app target's Release configuration, or remove the phase (docs/ios-build-registration.md).`);
-    }
-  }
   // Without the phase wanted for this target, take back the one that an earlier run put on it; one on another target is that target's own.
   const holder = phaseHolder(out);
   out = phase ? addDsymPhase(out, target, packagePath) : !target || holder === null || holder === target.id ? removeDsymPhase(out) : out;
@@ -306,6 +295,18 @@ export function patchProject(text, { target, configs, release, wanted, recorded 
       throw refuse(`the build configuration "${name}" of the application target sets ${w.key} = ${have}, and the Bugsee ${w.key === SKIP_DSYM_PHASE_SETTING ? 'setup' : 'dSYM phase'} needs ${normValue(w.value)}. Change it by hand, or use --ios-mode post-action (which needs no build setting).`);
     } else if (recorded.some((r) => same(r, w))) {
       nextRecorded.push(w);
+    }
+  }
+  // Said last: it reads the settings as they are left.
+  if (wanted.post && !wanted.phase) {
+    const own = target && targetHasForeignDsymPhase(text, target);
+    // The advice is moot once every Release-named configuration of the target already tells the phase to leave archives to the post-action.
+    const releases = configs.filter((c) => /release/i.test(c.name));
+    const leaves = releases.length > 0 && releases.every((c) => normValue(settingOf(configBlock(out, c.id), SKIP_DSYM_PHASE_SETTING) ?? '') === 'YES');
+    if (!own) {
+      notes.push('the post-action records nothing in the app, so the launch-time warning for a build token that differs from the launch token stays silent on iOS; it needs the dSYM Run Script phase (--ios-mode dsym-phase or both, docs/build-token-check.md).');
+    } else if (!leaves) {
+      notes.push(`the app target runs bugsee-upload-dsyms.sh from a Run Script phase of its own, next to the post-action, so an archive uploads its dSYMs from both. To leave archives to the post-action set ${SKIP_DSYM_PHASE_SETTING} = YES on the app target's Release configuration, or remove the phase (docs/ios-build-registration.md).`);
     }
   }
   nextRecorded.sort((a, b) => (`${a.configuration} ${a.key}` < `${b.configuration} ${b.key}` ? -1 : 1));

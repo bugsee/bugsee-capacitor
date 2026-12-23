@@ -237,6 +237,10 @@ describe('the dSYM phase', () => {
     // no advice once the Release configuration already leaves archives to the post-action
     const skipping = own.replace(/(ENABLE_USER_SCRIPT_SANDBOXING = NO;\n)/g, '$1\t\t\t\tBUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES;\n');
     expect(run(skipping, POST).notes).toEqual([]);
+    // the setting an earlier --ios-mode both run recorded is taken back by this run, so the advice is due again
+    const both = run(own, { phase: true, skip: true, post: true });
+    expect(both.notes.join(' ')).toContain('phase of its own');
+    expect(run(both.text, POST, { recorded: both.recorded }).notes.join(' ')).toContain('uploads its dSYMs from both');
     // neither note when the phase is wanted or the post-action is not
     expect(run(PBX, PHASE).notes).toEqual([]);
     expect(run(PBX, NONE).notes).toEqual([]);

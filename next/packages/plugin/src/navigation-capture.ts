@@ -196,7 +196,11 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
       }
       if (target) {
         for (const type of ['popstate', 'hashchange'] as const) {
-          const listener = (): void => note(type);
+          // A router can dispatch `popstate` synchronously from inside its own `pushState`: that is part of the outer call, which reports it.
+          const listener = (): void => {
+            if (depth > 0) deferred = type;
+            else note(type);
+          };
           try {
             target.addEventListener(type, listener);
             restores.push(() => {

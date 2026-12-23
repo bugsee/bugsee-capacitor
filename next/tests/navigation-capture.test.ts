@@ -306,12 +306,26 @@ describe('navigation capture (nested history calls)', () => {
     host.history.pushState(null, '', '/next');
     expect(records).toEqual([{ from: '/home', to: '/next', method: 'pushState' }]);
   });
-  it('reports a plain replaceState as replaceState, and the outer method again after the nested call returns', () => {
+  it('reports each plain call under its own method', () => {
     const host = fakeHost();
     const { records } = capture(host);
     host.history.replaceState(null, '', '/r');
     host.history.pushState(null, '', '/p');
     expect(records.map((r) => r.method)).toEqual(['replaceState', 'pushState']);
+  });
+  it('a popstate dispatched from inside a router\'s own pushState is reported as the pushState', () => {
+    const host = fakeHost();
+    const nativePush = host.history.pushState;
+    host.history.pushState = function (this: unknown, ...args: unknown[]) {
+      nativePush.apply(this, args);
+      host.fire('popstate');
+    };
+    const { records } = capture(host);
+    host.history.pushState(null, '', '/next');
+    expect(records).toEqual([{ from: '/home', to: '/next', method: 'pushState' }]);
+    host.loc.pathname = '/back';
+    host.fire('popstate'); // outside any call: reported as popstate, and the nesting state is clean
+    expect(records.map((r) => r.method)).toEqual(['pushState', 'popstate']);
   });
   it('an outer call that throws after a nested navigation still reports the navigation that happened', () => {
     const host = fakeHost();
@@ -514,6 +528,26 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 30']);
       await vi.advanceTimersByTimeAsync(5000);
       expect(drops(lines)).toHaveLength(1); // nothing more to name
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('the timer diagnostic goes out at most once a second', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const lines: string[] = [];
+      const { mock, bugsee } = make(host, { sink: (l) => lines.push(l) });
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/a${i}`); // 5 refused
+      await vi.advanceTimersByTimeAsync(10);
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 5']); // the first one is not delayed
+      for (let i = 0; i < 20; i++) host.history.pushState(null, '', `/b${i}`); // refused: the bucket is empty
+      await vi.advanceTimersByTimeAsync(500);
+      expect(drops(lines)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(drops(lines)).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }

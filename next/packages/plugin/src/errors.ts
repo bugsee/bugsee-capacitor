@@ -57,6 +57,8 @@ const MAX_DOMAIN = 256;
 /** Registrations of `_bugseeDebugIds` examined (each is parsed once, and the search stops when every frame file has an id). */
 const MAX_DEBUG_ID_ENTRIES = 4096;
 const MAX_DEBUG_ID = 256;
+/** The largest `skipFrames` sent: both SDKs' bridges take it (iOS drops 1e9 and more, Android rejects above 2^31-1), and it already skips every frame. */
+const MAX_SKIP_FRAMES_SENT = 999_999_999;
 /** The marker native reports these exceptions under (A43). Never change it: the backend will route on it. */
 export const EXCEPTION_MARKER = 'CapacitorWebException';
 
@@ -255,7 +257,8 @@ function frameFiles(node: ExceptionNode | undefined, into: Set<string>): Set<str
 export function buildDocument(subject: unknown, handled: boolean, skipFrames = 0): ExceptionDocument {
   const node = nodeOf(subject, { frames: MAX_FRAMES }, new Set(), 0);
   const ids = readDebugIds(frameFiles(node, new Set()));
-  const used: Record<string, string> = {};
+  // no prototype: a frame file named `__proto__` is an ordinary key, not the object's prototype
+  const used: Record<string, string> = Object.create(null) as Record<string, string>;
   const root = ids.size > 0 ? withDebugIds(node, ids, used) : node;
   return { ...root, signature: signatureOf(node, handled, skipFrames), ...(Object.keys(used).length > 0 ? { debug_ids: used } : {}) };
 }
@@ -283,7 +286,7 @@ export function buildPayload(subject: unknown, handled: boolean, options?: Excep
   return {
     document: documentText(subject, handled, typeof skip === 'number' && Number.isInteger(skip) && skip >= 0 ? skip : 0),
     ...(typeof domain === 'string' && domain !== '' ? { domain: cut(domain, MAX_DOMAIN) } : {}),
-    ...(typeof skip === 'number' && Number.isInteger(skip) && skip >= 0 ? { skipFrames: skip } : {}),
+    ...(typeof skip === 'number' && Number.isInteger(skip) && skip >= 0 ? { skipFrames: Math.min(skip, MAX_SKIP_FRAMES_SENT) } : {}),
   };
 }
 

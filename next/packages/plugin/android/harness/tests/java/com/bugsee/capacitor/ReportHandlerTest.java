@@ -193,6 +193,22 @@ public class ReportHandlerTest {
     }
 
     @Test
+    public void aReportThatFailedInItsBeforePhaseIsStrippedAgainInAnAfterPhaseThatHasNoHandler() {
+        handler(true, false);
+        final Report report = report("r1", IssueType.Bug);
+        final AtomicInteger done = new AtomicInteger();
+        pipeline.dispatch(false, report, false, done::incrementAndGet, LIVE);
+        pipeline.complete("rh-1", true);
+        pipeline.dispatch(true, report, false, done::incrementAndGet, LIVE);
+        assertEquals(2, done.get());
+        assertEquals(1, emitted.size());
+        verify(report, times(2)).clearAttachments();
+        final Report other = report("r2", IssueType.Bug);
+        pipeline.dispatch(true, other, false, done::incrementAndGet, LIVE); // a report that did not fail is left alone
+        verify(other, never()).clearAttachments();
+    }
+
+    @Test
     public void theMemoryOfFailedReportsIsBounded() {
         handler(true, true);
         for (int i = 0; i < ReportHandlerPipeline.FAILED_MEMORY + 1; i++) {
@@ -402,9 +418,13 @@ public class ReportHandlerTest {
         early.dispatch(false, report, false, done::incrementAndGet, LIVE);
         assertEquals(1, done.get());
         assertStripped(report); // a handler existed, JS is not up: nothing redacted may leak
-        early.dispatch(true, report, false, done::incrementAndGet, LIVE); // the run before had no after handler
+        final Report other = report("r2", IssueType.Crash);
+        early.dispatch(true, other, false, done::incrementAndGet, LIVE); // the run before had no after handler
         assertEquals(2, done.get());
-        verify(report, times(1)).clearAttachments();
+        verify(other, never()).clearAttachments();
+        early.dispatch(true, report, false, done::incrementAndGet, LIVE); // but the report that was stripped stays stripped
+        assertEquals(3, done.get());
+        verify(report, times(2)).clearAttachments();
         early.setPhases(false, true); // JS is up and sets it: saved for the next run
         assertEquals(ReportHandlerState.AFTER, saved[0]);
     }
@@ -429,14 +449,14 @@ public class ReportHandlerTest {
         final int[] saved = {ReportHandlerState.BEFORE | ReportHandlerState.AFTER};
         fresh.attach(saving(saved));
         assertEquals(3, fresh.phases());
-        fresh.clearUnless(1);
+        fresh.clearUnless(1, fresh.setCount());
         assertEquals(0, fresh.phases());
         assertEquals(0, saved[0]);
         fresh.set(ReportHandlerState.BEFORE, 1);
-        fresh.clearUnless(1); // the page set a handler in the grace: kept
+        fresh.clearUnless(1, 0); // the page set a handler in the grace: kept
         assertEquals(ReportHandlerState.BEFORE, fresh.phases());
         assertEquals(ReportHandlerState.BEFORE, saved[0]);
-        fresh.clearUnless(2); // a launch of a page that has not set it
+        fresh.clearUnless(2, fresh.setCount()); // a launch of a page that has not set it
         assertEquals(0, fresh.phases());
         assertEquals(0, saved[0]);
     }
@@ -467,6 +487,24 @@ public class ReportHandlerTest {
         scheduler.fire(1);
         assertEquals(0, none.phases());
         assertEquals(0, savedTwo[0]);
+    }
+
+    @Test
+    public void aPageThatIsReloadedIntoDuringTheGraceKeepsTheHandlerItSet() {
+        final int[] saved = {ReportHandlerState.BEFORE};
+        final ReportHandlerState fresh = new ReportHandlerState();
+        fresh.attach(saving(saved));
+        final int[] page = {1};
+        final ReportHandlerPipeline reloaded = new ReportHandlerPipeline(fresh, () -> page[0], (h, p, r, t, d) -> true, scheduler);
+        reloaded.jsLaunch(); // page 1 launches without having set a handler yet
+        page[0] = 2; // a reload (a login redirect, say) inside the grace
+        reloaded.setPhases(true, true);
+        reloaded.jsLaunch(); // page 2 launches too
+        scheduler.fire(0); // the grace of page 1 ends: page 2 has set a handler since, so it stays
+        assertEquals(3, fresh.phases());
+        assertEquals(3, saved[0]);
+        scheduler.fire(1);
+        assertEquals(3, fresh.phases());
     }
 
     @Test

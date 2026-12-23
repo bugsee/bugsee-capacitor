@@ -138,6 +138,21 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertEqual(report.stripCalls, 2)
     }
 
+    func testAReportThatFailedInItsBeforePhaseIsStrippedAgainInAnAfterPhaseThatHasNoHandler() {
+        pipeline.setPhases(before: true, after: false)
+        let report = HandlerFake("r1")
+        var done = 0
+        ask(report) { done += 1 }
+        pipeline.complete(handle: "rh-1", failed: true)
+        ask(report, after: true) { done += 1 }
+        XCTAssertEqual(done, 2)
+        XCTAssertEqual(sent.events.count, 1)
+        XCTAssertEqual(report.stripCalls, 2)
+        let other = HandlerFake("r2")
+        ask(other, after: true) { done += 1 }   // a report that did not fail is left alone
+        XCTAssertEqual(other.stripCalls, 0)
+    }
+
     func testTheMemoryOfFailedReportsIsBounded() {
         pipeline.setPhases(before: true, after: true)
         for i in 0...ReportHandlerPipeline.failedMemory {
@@ -275,13 +290,13 @@ final class ReportHandlerTests: XCTestCase {
         marker.saved = 3
         let fresh = ReportHandlerState(marker: marker)
         XCTAssertEqual(fresh.phases, 3)
-        fresh.clearUnless(page: 1)
+        fresh.clearUnless(page: 1, setsAtLaunch: fresh.setCount)
         XCTAssertEqual(fresh.phases, 0)
         XCTAssertEqual(marker.saved, 0)
         fresh.set(ReportHandlerState.before, page: 1)
-        fresh.clearUnless(page: 1)   // the page set a handler in the grace: kept
+        fresh.clearUnless(page: 1, setsAtLaunch: 0)   // the page set a handler in the grace: kept
         XCTAssertEqual(fresh.phases, ReportHandlerState.before)
-        fresh.clearUnless(page: 2)   // a launch of a page that has not set it
+        fresh.clearUnless(page: 2, setsAtLaunch: fresh.setCount)   // a launch of a page that has not set it
         XCTAssertEqual(fresh.phases, 0)
         XCTAssertFalse(fresh.registeredOn(page: 2))
     }
@@ -308,6 +323,18 @@ final class ReportHandlerTests: XCTestCase {
         manual.fire(ReportHandlerPipeline.launchGrace)
         XCTAssertEqual(removed.state.phases, 0)
         XCTAssertEqual(other.saved, 0)
+    }
+
+    func testAPageReloadedIntoDuringTheGraceKeepsTheHandlerItSet() {
+        marker.saved = ReportHandlerState.before
+        let reloaded = ReportHandlerPipeline(state: ReportHandlerState(marker: marker), page: { [unowned self] in self.page }, scheduler: manual.scheduler)
+        reloaded.jsLaunch()   // page 1 launches without having set a handler yet
+        page = 2   // a reload (a login redirect, say) inside the grace
+        reloaded.setPhases(before: true, after: true)
+        reloaded.jsLaunch()   // page 2 launches too
+        manual.fire(ReportHandlerPipeline.launchGrace)   // both graces end: page 2 has set a handler since, so it stays
+        XCTAssertEqual(reloaded.state.phases, 3)
+        XCTAssertEqual(marker.saved, 3)
     }
 
     func testTheAfterPhaseOfTheReportThatJustEndedStartsAWindowOfItsOwn() {

@@ -35,6 +35,8 @@ final class ReportHandlerState {
     private int phases;
     /** The page that last called {@link #set}; 0 when none did in this process. */
     private int registeredPage;
+    /** How many times {@link #set} has been called: a later page that set a handler is as good as the one that launched. */
+    private int setCount;
     private boolean touched;
     private final Object writeLock = new Object();
 
@@ -59,26 +61,34 @@ final class ReportHandlerState {
             touched = true;
             phases = mask;
             registeredPage = page;
+            setCount++;
             bound = marker;
         }
         write(bound);
     }
 
     /**
-     * The grace after a JS {@code launch} has ended: when the page that launched did not set a handler in that time, none is wanted (the app has
-     * since removed it). Until then the phases of the run before stay, so a report made while the page is still setting its handler is stripped.
+     * The grace after a JS {@code launch} has ended: when no page set a handler in that time (neither the page that launched, as before the launch
+     * or since, nor a page it was reloaded into), none is wanted: the app has since removed it. Until then the phases of the run before stay, so
+     * a report made while the page is still setting its handler is stripped.
+     *
+     * @param setsAtLaunch {@link #setCount()} when the launch was made
      */
-    void clearUnless(final int page) {
+    void clearUnless(final int page, final int setsAtLaunch) {
         final Marker bound;
         synchronized (this) {
             touched = true;
-            if (registeredPage == page || phases == 0) {
+            if (registeredPage == page || setCount != setsAtLaunch || phases == 0) {
                 return;
             }
             phases = 0;
             bound = marker;
         }
         write(bound);
+    }
+
+    synchronized int setCount() {
+        return setCount;
     }
 
     synchronized int phases() {

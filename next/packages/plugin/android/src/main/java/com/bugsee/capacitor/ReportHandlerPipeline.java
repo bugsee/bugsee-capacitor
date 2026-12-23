@@ -132,11 +132,12 @@ final class ReportHandlerPipeline {
      */
     void jsLaunch() {
         final int launchPage = page.current();
+        final int sets = state.setCount();
         try {
-            scheduler.schedule(() -> state.clearUnless(launchPage), LAUNCH_GRACE_MS);
+            scheduler.schedule(() -> state.clearUnless(launchPage, sets), LAUNCH_GRACE_MS);
         } catch (final Throwable t) {
             Diag.failure("reportHandler.timer", t.getClass());
-            state.clearUnless(launchPage);
+            state.clearUnless(launchPage, sets);
         }
     }
 
@@ -219,14 +220,20 @@ final class ReportHandlerPipeline {
 
     private void route(final boolean after, final Report report, final boolean isTerminating, final Runnable completion, final String threadName) {
         final int wanted = after ? ReportHandlerState.AFTER : ReportHandlerState.BEFORE;
-        if (report == null || (state.phases() & wanted) == 0) {
-            completion.run(); // no handler for this phase: pass through
+        // Nothing is read from the report while no handler is set: the report is the SDK's, and untouched.
+        if (report == null || (state.phases() == 0 && !hasMemory())) {
+            completion.run();
             return;
         }
         final String reportId = safeId(report);
         if (remembered(reportId)) {
+            // A report that was stripped stays stripped through its other phase, whether or not that phase has a handler.
             strip(report);
             completion.run();
+            return;
+        }
+        if ((state.phases() & wanted) == 0) {
+            completion.run(); // no handler for this phase: pass through
             return;
         }
         if (isTerminating || !LIVE_HANDLER_THREAD.equals(threadName) || !state.registeredOn(page.current())) {
@@ -315,6 +322,12 @@ final class ReportHandlerPipeline {
     private void stripAndRemember(final Report report, final String reportId) {
         strip(report);
         remember(reportId);
+    }
+
+    private boolean hasMemory() {
+        synchronized (failedReports) {
+            return !failedReports.isEmpty();
+        }
     }
 
     private boolean remembered(final String reportId) {

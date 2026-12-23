@@ -50,6 +50,8 @@ final class ReportHandlerState {
     private var value: Int
     /// The page that last called `set`; 0 when none did in this process.
     private var registeredPage = 0
+    /// How many times `set` has been called: a later page that set a handler is as good as the one that launched.
+    private var sets = 0
 
     init(marker: ReportHandlerMarker = NoReportHandlerMarker()) {
         self.marker = marker
@@ -60,18 +62,22 @@ final class ReportHandlerState {
         lock.lock(); defer { lock.unlock() }
         value = mask
         registeredPage = page
+        sets += 1
         marker.save(mask)
     }
 
-    /// The grace after a JS `launch` has ended: when the page that launched did not set a handler in that time, none is wanted (the app has since
-    /// removed it). Until then the phases of the run before stay, so a report made while the page is still setting its handler is stripped.
-    func clearUnless(page: Int) {
+    /// The grace after a JS `launch` has ended: when no page set a handler in that time (neither the page that launched, as before the launch or
+    /// since, nor a page it was reloaded into), none is wanted: the app has since removed it. Until then the phases of the run before stay, so a
+    /// report made while the page is still setting its handler is stripped. `setsAtLaunch` is `setCount` when the launch was made.
+    func clearUnless(page: Int, setsAtLaunch: Int) {
         lock.lock(); defer { lock.unlock() }
-        if registeredPage != page && value != 0 {
+        if registeredPage != page && sets == setsAtLaunch && value != 0 {
             value = 0
             marker.save(0)
         }
     }
+
+    var setCount: Int { lock.lock(); defer { lock.unlock() }; return sets }
 
     var phases: Int { lock.lock(); defer { lock.unlock() }; return value }
 
@@ -146,7 +152,8 @@ final class ReportHandlerPipeline {
     func jsLaunch() {
         let launchPage = page()
         let state = self.state
-        _ = scheduler(Self.launchGrace) { state.clearUnless(page: launchPage) }
+        let setsAtLaunch = state.setCount
+        _ = scheduler(Self.launchGrace) { state.clearUnless(page: launchPage, setsAtLaunch: setsAtLaunch) }
     }
 
     /// `completeReportHandler`: JS is done. A handle that is gone (the deadline passed) is ignored.
@@ -191,13 +198,16 @@ final class ReportHandlerPipeline {
         let once = Once()
         let guarded: () -> Void = { if once.claim() { completion() } }
         let wanted = after ? ReportHandlerState.after : ReportHandlerState.before
-        if state.phases & wanted == 0 { guarded(); return }   // no handler for this phase: pass through
+        // Nothing is read from the report while no handler is set: the report is the SDK's, and untouched.
+        if state.phases == 0 && !hasMemory { guarded(); return }
         let reportId = report.reportId
         if remembered(reportId) {
+            // A report that was stripped stays stripped through its other phase, whether or not that phase has a handler.
             _ = report.strip()
             guarded()
             return
         }
+        if state.phases & wanted == 0 { guarded(); return }   // no handler for this phase: pass through
         if isTerminating || !awaited || !state.registeredOn(page: page()) {
             stripAndRemember(report, reportId)
             guarded()
@@ -256,6 +266,8 @@ final class ReportHandlerPipeline {
         _ = report.strip()
         remember(reportId)
     }
+
+    private var hasMemory: Bool { lock.lock(); defer { lock.unlock() }; return !failed.isEmpty }
 
     private func remembered(_ reportId: String) -> Bool {
         if reportId.isEmpty { return false }

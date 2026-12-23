@@ -11,6 +11,7 @@ export interface DataApi {
   setUserIdentifier(identifier: string): Promise<void>;
   getUserIdentifier(): Promise<string | null>;
   clearUserIdentifier(): Promise<void>;
+  /** Rejects `bugsee.setAttribute.failed` when the SDK silently dropped the value (over its size limits); the previous value stays (contract A45). */
   setAttribute(name: string, value: Scalar): Promise<void>;
   getAttribute(name: string): Promise<Scalar | null>;
   getAllAttributes(): Promise<Record<string, Scalar>>;

@@ -902,6 +902,7 @@ public class BridgeGlueTest {
 
     @Test
     public void attributeCallsReadNameAndJsonAndResolveWithJson() {
+        attributeValue = Long.valueOf(7); // what the SDK reads back after the write
         final FakeCall set = new FakeCall().with("name", "plan").with("json", "7");
         glue.setAttribute(set);
         assertEquals(1, set.resolves);
@@ -929,7 +930,7 @@ public class BridgeGlueTest {
         final FakeCall clearAll = new FakeCall();
         glue.clearAllAttributes(clearAll);
         assertEquals(1, clearAll.resolves);
-        assertEquals(java.util.Arrays.asList("setAttribute:plan=7:Long", "getAttribute:plan", "getAttribute:plan",
+        assertEquals(java.util.Arrays.asList("setAttribute:plan=7:Long", "getAttribute:plan", "getAttribute:plan", "getAttribute:plan",
                 "getAllAttributes", "clearAttribute:plan", "clearAllAttributes"), dataCalls);
     }
 

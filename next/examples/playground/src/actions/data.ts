@@ -3,6 +3,16 @@ import type { Action } from './types';
 
 const done = (): string => 'done';
 
+/** Runs a call that is meant to be refused and shows its code. */
+async function refused(call: () => Promise<unknown>): Promise<string> {
+  try {
+    await call();
+    return 'accepted (unexpected)';
+  } catch (caught) {
+    return (caught as { code?: string }).code ?? 'rejected';
+  }
+}
+
 export const dataActions: ReadonlyArray<Action<DataApi>> = [
   {
     id: 'set-user',
@@ -45,6 +55,13 @@ export const dataActions: ReadonlyArray<Action<DataApi>> = [
     call: "Bugsee.setAttribute('beta', true)",
     expect: 'Reports show the attribute beta = true.',
     run: async (api) => (await api.setAttribute('beta', true), done()),
+  },
+  {
+    id: 'attr-oversize',
+    title: 'Set an oversized attribute (refused)',
+    call: "Bugsee.setAttribute('oversize', 'x'.repeat(100000))",
+    expect: 'The call is refused with bugsee.setAttribute.failed because the SDK drops a value that large; Read all attributes does not list "oversize", and a value set earlier under the same name stays.',
+    run: async (api) => refused(() => api.setAttribute('oversize', 'x'.repeat(100000))),
   },
   {
     id: 'attr-get',

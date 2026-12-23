@@ -53,6 +53,62 @@ final class AttributeTests: XCTestCase {
         XCTAssertEqual(rig.driver.data.attributeSets.count, 1)
     }
 
+    // MARK: read-back
+
+    func testAWriteTheSdkDroppedWhileAnsweringYesIsFailedAndTheOldValueStays() {
+        let rig = Rig()
+        rig.driver.data.storedAttributes = ["k": "old"]
+        rig.driver.data.dropAttributeWrites = true
+        XCTAssertFailure(set(rig, "k", "\"new\""), "bugsee.setAttribute.failed")
+        XCTAssertEqual(rig.driver.data.storedAttributes["k"] as? String, "old")
+        // the SDK was not asked to write the previous value back: it still held it
+        XCTAssertEqual(rig.driver.data.attributeSets.count, 1)
+    }
+
+    func testAWriteThatAlsoRemovedTheKeyOnATotalOverflowPutsThePreviousValueBack() {
+        let rig = Rig()
+        rig.driver.data.storedAttributes = ["k": NSNumber(value: Int64(3))]
+        rig.driver.data.dropAttributeWrites = true
+        rig.driver.data.removeKeyOnDrop = true
+        XCTAssertFailure(set(rig, "k", "\"new\""), "bugsee.setAttribute.failed")
+        XCTAssertEqual(rig.driver.data.attributeSets.count, 2)
+        XCTAssertEqual(rig.driver.data.attributeSets[1].name, "k")
+        XCTAssertEqual((rig.driver.data.attributeSets[1].value as! NSNumber).int64Value, 3)
+    }
+
+    func testADroppedFirstWriteOfANameIsFailedAndNothingIsWrittenBack() {
+        let rig = Rig()
+        rig.driver.data.dropAttributeWrites = true
+        XCTAssertFailure(set(rig, "k", "1"), "bugsee.setAttribute.failed")
+        XCTAssertEqual(rig.driver.data.attributeSets.count, 1)
+        XCTAssertNil(rig.driver.data.storedAttributes["k"])
+    }
+
+    func testEveryScalarKindIsKeptWhenTheSdkReadsItBack() {
+        let rig = Rig()
+        for text in ["\"s\"", "true", "false", "0", "7", "-7", "1.5", "9223372036854775807", "1e30"] {
+            XCTAssertSuccess(set(rig, "k", text))
+        }
+        XCTAssertEqual(rig.driver.data.attributeSets.count, 9)
+    }
+
+    func testKeptComparesKindsExactly() {
+        XCTAssertTrue(BridgeCore.kept("a", "a"))
+        XCTAssertTrue(BridgeCore.kept(true, NSNumber(value: true)))
+        XCTAssertTrue(BridgeCore.kept(Int64(5), NSNumber(value: Int64(5))))
+        XCTAssertTrue(BridgeCore.kept(Int64(5), NSNumber(value: 5.0)))   // a whole number may come back as a real
+        XCTAssertTrue(BridgeCore.kept(0.5, NSNumber(value: 0.5)))
+        XCTAssertFalse(BridgeCore.kept("a", nil))
+        XCTAssertFalse(BridgeCore.kept("a", "b"))
+        XCTAssertFalse(BridgeCore.kept("1", NSNumber(value: Int64(1))))
+        XCTAssertFalse(BridgeCore.kept(true, NSNumber(value: Int64(1))))
+        XCTAssertFalse(BridgeCore.kept(Int64(1), NSNumber(value: true)))
+        XCTAssertFalse(BridgeCore.kept(Int64(5), NSNumber(value: Int64(6))))
+        XCTAssertFalse(BridgeCore.kept(0.5, NSNumber(value: 0.25)))
+        XCTAssertFalse(BridgeCore.kept(Int64(1), ["x": 1]))
+        XCTAssertFalse(BridgeCore.kept("a", ["a"]))
+    }
+
     // MARK: getAttribute
 
     func testGetResolvesTheScalarAsJsonTextAndNullWhenAbsent() {

@@ -43,6 +43,7 @@ public class BridgeOpsTest {
         final List<String> dataCalls = new ArrayList<>();
         String userId;
         Object attributeValue;
+        boolean dropAttributeWrites;
         Map<String, Object> allAttributes = new java.util.LinkedHashMap<>();
         Serializable lastValue;
         String lastName;
@@ -80,6 +81,9 @@ public class BridgeOpsTest {
             data("setAttribute");
             lastName = name;
             lastValue = value;
+            if (!dropAttributeWrites) {
+                attributeValue = value;
+            }
         }
 
         @Override
@@ -942,6 +946,48 @@ public class BridgeOpsTest {
         assertEquals(Outcome.Reason.INVALID, ops.setAttribute("k", 5).reason);
         assertEquals(Outcome.Reason.INVALID, ops.trace("k", true).reason);
         assertTrue("the SDK is never called for a rejected input", lifecycle.dataCalls.isEmpty());
+    }
+
+    @Test
+    public void aWriteTheSdkDroppedIsFailedAndNeverResolvesOk() {
+        lifecycle.attributeValue = "old";
+        lifecycle.dropAttributeWrites = true;
+        final Outcome o = ops.setAttribute("k", "\"new\"");
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertEquals("bugsee.setAttribute.failed", Outcome.code("setAttribute", o.reason));
+        assertNull(o.result);
+        assertEquals(java.util.Arrays.asList("setAttribute", "getAttribute"), lifecycle.dataCalls);
+        // nothing at all stored for the name
+        lifecycle.attributeValue = null;
+        assertEquals(Outcome.Reason.FAILED, ops.setAttribute("k", "1").reason);
+    }
+
+    @Test
+    public void aWriteIsKeptWhenTheSdkReadsBackTheSameKind() {
+        assertTrue(BridgeOps.keptAsSent("a", "a"));
+        assertTrue(BridgeOps.keptAsSent(Boolean.TRUE, Boolean.TRUE));
+        assertTrue(BridgeOps.keptAsSent(Long.valueOf(5), Long.valueOf(5)));
+        assertTrue(BridgeOps.keptAsSent(Long.valueOf(5), Integer.valueOf(5)));
+        assertTrue(BridgeOps.keptAsSent(Long.valueOf(Long.MAX_VALUE), Long.valueOf(Long.MAX_VALUE)));
+        assertTrue(BridgeOps.keptAsSent(Double.valueOf(0.1), Double.valueOf(0.1)));
+        // the persisted copy holds a 32-bit float
+        assertTrue(BridgeOps.keptAsSent(Double.valueOf(0.1), Float.valueOf(0.1f)));
+        assertTrue(BridgeOps.keptAsSent(Double.valueOf(2.5), Float.valueOf(2.5f)));
+    }
+
+    @Test
+    public void aWriteIsNotKeptWhenTheReadBackIsAbsentOtherOrOfAnotherKind() {
+        assertFalse(BridgeOps.keptAsSent("a", null));
+        assertFalse(BridgeOps.keptAsSent("a", "b"));
+        assertFalse(BridgeOps.keptAsSent("1", Long.valueOf(1)));
+        assertFalse(BridgeOps.keptAsSent(Boolean.TRUE, "true"));
+        assertFalse(BridgeOps.keptAsSent(Boolean.TRUE, Long.valueOf(1)));
+        assertFalse(BridgeOps.keptAsSent(Long.valueOf(1), Boolean.TRUE));
+        assertFalse(BridgeOps.keptAsSent(Long.valueOf(5), Long.valueOf(6)));
+        assertFalse(BridgeOps.keptAsSent(Long.valueOf(1), Double.valueOf(1.0)));
+        assertFalse(BridgeOps.keptAsSent(Double.valueOf(1.5), Long.valueOf(1)));
+        assertFalse(BridgeOps.keptAsSent(Double.valueOf(1.5), Double.valueOf(2.5)));
+        assertFalse(BridgeOps.keptAsSent(Double.valueOf(1.5), "1.5"));
     }
 
     @Test

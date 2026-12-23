@@ -257,6 +257,9 @@ final class DataCallLog {
     private(set) var events: [(name: String, params: [String: Any]?)] = []
     private(set) var traces: [(name: String, value: Any)] = []
     var setAttributeResult = true
+    /// Models the SDK dropping a write for size while still answering YES; `removeKeyOnDrop` also removes the key, as the SDK does on a total-size overflow.
+    var dropAttributeWrites = false
+    var removeKeyOnDrop = false
     var clearAttributeResult = true
     var clearAllResult = true
     var storedAttributes: [String: Any] = [:]
@@ -265,7 +268,13 @@ final class DataCallLog {
     func setUserIdentifier(_ v: String?) { lock.lock(); userIdentifier = v; if let v = v { userIdentifierSets.append(v) }; lock.unlock() }
     func getUserIdentifier() -> String? { lock.lock(); defer { lock.unlock() }; userIdentifierGets += 1; return userIdentifier }
     func clearUserIdentifier() { lock.lock(); userIdentifierClears += 1; userIdentifier = nil; lock.unlock() }
-    func setAttribute(_ n: String, _ v: Any) -> Bool { lock.lock(); defer { lock.unlock() }; attributeSets.append((n, v)); return setAttributeResult }
+    func setAttribute(_ n: String, _ v: Any) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        attributeSets.append((n, v))
+        guard setAttributeResult else { return false }
+        if !dropAttributeWrites { storedAttributes[n] = v } else if removeKeyOnDrop { storedAttributes[n] = nil }
+        return true
+    }
     func getAttribute(_ n: String) -> Any? { lock.lock(); defer { lock.unlock() }; attributeGets.append(n); return storedAttributes[n] }
     func clearAttribute(_ n: String) -> Bool { lock.lock(); defer { lock.unlock() }; attributeClears.append(n); return clearAttributeResult }
     func clearAllAttributes() -> Bool { lock.lock(); defer { lock.unlock() }; clearAlls += 1; return clearAllResult }

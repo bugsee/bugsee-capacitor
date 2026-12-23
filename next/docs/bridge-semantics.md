@@ -239,13 +239,15 @@ thread from this table. It does not see the wrapper-channel calls (they go throu
 the registration calls, or the operations that make no SDK call. A new seam method must be added to the probe to compile, but the test
 only notices it if some operation it drives calls it.
 
+A hopped call can also make direct SDK calls of its own, on main: `upload` and `showReportDialog` read the SDK's launch options to find the default
+severity when the app names labels but no severity.
+
 Ordering consequence. Because only the first row hops, a hopped call and a direct call that JS issued one after the other can
-reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. For example, a
-bare `Bugsee.event()` sent right after a `launch()` that was not awaited is made before the SDK was asked to launch, and the SDK drops it
-(the SDK ignores app data sent before a launch). The facade orders `launch`, `stop` and `relaunch` among themselves but does not
-hold data calls behind them, so an app that awaits `launch()` is not affected. Hopped calls keep their order among themselves (main is
-serial), which is what the blackout-before-launch rule relies on. The "native order = issue order" measurements above hold for the calls
-that do not hop.
+reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. Whether an app can
+see this depends on the JS facade, which orders `launch`, `stop` and `relaunch` among themselves, does not hold data calls behind them,
+and sends `launch` to native only after some awaits of its own; an app that awaits `launch()` and `stop()` is not affected. How the SDK treats an
+app data call that arrives before its launch is not covered here. Hopped calls keep their order among themselves (main is serial), which is
+what the blackout-before-launch rule relies on. The "native order = issue order" measurements above hold for the calls that do not hop.
 
 Main Thread Checker. A host-less test process does not load it by default (checked: no `libMainThreadChecker` image). The iOS job loads it
 with `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"` and sets `TEST_RUNNER_MTC_CRASH_ON_REPORT=1`, so

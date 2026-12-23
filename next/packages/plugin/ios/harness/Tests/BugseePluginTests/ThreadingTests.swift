@@ -168,7 +168,7 @@ final class ThreadingTests: XCTestCase {
 /// The checker is not loaded into a host-less test process by default. Run the harness with
 /// `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib" TEST_RUNNER_MTC_CRASH_ON_REPORT=1
 /// TEST_RUNNER_BUGSEE_REQUIRE_MTC=1`: a UIKit call made off main then ends the test process, and without the checker the second variable
-/// makes the first test fail instead of skip.
+/// makes these tests fail instead of skip.
 final class MainThreadCheckerTests: XCTestCase {
     private static var checkerLoaded: Bool {
         (0..<_dyld_image_count()).contains { index in
@@ -176,7 +176,9 @@ final class MainThreadCheckerTests: XCTestCase {
         }
     }
 
-    func testTheCheckerIsLoadedWhenTheRunAsksForIt() throws {
+    /// Fails when the run requires the checker and it is not loaded; skips (so a bare local run does not look like a clean checker run) when
+    /// it is not required.
+    private func requireChecker() throws {
         if ProcessInfo.processInfo.environment["BUGSEE_REQUIRE_MTC"] == "1" {
             XCTAssertTrue(Self.checkerLoaded, "BUGSEE_REQUIRE_MTC=1 but libMainThreadChecker is not loaded in this process")
             XCTAssertEqual(ProcessInfo.processInfo.environment["MTC_CRASH_ON_REPORT"], "1")
@@ -185,7 +187,12 @@ final class MainThreadCheckerTests: XCTestCase {
         }
     }
 
-    func testTheDirectCallsIntoTheRealSdkFromABackgroundQueueRaiseNothing() {
+    func testTheCheckerIsLoadedWhenTheRunAsksForIt() throws {
+        try requireChecker()
+    }
+
+    func testTheDirectCallsIntoTheRealSdkFromABackgroundQueueRaiseNothing() throws {
+        try requireChecker()
         let driver = RealDriver()
         let done = expectation(description: "background calls")
         DispatchQueue(label: "test.mtc.bridge").async {
@@ -209,7 +216,8 @@ final class MainThreadCheckerTests: XCTestCase {
         wait(for: [done], timeout: 30)
     }
 
-    func testTheCallsThePluginHopsAreMadeOnMainAgainstTheRealSdk() {
+    func testTheCallsThePluginHopsAreMadeOnMainAgainstTheRealSdk() throws {
+        try requireChecker()
         let driver = RealDriver()
         XCTAssertTrue(Thread.isMainThread)
         addTeardownBlock { driver.endBlackout() }

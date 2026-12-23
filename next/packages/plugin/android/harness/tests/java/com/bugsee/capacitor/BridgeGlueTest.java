@@ -1452,8 +1452,10 @@ public class BridgeGlueTest {
         glue.logException(queued);
         assertTrue(handledEntered.await(5, SEC));
         glue.onDestroy(); // the lanes keep draining
-        final BridgeOps second = new BridgeOps(runtime, null, mock(BridgeOps.SdkPort.class), (java.util.concurrent.Executor) posted::add);
-        second.stop(outcome -> { }); // bumps the process-wide run; the mock never completes, only the number matters
+        final BridgeOps.SdkPort failingSdk = mock(BridgeOps.SdkPort.class);
+        org.mockito.Mockito.doThrow(new IllegalStateException("secret native text")).when(failingSdk).stop(any()); // a stop that fails still ends the run
+        final BridgeOps second = new BridgeOps(runtime, null, failingSdk, (task, ms) -> () -> { }, (java.util.concurrent.Executor) posted::add);
+        second.stop(outcome -> { }); // bumps the process-wide run
         holdHandled.countDown();
         assertTrue(queued.answered.await(5, SEC));
         assertEquals(java.util.Arrays.asList("bugsee.logException.stale"), queued.rejects);

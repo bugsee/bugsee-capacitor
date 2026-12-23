@@ -208,10 +208,10 @@ still runs first). What this means for ordering:
   earlier plugin call has run on the plugin thread.
 - Each call still answers once, after the SDK call returns (or `failed` at once when its queue is full, or `invalid` at once, on the plugin thread, for a payload of the wrong shape). Answers of these calls
   may arrive after answers of later calls. iOS is unchanged: both calls run on the serial `bridge` queue.
-- A `stop` through the wrapper ends the run the queued reports belong to: reports accepted before it that have not started
+- A `stop` through the wrapper (whether or not it succeeds) ends the run the queued reports belong to: reports accepted before it that have not started
   reject `stale` and are not filed (one already inside the SDK call finishes). Reports accepted after it belong to the next run.
 - Destroying the plugin closes the lanes: later calls reject `failed`, accepted reports are still filed and answered, then the lane
-  thread ends. A task or an answer that throws is answered `failed` (retried once), never left unanswered.
+  thread ends. An SDK call that throws is answered `failed`; an answer that fails to be delivered is retried once as `failed`, then given up.
 This path is covered by the JVM harness only (fake SDK, real lane executors), not by a device run.
 
 ## iOS: which thread each SDK call runs on

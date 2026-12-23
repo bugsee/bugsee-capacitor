@@ -9,7 +9,7 @@ final class Outcome {
         INVALID("invalid"),
         UNAVAILABLE("unavailable"),
         FAILED("failed"),
-        /** A publish carrying a page token that is not the current page (A21), a created-report handle that names no held report (A37), or a span handle that names no open span (A40). */
+        /** A publish carrying a page token that is not the current page (A21), a created-report handle that names no held report (A37), a span handle that names no open span (A40), or an error report still queued when the SDK was stopped (A30). */
         STALE("stale");
 
         final String code;

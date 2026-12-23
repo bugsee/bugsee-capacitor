@@ -13,6 +13,21 @@ async function refused(call: () => Promise<unknown>): Promise<string> {
   }
 }
 
+/**
+ * Runs a setter call. An iOS SDK build that lacks the setter answers `bugsee.updateSpan.unavailable`: that is shown as the row's result,
+ * and the action still goes on to finish its spans (a reject here must not leave a transaction open). Any other reject is thrown.
+ */
+async function unavailableOr(call: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await call();
+    return null;
+  } catch (caught) {
+    const code = (caught as { code?: string }).code;
+    if (code === 'bugsee.updateSpan.unavailable') return code;
+    throw caught;
+  }
+}
+
 export const perfActions: ReadonlyArray<Action<ApmApi>> = [
   {
     id: 'transaction',
@@ -36,10 +51,10 @@ export const perfActions: ReadonlyArray<Action<ApmApi>> = [
     run: async (api) => {
       const transaction = await api.startTransaction('Playground failure', 'ui.action');
       const child = await transaction.startChild('network.request', 'GET /cart');
-      await child.setStatus('timeout');
+      const note = await unavailableOr(() => child.setStatus('timeout'));
       await child.finish('error');
       await transaction.finish('error');
-      return done();
+      return note ?? done();
     },
   },
   {
@@ -50,9 +65,9 @@ export const perfActions: ReadonlyArray<Action<ApmApi>> = [
     run: async (api) => {
       const transaction = await api.startTransaction('Playground rename', 'ui.action');
       await transaction.setName('ui.renamed');
-      await transaction.setDescription('renamed from code');
+      const note = await unavailableOr(() => transaction.setDescription('renamed from code'));
       await transaction.finish();
-      return done();
+      return note ?? done();
     },
   },
   {

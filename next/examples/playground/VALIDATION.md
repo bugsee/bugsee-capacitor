@@ -113,8 +113,8 @@ The not-launched and web no-ops (resolve, nothing native, one diagnostic) are co
 | # | Action | Expected |
 |---|---|---|
 | P1 | Run a transaction with a child span | A transaction "Playground checkout" (attribute `cart` = 2) with a child `db.query` (description "select cart", attribute `rows` = 2), both ok; the row shows the trace id |
-| P2 | Finish spans with a status | The transaction and its child end with status `error` (the child's earlier `timeout` is replaced) |
-| P3 | Rename a span and change its description | The span shows the operation `ui.renamed` and the description "renamed from code" |
+| P2 | Finish spans with a status | The transaction and its child end with status `error` (the child's earlier `timeout` is replaced); on an iOS SDK build without the status setter the row shows `bugsee.updateSpan.unavailable` and both spans still finish |
+| P3 | Rename a span and change its description | The span shows the operation `ui.renamed` and the description "renamed from code"; on an iOS SDK build without the description setter the row shows `bugsee.updateSpan.unavailable`, the operation is still renamed and the span still finishes |
 | P4 | Finish a parent before its child | The row shows `bugsee.updateSpan.stale`; the child shows as cancelled |
 | P5 | Finish a span twice | The row shows `bugsee.updateSpan.stale` (the second finish itself resolves) |
 | P6 | Start a transaction and leave it open, then Stop from Setup (or Relaunch on the Lifecycle tab, or reload the page) | The transaction is cancelled and shows as such; Start again works once the SDK is launched again (after a Launch, or once the Relaunch resolved) |

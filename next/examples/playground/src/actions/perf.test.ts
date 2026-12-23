@@ -3,12 +3,13 @@ import { perfActions } from './perf';
 import { checkCatalogue } from './types';
 import type { ApmApi, Span, Transaction } from 'bugsee-capacitor';
 
-function fake(opts: { rejectCode?: string; staleAfterFinish?: boolean } = {}) {
+function fake(opts: { rejectCode?: string; staleAfterFinish?: boolean; failSetters?: string } = {}) {
   const calls: unknown[][] = [];
   // A parent's finish ends the children under it, as the SDK does: the spans of one tree share the flag of their root.
   const make = (path: string, root: { finished: boolean } = { finished: false }): Span & Transaction => {
     const rec = (name: string, fail?: boolean) => async (...a: unknown[]) => {
       calls.push([`${path}.${name}`, ...a]);
+      if (opts.failSetters && (name === 'setDescription' || name === 'setStatus')) throw Object.assign(new Error('x'), { code: opts.failSetters });
       if (fail) throw Object.assign(new Error('x'), { code: opts.rejectCode });
       if (root.finished && opts.staleAfterFinish && name !== 'finish') throw Object.assign(new Error('x'), { code: 'bugsee.updateSpan.stale' });
       if (name === 'finish' && path === 'tx') root.finished = true;
@@ -67,6 +68,15 @@ describe('perf actions', () => {
     const { api, calls } = fake();
     await byId('rename').run(api);
     expect(calls.slice(1, 3)).toEqual([['tx.setName', 'ui.renamed'], ['tx.setDescription', 'renamed from code']]);
+  });
+  it('a setter the iOS SDK lacks is shown as unavailable and the spans are still finished', async () => {
+    const a = fake({ failSetters: 'bugsee.updateSpan.unavailable' });
+    expect(await byId('rename').run(a.api)).toBe('bugsee.updateSpan.unavailable');
+    expect(a.calls.map((c) => c[0])).toContain('tx.finish');
+    const b = fake({ failSetters: 'bugsee.updateSpan.unavailable' });
+    expect(await byId('status').run(b.api)).toBe('bugsee.updateSpan.unavailable');
+    expect(b.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['tx/child.finish', 'tx.finish']));
+    await expect(byId('rename').run(fake({ failSetters: 'bugsee.updateSpan.failed' }).api)).rejects.toBeDefined();
   });
   it('the parent-first and finish-twice actions show the stale code instead of throwing', async () => {
     expect(await byId('parent-first').run(fake({ staleAfterFinish: true }).api)).toBe('bugsee.updateSpan.stale');

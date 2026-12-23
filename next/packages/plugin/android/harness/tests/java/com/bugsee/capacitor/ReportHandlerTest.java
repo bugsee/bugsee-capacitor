@@ -68,6 +68,7 @@ public class ReportHandlerTest {
     private int page = 1;
     private ReportHandlerPipeline pipeline;
     private Integer seconds;
+    private long nowMs;
 
     @Before
     public void setUp() {
@@ -81,6 +82,7 @@ public class ReportHandlerTest {
             return emitResult;
         }, scheduler);
         pipeline.setOptionSeconds(() -> seconds);
+        pipeline.setClock(() -> nowMs);
     }
 
     private static Report report(final String id, final IssueType type) {
@@ -258,6 +260,69 @@ public class ReportHandlerTest {
         assertEquals(1, done.get());
         assertTrue(emitted.isEmpty());
         assertStripped(report);
+    }
+
+    @Test
+    public void aDeliveryThatFollowsAnotherStraightAwayHasWhatIsLeftOfTheWindow() {
+        handler(true, true);
+        final AtomicInteger done = new AtomicInteger();
+        pipeline.dispatch(false, report("a", IssueType.Bug), false, done::incrementAndGet, LIVE); // t = 0: the whole window
+        assertEquals("20000", emitted.get(0)[4]);
+        nowMs = 5_000;
+        pipeline.complete("rh-1", false);
+        nowMs = 5_100; // the SDK's next callback was waiting in the line behind the first
+        pipeline.dispatch(false, report("b", IssueType.Bug), false, done::incrementAndGet, LIVE);
+        assertEquals("14900", emitted.get(1)[4]);
+        assertEquals(14_900L, (long) scheduler.delays.get(1));
+        nowMs = 5_200;
+        pipeline.complete("rh-2", false);
+        nowMs = 5_300;
+        pipeline.dispatch(false, report("c", IssueType.Bug), false, done::incrementAndGet, LIVE);
+        assertEquals("14700", emitted.get(2)[4]); // still the same run of the line
+        nowMs = 5_400;
+        pipeline.complete("rh-3", false);
+        nowMs = 5_400 + ReportHandlerPipeline.CHAIN_GAP_MS; // a quiet moment: the line was empty, so this one starts a fresh window
+        pipeline.dispatch(false, report("d", IssueType.Bug), false, done::incrementAndGet, LIVE);
+        assertEquals("20000", emitted.get(3)[4]);
+    }
+
+    @Test
+    public void aDeliveryWhoseWindowIsUsedUpByTheOnesBeforeItIsStrippedNotAsked() {
+        handler(true, true);
+        final AtomicInteger done = new AtomicInteger();
+        pipeline.dispatch(false, report("a", IssueType.Bug), false, done::incrementAndGet, LIVE);
+        nowMs = 20_000;
+        scheduler.fire(0); // JS never answered: stripped at the deadline
+        assertEquals(1, done.get());
+        final Report b = report("b", IssueType.Bug);
+        pipeline.dispatch(false, b, false, done::incrementAndGet, LIVE); // queued behind a: the SDK's own bound for b is about to end
+        assertEquals(2, done.get());
+        assertEquals(1, emitted.size());
+        assertStripped(b);
+        pipeline.dispatch(true, b, false, done::incrementAndGet, LIVE); // and its after phase is not asked either
+        assertEquals(3, done.get());
+        assertEquals(1, emitted.size());
+    }
+
+    @Test
+    public void aReportStrippedWithoutAskingIsNotOfferedToJsInItsAfterPhase() {
+        handler(true, true);
+        final AtomicInteger done = new AtomicInteger();
+        final Report report = report("r1", IssueType.Bug);
+        page = 2; // a reload: the new page has not set the handler yet
+        pipeline.dispatch(false, report, false, done::incrementAndGet, LIVE);
+        handler(true, true); // the new page sets it
+        pipeline.dispatch(true, report, false, done::incrementAndGet, LIVE);
+        assertEquals(2, done.get());
+        assertTrue(emitted.isEmpty());
+        verify(report, times(2)).clearAttachments();
+        for (final boolean terminating : new boolean[] {true, false}) {
+            final Report other = report(terminating ? "t" : "m", IssueType.Crash);
+            pipeline.dispatch(false, other, terminating, done::incrementAndGet, terminating ? LIVE : "main");
+            pipeline.dispatch(true, other, false, done::incrementAndGet, LIVE);
+            assertEquals(0, emitted.size());
+            verify(other, times(2)).clearAttachments();
+        }
     }
 
     // ---- the paths where JS is not asked ------------------------------------------------------------------

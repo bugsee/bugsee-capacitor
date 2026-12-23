@@ -82,9 +82,14 @@ final class ReportHandlerPipeline {
     /// The SDK waits 30 s for each callback; native answers 10 s earlier.
     static let liveDeadline: TimeInterval = 20
     static let maxPending = 16
+    /// Under this a round trip to JS cannot reliably fit: the handler is not asked.
+    static let minUsefulWindow: TimeInterval = 1
     /// How many reports whose before phase failed are remembered, so the after phase strips again without asking.
     static let failedMemory = 64
     static let handlePrefix = "rh-"
+    /// The SDK runs its callbacks one at a time and counts the time a callback waits in the line against that callback's own bound, so a delivery
+    /// that follows another straight away has less of the window than a fresh one. Deliveries closer together than this are one run of the line.
+    static let chainGap: TimeInterval = 0.25
 
     /// Sends the event to JS; false when nobody listens.
     typealias Emitter = (_ handle: String, _ phase: String, _ reportId: String, _ type: String, _ deadlineMs: Int) -> Bool
@@ -112,6 +117,10 @@ final class ReportHandlerPipeline {
     private var handles: [String: Handle] = [:]
     private var counter = 0
     private var failed: [String] = []
+    /// Seconds on a monotonic clock; a seam for tests.
+    var clock: () -> TimeInterval = { TimeInterval(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
+    private var chainStart: TimeInterval = 0
+    private var lastEnd: TimeInterval?
 
     init(state: ReportHandlerState, page: @escaping () -> Int, scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
         self.state = state
@@ -175,31 +184,40 @@ final class ReportHandlerPipeline {
         let wanted = after ? ReportHandlerState.after : ReportHandlerState.before
         if state.phases & wanted == 0 { guarded(); return }   // no handler for this phase: pass through
         let reportId = report.reportId
-        if remembered(reportId) || isTerminating || !awaited || !state.registeredOn(page: page()) {
+        if remembered(reportId) {
             _ = report.strip()
+            guarded()
+            return
+        }
+        if isTerminating || !awaited || !state.registeredOn(page: page()) {
+            stripAndRemember(report, reportId)
             guarded()
             return
         }
         lock.lock()
         let full = handles.count >= Self.maxPending
         let send = emitter
+        let now = clock()
+        if handles.isEmpty, lastEnd.map({ now - $0 >= Self.chainGap }) ?? true { chainStart = now }
+        let window = Self.liveDeadline - (now - chainStart)
         counter += 1
         let id = Self.handlePrefix + String(counter)
         lock.unlock()
-        guard !full, let emit = send else {
-            _ = report.strip()
+        // Under a second a round trip to JS cannot reliably fit: the handler is not asked.
+        guard !full, window >= Self.minUsefulWindow, let emit = send else {
+            stripAndRemember(report, reportId)
             guarded()
             return
         }
         let handle = Handle(id: id, reportId: reportId, report: report, completion: guarded)
         lock.lock(); handles[id] = handle; lock.unlock()
-        let cancel = scheduler(Self.liveDeadline) { [weak self] in self?.finish(handle, failed: true) }
+        let cancel = scheduler(window) { [weak self] in self?.finish(handle, failed: true) }
         handle.lock.lock()
         let ended = handle.done
         if !ended { handle.cancel = cancel }
         handle.lock.unlock()
         if ended { cancel(); return }   // the deadline (or a page start) already ended it
-        if !emit(id, after ? "after" : "before", reportId, report.kind, Int(Self.liveDeadline * 1000)) {
+        if !emit(id, after ? "after" : "before", reportId, report.kind, Int(window * 1000)) {
             finish(handle, failed: true)
         }
     }
@@ -218,7 +236,14 @@ final class ReportHandlerPipeline {
         lock.unlock()
         cancel?()
         if isFailure { remember(handle.reportId) }
+        lock.lock(); lastEnd = clock(); lock.unlock()
         handle.completion()
+    }
+
+    /// A report that is stripped without being asked about is remembered too: its after phase is not offered to JS either.
+    private func stripAndRemember(_ report: HandlerReport, _ reportId: String) {
+        _ = report.strip()
+        remember(reportId)
     }
 
     private func remembered(_ reportId: String) -> Bool {

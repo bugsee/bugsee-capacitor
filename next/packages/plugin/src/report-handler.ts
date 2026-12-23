@@ -54,6 +54,8 @@ export interface ReportHandlerDeps {
   readonly sink?: DiagnosticSink;
 }
 
+const noop = (): void => undefined;
+
 const PHASES = ['onBeforeReportCreated', 'onAfterReportCreated'] as const;
 
 function kindOf(type: unknown): ReportKind {
@@ -122,21 +124,38 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
       dead = true;
     }, deadlineMs);
     const created = createHandle({ bridge: deps.bridge, platform: deps.platform, say, expired: () => dead }, handleId);
+    // Edits on a handle cross one after another, so a handler that does not await them returns before they have crossed. The report is not
+    // released until every call the handler made has settled (or the deadline has passed), so none of them lands as `stale`.
+    const issued: Promise<unknown>[] = [];
+    const track =
+      <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+      (...args: A): Promise<R> => {
+        const result = call(...args);
+        issued.push(result.then(noop, noop));
+        return result;
+      };
     const report: HandlerReport = Object.freeze({
       id: event.reportId,
       type: kindOf(event.type),
-      read: created.read,
-      setSummary: created.setSummary,
-      setDescription: created.setDescription,
-      setSeverity: created.setSeverity,
-      setLabels: created.setLabels,
-      setVideoIncluded: created.setVideoIncluded,
-      setAttribute: created.setAttribute,
-      removeAttribute: created.removeAttribute,
-      clearAttributes: created.clearAttributes,
-      addFileAttachment: created.addFileAttachment,
-      addDataAttachment: created.addDataAttachment,
+      read: track(created.read),
+      setSummary: track(created.setSummary),
+      setDescription: track(created.setDescription),
+      setSeverity: track(created.setSeverity),
+      setLabels: track(created.setLabels),
+      setVideoIncluded: track(created.setVideoIncluded),
+      setAttribute: track(created.setAttribute),
+      removeAttribute: track(created.removeAttribute),
+      clearAttributes: track(created.clearAttributes),
+      addFileAttachment: track(created.addFileAttachment),
+      addDataAttachment: track(created.addDataAttachment),
     });
+    const drain = async (): Promise<void> => {
+      for (let seen = 0; seen < issued.length; ) {
+        const batch = issued.slice(seen);
+        seen = issued.length;
+        await Promise.all(batch);
+      }
+    };
     let failed = false;
     Promise.resolve()
       .then(() => run(report))
@@ -144,6 +163,7 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
         failed = true;
         say(`reportHandler.${phase} threw ${errorClass(caught)}`);
       })
+      .then(drain)
       .finally(() => {
         clearTimeout(timer);
         const late = dead; // past the deadline native has already uploaded the report: nothing to answer

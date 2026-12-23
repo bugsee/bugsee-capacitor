@@ -1,9 +1,9 @@
-import type { ReportApi } from 'bugsee-capacitor';
+import type { ReportApi, ReportHandlerApi } from 'bugsee-capacitor';
 import type { Action } from './types';
 
 const done = (): string => 'done';
 
-export const reportActions: ReadonlyArray<Action<ReportApi>> = [
+export const reportActions: ReadonlyArray<Action<ReportApi & ReportHandlerApi>> = [
   {
     id: 'upload',
     title: 'Upload a report now',
@@ -138,6 +138,58 @@ export const reportActions: ReadonlyArray<Action<ReportApi>> = [
     run: async (api) => {
       try {
         await api.createReport({ timeToLiveMs: 10 });
+        return 'accepted (unexpected)';
+      } catch (caught) {
+        return (caught as { code?: string }).code ?? 'rejected';
+      }
+    },
+  },
+  {
+    id: 'handler-redact',
+    title: 'Set a report handler that edits the report, then upload',
+    call: "Bugsee.setReportHandler({ onBeforeReportCreated: async (r) => { await r.setSummary('Edited by the handler'); await r.setAttribute('handled', true); } }) then Bugsee.upload('Original summary', 'Handler demo')",
+    expect: 'The report on the dashboard is titled "Edited by the handler" (not "Original summary") and carries the attribute handled = true. The handler stays set until you remove it.',
+    run: async (api) => {
+      await api.setReportHandler({
+        onBeforeReportCreated: async (report) => {
+          await report.setSummary('Edited by the handler');
+          await report.setAttribute('handled', true);
+        },
+      });
+      await api.upload('Original summary', 'Handler demo');
+      return done();
+    },
+  },
+  {
+    id: 'handler-throws',
+    title: 'Set a report handler that throws, then upload',
+    call: "Bugsee.setReportHandler({ onBeforeReportCreated: () => { throw new Error('redaction failed'); } }) then Bugsee.upload('Handler threw', 'Handler demo')",
+    expect: 'The report is still uploaded, titled "Handler threw", but WITHOUT its video and without attachments (the handler might have been what redacts them). The handler stays set until you remove it.',
+    run: async (api) => {
+      await api.setReportHandler({
+        onBeforeReportCreated: () => {
+          throw new Error('redaction failed');
+        },
+      });
+      await api.upload('Handler threw', 'Handler demo');
+      return done();
+    },
+  },
+  {
+    id: 'handler-remove',
+    title: 'Remove the report handler',
+    call: 'Bugsee.setReportHandler(null)',
+    expect: 'Later reports are uploaded as they are, with their video, and the handler is not called.',
+    run: async (api) => (await api.setReportHandler(null), done()),
+  },
+  {
+    id: 'handler-invalid',
+    title: 'Set a report handler that has no callback',
+    call: 'Bugsee.setReportHandler({})',
+    expect: 'The call is refused with bugsee.setReportHandler.invalid before anything reaches the SDK; the handler that was set stays.',
+    run: async (api) => {
+      try {
+        await api.setReportHandler({});
         return 'accepted (unexpected)';
       } catch (caught) {
         return (caught as { code?: string }).code ?? 'rejected';

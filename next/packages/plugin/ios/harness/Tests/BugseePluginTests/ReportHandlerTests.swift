@@ -42,6 +42,7 @@ final class ReportHandlerTests: XCTestCase {
     }
 
     private var page = 1
+    private var now: TimeInterval = 0
     private let manual = ManualScheduler()
     private let sent = Sent()
     private var marker = MemoryMarker()
@@ -58,6 +59,7 @@ final class ReportHandlerTests: XCTestCase {
         super.setUp()
         state = ReportHandlerState(marker: marker)
         pipeline = ReportHandlerPipeline(state: state, page: { [unowned self] in self.page }, scheduler: manual.scheduler)
+        pipeline.clock = { [unowned self] in self.now }
         pipeline.setEmitter { [unowned self] handle, phase, id, type, deadline in
             guard self.sent.listening else { return false }
             self.sent.events.append((handle, phase, id, type, deadline))
@@ -162,6 +164,65 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertEqual(done, 1)
         XCTAssertNil(pipeline.apply("rh-1") { _ in 1 })   // no edit lands after the completion
         XCTAssertFalse(pipeline.isLive("rh-1"))
+    }
+
+    func testADeliveryThatFollowsAnotherStraightAwayHasWhatIsLeftOfTheWindow() {
+        pipeline.setPhases(before: true, after: true)
+        ask(HandlerFake("a")) {}   // t = 0: the whole window
+        XCTAssertEqual(sent.events[0].deadlineMs, 20_000)
+        now = 5
+        pipeline.complete(handle: "rh-1", failed: false)
+        now = 5.1   // the SDK's next callback was waiting in the line behind the first
+        ask(HandlerFake("b")) {}
+        XCTAssertEqual(sent.events[1].deadlineMs, 14_900)
+        XCTAssertTrue(manual.has(14.9))
+        now = 5.2
+        pipeline.complete(handle: "rh-2", failed: false)
+        now = 5.3
+        ask(HandlerFake("c")) {}
+        XCTAssertEqual(sent.events[2].deadlineMs, 14_700)   // still the same run of the line
+        now = 5.4
+        pipeline.complete(handle: "rh-3", failed: false)
+        now = 5.4 + ReportHandlerPipeline.chainGap   // a quiet moment: the line was empty, so this one starts a fresh window
+        ask(HandlerFake("d")) {}
+        XCTAssertEqual(sent.events[3].deadlineMs, 20_000)
+    }
+
+    func testADeliveryWhoseWindowIsUsedUpByTheOnesBeforeItIsStrippedNotAsked() {
+        pipeline.setPhases(before: true, after: true)
+        var done = 0
+        ask(HandlerFake("a")) { done += 1 }
+        now = 20
+        manual.fire(20)   // JS never answered: stripped at the deadline
+        XCTAssertEqual(done, 1)
+        let b = HandlerFake("b")
+        ask(b) { done += 1 }   // queued behind a: the SDK's own bound for b is about to end
+        XCTAssertEqual(done, 2)
+        XCTAssertEqual(sent.events.count, 1)
+        XCTAssertTrue(b.stripped)
+        ask(b, after: true) { done += 1 }   // and its after phase is not asked either
+        XCTAssertEqual(done, 3)
+        XCTAssertEqual(sent.events.count, 1)
+    }
+
+    func testAReportStrippedWithoutAskingIsNotOfferedToJsInItsAfterPhase() {
+        pipeline.setPhases(before: true, after: true)
+        var done = 0
+        let a = HandlerFake("r1")
+        page = 2   // a reload: the new page has not set the handler yet
+        ask(a) { done += 1 }
+        pipeline.setPhases(before: true, after: true)   // the new page sets it
+        ask(a, after: true) { done += 1 }
+        XCTAssertEqual(done, 2)
+        XCTAssertTrue(sent.events.isEmpty)
+        XCTAssertEqual(a.stripCalls, 2)
+        for (id, terminating, awaited) in [("t", true, true), ("m", false, false)] {
+            let other = HandlerFake(id)
+            ask(other, terminating: terminating, awaited: awaited) { done += 1 }
+            ask(other, after: true) { done += 1 }
+            XCTAssertEqual(other.stripCalls, 2)
+        }
+        XCTAssertTrue(sent.events.isEmpty)
     }
 
     // MARK: JS is not asked

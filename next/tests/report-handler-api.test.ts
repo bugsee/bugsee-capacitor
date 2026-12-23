@@ -313,6 +313,36 @@ describe('a delivery', () => {
       expect(outcome).toBe('bugsee.updateReport.invalid');
       expect(completions(mock)).toEqual([{ handle: 'rh-7', failed: false }]);
     });
+    it('holds the report until every edit the handler started has crossed, even when the handler did not await them', async () => {
+      const { mock, bugsee } = make();
+      await bugsee.setReportHandler({
+        onBeforeReportCreated(report) {
+          void report.setSummary('x'); // not awaited: the second crosses only after the first has been answered
+          void report.setVideoIncluded(false);
+          void report.setAttribute('k', 'v');
+        },
+      });
+      mock.emitReportHandler(event({ handle: 'rh-8' }));
+      await flushMicrotasks(200);
+      expect(mock.calls.map((c) => c.method).filter((m) => m === 'updateReport' || m === 'completeReportHandler')).toEqual([
+        'updateReport',
+        'updateReport',
+        'updateReport',
+        'completeReportHandler',
+      ]);
+      expect(completions(mock)).toEqual([{ handle: 'rh-8', failed: false }]);
+    });
+    it('does not fail the handler when an edit it did not await is refused', async () => {
+      const { mock, bugsee } = make();
+      await bugsee.setReportHandler({
+        onBeforeReportCreated(report) {
+          void report.setSeverity(9).catch(() => undefined);
+        },
+      });
+      mock.emitReportHandler(event({ handle: 'rh-9' }));
+      await flushMicrotasks(200);
+      expect(completions(mock)).toEqual([{ handle: 'rh-9', failed: false }]);
+    });
     it('has no upload and no discard', async () => {
       const { mock, bugsee } = make();
       let keys: string[] = [];

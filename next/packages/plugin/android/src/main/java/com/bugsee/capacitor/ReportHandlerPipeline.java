@@ -36,6 +36,16 @@ final class ReportHandlerPipeline {
     /** The thread the SDK waits for a callback on (the Flutter and React Native wrappers identify the waited-for path the same way). */
     static final String LIVE_HANDLER_THREAD = "BugseeReportHandlerThread";
     static final String HANDLE_PREFIX = "rh-";
+    /**
+     * The SDK runs its callbacks one at a time and counts the time a callback waits in the line against that callback's own bound, so a delivery that
+     * follows another straight away has less of the window than a fresh one. Deliveries closer together than this are one run of the line.
+     */
+    static final long CHAIN_GAP_MS = 250L;
+
+    /** A monotonic clock in milliseconds. */
+    interface Clock {
+        long nowMs();
+    }
 
     /** Sends the event to JS; false when nobody listens or the send threw. */
     interface Emitter {
@@ -81,6 +91,11 @@ final class ReportHandlerPipeline {
     private final ConcurrentHashMap<String, Handle> handles = new ConcurrentHashMap<>();
     private final AtomicLong counter = new AtomicLong();
     private final LinkedHashSet<String> failedReports = new LinkedHashSet<>();
+    private volatile Clock clock = () -> System.nanoTime() / 1_000_000L;
+    private final Object chainLock = new Object();
+    private long chainStart;
+    private long lastEnd;
+    private boolean ended;
 
     ReportHandlerPipeline(final ReportHandlerState state, final Page page, final Emitter emitter, final BridgeOps.Scheduler scheduler) {
         this.state = state;
@@ -91,6 +106,10 @@ final class ReportHandlerPipeline {
 
     ReportHandlerState state() {
         return state;
+    }
+
+    void setClock(final Clock source) {
+        clock = source;
     }
 
     void setOptionSeconds(final OptionSeconds source) {
@@ -180,7 +199,7 @@ final class ReportHandlerPipeline {
             // Whatever went wrong, the SDK must not wait for us, and a handler that was meant to redact must not be skipped silently.
             Diag.failure("reportHandler.dispatch", t.getClass());
             if (report != null && state.phases() != 0) {
-                strip(report);
+                stripAndRemember(report, safeId(report));
             }
             guarded.run();
         }
@@ -199,13 +218,13 @@ final class ReportHandlerPipeline {
             return;
         }
         if (isTerminating || !LIVE_HANDLER_THREAD.equals(threadName) || !state.registeredOn(page.current())) {
-            strip(report);
+            stripAndRemember(report, reportId);
             completion.run();
             return;
         }
-        final long deadlineMs = liveDeadlineMs(readSeconds());
+        final long deadlineMs = remainingMs(liveDeadlineMs(readSeconds()));
         if (deadlineMs < MIN_USEFUL_DEADLINE_MS || handles.size() >= MAX_PENDING) {
-            strip(report);
+            stripAndRemember(report, reportId);
             completion.run();
             return;
         }
@@ -257,7 +276,28 @@ final class ReportHandlerPipeline {
         if (failed) {
             remember(handle.reportId);
         }
+        synchronized (chainLock) {
+            ended = true;
+            lastEnd = clock.nowMs();
+        }
         handle.completion.run();
+    }
+
+    /** What is left of {@code windowMs} for a delivery that starts now, counting from the start of the run of the line it belongs to. */
+    private long remainingMs(final long windowMs) {
+        final long now = clock.nowMs();
+        synchronized (chainLock) {
+            if (handles.isEmpty() && (!ended || now - lastEnd >= CHAIN_GAP_MS)) {
+                chainStart = now;
+            }
+            return windowMs - (now - chainStart);
+        }
+    }
+
+    /** A report that is stripped without being asked about is remembered too: its after phase is not offered to JS either. */
+    private void stripAndRemember(final Report report, final String reportId) {
+        strip(report);
+        remember(reportId);
     }
 
     private boolean remembered(final String reportId) {

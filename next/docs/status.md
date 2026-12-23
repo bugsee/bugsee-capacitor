@@ -127,7 +127,7 @@ Not built (later phases): privacy helpers still open (secure activities and a `<
 - Errors: global capture (window `error`, unhandled rejections) is throttled: an identical error (name, message, top frame) is dropped for 2 s, at most 10 captured reports go out per rolling 1 s, and one count-only sink diagnostic is emitted per window that dropped something. The customer's own `logException` / `logUnhandledException` calls are not throttled (contract A30).
 - Data: attribute, event and trace JSON goes through `toJsonText` (lone surrogates replaced); a throwing getter in event params rejects `bugsee.event.invalid`.
 - Android allow-list regenerated for 7.7.0 (`detect.exit.memory_limit`, and the deprecated `capture.webview.domain-allowlist`).
-- Playground: Setup has an optional crash-signals choice and crash-detection / breadcrumb toggles (stored); launch needs no mask (superseded: it was blocked until a mask was chosen before issue 75); browser launch checks the options (A50) and then does nothing; token changes are disabled while launched; stop failures are shown; the scanner releases a late camera stream.
+- Playground: Setup has an optional crash-signals choice and crash-detection / breadcrumb toggles (stored); launch needs no mask (superseded: it was blocked until a mask was chosen before issue 75); browser launch is blocked in the sample with a message (the plugin's own web `launch` checks the options and then does nothing, A50); token changes are disabled while launched; stop failures are shown; the scanner releases a late camera stream.
 - Contract: the phase-2 amendments that reused A25-A27 are now A28-A30.
 
 ## Attribute drop detection (A45)

@@ -48,8 +48,10 @@ jobs:
       playground-android: ${{ steps.filter.outputs.playground-android }}
       playground-ios: ${{ steps.filter.outputs.playground-ios }}
     steps:
+      # Only a pull request needs it: on push and workflow_dispatch the action would diff with git, which needs a checkout, and every job runs anyway.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             common: &common
@@ -67,22 +69,24 @@ jobs:
               - "next/packages/plugin/setup/**"
               - "next/packages/plugin/bin/**"
               - "next/packages/plugin/scripts/**"
-              - "next/tools/ci/**"
             android:
               - *common
               - "next/packages/plugin/package.json"
               - "next/packages/plugin/android/**"
-              - "next/tools/ci/**"
+              - "next/tests/fixtures/**"
+              - "next/tools/ci/gradle-*.sh"
             ios:
               - *common
               - "next/packages/plugin/package.json"
               - "next/packages/plugin/Package.swift"
               - "next/packages/plugin/BugseeCapacitor.podspec"
               - "next/packages/plugin/ios/**"
+              - "next/tests/fixtures/**"
             playground-android:
               - *common
               - *workspace
               - "next/packages/plugin/android/**"
+              - "next/tools/ci/gradle-*.sh"
             playground-ios:
               - *common
               - *workspace

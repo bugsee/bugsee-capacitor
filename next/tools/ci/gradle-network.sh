@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI helper: per-user Gradle settings that make dependency resolution ride out Maven Central 429s and slow responses:
-# longer HTTP timeouts and more, backed-off repository retries (Gradle's defaults are 30 s, 25 s and 3 attempts).
+# longer HTTP timeouts and more, backed-off repository retries (the defaults are short timeouts and few attempts).
 # Written to the runner's ~/.gradle/gradle.properties, so they apply to the harness and to the generated Playground project alike.
 set -euo pipefail
 mkdir -p "$HOME/.gradle"

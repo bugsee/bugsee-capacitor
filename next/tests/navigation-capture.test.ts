@@ -631,6 +631,35 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       vi.useRealTimers();
     }
   });
+  it('a relaunch starts with a closed breaker and an empty outstanding count', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const { mock, bugsee } = make(host);
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      mock.rejects['channelBreadcrumb'] = new Error('native');
+      for (let i = 0; i < 5; i++) {
+        host.history.pushState(null, '', `/f${i}`);
+        await flushMicrotasks();
+      }
+      expect(mock.named('channelBreadcrumb')).toHaveLength(3); // the breaker is open
+      delete mock.rejects['channelBreadcrumb'];
+      mock.hangs.add('channelBreadcrumb');
+      await bugsee.relaunch();
+      mock.emitLifecycle({ name: 'Launching', data: null });
+      mock.emitLifecycle({ name: 'Launched', data: null });
+      await flushMicrotasks();
+      const before = mock.named('channelBreadcrumb').length;
+      for (let batch = 0; batch < 8; batch++) {
+        for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/r${batch}-${i}`);
+        await vi.advanceTimersByTimeAsync(6000);
+      }
+      expect(mock.named('channelBreadcrumb').length - before).toBe(100); // not 0 (open breaker), not less (old count)
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('a native call that never answers cannot make navigation submits pile up without bound', async () => {
     fakeTimers();
     try {

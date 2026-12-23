@@ -131,12 +131,13 @@ export interface CaptureApi {
   /**
    * Turns the automatic navigation breadcrumbs off or on (contract A47). Off by default. While on, after a successful launch, calls to
    * `history.pushState` and `history.replaceState` (the original runs first and its result and errors are untouched) and the `popstate` and
-   * `hashchange` events add one breadcrumb each (a router's own `pushState` that calls `replaceState`, or dispatches `popstate`, inside it counts as one navigation, reported under the outer method) (category and type `navigation`, level `info`, message the new address, data `from`, `to` and
+   * `hashchange` events add one breadcrumb each (category and type `navigation`, level `info`, message the new address, data `from`, `to` and
    * `method`) through the same channel as `addBreadcrumb`, so your breadcrumb filter sees it and may drop or rewrite it.
    * Only the PATH is recorded (`location.pathname`): the query and the fragment are left out unless `options.includeQuery` or
    * `options.includeFragment` is true, and the origin never appears. A path can still carry an identifier an app puts in it (`/reset/<token>`): redact it with
    * `setBreadcrumbFilter` (the address is in `message`, `data.to` and `data.from`). A navigation whose recorded address equals the previous one is not recorded (so a `replaceState` that only changes
    * the state object, or a query change while the query is left out, adds nothing). A hash-routed app needs `includeFragment`.
+   * A router's own `pushState` that calls `replaceState` (or dispatches `popstate`) inside it counts as one navigation, reported under the outer method.
    * Addresses are cut at 512 characters. Navigations made before launch are not recorded. The choice is remembered across stop and relaunch;
    * calling it again replaces the options (and gives the rate limiter a fresh bucket). Stop restores `history`. The Navigation API (`window.navigation`) is not used. Throws `bugsee.setNavigationCapture.invalid`
    * (synchronously) for a non-boolean `enabled`, or `options` that is not an object with only boolean `includeQuery` and `includeFragment`.

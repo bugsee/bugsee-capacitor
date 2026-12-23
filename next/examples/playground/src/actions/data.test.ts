@@ -51,6 +51,13 @@ describe('data actions', () => {
     await byId('attr-boolean').run(api);
     expect(api.calls.map((c) => typeof c[2])).toEqual(['string', 'number', 'boolean']);
   });
+  it('an oversized attribute shows the refusal code, and an accepted one is flagged', async () => {
+    const api = fake();
+    api.setAttribute = (...args: unknown[]) => (api.calls.push(['setAttribute', ...args]), Promise.reject({ code: 'bugsee.setAttribute.failed' }));
+    expect(await byId('attr-oversize').run(api)).toBe('bugsee.setAttribute.failed');
+    expect((api.calls[0]![2] as string).length).toBeGreaterThanOrEqual(100000);
+    expect(await byId('attr-oversize').run(fake())).toBe('accepted (unexpected)');
+  });
   it('shows all attributes as JSON', async () => {
     expect(await byId('attr-all').run(fake())).toBe('{"plan":"pro","seats":3}');
   });

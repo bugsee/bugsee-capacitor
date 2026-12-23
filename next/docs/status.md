@@ -91,6 +91,9 @@ Not built (later phases): privacy helpers still open (secure activities and a `<
 - Playground: Setup has an explicit crash-signals choice and crash-detection / breadcrumb toggles (stored); launch is blocked until a mask is chosen; browser launch is a reported no-op; token changes are disabled while launched; stop failures are shown; the scanner releases a late camera stream.
 - Contract: the phase-2 amendments that reused A25-A27 are now A28-A30.
 
+## Attribute drop detection (A45)
+- `setAttribute` reads the value back on both platforms and rejects `bugsee.setAttribute.failed` when the SDK did not keep it (a value or total over the SDK's size limits is dropped silently by both SDKs). iOS puts the previous value back when the SDK removed it on an overflow. Tested with fake SDKs only (vitest, JVM harness, XCTest harness); the real size limits are not exercised on a device. The Playground has a "Set an oversized attribute" control (`VALIDATION.md` row 13b).
+
 ## Known minors left open
 - Console capture (A39): the native echo (duplicate lines) and Capacitor's debug-build `console.dir` output reaching the device log are taken from public sources and never checked on a device (VALIDATION row C1).
 - Launch options (A42): the Android behaviour of `getLaunchOptions` / `getHostLaunchOptions` (host options before the first launch and after a stop, a read right after `launch()` resolves) and whether the SDK keeps the user identifier across a relaunch are not checked on a device; the iOS statements come from the published header. `examples/playground/VALIDATION.md` row L7 covers the host options after a stop; the other Android points are not in the checklist yet.

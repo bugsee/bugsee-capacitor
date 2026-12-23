@@ -26,6 +26,7 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 11 | Set user identifier, then Read | Shows `playground-user`; a report created afterwards shows that user in the dashboard |
 | 12 | Clear user identifier, then Read | Shows `none` |
 | 13 | Set string, number and boolean attributes, then Read all attributes | JSON with `plan`, `seats`, `beta` with the right types |
+| 13b | Set an oversized attribute (refused), then Read all attributes | The result shows `bugsee.setAttribute.failed`; `oversize` is not in the list, and a value set earlier under that name is unchanged |
 | 14 | Read attribute "plan", Clear attribute "plan", Read again | `"pro"`, then `none` |
 | 15 | Clear all attributes, Read all | `{}` |
 | 16 | Send an event with parameters, then create a report | The report lists the event `purchase` with `sku` and `qty` |

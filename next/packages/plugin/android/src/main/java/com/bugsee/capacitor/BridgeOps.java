@@ -439,8 +439,32 @@ final class BridgeOps {
         }
         return guarded("setAttribute", () -> {
             sdk.setAttribute((String) name, (Serializable) value);
-            return Outcome.ok();
+            // The SDK's write is void and drops a value over its size limits without a signal: read it back.
+            // A dropped write leaves the previous value in place, so there is nothing to restore.
+            return keptAsSent(value, sdk.getAttribute((String) name)) ? Outcome.ok() : Outcome.fail(Outcome.Reason.FAILED);
         });
+    }
+
+    /**
+     * Whether the SDK holds {@code stored} for an attribute written as {@code sent} (a String, Boolean, Long or Double from
+     * {@link ScalarJson}). The comparison is exact and each kind must be kept: a kept write reads back the very value that was
+     * sent, so a 32-bit float read-back (the copy loaded from storage) means the write was not kept.
+     */
+    static boolean keptAsSent(final Object sent, final Object stored) {
+        if (stored == null) {
+            return false;
+        }
+        if (sent instanceof String || sent instanceof Boolean) {
+            return sent.equals(stored);
+        }
+        if (sent instanceof Double) {
+            return stored instanceof Double && ((Double) sent).doubleValue() == ((Double) stored).doubleValue();
+        }
+        if (sent instanceof Long) {
+            return (stored instanceof Long || stored instanceof Integer)
+                    && ((Long) sent).longValue() == ((Number) stored).longValue();
+        }
+        return false;
     }
 
     /** The JSON text of the scalar attribute; null (JSON null) when it is absent or not a scalar. */

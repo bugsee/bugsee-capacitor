@@ -11,6 +11,7 @@ export interface DataApi {
   setUserIdentifier(identifier: string): Promise<void>;
   getUserIdentifier(): Promise<string | null>;
   clearUserIdentifier(): Promise<void>;
+  /** Rejects `bugsee.setAttribute.failed` when the SDK silently dropped the value (over its size limits); the previous value stays (contract A45). Platforms differ in what they drop: Android also drops a number at or above about 3.4e38, which iOS keeps. */
   setAttribute(name: string, value: Scalar): Promise<void>;
   getAttribute(name: string): Promise<Scalar | null>;
   getAllAttributes(): Promise<Record<string, Scalar>>;

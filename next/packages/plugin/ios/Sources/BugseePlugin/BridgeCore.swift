@@ -246,7 +246,27 @@ final class BridgeCore {
     func setAttribute(name: Any?, json: Any?) -> BridgeResult {
         let op = "setAttribute"
         guard let n = Self.name(name), let value = JSONPayload.scalar(text: json) else { return .failure(.invalid(op)) }
-        return driver.setAttribute(n, value: value) ? .success([:]) : .failure(.failed(op))
+        let previous = driver.getAttribute(n)
+        guard driver.setAttribute(n, value: value) else { return .failure(.failed(op)) }
+        // The SDK answers YES even when it drops a value for size, and on a total-size overflow it also removes the
+        // key it was overwriting: read the value back, and put the previous one back when this write was not kept.
+        let stored = driver.getAttribute(n)
+        if Self.kept(value, stored) { return .success([:]) }
+        if let previous = previous, !Self.kept(previous, stored) { _ = driver.setAttribute(n, value: previous) }
+        return .failure(.failed(op))
+    }
+
+    /// Whether `stored` (as the SDK reads it back) is the scalar that was written: a string, a boolean, an integer or a
+    /// double, each of its own kind (a boolean is never an integer).
+    static func kept(_ sent: Any, _ stored: Any?) -> Bool {
+        guard let stored = stored, let normalized = JSONPayload.scalar(value: stored) else { return false }
+        switch (sent, normalized) {
+        case let (a as String, b as String): return a.utf8.elementsEqual(b.utf8)   // exact characters, not canonical equivalence
+        case let (a as Bool, b as Bool): return a == b
+        case let (a as Int64, b as Int64): return a == b
+        case let (a as Double, b as Double): return a == b
+        default: return false
+        }
     }
 
     func getAttribute(name: Any?) -> BridgeResult {

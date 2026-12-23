@@ -36,7 +36,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Errors | `testJsCrash` | J | done: throws an uncaught `Error` from a zero-delay timer; global capture reports it once (contract A30) |
 | Errors | `testNativeCrash` | N | |
 | Data | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier` | N | |
-| Data | attributes (set, get, getAll, clear, clearAll) | N | |
+| Data | attributes (set, get, getAll, clear, clearAll) | N | `setAttribute` reads the value back and rejects `failed` when the SDK silently dropped it (contract A45) |
 | Data | `event`, `trace` | N | |
 | Reports | `upload`, `showReportDialog` | B | added (contract A31); not-launched calls resolve and do nothing |
 | Notifications | `notify` | B | added (contract A38); one bridge method, no report is created; fields cross as JSON text of an object of strings |

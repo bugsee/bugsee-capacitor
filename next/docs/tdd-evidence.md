@@ -198,7 +198,7 @@ Failing test names are trimmed (timings and file prefixes removed, at most two p
 | `LaunchOptions` | int32 range unchecked | OptionsGateTest > typesAreChecked | restored, suite green |  |
 | `LaunchOptions` | enum names case-insensitive | OptionsGateTest > enumsAreForwardedAsTheirConstantNamesAndOnlyKnownNamesPass | restored, suite green |  |
 | `LaunchOptions` | invalid value silently skipped instead of rejecting launch | OptionsGateTest > typesAreChecked; OptionsGateTest > crashSignalsMustBeAnInteger | restored, suite green |  |
-| `LaunchOptions` | null required option tolerated | - | n/a | EQUIVALENT/unobservable. unreachable branch: a null required option is already rejected by the earlier required-key check (dead code in production, see findings) |
+| `LaunchOptions` | null required option tolerated | - | n/a | EQUIVALENT/unobservable. unreachable branch: a null required option is already rejected by the earlier required-key check (dead code in production, see findings) | (superseded by #75: the required-key check and this branch were removed, A50)
 | `WrapperIdentity` | empty/null facts not normalised to unknown | WrapperRegistryTest > jsTypeAndVersionAreIgnoredMissingBuildIsUnknownAndNonStringContextIsDropped | restored, suite green |  |
 | `WrapperIdentity` | null context entries kept | MutationSurvivorsTest > identityContextDropsNullEntriesAndIsAnImmutableCopy | restored; new test green on real code | SURVIVED then fixed. survived the existing suite; killed by the added test |
 | `WrapperIdentity` | context mutable by callers | MutationSurvivorsTest > identityContextDropsNullEntriesAndIsAnImmutableCopy | restored; new test green on real code | SURVIVED then fixed. survived the existing suite; killed by the added test |

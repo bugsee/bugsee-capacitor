@@ -85,8 +85,8 @@ describe('telling native', () => {
     await bugsee.setReportHandler({ onBeforeReportCreated: () => undefined });
     await bugsee.setReportHandler({ onAfterReportCreated: () => undefined });
     const order = mock.calls.map((c) => c.method).filter((m) => m === 'addListener' || m === 'setReportHandler');
-    expect(order).toEqual(['addListener', 'setReportHandler', 'setReportHandler']);
-    expect(mock.named('addListener')[0]?.args).toBe('reportHandler');
+    expect(order).toEqual(['addListener', 'addListener', 'setReportHandler', 'setReportHandler']);
+    expect(mock.named('addListener').map((c) => c.args)).toEqual(['pageChanged', 'reportHandler']); // each once, before the phases cross
   });
   it('works before launch and survives stop and launch', async () => {
     const { mock, bugsee } = make();
@@ -369,6 +369,21 @@ describe('a delivery', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+    it('tells native again when the page number moves while the same page is still running', async () => {
+      const { mock, bugsee } = make();
+      await bugsee.setReportHandler({ onBeforeReportCreated: () => undefined });
+      expect(mock.named('setReportHandler')).toHaveLength(1);
+      mock.emitPageChanged({ page: 2 });
+      await flushMicrotasks(50);
+      expect(mock.named('setReportHandler').map((c) => c.args)).toEqual([
+        { before: true, after: false },
+        { before: true, after: false },
+      ]);
+      await bugsee.setReportHandler(null);
+      mock.emitPageChanged({ page: 3 });
+      await flushMicrotasks(50);
+      expect(mock.named('setReportHandler')).toHaveLength(3); // the removal; nothing is resent for a handler that is gone
     });
     it('has no upload and no discard', async () => {
       const { mock, bugsee } = make();

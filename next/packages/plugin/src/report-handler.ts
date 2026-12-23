@@ -72,6 +72,8 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
   };
   let current: ReportHandler | null = null;
   let listening: Promise<ListenerHandle> | undefined;
+  let pageListening: Promise<ListenerHandle> | undefined;
+  let flags: { before: boolean; after: boolean } | null = null; // what native was last told for `current`
   // Calls cross in the order they were made: a later one never overtakes an earlier one.
   let tail: Promise<void> = Promise.resolve();
 
@@ -183,7 +185,31 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
       });
   };
 
+  // The page number native keeps can move up while this page's script is already running (a commit that follows the script's start), and then
+  // native no longer takes the handler as set by the current page. The same page is still here, so it says so again.
+  const resend = (): void => {
+    const told = flags;
+    if (current === null || told === null) return;
+    tail = tail
+      .then(() => (current === null ? undefined : deps.bridge().setReportHandler(told)))
+      .then(
+        () => undefined,
+        (caught: unknown) => say(`setReportHandler ${codeOf(caught, 'setReportHandler')}`),
+      );
+  };
+
   const subscribe = (): Promise<ListenerHandle> => {
+    if (pageListening === undefined) {
+      try {
+        const page = deps.bridge().addListener('pageChanged', resend);
+        pageListening = page;
+        page.catch(() => {
+          if (pageListening === page) pageListening = undefined;
+        });
+      } catch {
+        // without it a handler set before a late commit is stripped until the page sets it again: the safe side
+      }
+    }
     if (listening === undefined) {
       const attempt = deps.bridge().addListener('reportHandler', deliver);
       listening = attempt;
@@ -227,6 +253,7 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
           if (handler !== null) await subscribe(); // before native is told: a delivery must have somewhere to go
           current = handler; // before native is told, so a delivery that follows at once finds it
           await deps.bridge().setReportHandler({ before, after });
+          flags = handler === null ? null : { before, after };
         } catch (caught) {
           current = previous;
           const code = codeOf(caught, 'setReportHandler');

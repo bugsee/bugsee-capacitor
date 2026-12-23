@@ -18,7 +18,7 @@ const parse = (json: string): { type: string; version: string; build: string; co
   JSON.parse(json);
 
 describe('identity', () => {
-  it('uses the provisional type and the package version', () => {
+  it('uses the final type and the package version', () => {
     expect(WRAPPER_TYPE).toBe('capacitor');
     const pkg = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')) as { version: string };
     expect(WRAPPER_VERSION).toBe(pkg.version);

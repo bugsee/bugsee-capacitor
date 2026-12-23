@@ -92,7 +92,7 @@ struct RealDriver: SDKDriver {
     }
 
     func launch(token: String, options: [String: Any]) -> Bool {
-        // The dictionary is never empty here; refuse rather than launch with defaults.
+        // `wrapper_info` is always in the dictionary, so it is never empty; a nil options object (the SDK could not build one) is a refusal.
         guard let opts = Self.makeOptions(options) else { return false }
         let box = LaunchBox()
         let started: BugseeStartedBlock = { success in box.report(success) }

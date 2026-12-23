@@ -88,7 +88,7 @@ public class MappingsTest {
         assertEquals("vh", DataRequestTypes.VIEW_HIERARCHY);
         assertEquals(500L, DataRequestTypes.VIEW_HIERARCHY_TIMEOUT_MS);
         assertEquals("com.bugsee.option.capture.crash-signals", NdkOptions.CrashSignals);
-        assertEquals(NdkOptions.CrashSignals, LaunchOptions.REQUIRED_KEY);
+        assertTrue(LaunchOptions.isAllowed(NdkOptions.CrashSignals));
         assertEquals("com.bugsee.lifecycle.", LifecycleNames.PREFIX);
         assertTrue("the pinned SDK has the five-argument log", hasTimestampedLog());
     }

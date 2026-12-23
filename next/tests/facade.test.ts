@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import { BugseeError } from '../packages/plugin/src/core/index';
+import { optionEntry } from '../packages/plugin/src/privacy/options-registry';
 import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 import type { Deferred } from '../packages/plugin/test/core/mock-bridge';
 
@@ -54,11 +55,37 @@ describe('Bugsee.launch', () => {
     }
   });
 
-  it('an Android key the native list lacks is value-checked, named in the diagnostic and not forwarded', async () => {
+  it('the Android leak-detection options are forwarded as given', async () => {
     const { mock, bugsee, lines } = setup('android');
-    await bugsee.launch(TOKEN, { 'com.bugsee.option.detect.memory_leaks': true, 'com.bugsee.option.capture.logs': true });
-    expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': true });
-    expect(lines.some((l) => l.includes('dropped') && l.includes('com.bugsee.option.detect.memory_leaks'))).toBe(true);
+    const leaks = { 'com.bugsee.option.detect.memory_leaks': true, 'com.bugsee.option.detect.memory_leaks.mode': 'DEEP_EVERYWHERE', 'com.bugsee.option.detect.thread_leaks': true };
+    await bugsee.launch(TOKEN, { ...leaks, 'com.bugsee.option.capture.logs': true });
+    expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ ...leaks, 'com.bugsee.option.capture.logs': true });
+    expect(lines.some((l) => l.includes('dropped'))).toBe(false);
+  });
+
+  it('an Android enum value string the gate accepts reaches native as its constant name', async () => {
+    const { mock, bugsee } = setup('android');
+    await bugsee.launch(TOKEN, { android: { detectMemoryLeaksMode: 'DeepEverywhere' }, 'com.bugsee.option.detect.memory_leaks.mode': 'DeepEverywhere' } as never);
+    expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.detect.memory_leaks.mode': 'DEEP_EVERYWHERE' });
+    for (const [given, sent] of [['DeepDebugOnly', 'DEEP_DEBUG_ONLY'], ['Fast', 'FAST'], ['fast', 'FAST'], ['FAST', 'FAST']] as const) {
+      const r = setup('android');
+      await r.bugsee.launch(TOKEN, { 'com.bugsee.option.detect.memory_leaks.mode': given });
+      expect(JSON.parse((r.mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.detect.memory_leaks.mode': sent });
+    }
+  });
+
+  it('an Android key the native list lacks is value-checked, named in the diagnostic and not forwarded (no option is flagged today: the entry is flagged for the test)', async () => {
+    const key = 'com.bugsee.option.detect.thread_leaks';
+    const entry = optionEntry('android', key) as { nativeUnsupported?: true } | undefined;
+    entry!.nativeUnsupported = true;
+    try {
+      const { mock, bugsee, lines } = setup('android');
+      await bugsee.launch(TOKEN, { [key]: true, 'com.bugsee.option.capture.logs': true });
+      expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': true });
+      expect(lines.some((l) => l.includes('dropped') && l.includes(key))).toBe(true);
+    } finally {
+      delete entry!.nativeUnsupported;
+    }
   });
 
   it('a throwing getter or Proxy in the options rejects code-only as bugsee.launch.invalid', async () => {

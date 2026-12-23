@@ -1,4 +1,4 @@
-// Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.
+// Generated from the option manifests the pinned SDKs publish; do not edit by hand.
 // Allow-list of the public option keys of the pinned iOS SDK, each written without the common prefix: a launch carrying any other key is rejected.
 
 enum GeneratedOptions {

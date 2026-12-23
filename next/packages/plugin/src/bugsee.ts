@@ -71,7 +71,7 @@ const NAVIGATION_MAX_OUTSTANDING = 100;
  * Enum options take the constant names as strings (`'High'`). The shared options accept a name exactly as spelled; inside `ios` / `android` the value goes to the same check as a raw value, which on Android also ignores case. A name only one platform has (`'Raw'` frame rate) is
  * refused on the other, so an object using it must be built per platform. A typed value of `undefined` means not set (a raw key of the running
  * platform set to `undefined` is still refused). A typed value and its raw key are equal only if identical once the name is translated.
- * `captureCrashSignals` is required at launch (there is no default mask yet).
+ * `captureCrashSignals` is optional: left out, each native SDK applies its own default mask (128 on both platforms at the pinned versions).
  */
 export interface LaunchOptions extends SharedLaunchOptions {
   /** Options only the iOS SDK has. On Android the section is read and checked for names, counts in the typed-versus-raw conflict check, then is dropped. */
@@ -81,8 +81,6 @@ export interface LaunchOptions extends SharedLaunchOptions {
   /** A raw option key, for compatibility and for any option without a typed name. */
   [rawKey: `com.bugsee.option.${string}`]: unknown;
 }
-
-const CRASH_SIGNALS_KEY = 'com.bugsee.option.capture.crash-signals';
 
 /** Log levels for `Bugsee.log`. */
 export const LogLevel = LOG_LEVEL;
@@ -153,7 +151,7 @@ export interface CaptureApi {
 export interface BugseeDeps {
   /** Default: the Capacitor plugin. Tests pass a mock. */
   readonly bridge?: BugseeWrapperBridge;
-  /** `android`, `ios`, or anything else (no native SDK: launch resolves without doing anything). Default: `Capacitor.getPlatform()`. */
+  /** `android`, `ios`, or anything else (no native SDK: launch checks the options, then resolves without doing anything). Default: `Capacitor.getPlatform()`. */
   readonly platform?: string;
   /** Where the page scale is read from (A8). Default: the global window when the host has one. */
   readonly window?: ViewportWindowLike;
@@ -198,15 +196,22 @@ export interface DeleteOptions {
 
 export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi, LaunchOptionsApi, ViewHierarchyApi, AppearanceApi {
   /**
-   * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
+   * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it checks the options (below), then resolves and does nothing.
    *
    * Options: typed names, `ios` / `android` sections and raw keys, see `LaunchOptions`.
    *
    * Option keys, once typed names are turned into raw keys: an internal key, a key outside `com.bugsee.option.*` (a name that is neither
    * typed nor raw) or a key no platform registers rejects `bugsee.launch.invalid` (native is not called); a key registered for the other platform only is dropped and named in a diagnostic.
    *
-   * `options` must contain the crash-signal mask, `captureCrashSignals` (a number; the raw key is `com.bugsee.option.capture.crash-signals`). There is no default yet:
-   * without it native rejects `bugsee.launch.invalid`.
+   * `options` is an object or left out: `null`, an array, a primitive, a function, a Map, a Set or a Date rejects `bugsee.launch.invalid`. This is checked first, before the token
+   * is matched against a launch in progress, so a call with such options never shares a running launch's result.
+   *
+   * The crash-signal mask, `captureCrashSignals` (a number; the raw key is `com.bugsee.option.capture.crash-signals`), is optional: when it is
+   * left out nothing is sent for it and each native SDK applies its own default.
+   *
+   * On a platform without a native SDK (web) the options are still checked, against both platforms' tables: an object neither platform accepts
+   * (a typo, a value wrong for both platforms) rejects `bugsee.launch.invalid`, so most mistakes show up in a browser build too. A wrong value for a key only one platform
+   * has is not caught there (the other platform drops that key unchecked); a launch on a device rejects it.
    *
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
    * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
@@ -226,14 +231,14 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * The facade composes an internal stop (the one `launch()` uses to retry a failed stop: a blackout the app asked for is kept) and `launch()`; there is no native relaunch.
    *
    * Options: `relaunch(options)` REPLACES the whole option set, exactly like a new `launch(token, options)`: an option not passed goes back
-   * to the SDK default, and `options` must contain `capture.crash-signals` like any launch. `relaunch()` with no argument starts again
+   * to the SDK default (the crash-signals mask included: it is optional, as in `launch()`). `relaunch()` with no argument starts again
    * with the options the last `launch()` or `relaunch()` passed (not the SDK defaults, which is what a bare native relaunch does); what the SDK
-   * accepted of them can be inspected with `getHostLaunchOptions()` (a snapshot for reading, not a copy to pass back). `relaunch({})` is an explicit empty set and rejects `bugsee.relaunch.invalid` like any set without
-   * a crash-signals mask. The options are validated before anything stops (typed names and sections are turned into raw keys first, as in `launch()`): any set `launch()` would refuse (for example a missing crash-signals mask, a bad value, an internal key, a key outside
+   * accepted of them can be inspected with `getHostLaunchOptions()` (a snapshot for reading, not a copy to pass back). `relaunch({})` is an explicit empty set: it launches with all SDK defaults. The options are validated before anything stops (typed names and sections are turned into raw keys first, as in `launch()`): any set `launch()` would refuse (for example a bad value, an internal key, a key outside
    * `com.bugsee.option.*` or one no platform registers, a typed-name conflict or malformed section, a throwing getter), a set that is not an object, and on iOS a string value with a lone surrogate (native refuses that text), all reject `bugsee.relaunch.invalid` and leave the running SDK alone; a key of the
    * other platform only is dropped, as in `launch()`.
+   * On a platform with no native SDK (web) `relaunch` only checks that its argument is an object (unlike `launch()`, which also checks the options).
    *
-   * A bare `relaunch()` rejects `bugsee.relaunch.invalid` before stopping if the options of the last `launch()` or `relaunch()` had no `capture.crash-signals`. While a launch is still in progress that cannot be known: the relaunch queues behind it and, if that launch had no mask, replays it: native refuses the mask-less set again, so it ends with that rejection and the SDK stopped.
+   * A bare `relaunch()` replays the options of the last `launch()` or `relaunch()` as they were, including a set that had no crash-signals mask (none is sent then). While a launch is still in progress the relaunch queues behind it and replays the options that launch set.
    *
    * A `launch()` called while a relaunch is running shares the relaunch's result like any launch in progress (its own token and options are ignored); a `stop()` called meanwhile runs after it and wins.
    *
@@ -262,6 +267,24 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
   getStatus(): SdkStatus | undefined;
 }
 
+/**
+ * True for a defined `options` that is not an object a customer writes as options: `null`, a primitive, a function, an array and the
+ * built-in exotic objects (Map, Set, Date, RegExp, Promise, boxed primitives, including Symbol and BigInt), which the option gate would read as "no options" and start the SDK
+ * on defaults. A class instance, a null-prototype object and a Proxy of an object pass (their own enumerable keys are read). Never throws.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Symbol and BigInt are callable, not constructible, but boxed values are `instanceof` them
+const EXOTIC: ReadonlyArray<Function> = [Map, Set, WeakMap, WeakSet, Date, RegExp, Promise, String, Number, Boolean, Symbol, BigInt];
+
+function isNotAnOptionsObject(options: unknown): boolean {
+  if (options === undefined) return false;
+  try {
+    // No property of `options` is read here (an `instanceof` consults only the prototype), so a throwing getter or Proxy get trap is left to the gate, which names its key.
+    return options === null || typeof options !== 'object' || Array.isArray(options) || EXOTIC.some((c) => options instanceof c); // each throws for a revoked Proxy
+  } catch {
+    return true;
+  }
+}
+
 export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const platform = deps.platform ?? Capacitor.getPlatform();
   // Console capture (A39). `suppress` keeps the customer's own sink and log filter, which run on our async paths, from feeding the capture.
@@ -280,9 +303,23 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // The stop() that `launching` was queued behind (undefined: none). A launch() is shared only with an attempt queued behind the
   // same stop, so a launch() called during a later stop() starts again after it instead of returning the result that stop ends.
   let launchingAfter: Promise<void> | undefined;
-  // Launch attempts begun and not yet settled: a bare relaunch cannot tell what it will replay while one may still set it.
-  let unsettledStarts = 0;
   let warnedUnsupported = false;
+  // Web has no native SDK and so no platform to check against: the options are refused only when NEITHER platform's tables accept them (a typo,
+  // a value wrong for a key both platforms have, an internal key), so an object that is right for one platform passes. That also means a wrong value
+  // for a key only one platform has passes here (the other platform drops that key unchecked); a device launch catches it. Names the key (never the value) in a diagnostic.
+  const optionsAcceptedOnWeb = (options: unknown): boolean => {
+    let rejected: string | undefined;
+    for (const p of ['android', 'ios'] as const) {
+      try {
+        validateOptionValues(p, expandLaunchOptions(p, options));
+        return true;
+      } catch (caught) {
+        if (rejected === undefined && caught instanceof OptionValueError) rejected = caught.key;
+      }
+    }
+    if (rejected !== undefined) diag(sink, `launch.options rejected ${rejected}`);
+    return false;
+  };
   // Blackout bookkeeping (contract A34). `blackoutWanted` is what the app asked for (set when a start or end call is MADE, so a call still
   // in flight counts); `blackoutNative` is what native last confirmed. The SDK ends a blackout when it stops, so launch() re-asserts a
   // wanted blackout that native does not hold, whether a facade stop ended it (retry, clean-up or the stop inside `relaunch()`, which the app never asked for) or the
@@ -764,9 +801,6 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       : run(op, source);
     launching = attempt;
     launchingAfter = prior;
-    unsettledStarts += 1;
-    const settled = (): void => void (unsettledStarts -= 1);
-    attempt.then(settled, settled);
     attempt.catch(() => {
       if (launching === attempt) launching = undefined;
     });
@@ -845,20 +879,21 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     },
     launch(token, options) {
       if (typeof token !== 'string' || token.trim() === '') return Promise.reject(new BugseeError('bugsee.launch.invalid'));
+      // `options` is an object or not passed (as for relaunch): the gate alone would read null, an array or a primitive as "no options" and start the SDK on defaults.
+      const notAnObject = isNotAnOptionsObject(options);
+      if (notAnObject) {
+        diag(sink, 'launch.options rejected: not an object');
+        return Promise.reject(new BugseeError('bugsee.launch.invalid'));
+      }
       if (platform !== 'android' && platform !== 'ios') {
         if (!warnedUnsupported) diag(sink, `launch unsupported on ${platform}`);
         warnedUnsupported = true;
-        return Promise.resolve();
+        return optionsAcceptedOnWeb(options) ? Promise.resolve() : Promise.reject(new BugseeError('bugsee.launch.invalid'));
       }
       return begin('launch', () => ({ token, options }));
     },
     relaunch(options) {
-      let notAnObject = false;
-      try {
-        notAnObject = options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options)); // Array.isArray throws for a revoked Proxy
-      } catch {
-        notAnObject = true;
-      }
+      const notAnObject = isNotAnOptionsObject(options);
       if (notAnObject) {
         diag(sink, 'relaunch.options rejected: not an object');
         return Promise.reject(new BugseeError('bugsee.relaunch.invalid'));
@@ -879,8 +914,6 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
           const accepted = gated.accepted;
           // Named by the launch that follows, in one line with the keys the native list lacks (nothing is logged for a relaunch that is then refused).
           dropped = gated.droppedKeys;
-          // The same requirement as launch (native rejects a set without it): checked now so the running SDK is not stopped for a set that cannot launch.
-          if (accepted[CRASH_SIGNALS_KEY] === undefined) throw new OptionValueError(CRASH_SIGNALS_KEY);
           copy = JSON.parse(JSON.stringify(accepted)) as LaunchOptions;
           // What launches is the copy, and a JSON round trip can change a value's type (a Date in a map option): check the copy too (no current option is a map or list, so this guards the option tables growing one).
           validateOptionValues(platform, copy);
@@ -898,11 +931,6 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (!lastLaunch && !launching) {
         diag(sink, 'relaunch skipped: no earlier launch');
         return Promise.reject(new BugseeError('bugsee.relaunch.unavailable'));
-      }
-      // A bare relaunch replays a set that may lack a crash-signals mask (a launch(token) without options is refused by native): do not stop for it.
-      if (options === undefined && unsettledStarts === 0 && lastLaunch && lastLaunch.options?.[CRASH_SIGNALS_KEY] === undefined) {
-        diag(sink, `relaunch.options rejected ${CRASH_SIGNALS_KEY}`);
-        return Promise.reject(new BugseeError('bugsee.relaunch.invalid'));
       }
       // Stop first, then queue the launch in the same tick: `launch` waits for this stop (and a failed stop stops it), so the whole thing
       // is the existing launch/stop state machine, and a second relaunch queues behind this one.

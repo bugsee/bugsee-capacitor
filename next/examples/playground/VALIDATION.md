@@ -9,10 +9,10 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 3 | Setup | Scan the dashboard QR | "Token saved on this device."; last four characters shown |
 | 4 | Setup | Scan a QR of anything else | "Not a Bugsee app token" |
 | 5 | Setup | Deny the camera permission | Falls back to paste with "Camera not available. Paste the token instead." |
-| 5a | Setup | Fresh install: Launch Bugsee without choosing crash signals | Nothing launches; "Choose the crash signals in Setup before launching" |
+| 5a | Setup | Fresh install: Launch Bugsee without choosing crash signals ("SDK default (none sent)") | Status becomes "launched" (the SDK applies its own mask) |
 | 5b | Setup | Choose crash signals ("Use all six signals"), restart the app | The choice is still selected |
 | 5c | Setup | Pick a Log level, restart the app | The choice is still selected; "SDK default" clears it |
-| 6 | Setup | Launch Bugsee (crash signals chosen) | Status becomes "launched"; the session appears in the dashboard |
+| 6 | Setup | Launch Bugsee | Status becomes "launched"; the session appears in the dashboard |
 | 6a | Setup | While launched | Save, Scan and Launch are disabled ("Stop Bugsee to change the token") |
 | 7 | Setup | Stop | Status "not launched" |
 | 8 | Setup | Launch automatically, restart the app | Launches without a tap |
@@ -187,7 +187,7 @@ Result key: pass (seen as expected), partial (said what differs), not run, needs
 | 3 | not run | Scanning a QR was not run (no camera target). Pasting a valid token works ("Token saved on this device."). |
 | 4 | not run | Needs a QR on a screen in front of the camera. |
 | 5 | pass | The system camera permission dialog appeared; Deny gave "Camera not available. Paste the token instead." |
-| 5a, 5b, 5c | pass | 5a: Launch with no crash signals chosen did nothing and showed "Choose the crash signals in Setup before launching"; 5b and 5c: the stored choices survived a force stop of the app. |
+| 5a, 5b, 5c | pass | 5a: Launch with no crash signals chosen did nothing and showed "Choose the crash signals in Setup before launching" (superseded by issue 75: launch now needs no mask; 5a not re-run on a device); 5b and 5c: the stored choices survived a force stop of the app. |
 | 6 | pass, dashboard part needs token | Status "launched". "The session appears in the dashboard" needs token. |
 | 6a | pass | Save, Scan and Launch disabled. |
 | 7, 8, 9 | pass | Row 9 also cleared the stored token and the auto-launch flag. |

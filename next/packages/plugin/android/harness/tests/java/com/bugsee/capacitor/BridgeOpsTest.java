@@ -380,14 +380,19 @@ public class BridgeOpsTest {
     }
 
     @Test
-    public void launchRequiresCrashSignalsAndNeverInventsADefault() {
-        final Outcome o = launch("T", "{\"com.bugsee.option.capture.logs\":true}");
-        assertEquals(Outcome.Reason.INVALID, o.reason);
-        assertEquals("bugsee.launch.invalid", Outcome.code("launch", o.reason));
-        assertEquals(0, lifecycle.launches);
-        assertEquals(Outcome.Reason.INVALID, launch("T", "{}").reason);
-        assertEquals(Outcome.Reason.INVALID, launch("T", "{\"" + CRASH + "\":null}").reason);
-        assertEquals(0, lifecycle.launches);
+    public void launchWithoutACrashMaskSendsNoMaskSoTheSdkDefaultApplies() {
+        assertTrue(launch("T", "{\"com.bugsee.option.capture.logs\":true}").isOk());
+        assertEquals(1, lifecycle.launches);
+        assertFalse("no mask is invented", lifecycle.options.containsKey(CRASH));
+        assertEquals(Boolean.TRUE, lifecycle.options.get("com.bugsee.option.capture.logs"));
+        assertTrue(launch("T", "{}").isOk());
+        assertEquals(2, lifecycle.launches);
+        assertTrue("an empty option map reaches the SDK", lifecycle.options.isEmpty());
+        assertTrue(launch("T", "{\"" + CRASH + "\":null}").isOk());
+        assertFalse("a JSON null mask is unset", lifecycle.options.containsKey(CRASH));
+        // a mask that is given is still type-checked
+        assertEquals(Outcome.Reason.INVALID, launch("T", "{\"" + CRASH + "\":\"all\"}").reason);
+        assertEquals(3, lifecycle.launches);
     }
 
     private static final String ENDPOINT_KEY = "com.bugsee.option.$$ENDPOINT";
@@ -1139,8 +1144,8 @@ public class BridgeOpsTest {
     // ---- launch options (A42) ----
 
     @Test
-    public void theRequiredKeyIsTheCrashSignalsOptionString() {
-        assertEquals(CRASH, LaunchOptions.REQUIRED_KEY);
+    public void theCrashSignalsKeyIsTheSdkOptionString() {
+        assertEquals("com.bugsee.option.capture.crash-signals", CRASH);
     }
 
     private org.json.JSONObject options(final Outcome o) throws Exception {

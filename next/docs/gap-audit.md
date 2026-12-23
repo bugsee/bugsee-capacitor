@@ -20,7 +20,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 
 | Group | Call | Class | Notes |
 |---|---|---|---|
-| Lifecycle | `launch`, `stop`, `getStatus` | B | the startup hold is JS work (P2-1); typed options (A35, generated from the option tables) are done (#50) |
+| Lifecycle | `launch`, `stop`, `getStatus` | B | the startup hold is JS work (P2-1); typed options (A35, generated from the option tables) are done (#50); the crash-signals mask is optional (SDK default), the wrapper type is final `capacitor`, the Android leak-detection options are forwarded, and web checks the options (#75, #80, contract A50) |
 | Lifecycle | `relaunch` | J | done (#49): an internal stop then `launch` composed in the facade, no native method (contract A42) |
 | Lifecycle | `onStatusChange`, `onLifecycleEvent`, `isLaunched` | B | done (#48): TS facade over the `lifecycle` event, no new native method; listeners kept by the facade across stop and relaunch; no replay (see `bridge-contract.md`, A33) |
 | Lifecycle | `getLaunchOptions`, `getHostLaunchOptions` | B | added (#49): native reads of the SDK's options, internal keys hidden, values normalised (contract A42) |

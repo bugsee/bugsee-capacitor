@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // Refreshes the committed option-manifest fixtures from the network (the only step that needs it). Reads the pinned versions from
 // versions.json, downloads https://download.bugsee.com/sdk/options/<platform>/<version>.json (override the base with
-// BUGSEE_OPTIONS_MANIFEST_BASE), replaces the fixtures and checksums.json, and then regenerates the tables. A manifest that cannot be
-// fetched or identified fails before any fixture is replaced. If the new manifests then fail the generator's own rules, the fixtures
-// are already replaced: review them with git and fix or revert.
+// BUGSEE_OPTIONS_MANIFEST_BASE), replaces the fixtures and checksums.json, and then regenerates the tables. Both manifests are checked by
+// the generator's full rules (a trial generation in memory) before any fixture is replaced: a manifest that cannot be fetched, identified
+// or accepted leaves the tree as it was.
 //
 //   node tools/options/refresh-fixtures.mjs
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { FIXTURES, NEXT, readPins } from './generate.mjs';
+import { FIXTURES, NEXT, generate, readPins } from './generate.mjs';
 
 const BASE = (process.env.BUGSEE_OPTIONS_MANIFEST_BASE ?? 'https://download.bugsee.com/sdk/options').replace(/\/+$/, '');
 const pins = readPins();
@@ -26,6 +26,7 @@ async function fetchManifest(url) {
     } catch (e) {
       failure = e.message;
     }
+    if (attempt === 4) break;
     await new Promise((res) => setTimeout(res, attempt * 2000));
   }
   throw new Error(`cannot fetch ${url}: ${failure}`);
@@ -35,10 +36,10 @@ async function fetchManifest(url) {
 const fetched = [];
 for (const platform of ['android', 'ios']) {
   const bytes = await fetchManifest(`${BASE}/${platform}/${pins[platform]}.json`);
-  const m = JSON.parse(bytes.toString('utf8'));
-  if (m.sdk !== platform || m.sdkVersion !== pins[platform]) throw new Error(`${platform}: manifest says ${m.sdk} ${m.sdkVersion}, pinned ${pins[platform]}`);
   fetched.push([platform, bytes]);
 }
+// The full generator rules (identity, schema, option rules, rendering) on the downloads, before anything is written.
+generate(Object.fromEntries(fetched));
 const sums = {};
 for (const [platform, bytes] of fetched) {
   const dir = join(FIXTURES, platform);

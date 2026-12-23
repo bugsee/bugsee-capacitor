@@ -7,8 +7,8 @@ import java.util.Map;
 /** The facts the wrapper reports about itself . Immutable. */
 final class WrapperIdentity {
     /**
-     * The ONE native constant holding the wrapper type. PROVISIONAL: the owner has not confirmed
-     * the string. A root test asserts the three copies (TS, Android, iOS) agree.
+     * The ONE native constant holding the wrapper type. Final (owner decision): it is what the
+     * backend processes. A root test asserts the three copies (TS, Android, iOS) agree.
      */
     static final String WRAPPER_TYPE = "capacitor";
 

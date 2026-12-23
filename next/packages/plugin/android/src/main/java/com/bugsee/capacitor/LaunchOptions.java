@@ -1,7 +1,5 @@
 package com.bugsee.capacitor;
 
-import com.bugsee.library.contracts.options.NdkOptions;
-
 import org.json.JSONObject;
 
 import java.io.Serializable;
@@ -21,14 +19,12 @@ import java.util.Map;
  *       (A32), so this is the defence for a caller that bypasses it.</li>
  *   <li>Values are checked against the listed type. An enum is forwarded as its constant NAME
  *       (the SDK resolves it); no enum value is written by hand here.</li>
- *   <li>{@link NdkOptions#CrashSignals} is REQUIRED. There is no default mask (owner decision
- *       pending): its absence is an {@code invalid} launch.</li>
+ *   <li>The crash-signals mask is optional like every other option: when it is absent (or JSON null) nothing is
+ *       put in the map for it and the SDK applies its own default. A value that is present must be an integer.</li>
+ *   <li>The four leak-detection options of the SDK's manifest are on the list and are forwarded as given.</li>
  * </ul>
  */
 final class LaunchOptions {
-    /** The key that must be present, by SDK symbol. */
-    static final String REQUIRED_KEY = NdkOptions.CrashSignals;
-
     private static final Map<String, String[]> ALLOWED = index();
 
     private LaunchOptions() {}
@@ -43,14 +39,10 @@ final class LaunchOptions {
         return key != null && !key.contains(HIDDEN_MARKER) && ALLOWED.containsKey(key);
     }
 
-    /** @return the option map, or null when the payload is invalid (malformed, wrong type, no crash-signals, a key outside the allow-list). */
+    /** @return the option map, or null when the payload is invalid (malformed, wrong type, a key outside the allow-list). */
     static Map<String, Serializable> parse(final String optionsJson) {
         final JSONObject json = PayloadJson.parseObject(optionsJson);
         if (json == null) {
-            return null;
-        }
-        final Object required = json.opt(REQUIRED_KEY);
-        if (required == null || JSONObject.NULL.equals(required)) {
             return null;
         }
         final Map<String, Serializable> out = new LinkedHashMap<>();
@@ -63,9 +55,6 @@ final class LaunchOptions {
             }
             final Object raw = json.opt(key);
             if (raw == null || JSONObject.NULL.equals(raw)) {
-                if (key.equals(REQUIRED_KEY)) {
-                    return null;
-                }
                 continue;
             }
             final Serializable value = coerce(spec, raw);

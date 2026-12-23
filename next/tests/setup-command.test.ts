@@ -886,6 +886,13 @@ export default config;
     expect(() => planSetup({ root: named, android: true })).toThrow(/^native\/android\/build\.gradle was not found; .* holds native\/android\/\./);
   });
 
+  it('finds a path after a nested object in the platform block, and one that a spread may replace', () => {
+    const root = moved('capacitor.config.ts', "export default { ios: { buildOptions: { a: { b: 1 } }, path: 'native/ios' }, android: { path: 'native/droid' } };\n");
+    expect(planSetup({ root }).changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+    const unresolved = moved('capacitor.config.ts', "export { missing as default };\nconst x = { ios: { buildOptions: { a: 1 }, path: 'native/ios' } };\n");
+    expect(() => planSetup({ root: unresolved, ios: true })).toThrow(/not a plain string/);
+  });
+
   it('reads `export { config as default }` and `export =`, and refuses an unresolvable one', () => {
     for (const text of ["const config = { ios: { path: 'native/ios' } };\nexport { config as default };\n", "const config = { ios: { path: 'native/ios' } };\nexport = config;\n"]) {
       const root = moved('capacitor.config.ts', text);

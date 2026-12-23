@@ -65,6 +65,19 @@ const depthAt = (text, index) => {
   return depth;
 };
 
+/** Does some `ios`/`android` block of the file hold a `path` property of its own (not a nested one), or does the platform have a value that is not an object? */
+function platformNamesPath(hid, platform) {
+  if (new RegExp(`[{,]\\s*['"]?${platform}['"]?\\s*:\\s*[^{\\s]`).test(hid)) return true;
+  for (const open of hid.matchAll(new RegExp(`[{,]\\s*['"]?${platform}['"]?\\s*:\\s*\\{`, 'g'))) {
+    const inside = open.index + open[0].length;
+    const level = depthAt(hid, inside);
+    let end = inside;
+    for (let depth = 1; end < hid.length && depth > 0; end++) depth += hid[end] === '{' ? 1 : hid[end] === '}' ? -1 : 0;
+    for (const key of hid.slice(inside - 1, end).matchAll(/[{,]\s*['"]?path['"]?\s*[:,}]/g)) if (depthAt(hid, inside - 1 + key.index + 1) === level) return true;
+  }
+  return false;
+}
+
 /** `path` of the `ios` or `android` block of the config object in a TypeScript or JavaScript config: a plain string literal, or a refusal when it is anything else. */
 function sourcePath(file, text, platform) {
   const hid = masked(text);
@@ -83,9 +96,7 @@ function sourcePath(file, text, platform) {
   // An export the code cannot resolve to an object literal (a call, a function) may set the platform's path: refuse rather than guess or use the default.
   // The platform's block must itself name a `path`, or hold something that is not an object (`ios: iosConfig`), for anything to be refused: a `path` option of a
   // plugin elsewhere in the file says nothing about the folder. Otherwise (and when the path comes through an import) the defaults apply.
-  const namesPath =
-    new RegExp(`[{,]\\s*['"]?${platform}['"]?\\s*:\\s*\\{(?:[^{}]*,)?\\s*['"]?path['"]?\\s*[:,}]`).test(hid) ||
-    new RegExp(`[{,]\\s*['"]?${platform}['"]?\\s*:\\s*[^{\\s]`).test(hid);
+  const namesPath = platformNamesPath(hid, platform);
   if (!namesPath) return undefined;
   if (tops.length === 0 && exported && new RegExp(`\\b${platform}\\b\\s*:`).test(hid)) throw notPlain();
   for (const top of tops) {

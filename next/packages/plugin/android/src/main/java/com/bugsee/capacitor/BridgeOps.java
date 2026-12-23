@@ -544,12 +544,16 @@ final class BridgeOps {
 
     // ---- error calls (A30) ----------------------------------------------------------------------------
 
-    /** At most this many frames reach the SDK; extra ones are dropped, not an error. */
+    /** Frames in the whole document, the cause chain included. */
     static final int MAX_FRAMES = 64;
+    /** Causes followed below the root. */
+    static final int MAX_CAUSE_DEPTH = 4;
+    /** The longest document text accepted, in UTF-16 units. */
+    static final int MAX_DOCUMENT = 256 * 1024;
 
-    /** The parsed A30 payload. */
+    /** The parsed A43 payload: the document text (verbatim) and the options. */
     private static final class ErrorReport {
-        JsException throwable;
+        CapacitorWebException throwable;
         String domain;
         Integer skipFrames;
     }
@@ -559,10 +563,64 @@ final class BridgeOps {
         return l == null || l < Integer.MIN_VALUE || l > Integer.MAX_VALUE ? null : l.intValue();
     }
 
-    private static String lastSegment(final String file) {
-        final int cut = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
-        final String name = file.substring(cut + 1);
-        return name.isEmpty() ? null : name;
+    /** One node of the document (the root or a cause). Frames are counted against {@code budget[0]}. */
+    private static boolean validNode(final JSONObject node, final int depth, final int[] budget) {
+        final String name = PayloadJson.string(node, "name");
+        if (name == null || name.isEmpty() || PayloadJson.string(node, "message") == null
+                || !(node.opt("frames") instanceof JSONArray)) {
+            return false;
+        }
+        final JSONArray list = (JSONArray) node.opt("frames");
+        budget[0] -= list.length();
+        if (budget[0] < 0) {
+            return false;
+        }
+        for (int i = 0; i < list.length(); i++) {
+            final Object item = list.opt(i);
+            if (!(item instanceof JSONObject)) {
+                return false;
+            }
+            final JSONObject f = (JSONObject) item;
+            if (PayloadJson.string(f, "function") == null || PayloadJson.string(f, "file") == null
+                    || smallInt(f.opt("line")) == null || smallInt(f.opt("column")) == null
+                    || (f.has("debug_id") && PayloadJson.string(f, "debug_id") == null)) {
+                return false;
+            }
+        }
+        if (!node.has("cause")) {
+            return true;
+        }
+        final Object cause = node.opt("cause");
+        return cause instanceof JSONObject && depth < MAX_CAUSE_DEPTH && validNode((JSONObject) cause, depth + 1, budget);
+    }
+
+    /** Whether the document text is the A43 object: a node plus a non-empty {@code signature} and optional {@code debug_ids}. */
+    private static boolean validDocument(final String text) {
+        if (text.length() > MAX_DOCUMENT) {
+            return false;
+        }
+        final JSONObject doc = PayloadJson.parseObject(text);
+        if (doc == null || !validNode(doc, 0, new int[] {MAX_FRAMES})) {
+            return false;
+        }
+        final String signature = PayloadJson.string(doc, "signature");
+        if (signature == null || signature.isEmpty()) {
+            return false;
+        }
+        if (doc.has("debug_ids")) {
+            final Object ids = doc.opt("debug_ids");
+            if (!(ids instanceof JSONObject)) {
+                return false;
+            }
+            final JSONObject map = (JSONObject) ids;
+            final java.util.Iterator<String> keys = map.keys();
+            while (keys.hasNext()) {
+                if (!(map.opt(keys.next()) instanceof String)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Strict parse of the payload; null for anything that is not exactly the documented shape. */
@@ -571,10 +629,8 @@ final class BridgeOps {
         if (o == null) {
             return null;
         }
-        final String name = PayloadJson.string(o, "name");
-        final String message = PayloadJson.string(o, "message");
-        final Object rawFrames = o.opt("frames");
-        if (name == null || message == null || !(rawFrames instanceof JSONArray)) {
+        final String document = PayloadJson.string(o, "document");
+        if (document == null || !validDocument(document)) {
             return null;
         }
         final ErrorReport report = new ErrorReport();
@@ -590,27 +646,7 @@ final class BridgeOps {
                 return null;
             }
         }
-        final JSONArray list = (JSONArray) rawFrames;
-        final java.util.List<StackTraceElement> elements = new java.util.ArrayList<>();
-        for (int i = 0; i < list.length(); i++) {
-            final Object item = list.opt(i);
-            if (!(item instanceof JSONObject)) {
-                return null;
-            }
-            final JSONObject f = (JSONObject) item;
-            final String function = PayloadJson.string(f, "function");
-            final String file = PayloadJson.string(f, "file");
-            final Integer line = smallInt(f.opt("line"));
-            final Integer column = smallInt(f.opt("column"));
-            if (function == null || file == null || line == null || column == null) {
-                return null;
-            }
-            if (elements.size() < MAX_FRAMES) {
-                elements.add(new StackTraceElement(file, function.isEmpty() ? "<anonymous>" : function,
-                        lastSegment(file), line > 0 ? line : -1));
-            }
-        }
-        report.throwable = new JsException(name, message, elements.toArray(new StackTraceElement[0]));
+        report.throwable = new CapacitorWebException(document);
         return report;
     }
 

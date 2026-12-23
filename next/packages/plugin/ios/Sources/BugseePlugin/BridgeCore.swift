@@ -334,31 +334,55 @@ final class BridgeCore {
         Self.onMain { driver.captureViewHierarchy(); completion(.success([:])) }
     }
 
-    // MARK: errors (A30)
+    // MARK: errors (A30, A43)
 
-    /// At most this many frames are written into the reason text, and the whole reason is capped.
-    static let reasonFrames = 10
-    static let reasonLimit = 4096
+    /// The marker the backend will route JavaScript exceptions on. Never change it.
+    static let exceptionMarker = "CapacitorWebException"
+    /// Frames in the whole document, the cause chain included, and the causes followed below the root.
+    static let maxFrames = 64
+    static let maxCauseDepth = 4
+    /// The longest document text accepted, in UTF-16 units.
+    static let maxDocument = 256 * 1024
 
     private struct ErrorReport {
-        let name: String
-        let summary: String
+        let document: String
         let options: [String: Any]?
+    }
+
+    /// One node of the document (the root or a cause). `budget` counts the frames still allowed.
+    private static func validNode(_ node: [String: Any], depth: Int, budget: inout Int) -> Bool {
+        guard let name = JSONPayload.string(node, "name"), !name.isEmpty,
+              JSONPayload.string(node, "message") != nil,
+              let frames = node["frames"] as? [Any] else { return false }
+        budget -= frames.count
+        if budget < 0 { return false }
+        for entry in frames {
+            guard let f = entry as? [String: Any],
+                  JSONPayload.string(f, "function") != nil, JSONPayload.string(f, "file") != nil,
+                  Self.int32(f, "line") != nil, Self.int32(f, "column") != nil else { return false }
+            if f["debug_id"] != nil, JSONPayload.string(f, "debug_id") == nil { return false }
+        }
+        guard let cause = node["cause"] else { return true }
+        guard let next = cause as? [String: Any], depth < maxCauseDepth else { return false }
+        return validNode(next, depth: depth + 1, budget: &budget)
+    }
+
+    /// Whether the text is the A43 document: a node plus a non-empty `signature` and optional `debug_ids`.
+    private static func validDocument(_ text: String) -> Bool {
+        guard text.utf16.count <= maxDocument, let doc = try? JSONPayload.object(text) else { return false }
+        var budget = maxFrames
+        guard validNode(doc, depth: 0, budget: &budget),
+              let signature = JSONPayload.string(doc, "signature"), !signature.isEmpty else { return false }
+        if let ids = doc["debug_ids"] {
+            guard let map = ids as? [String: Any], map.values.allSatisfy({ $0 is String }) else { return false }
+        }
+        return true
     }
 
     /// nil = the payload is not the contract object.
     private static func errorReport(_ json: Any?) -> ErrorReport? {
         guard let text = json as? String, let obj = try? JSONPayload.object(text),
-              let name = JSONPayload.string(obj, "name"), !name.isEmpty,
-              let message = JSONPayload.string(obj, "message"),
-              let frames = obj["frames"] as? [Any] else { return nil }
-        var lines = [message]
-        for (index, entry) in frames.enumerated() {
-            guard let f = entry as? [String: Any],
-                  let function = JSONPayload.string(f, "function"), let file = JSONPayload.string(f, "file"),
-                  let line = Self.int32(f, "line"), let column = Self.int32(f, "column") else { return nil }
-            if index < reasonFrames { lines.append("\(function) (\(file):\(line):\(column))") }
-        }
+              let document = JSONPayload.string(obj, "document"), validDocument(document) else { return nil }
         var options: [String: Any] = [:]
         if let raw = JSONPayload.value(obj, "domain") {
             guard let domain = raw as? String else { return nil }
@@ -368,8 +392,7 @@ final class BridgeCore {
             guard !JSONPayload.isBool(raw), raw is NSNumber, let skip = JSONPayload.number(obj, "skipFrames") else { return nil }
             if skip >= 0, skip == skip.rounded(), skip < 1.0e9 { options["skipFrames"] = NSNumber(value: Int(skip)) }
         }
-        return ErrorReport(name: name, summary: String(lines.joined(separator: "\n").prefix(reasonLimit)),
-                           options: options.isEmpty ? nil : options)
+        return ErrorReport(document: document, options: options.isEmpty ? nil : options)
     }
 
     /// An integral number inside the 32-bit range (as on Android), else nil. Never converts an unchecked Double.
@@ -380,14 +403,14 @@ final class BridgeCore {
 
     func logException(json: Any?) -> BridgeResult {
         guard let report = Self.errorReport(json) else { return .failure(.invalid("logException")) }
-        driver.logException(name: report.name, reason: report.summary, options: report.options)
+        driver.logException(name: Self.exceptionMarker, reason: report.document, options: report.options)
         return .success([:])
     }
 
     /// The SDK's unhandled variant takes only a name and a reason; domain and skipped frames do not apply.
     func logUnhandledException(json: Any?) -> BridgeResult {
         guard let report = Self.errorReport(json) else { return .failure(.invalid("logUnhandledException")) }
-        driver.logUnhandledException(name: report.name, reason: report.summary)
+        driver.logUnhandledException(name: Self.exceptionMarker, reason: report.document)
         return .success([:])
     }
 

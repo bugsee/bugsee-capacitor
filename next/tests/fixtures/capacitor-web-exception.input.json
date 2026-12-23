@@ -1,0 +1,14 @@
+{
+  "name": "TypeError",
+  "message": "Cannot read properties of undefined (reading 'x')",
+  "stack": "TypeError: Cannot read properties of undefined (reading 'x')\n    at handleClick (https://localhost/assets/index-DxK3a9Zq.js:1:2345)\n    at https://localhost/assets/index-DxK3a9Zq.js:1:9000",
+  "cause": {
+    "name": "RangeError",
+    "message": "inner",
+    "stack": "RangeError: inner\n    at parse (capacitor://localhost/assets/vendor-Ab12Cd34.js:7:81)"
+  },
+  "debugIds": {
+    "Error\n    at x (https://localhost/assets/index-DxK3a9Zq.js:1:1)": "00000000-0000-4000-8000-0000000000aa"
+  },
+  "options": { "domain": "playground", "skipFrames": 1 }
+}

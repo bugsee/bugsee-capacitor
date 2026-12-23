@@ -32,7 +32,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Capture | `setLogFilter`, `setNetworkFilter`, `setBreadcrumbFilter` | J | filters run in JS (phase 1 filters) |
 | Capture | console capture (`setConsoleCapture`, launch option `captureLogs`) | J | done (contract A39): patch after launch through `channelLog`; native echo duplicates documented, not removable (no wrapper-owned native filter slot) |
 | Errors | window `error` and `unhandledrejection` capture | J | needs `logUnhandledException` (N) to report |
-| Errors | `logException`, `logUnhandledException` | N | |
+| Errors | `logException`, `logUnhandledException` | N | done (contract A43): one JS-built document (name, message, frames with column, causes, stable signature, debug ids) forwarded verbatim under the `CapacitorWebException` marker on both platforms |
 | Errors | `testJsCrash` | J | done: throws an uncaught `Error` from a zero-delay timer; global capture reports it once (contract A30) |
 | Errors | `testNativeCrash` | N | |
 | Data | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier` | N | |

@@ -1,20 +1,37 @@
-// Customer error reporting (contract A30): JS errors become a name, a message and parsed frames that native reports through the SDK's
-// exception API. Nothing here reads a native message; a hostile error object (throwing getters) never breaks the caller.
+// Customer error reporting (contract A30, A43): JS errors become one document (name, message, parsed frames, causes, signature, debug ids)
+// that native reports through the SDK's exception API under the CapacitorWebException marker. Nothing here reads a native message; a hostile error object (throwing getters) never breaks the caller.
 import { BugseeError, codeOf } from './core/index.js';
 import type { BugseeWrapperBridge, DiagnosticSink } from './core/index.js';
-import { toJsonText } from './privacy/index.js';
+import { replaceLoneSurrogates, toJsonText } from './privacy/index.js';
+import { sha1Hex } from './sha1.js';
 
 export interface Frame {
   readonly function: string;
   readonly file: string;
   readonly line: number;
   readonly column: number;
+  /** The debug id of the bundle this frame's file belongs to, when `globalThis._bugseeDebugIds` names one (A43). */
+  readonly debug_id?: string;
 }
 
-export interface ExceptionPayload {
+export interface ExceptionNode {
   readonly name: string;
   readonly message: string;
   readonly frames: readonly Frame[];
+  readonly cause?: ExceptionNode;
+}
+
+/** The document native forwards verbatim as the exception's reason (A43). */
+export interface ExceptionDocument extends ExceptionNode {
+  /** Stable across rebuilds (origin and bundler content hashes removed); different for handled and unhandled. */
+  readonly signature: string;
+  /** File (as written in `frames`) to debug id, for the files named by a frame. Absent when there are none. */
+  readonly debug_ids?: Readonly<Record<string, string>>;
+}
+
+/** What `logException` and `logUnhandledException` send over the bridge (A43): the document as JSON text, plus the options. */
+export interface ExceptionPayload {
+  readonly document: string;
   readonly domain?: string;
   readonly skipFrames?: number;
 }
@@ -26,10 +43,22 @@ export interface ExceptionOptions {
   readonly skipFrames?: number;
 }
 
+/** Frames in the whole document, the cause chain included (the root's frames first). */
 export const MAX_FRAMES = 64;
 export const MAX_MESSAGE = 4096;
+/** Causes followed below the root. */
+export const MAX_CAUSE_DEPTH = 4;
+/** A frame's function name and file are cut to this many characters. */
+export const MAX_FRAME_TEXT = 512;
+/** The document text never exceeds this (native accepts up to 256 KiB); one that would is replaced by a minimal one (name, short message, no frames). */
+export const MAX_DOCUMENT = 192 * 1024;
 const MAX_NAME = 256;
 const MAX_DOMAIN = 256;
+/** Registrations of `_bugseeDebugIds` examined (each is parsed once, and the search stops when every frame file has an id). */
+const MAX_DEBUG_ID_ENTRIES = 4096;
+const MAX_DEBUG_ID = 256;
+/** The marker native reports these exceptions under (A43). Never change it: the backend will route on it. */
+export const EXCEPTION_MARKER = 'CapacitorWebException';
 
 /** Only this much of a stack is inspected, and longer lines are skipped: the frame patterns backtrack on long non-matching input. */
 export const MAX_STACK_TEXT = 64 * 1024;
@@ -45,8 +74,18 @@ function position(digits: string | undefined): number {
   return Number.isSafeInteger(n) && n <= MAX_INT32 ? n : 0;
 }
 
+/** At most `max` UTF-16 units, never ending inside a surrogate pair, with any lone surrogate replaced (so two different texts cannot become one). */
+function cut(value: string, max: number): string {
+  let out = value;
+  if (out.length > max) {
+    const last = out.charCodeAt(max - 1);
+    out = out.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+  }
+  return replaceLoneSurrogates(out);
+}
+
 function frameFrom(m: RegExpExecArray): Frame {
-  return { function: m[1] ?? '', file: m[2] ?? '', line: position(m[3]), column: position(m[4]) };
+  return { function: cut(m[1] ?? '', MAX_FRAME_TEXT), file: cut(m[2] ?? '', MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
 }
 
 /** Frames of a V8 (`at f (file:1:2)`) or JavaScriptCore / SpiderMonkey (`f@file:1:2`) stack, at most MAX_FRAMES. Never throws. */
@@ -74,27 +113,145 @@ function read(get: () => unknown): unknown {
 
 function text(value: unknown, max: number): string {
   try {
-    const s = typeof value === 'string' ? value : String(value);
-    return s.length > max ? s.slice(0, max) : s;
+    return cut(typeof value === 'string' ? value : String(value), max);
   } catch {
     return '';
   }
 }
 
-/** The payload for any thrown value. A hostile value yields a plain `Error` with no frames. */
-export function buildPayload(subject: unknown, options?: ExceptionOptions): ExceptionPayload {
+// ---- stable signature -------------------------------------------------------------------------------------
+
+const ORIGIN = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*/;
+const VITE_HASH = /[-.]([A-Za-z0-9_-]{8})(\.[cm]?js)$/;
+const WEBPACK_HASH = /[-.]([0-9a-f]{8,32})((?:\.chunk)?\.[cm]?js)$/;
+
+/** A file without its origin, query, fragment and bundler content hash, so one error groups across builds and hosts. */
+export function stableFile(file: string): string {
+  let f = file.replace(ORIGIN, '');
+  const q = f.search(/[?#]/);
+  if (q >= 0) f = f.slice(0, q);
+  const slash = f.lastIndexOf('/') + 1;
+  let base = f.slice(slash);
+  base = base.replace(VITE_HASH, (all, hash: string, ext: string) => (/[0-9A-Z]/.test(hash) ? ext : all));
+  base = base.replace(WEBPACK_HASH, (all, hash: string, ext: string) => (/[0-9]/.test(hash) ? ext : all));
+  return f.slice(0, slash) + base;
+}
+
+/** `skip` leaves that many top frames of the ROOT error out of the signature (the `skipFrames` option); they stay in the document. */
+function signatureOf(root: ExceptionNode, handled: boolean, skip = 0): string {
+  const parts: string[] = [handled ? 'handled' : 'unhandled'];
+  for (let node: ExceptionNode | undefined = root; node; node = node.cause) {
+    const frames = node === root && skip > 0 && skip < node.frames.length ? node.frames.slice(skip) : node.frames;
+    parts.push(node.name);
+    if (frames.length === 0) parts.push(node.message.replace(/[0-9]+/g, '#').slice(0, 256));
+    for (const f of frames) parts.push(`${f.function}|${stableFile(f.file)}|${f.line}|${f.column}`);
+  }
+  return sha1Hex(parts.join('\n'));
+}
+
+// ---- debug ids ----------------------------------------------------------------------------------------------
+
+/**
+ * Debug ids of `wanted` (files, query and fragment removed), from `globalThis._bugseeDebugIds` (stack text to id). A registration's
+ * file is the top frame of its stack text. Empty when absent; when unreadable partway, the ids read so far are kept. Never throws.
+ */
+function readDebugIds(wanted: ReadonlySet<string>): Map<string, string> {
+  const out = new Map<string, string>();
+  if (wanted.size === 0) return out;
+  try {
+    const registration = (globalThis as { _bugseeDebugIds?: unknown })._bugseeDebugIds;
+    if (registration === null || typeof registration !== 'object') return out;
+    const stacks = Object.keys(registration);
+    for (let i = 0; i < stacks.length && i < MAX_DEBUG_ID_ENTRIES && out.size < wanted.size; i++) {
+      const stack = stacks[i] as string;
+      const id = (registration as Record<string, unknown>)[stack];
+      if (typeof id !== 'string' || id === '' || id.length > MAX_DEBUG_ID) continue;
+      const top = parseStack(stack)[0];
+      const file = top ? withoutQuery(top.file) : undefined;
+      if (file !== undefined && wanted.has(file) && !out.has(file)) out.set(file, id);
+    }
+  } catch {
+    // an unreadable registration means no debug ids
+  }
+  return out;
+}
+
+function withoutQuery(file: string): string {
+  const q = file.search(/[?#]/);
+  return q >= 0 ? file.slice(0, q) : file;
+}
+
+// ---- the document -------------------------------------------------------------------------------------------
+
+function nameOf(subject: unknown): string {
   const isObject = subject !== null && typeof subject === 'object';
   const rawName = isObject ? read(() => (subject as { name?: unknown }).name) : undefined;
-  const name = typeof rawName === 'string' && rawName !== '' ? rawName.slice(0, MAX_NAME) : 'Error';
-  const message = text(subject instanceof Error ? read(() => subject.message) : subject, MAX_MESSAGE);
-  const frames = isObject ? parseStack(read(() => (subject as { stack?: unknown }).stack)) : [];
+  return typeof rawName === 'string' && rawName !== '' ? cut(rawName, MAX_NAME) : 'Error';
+}
+
+function nodeOf(subject: unknown, budget: { frames: number }, seen: Set<unknown>, depth: number): ExceptionNode {
+  const isObject = subject !== null && typeof subject === 'object';
+  // `instanceof` runs the value's own prototype lookup, which a revoked Proxy makes throw: such a value is described like any other non-Error
+  const isError = read(() => subject instanceof Error) === true;
+  const message = text(isError ? read(() => (subject as Error).message) : subject, MAX_MESSAGE);
+  const all = isObject ? parseStack(read(() => (subject as { stack?: unknown }).stack)) : [];
+  const frames = all.slice(0, Math.max(0, budget.frames));
+  budget.frames -= frames.length;
+  const node = { name: nameOf(subject), message, frames };
+  if (!isObject || depth >= MAX_CAUSE_DEPTH) return node;
+  seen.add(subject);
+  const cause = read(() => (subject as { cause?: unknown }).cause);
+  if (cause === undefined || cause === null || seen.has(cause)) return node;
+  return { ...node, cause: nodeOf(cause, budget, seen, depth + 1) };
+}
+
+function withDebugIds(node: ExceptionNode, ids: ReadonlyMap<string, string>, used: Record<string, string>): ExceptionNode {
+  const frames = node.frames.map((f): Frame => {
+    const id = ids.get(withoutQuery(f.file));
+    if (id === undefined) return f;
+    used[f.file] = id;
+    return { ...f, debug_id: id };
+  });
+  return { name: node.name, message: node.message, frames, ...(node.cause ? { cause: withDebugIds(node.cause, ids, used) } : {}) };
+}
+
+function frameFiles(node: ExceptionNode | undefined, into: Set<string>): Set<string> {
+  for (let n = node; n; n = n.cause) for (const f of n.frames) into.add(withoutQuery(f.file));
+  return into;
+}
+
+/** The document for any thrown value. A hostile value yields a plain `Error` with no frames. `skipFrames` only shapes the signature. */
+export function buildDocument(subject: unknown, handled: boolean, skipFrames = 0): ExceptionDocument {
+  const node = nodeOf(subject, { frames: MAX_FRAMES }, new Set(), 0);
+  const ids = readDebugIds(frameFiles(node, new Set()));
+  const used: Record<string, string> = {};
+  const root = ids.size > 0 ? withDebugIds(node, ids, used) : node;
+  return { ...root, signature: signatureOf(node, handled, skipFrames), ...(Object.keys(used).length > 0 ? { debug_ids: used } : {}) };
+}
+
+/**
+ * The document text, never longer than MAX_DOCUMENT. One over the limit (only a hostile mix of control characters, which JSON writes as
+ * six characters each, very long names and many debug ids gets there) keeps its signature and its own frames and loses the causes and
+ * the debug ids; if that is still too long it keeps only the name, a short message and the signature. The signature is always the one
+ * of the full document.
+ */
+function documentText(subject: unknown, handled: boolean, skipFrames: number): string {
+  const full = buildDocument(subject, handled, skipFrames);
+  const text = toJsonText(full);
+  if (text.length <= MAX_DOCUMENT) return text;
+  const frames = full.frames.map(({ debug_id: _dropped, ...frame }): Frame => frame);
+  const slim = toJsonText({ name: full.name, message: full.message, frames, signature: full.signature });
+  if (slim.length <= MAX_DOCUMENT) return slim;
+  return toJsonText({ name: full.name, message: cut(full.message, 256), frames: [], signature: full.signature });
+}
+
+/** The bridge payload for any thrown value (A43). `handled` only separates the signatures; native learns it from the method called. */
+export function buildPayload(subject: unknown, handled: boolean, options?: ExceptionOptions): ExceptionPayload {
   const domain = options?.domain;
   const skip = options?.skipFrames;
   return {
-    name,
-    message,
-    frames,
-    ...(typeof domain === 'string' && domain !== '' ? { domain: domain.slice(0, MAX_DOMAIN) } : {}),
+    document: documentText(subject, handled, typeof skip === 'number' && Number.isInteger(skip) && skip >= 0 ? skip : 0),
+    ...(typeof domain === 'string' && domain !== '' ? { domain: cut(domain, MAX_DOMAIN) } : {}),
     ...(typeof skip === 'number' && Number.isInteger(skip) && skip >= 0 ? { skipFrames: skip } : {}),
   };
 }
@@ -131,7 +288,7 @@ export function createErrorApi(deps: ErrorDeps): ErrorApi {
   const send = async (op: 'logException' | 'logUnhandledException', thrown: unknown, options?: ExceptionOptions): Promise<void> => {
     if (!deps.supported) return;
     try {
-      const json = toJsonText(buildPayload(thrown, options));
+      const json = toJsonText(buildPayload(thrown, op === 'logException', options));
       await deps.bridge()[op]({ json });
     } catch (caught) {
       const code = codeOf(caught, op);
@@ -183,9 +340,9 @@ export interface CaptureOptions {
 }
 
 function captureKey(thrown: unknown): string {
-  const p = buildPayload(thrown);
-  const top = p.frames[0];
-  return JSON.stringify([p.name, p.message, top ? [top.function, top.file, top.line, top.column] : null]);
+  const n = nodeOf(thrown, { frames: 1 }, new Set(), MAX_CAUSE_DEPTH); // name, message and top frame only: no causes, no hashing
+  const top = n.frames[0];
+  return JSON.stringify([n.name, n.message, top ? [top.function, top.file, top.line, top.column] : null]);
 }
 
 /**

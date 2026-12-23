@@ -10,6 +10,7 @@ import { SPAN_STATUS_CODES, SPAN_TEXT_MAX_UNITS } from '../packages/plugin/src/a
 import { CREATED_REPORT_TTL_MAX_MS, CREATED_REPORT_TTL_MIN_MS } from '../packages/plugin/src/created-report';
 import { ATTACHMENT_NAME_MAX_UNITS, ATTACHMENT_PATH_MAX_UNITS, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, SEVERITY_MAX, SEVERITY_MIN } from '../packages/plugin/src/privacy/report-values';
 import { INTERNAL_MARK, WRAPPER_INFO_KEY } from '../packages/plugin/src/privacy/options-registry';
+import { buildPayload, EXCEPTION_MARKER, MAX_CAUSE_DEPTH, MAX_DOCUMENT, MAX_FRAMES } from '../packages/plugin/src/errors';
 import { MAX_RECTS_PER_PUBLISH } from '../packages/plugin/src/privacy/secure-regions';
 import enums from '../packages/plugin/src/privacy/generated/enums.json';
 
@@ -505,5 +506,53 @@ describe('the reported launch options (A42) hide the same keys on TypeScript, An
     const android = Number(one(read(`${javaDir}/ReportedOptions.java`), /MAX_DEPTH = (\d+);/, 'Android depth'));
     const ios = Number(one(read(`${swiftDir}/ReportedOptions.swift`), /maxDepth = (\d+)/, 'iOS depth'));
     expect(ios).toBe(android);
+  });
+});
+
+describe('the JavaScript exception document (A43) is the same on TypeScript, Android and iOS', () => {
+  const fixture = (name: string): unknown => JSON.parse(readFileSync(join(root, 'tests/fixtures', name), 'utf8'));
+  const input = fixture('capacitor-web-exception.input.json') as {
+    name: string; message: string; stack: string; cause: { name: string; message: string; stack: string };
+    debugIds: Record<string, string>; options: { domain: string; skipFrames: number };
+  };
+  const expected = fixture('capacitor-web-exception.expected.json') as Record<'handled' | 'unhandled', { payload: string; document: string }>;
+  const java = (): string => read(`${javaDir}/BridgeOps.java`);
+  const swift = (): string => read(`${swiftDir}/BridgeCore.swift`);
+
+  it('the JavaScript layer builds exactly the document and payload the native harnesses are given', () => {
+    const make = (n: { name: string; message: string; stack: string }): Error => Object.assign(new Error(n.message), { name: n.name, stack: n.stack });
+    const thrown = Object.assign(make(input), { cause: make(input.cause) });
+    (globalThis as { _bugseeDebugIds?: unknown })._bugseeDebugIds = input.debugIds;
+    try {
+      for (const handled of [true, false]) {
+        const p = buildPayload(thrown, handled, handled ? input.options : undefined);
+        const e = expected[handled ? 'handled' : 'unhandled'];
+        expect(p.document).toBe(e.document);
+        expect(JSON.stringify(p)).toBe(e.payload);
+      }
+    } finally {
+      delete (globalThis as { _bugseeDebugIds?: unknown })._bugseeDebugIds;
+    }
+    expect(JSON.parse(expected.handled.document).signature).not.toBe(JSON.parse(expected.unhandled.document).signature);
+  });
+  it('the marker the backend routes on is the same name everywhere', () => {
+    expect(EXCEPTION_MARKER).toBe('CapacitorWebException');
+    expect(one(swift(), /exceptionMarker = "([^"]+)"/, 'iOS marker')).toBe(EXCEPTION_MARKER);
+    expect(read(`${javaDir}/CapacitorWebException.java`)).toMatch(new RegExp(`final class ${EXCEPTION_MARKER} extends Throwable`));
+    expect(contract).toContain(`\`${EXCEPTION_MARKER}\``);
+  });
+  it('a consumer R8 rule keeps the Android class name, and ships with the package', () => {
+    expect(read('android/consumer-rules.pro')).toMatch(/^-keepnames class com\.bugsee\.capacitor\.CapacitorWebException$/m);
+    expect(read('android/build.gradle')).toContain("consumerProguardFiles 'consumer-rules.pro'");
+    expect((JSON.parse(read('package.json')) as { files: string[] }).files).toContain('android/consumer-rules.pro');
+  });
+  it('the size bounds agree, and the JavaScript document limit is inside the native one', () => {
+    expect(Number(one(java(), /MAX_FRAMES = (\d+);/, 'Android frames'))).toBe(MAX_FRAMES);
+    expect(Number(one(swift(), /maxFrames = (\d+)/, 'iOS frames'))).toBe(MAX_FRAMES);
+    expect(Number(one(java(), /MAX_CAUSE_DEPTH = (\d+);/, 'Android causes'))).toBe(MAX_CAUSE_DEPTH);
+    expect(Number(one(swift(), /maxCauseDepth = (\d+)/, 'iOS causes'))).toBe(MAX_CAUSE_DEPTH);
+    expect(java()).toMatch(/MAX_DOCUMENT = 256 \* 1024;/);
+    expect(swift()).toMatch(/maxDocument = 256 \* 1024/);
+    expect(MAX_DOCUMENT).toBeLessThanOrEqual(256 * 1024);
   });
 });

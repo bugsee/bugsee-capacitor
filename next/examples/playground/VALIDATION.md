@@ -36,8 +36,8 @@ Run on a real device or emulator with a real token entered at run time. Record t
 
 | # | Action | Expected |
 |---|---|---|
-| 19 | Log a handled exception | A report with the name, message, JavaScript frames and domain `playground` (frames are attached on Android; on iOS the top frames are in the reason text) |
-| 20 | Log a thrown string | A report whose message is the string |
+| 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists) |
+| 20 | Log a thrown string | A report for a `CapacitorWebException` whose document carries the string as its `message`, with no frames |
 | 21 | Log an unhandled exception | A crash-type report |
 | 22 | Throw an uncaught JavaScript error | App keeps running; a report for `Uncaught demo error` |
 | 23 | Reject a promise nobody handles | App keeps running; a report for `Unhandled rejection demo` |

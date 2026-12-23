@@ -1412,14 +1412,37 @@ public class BridgeOpsTest {
         assertEquals("bugsee.event.failed", Outcome.code("event", o.reason));
     }
 
-    // ---- error calls (A30) ----
+    // ---- error calls (A30, A43) ----
 
     private static String frame(final String function, final String file, final String line, final String column) {
         return "{\"function\":" + function + ",\"file\":" + file + ",\"line\":" + line + ",\"column\":" + column + "}";
     }
 
+    /** The A43 document text with the given frames (raw JSON) and extra top-level document members. */
+    private static String docText(final String frames, final String docExtra) {
+        return "{\"name\":\"TypeError\",\"message\":\"boom\",\"frames\":[" + frames + "],\"signature\":\"0123abcd\"" + docExtra + "}";
+    }
+
+    /** The bridge payload: the document as a JSON string, plus top-level extras (domain, skipFrames). */
+    private static String wrap(final String document, final String extra) {
+        return "{\"document\":" + org.json.JSONObject.quote(document) + extra + "}";
+    }
+
     private static String errJson(final String frames, final String extra) {
-        return "{\"name\":\"TypeError\",\"message\":\"boom\",\"frames\":[" + frames + "]" + extra + "}";
+        return wrap(docText(frames, ""), extra);
+    }
+
+    /** A cause chain {@code levels} deep, every node without frames. */
+    private static String causes(final int levels) {
+        String chain = "{\"name\":\"C\",\"message\":\"c\",\"frames\":[]}";
+        for (int i = 1; i < levels; i++) {
+            chain = "{\"name\":\"C\",\"message\":\"c\",\"frames\":[],\"cause\":" + chain + "}";
+        }
+        return chain;
+    }
+
+    private static String errDoc(final String docExtra) {
+        return wrap(docText("", docExtra), "");
     }
 
     private interface ErrorOp {
@@ -1432,19 +1455,38 @@ public class BridgeOpsTest {
     @Test
     public void errorCallsRejectEveryInvalidShapeBeforeTouchingTheSdk() {
         final String ok = frame("\"f\"", "\"a.js\"", "1", "2");
+        final StringBuilder manyFrames = new StringBuilder();
+        for (int i = 0; i < 65; i++) {
+            manyFrames.append(i > 0 ? "," : "").append(ok);
+        }
+        final StringBuilder split = new StringBuilder();
+        for (int i = 0; i < 33; i++) {
+            split.append(i > 0 ? "," : "").append(ok);
+        }
         final Object[] bad = {
                 null, 5, true, new Object(), "", "null", "[]", "5", "\"x\"", "{", "{} x", "{}",
-                "{\"message\":\"m\",\"frames\":[]}",
-                "{\"name\":\"n\",\"frames\":[]}",
-                "{\"name\":\"n\",\"message\":\"m\"}",
-                "{\"name\":1,\"message\":\"m\",\"frames\":[]}",
-                "{\"name\":\"n\",\"message\":null,\"frames\":[]}",
-                "{\"name\":\"n\",\"message\":2,\"frames\":[]}",
-                "{\"name\":\"n\",\"message\":\"m\",\"frames\":{}}",
-                "{\"name\":\"n\",\"message\":\"m\",\"frames\":\"x\"}",
-                "{\"name\":\"n\",\"message\":\"m\",\"frames\":[1]}",
-                "{\"name\":\"n\",\"message\":\"m\",\"frames\":[null]}",
-                "{\"name\":\"n\",\"message\":\"m\",\"frames\":[[]]}",
+                // the document must be a string member of the payload
+                "{\"name\":\"n\",\"message\":\"m\",\"frames\":[],\"signature\":\"s\"}",
+                "{\"document\":null}", "{\"document\":5}", "{\"document\":{}}", "{\"document\":\"\"}", "{\"document\":\"[]\"}",
+                "{\"document\":\"{\"}", "{\"document\":\"{} x\"}", wrap("{}", ""), wrap("null", ""), wrap("\"x\"", ""),
+                wrap("{\"message\":\"m\",\"frames\":[],\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"\",\"message\":\"m\",\"frames\":[],\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"frames\":[],\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"signature\":\"s\"}", ""),
+                wrap("{\"name\":1,\"message\":\"m\",\"frames\":[],\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":null,\"frames\":[],\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":2,\"frames\":[],\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":{},\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":\"x\",\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":[1],\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":[null],\"signature\":\"s\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":[[]],\"signature\":\"s\"}", ""),
+                // the signature
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":[]}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":[],\"signature\":\"\"}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":[],\"signature\":1}", ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":[],\"signature\":null}", ""),
+                // frames
                 errJson(frame("1", "\"a.js\"", "1", "2"), ""),
                 errJson(frame("\"f\"", "1", "1", "2"), ""),
                 errJson(frame("\"f\"", "null", "1", "2"), ""),
@@ -1457,6 +1499,23 @@ public class BridgeOpsTest {
                 errJson("{\"file\":\"a.js\",\"line\":1,\"column\":1}", ""),
                 errJson(ok + "," + frame("\"f\"", "\"a.js\"", "true", "2"), ""),
                 errJson(frame("\"f\"", "\"a.js\"", "99999999999", "2"), ""),
+                errJson("{\"function\":\"f\",\"file\":\"a.js\",\"line\":1,\"column\":1,\"debug_id\":5}", ""),
+                errJson("{\"function\":\"f\",\"file\":\"a.js\",\"line\":1,\"column\":1,\"debug_id\":null}", ""),
+                // too many frames, alone or across the cause chain
+                errJson(manyFrames.toString(), ""),
+                wrap("{\"name\":\"n\",\"message\":\"m\",\"frames\":[" + split + "],\"cause\":{\"name\":\"C\",\"message\":\"c\",\"frames\":["
+                        + split + "]},\"signature\":\"s\"}", ""),
+                // causes
+                errDoc(",\"cause\":1"), errDoc(",\"cause\":null"), errDoc(",\"cause\":\"x\""), errDoc(",\"cause\":[]"),
+                errDoc(",\"cause\":{\"message\":\"c\",\"frames\":[]}"),
+                errDoc(",\"cause\":{\"name\":\"C\",\"message\":\"c\"}"),
+                errDoc(",\"cause\":" + causes(5)),
+                // debug ids
+                errDoc(",\"debug_ids\":1"), errDoc(",\"debug_ids\":null"), errDoc(",\"debug_ids\":[]"),
+                errDoc(",\"debug_ids\":{\"a.js\":1}"), errDoc(",\"debug_ids\":{\"a.js\":null}"),
+                // a document over the size bound
+                wrap(docText("", ",\"pad\":\"" + new String(new char[BridgeOps.MAX_DOCUMENT]).replace('\0', 'x') + "\""), ""),
+                // options
                 errJson(ok, ",\"domain\":1"),
                 errJson(ok, ",\"domain\":null"),
                 errJson(ok, ",\"skipFrames\":-1"),
@@ -1476,48 +1535,45 @@ public class BridgeOpsTest {
     }
 
     @Test
-    public void logExceptionCarriesNameAndMessageAndMapsFrames() {
-        final Outcome o = ops.logException(errJson(
-                frame("\"doWork\"", "\"https://x.test/static/js/app.js\"", "12", "7") + ","
-                        + frame("\"\"", "\"main.js\"", "3", "0"), ""));
+    public void aDocumentAtEveryBoundIsAccepted() {
+        final String ok = frame("\"f\"", "\"a.js\"", "1", "2");
+        final StringBuilder frames = new StringBuilder();
+        for (int i = 0; i < 64; i++) {
+            frames.append(i > 0 ? "," : "").append(ok);
+        }
+        assertTrue(ops.logException(errJson(frames.toString(), "")).isOk());
+        // four causes below the root
+        assertTrue(ops.logUnhandledException(errDoc(",\"cause\":" + causes(4))).isOk());
+        // debug ids, a frame debug_id, a minimal frame, a negative position
+        assertTrue(ops.logException(wrap(docText("{\"function\":\"\",\"file\":\"\",\"line\":0,\"column\":-1,\"debug_id\":\"d\"}",
+                ",\"debug_ids\":{\"a.js\":\"d\"}"), "")).isOk());
+        // the longest accepted document
+        final int pad = BridgeOps.MAX_DOCUMENT - docText("", ",\"pad\":\"\"").length();
+        assertTrue(ops.logException(wrap(docText("", ",\"pad\":\"" + new String(new char[pad]).replace('\0', 'x') + "\""), "")).isOk());
+        assertEquals(4, lifecycle.errorCalls.size());
+    }
+
+    @Test
+    public void theDocumentIsForwardedVerbatimUnderTheMarkerClass() throws Exception {
+        final String document = docText(frame("\"doWork\"", "\"https://x.test/static/js/app.js\"", "12", "7") + ","
+                + frame("\"\"", "\"main.js\"", "3", "0"), ",\"cause\":{\"name\":\"C\",\"message\":\"\\u00e9 \\ud83d\\ude00\",\"frames\":[]},\"debug_ids\":{}");
+        final Outcome o = ops.logException(wrap(document, ""));
         assertTrue(o.isOk());
         assertNull(o.result);
         assertEquals(java.util.Arrays.asList("logException"), lifecycle.errorCalls);
         final Throwable t = lifecycle.thrown.get(0);
-        assertEquals("TypeError: boom", t.getMessage());
+        assertEquals("com.bugsee.capacitor.CapacitorWebException", t.getClass().getName());
+        assertEquals(document, t.getMessage());
         assertNull(t.getCause());
-        final StackTraceElement[] st = t.getStackTrace();
-        assertEquals(2, st.length);
-        assertEquals("https://x.test/static/js/app.js", st[0].getClassName());
-        assertEquals("doWork", st[0].getMethodName());
-        assertEquals("app.js", st[0].getFileName());
-        assertEquals(12, st[0].getLineNumber());
-        assertEquals("main.js", st[1].getClassName());
-        assertEquals("<anonymous>", st[1].getMethodName());
-        assertEquals("main.js", st[1].getFileName());
-        assertEquals(3, st[1].getLineNumber());
+        assertEquals(0, t.getStackTrace().length);
     }
 
     @Test
-    public void theThrowableDoesNotCaptureTheNativeStack() {
-        ops.logException(errJson("", ""));
-        assertEquals(0, lifecycle.thrown.get(0).getStackTrace().length);
-    }
-
-    @Test
-    public void unknownLinesAndEmptyFilesUseThePlatformMarkers() {
-        ops.logException(errJson(
-                frame("\"a\"", "\"dir/\"", "5", "1") + ","
-                        + frame("\"b\"", "\"w\\\\x\\\\y.js\"", "0", "1") + ","
-                        + frame("\"c\"", "\"\"", "-4", "1"), ""));
-        final StackTraceElement[] st = lifecycle.thrown.get(0).getStackTrace();
-        assertNull(st[0].getFileName());
-        assertEquals(5, st[0].getLineNumber());
-        assertEquals("y.js", st[1].getFileName());
-        assertEquals(-1, st[1].getLineNumber());
-        assertNull(st[2].getFileName());
-        assertEquals(-1, st[2].getLineNumber());
-        assertEquals("", st[2].getClassName());
+    public void theMarkerClassNameIsStable() {
+        // The backend will route on this name and consumer-rules.pro keeps it; the cross test pins the rule text.
+        assertEquals("CapacitorWebException", CapacitorWebException.class.getSimpleName());
+        assertEquals("com.bugsee.capacitor", CapacitorWebException.class.getPackage().getName());
+        assertNull(CapacitorWebException.class.getEnclosingClass());
     }
 
     @Test
@@ -1541,28 +1597,30 @@ public class BridgeOpsTest {
     }
 
     @Test
-    public void logUnhandledExceptionCallsTheUnhandledVariantWithTheSameThrowable() {
-        final Outcome o = ops.logUnhandledException(errJson(frame("\"f\"", "\"a.js\"", "9", "1"),
-                ",\"domain\":\"D\",\"skipFrames\":2"));
+    public void logUnhandledExceptionCallsTheUnhandledVariantWithTheSameDocument() {
+        final String document = docText(frame("\"f\"", "\"a.js\"", "9", "1"), "");
+        final Outcome o = ops.logUnhandledException(wrap(document, ",\"domain\":\"D\",\"skipFrames\":2"));
         assertTrue(o.isOk());
         assertEquals(java.util.Arrays.asList("logUnhandledException"), lifecycle.errorCalls);
-        assertEquals("TypeError: boom", lifecycle.thrown.get(0).getMessage());
-        assertEquals(9, lifecycle.thrown.get(0).getStackTrace()[0].getLineNumber());
+        assertEquals(document, lifecycle.thrown.get(0).getMessage());
+        assertEquals("com.bugsee.capacitor.CapacitorWebException", lifecycle.thrown.get(0).getClass().getName());
     }
 
     @Test
-    public void framesAreCappedAtSixtyFourNatively() {
-        final StringBuilder frames = new StringBuilder();
-        for (int i = 1; i <= 70; i++) {
-            frames.append(i > 1 ? "," : "").append(frame("\"f" + i + "\"", "\"a.js\"", String.valueOf(i), "1"));
+    public void theSharedFixtureReachesTheSdkAsExactlyThatDocument() throws Exception {
+        final org.json.JSONObject fixture = new org.json.JSONObject(TestSupport.read(new java.io.File(TestSupport.pluginDir(),
+                "../../tests/fixtures/capacitor-web-exception.expected.json")));
+        final String[] kinds = {"handled", "unhandled"};
+        for (int m = 0; m < kinds.length; m++) {
+            final org.json.JSONObject entry = fixture.getJSONObject(kinds[m]);
+            assertTrue(ERROR_OPS[m].run(ops, entry.getString("payload")).isOk());
+            assertEquals(entry.getString("document"), lifecycle.thrown.get(m).getMessage());
+            assertEquals("com.bugsee.capacitor.CapacitorWebException", lifecycle.thrown.get(m).getClass().getName());
         }
-        for (int m = 0; m < ERROR_OPS.length; m++) {
-            assertTrue(ERROR_OPS[m].run(ops, errJson(frames.toString(), "")).isOk());
-            final StackTraceElement[] st = lifecycle.thrown.get(m).getStackTrace();
-            assertEquals(64, st.length);
-            assertEquals("f1", st[0].getMethodName());
-            assertEquals("f64", st[63].getMethodName());
-        }
+        assertEquals("logException3", lifecycle.errorCalls.get(0));
+        assertEquals("playground", lifecycle.lastDomain);
+        assertEquals(1, lifecycle.lastSkip);
+        assertEquals("logUnhandledException", lifecycle.errorCalls.get(1));
     }
 
     @Test

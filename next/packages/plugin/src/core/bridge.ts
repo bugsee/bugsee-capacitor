@@ -81,7 +81,7 @@ export interface BugseeWrapperBridge {
   endBlackout(options: Record<string, never>): Promise<Empty>;
   isBlackout(options: Record<string, never>): Promise<{ blackout: boolean }>;
 
-  /** A30: `json` is `{ name, message, frames: [{ function, file, line, column }], domain?, skipFrames? }`, built by the JS layer. */
+  /** A43: `json` is `{ document, domain?, skipFrames? }`; `document` is the JSON text of the exception document, built by the JS layer. */
   logException(options: { json: string }): Promise<Empty>;
   logUnhandledException(options: { json: string }): Promise<Empty>;
   /** Crashes the app on purpose (the SDK's test crash). Resolves only if the SDK refuses. */

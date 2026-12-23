@@ -8,8 +8,13 @@
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
+  "bin": {
+    "bugsee-capacitor": "bin/bugsee-capacitor.mjs"
+  },
   "files": [
     "dist/",
+    "bin/",
+    "setup/",
     "android/src/main/",
     "android/build.gradle",
     "android/consumer-rules.pro",

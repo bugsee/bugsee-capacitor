@@ -94,7 +94,7 @@ function sourcePath(file, text, platform) {
   const tops = direct
     ? [direct]
     : named
-      ? [...hid.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${named[1].replace(/\$/g, '\\$')}\\b[^=\\n]*=\\s*(?:[\\w$.]+\\s*\\()?\\s*\\(?\\s*\\{`, 'g'))]
+      ? [...hid.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${named[1].replace(/\$/g, '\\$')}\\b[^=\\n]*=\\s*(?:[\\w$.]+\\s*\\()?\\s*\\(?\\s*\\{`, 'g'))].filter((m) => depthAt(hid, m.index) === 0)
       : [];
   // An export the code cannot resolve to an object literal (a call, a function) may set the platform's path: refuse rather than guess or use the default.
   // The platform's block must itself name a `path`, or hold something that is not an object (`ios: iosConfig`), for anything to be refused: a `path` option of a

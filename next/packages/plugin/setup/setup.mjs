@@ -17,23 +17,30 @@ const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 const rel = (root, path) => relative(root, path).split(sep).join('/');
 
 // ---- Where the native projects are --------------------------------------------------------------------------------------------------
-const CONFIG_FILES = ['capacitor.config.json', 'capacitor.config.ts', 'capacitor.config.js', 'capacitor.config.mjs', 'capacitor.config.cjs'];
+// In the order the Capacitor CLI looks for them: a source file before the JSON one.
+const CONFIG_FILES = ['capacitor.config.ts', 'capacitor.config.js', 'capacitor.config.mjs', 'capacitor.config.cjs', 'capacitor.config.json'];
 
-/** The text of a source file without its comments, string literals left as they are (good enough to read a literal out of a Capacitor config). */
-function withoutComments(text) {
+/**
+ * The text of a source file with every comment blanked and the inside of every string that is not a plain word replaced by `x`, character for
+ * character (same length), so that braces and keys can be searched without a comment or a string getting in the way.
+ */
+function masked(text) {
   let out = '';
   for (let i = 0; i < text.length; ) {
     const c = text[i];
     if (c === '"' || c === "'" || c === '`') {
       let j = i + 1;
       while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
-      out += text.slice(i, j + 1);
+      const inner = text.slice(i + 1, j);
+      out += c + (/^[\w$-]*$/.test(inner) ? inner : 'x'.repeat(inner.length)) + (j < text.length ? c : '');
       i = j + 1;
     } else if (c === '/' && text[i + 1] === '/') {
-      while (i < text.length && text[i] !== '\n') i++;
+      while (i < text.length && text[i] !== '\n') { out += ' '; i++; }
     } else if (c === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
-      i = end < 0 ? text.length : end + 2;
+      const stop = end < 0 ? text.length : end + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, ' ');
+      i = stop;
     } else {
       out += c;
       i++;
@@ -42,17 +49,33 @@ function withoutComments(text) {
   return out;
 }
 
-/** `path` of the `ios` or `android` block of a TypeScript or JavaScript config: a plain string literal, or a refusal when it is anything else. */
+const depthAt = (text, index) => {
+  let depth = 0;
+  for (let i = 0; i < index; i++) depth += text[i] === '{' ? 1 : text[i] === '}' ? -1 : 0;
+  return depth;
+};
+
+/** `path` of the `ios` or `android` block of the config object in a TypeScript or JavaScript config: a plain string literal, or a refusal when it is anything else. */
 function sourcePath(file, text, platform) {
-  const open = new RegExp(`(?:^|[\\s{,])['"]?${platform}['"]?\\s*:\\s*\\{`).exec(text);
-  if (!open) return undefined;
-  let depth = 1;
-  let at = open.index + open[0].length;
-  const from = at;
-  for (; at < text.length && depth > 0; at++) depth += text[at] === '{' ? 1 : text[at] === '}' ? -1 : 0;
-  const key = /(?:^|[\s{,])['"]?path['"]?\s*:\s*([^\n]*)/.exec(text.slice(from, at));
+  const hid = masked(text);
+  const top = /(?:=|\bdefault)\s*\(?\s*\{/.exec(hid);
+  if (!top) return undefined;
+  const level = depthAt(hid, top.index + top[0].length - 1) + 1;
+  const keyed = (name, from, to, at) => {
+    const re = new RegExp(`['"]?${name}['"]?\\s*:\\s*`, 'g');
+    re.lastIndex = from;
+    for (let m = re.exec(hid); m !== null && m.index < to; m = re.exec(hid)) {
+      if (depthAt(hid, m.index) === at && !/[\w$.]/.test(hid[m.index - 1] ?? ' ')) return { index: m.index + m[0].length };
+    }
+    return null;
+  };
+  const block = keyed(platform, top.index, hid.length, level);
+  if (!block || hid[block.index] !== '{') return undefined;
+  let end = block.index + 1;
+  for (let depth = 1; end < hid.length && depth > 0; end++) depth += hid[end] === '{' ? 1 : hid[end] === '}' ? -1 : 0;
+  const key = keyed('path', block.index + 1, end, level + 1);
   if (!key) return undefined;
-  const literal = /^(['"`])([^'"`\\$\n]+)\1\s*(?:,|\}|$)/.exec(key[1].trim());
+  const literal = /^(['"`])([^'"`\\$\n]+)\1\s*(?:,|\}|\n|$)/.exec(text.slice(key.index, end).replace(/^\s+/, ''));
   if (!literal) throw refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
   return literal[2];
 }
@@ -71,9 +94,8 @@ function nativeDirs(root, wanted) {
       return found;
     }
   }
-  const source = config === null ? withoutComments(text) : null;
-  for (const platform of wanted) {
-    const value = config === null ? sourcePath(file, source, platform) : config?.[platform]?.path;
+    for (const platform of wanted) {
+    const value = config === null ? sourcePath(file, text, platform) : config?.[platform]?.path;
     if (value === undefined) continue;
     if (typeof value !== 'string' || value.trim() === '') throw refuse(`${platform}.path in ${file} is not a folder name.`);
     found[platform] = value;
@@ -85,9 +107,10 @@ function nativeDirs(root, wanted) {
 function planAndroid(root, opts, dir) {
   const rootFile = join(dir, 'build.gradle');
   const appFile = join(dir, 'app', 'build.gradle');
-  for (const [file, what] of [[rootFile, 'android/build.gradle'], [appFile, 'android/app/build.gradle']]) {
+  const label = rel(root, dir);
+  for (const [file, what] of [[rootFile, `${label}/build.gradle`], [appFile, `${label}/app/build.gradle`]]) {
     if (!existsSync(file) && existsSync(`${file}.kts`)) throw refuse(`${what}.kts is a Kotlin build file, which the setup does not edit; add the Bugsee Gradle plugin by hand, see docs/android-gradle-plugin.md.`);
-    if (!existsSync(file)) throw refuse(`${what} was not found; run \`npx cap add android\` first, or pass --root for the folder that holds android/.`);
+    if (!existsSync(file)) throw refuse(`${what} was not found; run \`npx cap add android\` first, or pass --root for the folder that holds ${label}/.`);
   }
   const rootText = read(rootFile);
   const appText = read(appFile);
@@ -104,7 +127,7 @@ function planAndroid(root, opts, dir) {
     rootAfter = patchRootGradle(rootText, opts.gradlePluginVersion ?? GRADLE_PLUGIN_VERSION, opts.kotlinVersion ?? KOTLIN_VERSION);
     appAfter = patchAppGradle(appText);
     if (rootAfter !== rootText || appAfter !== appText) checkToolVersions(rootText, read(join(dir, 'gradle', 'wrapper', 'gradle-wrapper.properties')));
-    notes.push('android: give the release build your app token, which the setup never writes: put `app_token=<token>` in android/bugsee.properties (add that file to .gitignore) or set BUGSEE_APP_TOKEN in the environment of the build. Without one the plugin uploads nothing and the build passes. The launch-time warning for a build token that differs from the launch token sees only the file, not the variable (docs/build-token-check.md). See docs/android-gradle-plugin.md.');
+    notes.push(`android: give the release build your app token, which the setup never writes: put \`app_token=<token>\` in ${label}/bugsee.properties (add that file to .gitignore) or set BUGSEE_APP_TOKEN in the environment of the build. Without one the plugin uploads nothing and the build passes. The launch-time warning for a build token that differs from the launch token sees only the file, not the variable (docs/build-token-check.md). See docs/android-gradle-plugin.md.`);
   }
   return {
     changes: [
@@ -181,7 +204,7 @@ function userSchemes(iosDir) {
 
 function planIos(root, opts, iosDir) {
   const projects = readdirSync(iosDir).filter((n) => n.endsWith('.xcodeproj') && n !== 'Pods.xcodeproj');
-  if (projects.length !== 1) throw refuse(projects.length === 0 ? 'no .xcodeproj found in ios/App.' : `ios/App has ${projects.length} Xcode projects (${projects.join(', ')}); the setup expects the single App.xcodeproj of a Capacitor app.`);
+  if (projects.length !== 1) throw refuse(projects.length === 0 ? `no .xcodeproj found in ${rel(root, iosDir)}.` : `${rel(root, iosDir)} has ${projects.length} Xcode projects (${projects.join(', ')}); the setup expects the single App.xcodeproj of a Capacitor app.`);
   const project = projects[0];
   const pbxPath = join(iosDir, project, 'project.pbxproj');
   const pbx = read(pbxPath);
@@ -256,7 +279,7 @@ function planIos(root, opts, iosDir) {
     // A scheme of the current user (xcuserdata) is not committed: it is left alone, but its archives are not registered.
     const personal = userSchemes(iosDir).filter((f) => {
       const text = read(f.path);
-      return schemeBuildsTarget(text, target) && schemeHasArchiveAction(text) && !hasOwnPostAction(text);
+      return schemeBuildsTarget(text, target) && schemeHasArchiveAction(text) && !hasOwnPostAction(text) && !hasForeignPostAction(text);
     });
     if (personal.length > 0) notes.push(`ios: ${personal.map((f) => f.name).join(', ')} (under xcuserdata) build${personal.length === 1 ? 's' : ''} the app but ${personal.length === 1 ? 'is' : 'are'} not shared, so ${personal.length === 1 ? 'it was' : 'they were'} not edited; archive from a shared scheme, or share ${personal.length === 1 ? 'it' : 'them'} (Product > Scheme > Manage Schemes) and run the setup again.`);
   }

@@ -741,6 +741,12 @@ describe('schemes in the workspace and under xcuserdata, and schemes that only m
     expect(readFileSync(join(root, WORKSPACE_SCHEMES, 'App.xcscheme'), 'utf8')).toBe(sharedText());
   });
 
+  it('a scheme under xcuserdata that runs the helper itself is not reported', () => {
+    const root = project('capacitor6');
+    put(root, 'ios/App/App.xcodeproj/xcuserdata/dev.xcuserdatad/xcschemes/Mine.xcscheme', sharedText().replace('echo hello', 'sh ${SRCROOT}/x/bugsee-post-action.sh'));
+    expect(planSetup({ root, ios: true }).notes.join('\n')).not.toContain('xcuserdata');
+  });
+
   it('a scheme under xcuserdata is not edited and is named in a note; the shared scheme is still written', () => {
     const root = project('capacitor6');
     const personal = sharedText().replace(/      <PostActions>[\s\S]*?<\/PostActions>\n/, '');
@@ -838,7 +844,21 @@ export default config;
   it('a path in a comment or a string is not read, and the defaults apply without one', () => {
     const root = project('capacitor8');
     writeFileSync(join(root, 'capacitor.config.ts'), "const config = {\n  // ios: { path: 'elsewhere' },\n  server: { url: 'ios: { path: \"x\" }' },\n};\nexport default config;\n");
-    expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+    const paths = planSetup({ root, ios: true }).changes.map((c: { path: string }) => relative(root, c.path));
+    expect(paths).toContain('ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+  });
+
+  it('reads the config object\'s own ios block, not one nested in another, and prefers a source file to the JSON one', () => {
+    const root = moved('capacitor.config.ts', "export default { plugins: { Foo: { ios: { x: 1 }, android: { path: 'zzz' } } }, ios: { path: 'native/ios' }, android: { path: 'native/droid', nested: { path: 'no' } } };\n");
+    writeFileSync(join(root, 'capacitor.config.json'), '{"appId":"x"}');
+    const paths = planSetup({ root }).changes.map((c: { path: string }) => relative(root, c.path));
+    expect(paths).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+    expect(paths).toContain('native/droid/app/build.gradle');
+  });
+
+  it('names the custom Android folder in the note about the token file', () => {
+    const root = moved('capacitor.config.json', JSON_CONFIG);
+    expect(planSetup({ root, android: true }).notes.join('\n')).toContain('native/droid/bugsee.properties');
   });
 
   it('names the folder when it is missing, and refuses a path that is not a plain string', () => {

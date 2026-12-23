@@ -1,13 +1,18 @@
 #!/usr/bin/env node
-// Checks of a built Playground Android project once the Bugsee Gradle plugin is applied (issue 98):
+// Checks of a built Playground Android project once the Bugsee Gradle plugin is applied (issues 98 and 116):
 //   1. the merged manifest still has the wrapper's early-registration provider (the plugin rewrites the merged manifest),
-//   2. the Bugsee SDK artefacts resolve to the version this repository pins (the plugin can add the SDK itself).
+//   2. the Bugsee SDK artefacts resolve to the version this repository pins (the plugin can add the SDK itself),
+//   3. the NDK module's own init provider is gone: the plugin removes it, and in an emulator run there was no sign of native crash capture
+//      before the SDK's launch (a signal crash, see next/docs/status.md). A bare host without the plugin keeps that provider; the
+//      Android harness (`harnessCheck`) asserts that state, this script asserts the plugin-applied one. This is a manifest check only: no CI job
+//      crashes an app, so that the SDK's launch really starts native capture rests on the manual emulator run in next/docs/status.md.
 // Usage: node scripts/check-android-integration.mjs <merged AndroidManifest.xml> <`gradlew :app:dependencies` output> <android sdk version>
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const PROVIDER = 'com.bugsee.capacitor.WrapperEarlyRegistrationProvider';
 const CORE_PROVIDER = 'com.bugsee.library.BugseeInitProvider';
+const NDK_PROVIDER = 'com.bugsee.library.BugseeNdkInitProvider';
 
 /**
  * The attributes of every `<tag ...>` element that is a DIRECT child of `<application>`, as name -> value maps (comments are skipped; the merged
@@ -33,7 +38,11 @@ function applicationChildren(xml, tag) {
   return out;
 }
 
-/** Problems with the merged manifest of the host app; an empty list means the provider and the startup hold survived. */
+/**
+ * Problems with the merged manifest of the host app; an empty list means: the wrapper provider is there once (initOrder 200, not exported, a higher
+ * initOrder than the core provider so that it runs first), the startup hold is true, the NDK module's provider is gone and the plugin's build id
+ * meta-data is there.
+ */
 export function checkMergedManifest(xml) {
   const problems = [];
   const providers = applicationChildren(xml, 'provider');
@@ -48,6 +57,10 @@ export function checkMergedManifest(xml) {
   else if (mine.length === 1 && !(Number(mine[0]['android:initOrder']) > Number(core[0]['android:initOrder']))) {
     problems.push('the wrapper provider does not run before the core SDK provider');
   }
+  // The plugin-applied state: the NDK module's provider is removed (a bare host keeps it, see the harness). If a plugin release stops removing it,
+  // this fails on purpose: the state in the docs and in next/docs/status.md has to be looked at again.
+  const ndk = providers.filter((p) => p['android:name'] === NDK_PROVIDER);
+  if (ndk.length !== 0) problems.push(`the NDK module's provider is still in the plugin-applied manifest (${ndk.length} found, expected none: the plugin removes it)`);
   // Proof that this is the manifest AFTER the Bugsee plugin's transform: only the plugin adds its fallback build id meta-data.
   const buildId = applicationChildren(xml, 'meta-data').filter((m) => m['android:name'] === 'com.bugsee.android.BUILD_UUID');
   if (buildId.length !== 1) problems.push('the manifest has no com.bugsee.android.BUILD_UUID meta-data: it is not the Bugsee plugin\'s output (is the plugin applied?)');
@@ -84,5 +97,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const problems = [...checkMergedManifest(readFileSync(manifest, 'utf8')), ...checkSdkConvergence(readFileSync(listing, 'utf8'), pinned)];
   for (const p of problems) console.error(`FAIL: ${p}`);
   if (problems.length > 0) process.exit(1);
-  console.log(`android integration OK: wrapper provider and hold in the merged manifest, Bugsee artefacts at ${pinned}`);
+  console.log(`android integration OK: wrapper provider and hold in the merged manifest, the NDK provider removed by the plugin, Bugsee artefacts at ${pinned}`);
 }

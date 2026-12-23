@@ -12,8 +12,32 @@ const MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/res/an
 </manifest>`;
 
 describe('checkMergedManifest', () => {
-  it('accepts a manifest where the provider, the core provider and the hold survived', () => {
+  it('accepts a plugin-applied manifest: the wrapper provider, the core provider and the hold survived, no NDK provider, the plugin\'s build id present', () => {
     expect(checkMergedManifest(MANIFEST)).toEqual([]);
+  });
+  it('expects the NDK module\'s provider to be gone (the plugin-applied state) and fails when it is back', () => {
+    const withNdk = MANIFEST.replace('</application>', '<provider android:authorities="x.n" android:exported="false" android:initOrder="200" android:name="com.bugsee.library.BugseeNdkInitProvider"/></application>');
+    expect(withNdk).not.toBe(MANIFEST);
+    expect(checkMergedManifest(withNdk).join()).toMatch(/NDK module's provider is still in the plugin-applied manifest \(1 found/);
+  });
+  it('does not count an NDK provider nested in another component', () => {
+    const nested = MANIFEST.replace('</application>', '<service android:name="x.S"><provider android:name="com.bugsee.library.BugseeNdkInitProvider"/></service></application>');
+    expect(nested).not.toBe(MANIFEST);
+    expect(checkMergedManifest(nested)).toEqual([]);
+  });
+  it('does not count a commented-out NDK provider', () => {
+    const commented = MANIFEST.replace('</application>', '<!-- <provider android:name="com.bugsee.library.BugseeNdkInitProvider"/> --></application>');
+    expect(commented).not.toBe(MANIFEST);
+    expect(checkMergedManifest(commented)).toEqual([]);
+  });
+  it('fails a manifest of a host without the plugin (NDK provider present, no fallback build id) on both counts', () => {
+    const bare = MANIFEST.replace(/ *<meta-data android:name="com.bugsee.android.BUILD_UUID"[^>]*>\n/, '').replace('</application>', '<provider android:authorities="x.n" android:exported="false" android:initOrder="200" android:name="com.bugsee.library.BugseeNdkInitProvider"/></application>');
+    expect(bare).not.toContain('BUILD_UUID');
+    expect(bare).toContain('BugseeNdkInitProvider');
+    const out = checkMergedManifest(bare);
+    expect(out).toHaveLength(2);
+    expect(out.join('\n')).toMatch(/NDK module's provider is still/);
+    expect(out.join('\n')).toMatch(/BUILD_UUID/);
   });
   it('fails when the plugin removed the wrapper provider (a commented-out copy does not count)', () => {
     const gone = MANIFEST.replace(/ *<provider[^>]*WrapperEarlyRegistrationProvider"\/>\n/, '');

@@ -77,6 +77,9 @@ tasks.register('verifyMergedManifest') {
         if (provider.'@android:exported' != 'false') throw new GradleException('provider is exported')
         def hold = app.'meta-data'.find { it.'@android:name' == 'com.bugsee.wrapper-hold' }
         if (hold.size() != 1 || hold.'@android:value' != 'true') throw new GradleException('wrapper-hold meta-data missing or not true')
+        // The bare-host state. With the Bugsee Gradle plugin applied the plugin removes this provider; an arm64 emulator run (a signal sent from
+        // outside, after launch) showed no difference in capture between the two states (next/docs/status.md). The Playground's
+        // check-android-integration.mjs asserts the plugin-applied state.
         def ndk = app.provider.find { it.'@android:name' == 'com.bugsee.library.BugseeNdkInitProvider' }
         if (ndk.size() != 1) throw new GradleException('NDK provider missing (bugsee-android-ndk not merged)')
         if (ndk.'@android:initOrder' != '200') throw new GradleException('NDK provider initOrder is not 200')
@@ -85,7 +88,7 @@ tasks.register('verifyMergedManifest') {
         if (!(Integer.parseInt(provider.'@android:initOrder'.text()) > Integer.parseInt(core.'@android:initOrder'.text()))) {
             throw new GradleException('wrapper provider does not run before the core provider')
         }
-        println 'merged manifest OK: wrapper provider initOrder=200 > core ' + core.'@android:initOrder' + ', NDK provider present at 200, wrapper-hold=true'
+        println 'merged manifest OK: wrapper provider initOrder=200 > core ' + core.'@android:initOrder' + ', NDK provider present at 200 (bare host, no Gradle plugin), wrapper-hold=true'
     }
 }
 

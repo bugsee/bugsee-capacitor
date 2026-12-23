@@ -249,7 +249,7 @@ Ordering consequence. Because only the first row hops, a hopped call and a direc
 reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. For example, a
 `Bugsee.upload()` that is not awaited, followed by `Bugsee.setAttribute()`, can reach the SDK as `setAttribute` first. Whether an app can
 see this depends on the JS facade, which holds some calls back in its own queues (blackout calls behind a running `stop`, the calls on one created
-report or one span behind each other, a new `createReport` behind a closing report, logs, network events and breadcrumbs until the SDK reports launching) and
+report or one span behind each other, a new `createReport` behind a closing report, logs, network events and breadcrumbs while the SDK is not in a state that accepts them) and
 orders `launch`, `stop` and `relaunch` among themselves, but does not hold the app's data, event, trace and attribute calls behind a hopped call.
 An app that awaits each hopped call before the call that depends on
 it is not affected. How the SDK treats an app data call that arrives before its launch is not covered here. Hopped calls from JS keep their order

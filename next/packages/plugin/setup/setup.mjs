@@ -69,7 +69,7 @@ const depthAt = (text, index) => {
 function sourcePath(file, text, platform) {
   const hid = masked(text);
   const notPlain = () => refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
-  // The config object: the one that is exported (directly, or by the name of a variable), else any object assigned; the first with the platform's block is it.
+  // The config object: the one that is exported (directly, or by the name of a variable); the first such object with the platform's block is it.
   const EXPORT = '(?:\\bexport\\s+default|\\bmodule\\.exports\\s*=)';
   const direct = new RegExp(`${EXPORT}\\s*(?:[\\w$.]+\\s*\\()?\\s*\\(?\\s*\\{`).exec(hid);
   const named = new RegExp(`${EXPORT}\\s*([\\w$]+)\\s*(?:(?:as|satisfies)\\s+[\\w$.<>]+\\s*)?;?\\s*$`, 'm').exec(hid);

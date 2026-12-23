@@ -838,7 +838,7 @@ describe('launch options that are not an object', () => {
       const { mock, bugsee, lines } = setup(platform);
       const revoked = Proxy.revocable({}, {});
       revoked.revoke();
-      const bads: unknown[] = [null, [], 5, 'x', true, () => 1, new Map([['captureLogs', false]]), new Set(), new Date(), /x/, Promise.resolve(), new String('x'), revoked.proxy, new Proxy([], {})];
+      const bads: unknown[] = [null, [], 5, 'x', true, () => 1, new Map([['captureLogs', false]]), new Set(), new Date(), /x/, Promise.resolve(), new String('x'), Object(Symbol('s')), Object(1n), revoked.proxy, new Proxy([], {})];
       for (const bad of bads) {
         await expect(bugsee.launch(TOKEN, bad as never), `${platform} #${bads.indexOf(bad)}`).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
         await expect(bugsee.relaunch(bad as never), `${platform} relaunch #${bads.indexOf(bad)}`).rejects.toMatchObject({ code: expect.stringMatching(/^bugsee\.relaunch\.(invalid|unavailable)$/) });
@@ -847,6 +847,22 @@ describe('launch options that are not an object', () => {
       expect(lines.filter((l) => l === 'bugsee: launch.options rejected: not an object')).toHaveLength(bads.length);
       await expect(bugsee.launch(TOKEN)).resolves.toBeUndefined();
       await expect(bugsee.launch(TOKEN, undefined)).resolves.toBeUndefined();
+    }
+  });
+
+  it('relaunch after a launch refuses the same objects with exactly relaunch.invalid and never stops the running SDK', async () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const bads: unknown[] = [null, [], 5, () => 1, new Map([['captureLogs', false]]), new Set(), new Date(), /x/, Promise.resolve(), new String('x'), Object(Symbol('s')), Object(1n), revoked.proxy];
+    for (const platform of ['android', 'ios'] as const) {
+      const { mock, bugsee } = setup(platform);
+      await bugsee.launch(TOKEN, { [MASK]: 128 });
+      const before = mock.calls.length;
+      for (const bad of bads) {
+        await expect(bugsee.relaunch(bad as never), `${platform} #${bads.indexOf(bad)}`).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
+      }
+      expect(mock.calls).toHaveLength(before);
+      expect(mock.named('stop')).toHaveLength(0);
     }
   });
 

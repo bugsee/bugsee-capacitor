@@ -269,10 +269,10 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
 
 /**
  * True for a defined `options` that is not an object a customer writes as options: `null`, a primitive, a function, an array and the
- * built-in exotic objects (Map, Set, Date, RegExp, Promise, boxed primitives), which the option gate would read as "no options" and start the SDK
+ * built-in exotic objects (Map, Set, Date, RegExp, Promise, boxed primitives, including Symbol and BigInt), which the option gate would read as "no options" and start the SDK
  * on defaults. A class instance, a null-prototype object and a Proxy of an object pass (their own enumerable keys are read). Never throws.
  */
-const EXOTIC: ReadonlyArray<abstract new (...args: never[]) => object> = [Map, Set, WeakMap, WeakSet, Date, RegExp, Promise, String, Number, Boolean];
+const EXOTIC: ReadonlyArray<abstract new (...args: never[]) => object> = [Map, Set, WeakMap, WeakSet, Date, RegExp, Promise, String, Number, Boolean, Symbol, BigInt];
 
 function isNotAnOptionsObject(options: unknown): boolean {
   if (options === undefined) return false;

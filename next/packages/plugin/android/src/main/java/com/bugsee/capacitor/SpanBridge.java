@@ -100,6 +100,11 @@ final class SpanBridge {
         }
     }
 
+    /** The eviction log line is written for the 1st, 2nd, 4th, 8th ... eviction, so an app that leaks spans does not flood the log. */
+    static boolean logsEviction(final long count) {
+        return count > 0 && (count & (count - 1)) == 0;
+    }
+
     private Outcome admitted(final Span span, final Object owner, final boolean transaction) {
         // Read before the span is held: a getter that throws must not leave a handle JS never hears of. The span is open in the SDK by
         // now and nobody will finish it, so it is cancelled (best effort) before the failure goes on.
@@ -121,7 +126,7 @@ final class SpanBridge {
         }
         final List<SpanHandles.Entry> evicted = new ArrayList<>();
         final String handle = table.add(span, owner, evicted);
-        if (!evicted.isEmpty()) {
+        if (!evicted.isEmpty() && logsEviction(table.evictions())) {
             Diag.note("spanEvicted"); // the oldest open span was cancelled for this one: the app is not finishing its spans
         }
         cancel(evicted);

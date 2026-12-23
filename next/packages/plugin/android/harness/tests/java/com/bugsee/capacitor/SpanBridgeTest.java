@@ -422,6 +422,17 @@ public class SpanBridgeTest {
     }
 
     @Test
+    public void theEvictionLogLineIsWrittenOnPowersOfTwoOnly() {
+        final boolean[] expected = {false, true, true, false, true, false, false, false, true};
+        for (int n = 0; n < expected.length; n++) {
+            assertEquals("count " + n, expected[n], SpanBridge.logsEviction(n));
+        }
+        assertFalse(SpanBridge.logsEviction(-1));
+        assertTrue(SpanBridge.logsEviction(1L << 40));
+        assertFalse(SpanBridge.logsEviction((1L << 40) + 1));
+    }
+
+    @Test
     public void aGetterThatThrowsAfterTheSdkMadeTheSpanCancelsItAndHoldsNothing() {
         sdkSpanGetterThrows = true;
         assertReason(Outcome.Reason.FAILED, spans.startTransaction(owner, "n", "o", null));

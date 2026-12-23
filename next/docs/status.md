@@ -139,6 +139,7 @@ Not built (later phases): privacy helpers still open (secure activities and a `<
 
 ## Navigation breadcrumbs (A47)
 - `Bugsee.setNavigationCapture(enabled, options?)`: off by default, JS only (no bridge change), path only unless `includeQuery` / `includeFragment`, through the breadcrumb filter. Playground Capture tab has three controls (VALIDATION N1-N3); the real WebView `popstate` (Playground N3, an in-page `history.back()`) and the Android hardware back button were checked on an Android device (see "Android device run": with `@capacitor/app`, a Back press goes back and records a `popstate` crumb); not checked on an iPhone.
+- A failure breaker and an outstanding-submit cap as for console capture, a timer / stop flush of the `dropped N` diagnostic, a fresh bucket on every switch call, and the outermost-call `method` rule for a router's nested `replaceState` are in (follow-ups of #129). Still open: a wrapper left under another script's patch skips a later `History.prototype` patch after stop (documented in A47, no cheap fix).
 - Not used: the Navigation API (`window.navigation`); frameworks that change the route without touching `history` are not seen.
 
 ## Report dialog colors (A49)

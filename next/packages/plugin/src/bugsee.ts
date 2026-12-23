@@ -56,6 +56,8 @@ import type { Runtime } from './runtime.js';
 /** Navigation breadcrumbs: at most this many in a burst, then this many per second. */
 const NAVIGATION_BURST = 50;
 const NAVIGATION_PER_SECOND = 10;
+/** Navigation submits of one launch that may be waiting for an answer at once (console capture: 512; the bucket here allows 50, then 10 a second). */
+const NAVIGATION_MAX_OUTSTANDING = 100;
 
 /**
  * The launch options. Three ways to say the same thing, mixable in one object:
@@ -136,7 +138,7 @@ export interface CaptureApi {
    * `setBreadcrumbFilter` (the address is in `message`, `data.to` and `data.from`). A navigation whose recorded address equals the previous one is not recorded (so a `replaceState` that only changes
    * the state object, or a query change while the query is left out, adds nothing). A hash-routed app needs `includeFragment`.
    * Addresses are cut at 512 characters. Navigations made before launch are not recorded. The choice is remembered across stop and relaunch;
-   * calling it again replaces the options. Stop restores `history`. The Navigation API (`window.navigation`) is not used. Throws `bugsee.setNavigationCapture.invalid`
+   * calling it again replaces the options (and gives the rate limiter a fresh bucket). Stop restores `history`. The Navigation API (`window.navigation`) is not used. Throws `bugsee.setNavigationCapture.invalid`
    * (synchronously) for a non-boolean `enabled`, or `options` that is not an object with only boolean `includeQuery` and `includeFragment`.
    */
   setNavigationCapture(enabled: boolean, options?: NavigationCaptureOptions): void;
@@ -374,30 +376,62 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const navigationCapture = createNavigationCapture(deps.navigation);
   let navigationRuntime: Runtime | undefined;
   let navigationChoice: { readonly on: boolean; readonly options: NavigationCaptureOptions } = { on: false, options: {} };
+  // Per launch: the circuit breaker and the count of submits not yet answered (as for the console capture, so a native call that fails or never answers
+  // cannot pile breadcrumbs up). The token bucket is also renewed by every `setNavigationCapture` call.
+  let navigationBreaker = createFailureBreaker();
+  let navigationOutstanding = { count: 0 };
   let navigationLimiter = createRateLimiter(undefined, NAVIGATION_BURST, NAVIGATION_PER_SECOND);
   let navigationSkipped = 0;
   let navigationDiagAt = -Infinity;
+  let navigationDiagTimer: ReturnType<typeof setTimeout> | undefined;
   let removeNavigation: (() => void) | undefined;
+  // Names the refused navigations (count only). Sent on a timer, at most once a second, and when the capture is removed, so a burst followed by
+  // silence is still reported.
+  const flushNavigationDiag = (): void => {
+    if (navigationDiagTimer !== undefined) clearTimeout(navigationDiagTimer);
+    navigationDiagTimer = undefined;
+    if (navigationSkipped <= 0) return;
+    const count = navigationSkipped;
+    navigationSkipped = 0;
+    navigationDiagAt = monotonicNow();
+    diag(sink, `navigationCapture dropped ${count}`);
+  };
+  const noteNavigationSkipped = (): void => {
+    navigationSkipped += 1;
+    if (navigationDiagTimer !== undefined) return;
+    const wait = Math.max(0, DROPPED_DIAG_INTERVAL_MS - (monotonicNow() - navigationDiagAt));
+    navigationDiagTimer = setTimeout(flushNavigationDiag, wait);
+    (navigationDiagTimer as { unref?: () => void }).unref?.();
+  };
   const syncNavigation = (): void => {
-    removeNavigation?.();
-    removeNavigation = undefined;
+    if (removeNavigation) {
+      removeNavigation();
+      removeNavigation = undefined;
+      flushNavigationDiag();
+    }
     const rt = navigationRuntime;
     if (!rt || !navigationChoice.on) return;
-    const limiter = navigationLimiter;
+    const [limiter, breaker, outstanding] = [navigationLimiter, navigationBreaker, navigationOutstanding];
     removeNavigation = navigationCapture.install(
       navigationChoice.options,
       ({ from, to, method }) => {
-        if (navigationSkipped > 0 && monotonicNow() - navigationDiagAt >= DROPPED_DIAG_INTERVAL_MS) {
-          diag(sink, `navigationCapture dropped ${navigationSkipped}`);
-          navigationSkipped = 0;
-          navigationDiagAt = monotonicNow();
-        }
-        void rt.channel.breadcrumb({ message: to, level: 'info', category: NAVIGATION_CATEGORY, type: NAVIGATION_CATEGORY, data: { from, to, method } }).catch(() => undefined);
+        // The channel never rejects; its outcome tells a failed submit from a held or filtered breadcrumb.
+        outstanding.count += 1;
+        void rt.channel.breadcrumb({ message: to, level: 'info', category: NAVIGATION_CATEGORY, type: NAVIGATION_CATEGORY, data: { from, to, method } }).then(
+          (outcome) => {
+            outstanding.count -= 1;
+            if (outcome === 'dropped-failed') breaker.record(true);
+            else if (outcome === 'submitted') breaker.record(false);
+          },
+          () => {
+            outstanding.count -= 1;
+          },
+        );
       },
       () => {
         const room = rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * 0.5 && rt.channel.stats().queued.breadcrumb < DEFAULT_MAX_QUEUE * 0.5;
-        if (room && limiter.take()) return true;
-        navigationSkipped += 1;
+        if (room && outstanding.count < NAVIGATION_MAX_OUTSTANDING && breaker.allow() && limiter.take()) return true;
+        noteNavigationSkipped();
         return false;
       },
     );
@@ -506,6 +540,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       consoleRuntime = rt;
       syncConsole();
       navigationLimiter = createRateLimiter(undefined, NAVIGATION_BURST, NAVIGATION_PER_SECOND);
+      navigationBreaker = createFailureBreaker();
+      navigationOutstanding = { count: 0 };
       navigationSkipped = 0;
       navigationDiagAt = -Infinity;
       navigationRuntime = rt;
@@ -781,6 +817,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       }
       if (!ok) throw invalid('setNavigationCapture');
       navigationChoice = { on: enabled, options: { includeQuery, includeFragment } };
+      navigationLimiter = createRateLimiter(undefined, NAVIGATION_BURST, NAVIGATION_PER_SECOND); // a fresh bucket for every call
       syncNavigation();
     },
     setNetworkFilter(filter) {

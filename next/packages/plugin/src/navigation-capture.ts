@@ -119,6 +119,11 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
           // observe only
         }
       };
+      // How many of our wrappers are running at once (a router's own `pushState` that calls `replaceState` inside it, through the patched
+      // `history`): only the outermost one reports, under its own method name, after everything ran. An inner navigation is held in `deferred`
+      // and reported only if the outer call throws (it did happen).
+      let depth = 0;
+      let deferred: NavigationMethod | undefined;
       const restores: Array<() => void> = [];
       if (history) {
         for (const method of ['pushState', 'replaceState'] as const) {
@@ -148,12 +153,27 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
             }
             const wasRunning = running;
             running = true;
+            depth += 1;
             let result: unknown;
+            let ok = false;
             try {
               result = callee.apply(this, args);
+              ok = true;
             } finally {
+              // the app's navigation first; a throw leaves everything untouched (apart from an inner navigation that already happened)
               running = wasRunning;
-            } // the app's navigation first; a throw leaves everything untouched
+              depth -= 1;
+              if (!ok && depth === 0) {
+                const inner = deferred;
+                deferred = undefined;
+                if (inner) note(inner);
+              }
+            }
+            if (depth > 0) {
+              deferred = method;
+              return result;
+            }
+            deferred = undefined;
             note(method);
             return result;
           };

@@ -37,7 +37,7 @@ export function restoreOptions(stored: Record<string, unknown>): LaunchOptions {
 export const SIGNAL_CHOICES: ReadonlyArray<{ readonly label: string; readonly value: number }> = [
   { label: 'All six signals (ABRT, SEGV, BUS, ILL, FPE, TRAP) = 63', value: 63 },
   { label: 'No signals = 0', value: 0 },
-  { label: 'SDK default marker = 128', value: 128 },
+  { label: 'SDK default = 128', value: 128 },
 ];
 
 /** The chosen mask, or undefined when none was chosen (or the stored value is not a non-negative integer). */

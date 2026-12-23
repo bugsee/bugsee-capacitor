@@ -233,6 +233,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * accepted of them can be inspected with `getHostLaunchOptions()` (a snapshot for reading, not a copy to pass back). `relaunch({})` is an explicit empty set: it launches with all SDK defaults. The options are validated before anything stops (typed names and sections are turned into raw keys first, as in `launch()`): any set `launch()` would refuse (for example a bad value, an internal key, a key outside
    * `com.bugsee.option.*` or one no platform registers, a typed-name conflict or malformed section, a throwing getter), a set that is not an object, and on iOS a string value with a lone surrogate (native refuses that text), all reject `bugsee.relaunch.invalid` and leave the running SDK alone; a key of the
    * other platform only is dropped, as in `launch()`.
+   * On a platform with no native SDK (web) `relaunch` only checks that its argument is an object (unlike `launch()`, which also checks the options).
    *
    * A bare `relaunch()` replays the options of the last `launch()` or `relaunch()` as they were, including a set that had no crash-signals mask (none is sent then). While a launch is still in progress the relaunch queues behind it and replays the options that launch set.
    *

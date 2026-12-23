@@ -272,7 +272,8 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
  * built-in exotic objects (Map, Set, Date, RegExp, Promise, boxed primitives, including Symbol and BigInt), which the option gate would read as "no options" and start the SDK
  * on defaults. A class instance, a null-prototype object and a Proxy of an object pass (their own enumerable keys are read). Never throws.
  */
-const EXOTIC: ReadonlyArray<abstract new (...args: never[]) => object> = [Map, Set, WeakMap, WeakSet, Date, RegExp, Promise, String, Number, Boolean, Symbol, BigInt];
+// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Symbol and BigInt are callable, not constructible, but boxed values are `instanceof` them
+const EXOTIC: ReadonlyArray<Function> = [Map, Set, WeakMap, WeakSet, Date, RegExp, Promise, String, Number, Boolean, Symbol, BigInt];
 
 function isNotAnOptionsObject(options: unknown): boolean {
   if (options === undefined) return false;

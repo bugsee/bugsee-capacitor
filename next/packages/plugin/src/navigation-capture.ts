@@ -98,6 +98,8 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
       const { history, location, target } = host;
       if (!location) return () => undefined;
       let live = true;
+      let fwd: ((record: NavigationRecord) => void) | undefined = forward;
+      let adm: (() => boolean) | undefined = admit;
       let last = describeLocation(location, options);
       const note = (method: NavigationMethod): void => {
         try {
@@ -106,8 +108,8 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
           if (to === undefined || to === last) return;
           const from = last ?? to;
           last = to;
-          if (admit && !admit()) return;
-          forward({ from, to, method });
+          if (adm && !adm()) return;
+          fwd?.({ from, to, method });
         } catch {
           // observe only
         }
@@ -115,10 +117,19 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
       const restores: Array<() => void> = [];
       if (history) {
         for (const method of ['pushState', 'replaceState'] as const) {
-          const original = history[method];
-          if (typeof original !== 'function') continue;
+          let original: Fn | undefined;
+          let own = false;
+          try {
+            const read = history[method];
+            if (typeof read !== 'function') continue;
+            original = read;
+            own = Object.prototype.hasOwnProperty.call(history, method);
+          } catch {
+            continue; // a hostile accessor: leave this method alone
+          }
+          const call = original;
           const wrapper = function (this: unknown, ...args: unknown[]): unknown {
-            const result = original.apply(this, args); // the app's navigation first; a throw leaves everything untouched
+            const result = call.apply(this, args); // the app's navigation first; a throw leaves everything untouched
             note(method);
             return result;
           };
@@ -129,7 +140,10 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
           }
           restores.push(() => {
             try {
-              if (history[method] === wrapper) history[method] = original;
+              if (history[method] !== wrapper) return;
+              // In a browser the methods live on History.prototype: take our own property away instead of leaving a copy of the original on the instance.
+              if (own) history[method] = call;
+              else delete history[method];
             } catch {
               // left in place; `live` is false, so it only calls the original
             }
@@ -155,6 +169,8 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
       }
       return () => {
         live = false;
+        fwd = undefined; // a wrapper left behind as a pass-through keeps nothing alive
+        adm = undefined;
         for (const restore of restores.splice(0)) restore();
       };
     },

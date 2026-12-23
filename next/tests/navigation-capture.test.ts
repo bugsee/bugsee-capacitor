@@ -189,6 +189,33 @@ describe('navigation capture (History wrapper)', () => {
     expect(host.loc.pathname).toBe('/x');
     expect(records).toEqual([]);
   });
+  it('a method that lives on the prototype is restored by removing our own property', () => {
+    const host = fakeHost();
+    const proto = { pushState: host.originals.pushState, replaceState: host.originals.replaceState };
+    const history = Object.create(proto) as typeof proto;
+    const records: NavigationRecord[] = [];
+    const restore = createNavigationCapture(() => ({ history, location: host.loc, target: host.env.target! })).install({}, (r) => records.push(r));
+    expect(Object.prototype.hasOwnProperty.call(history, 'pushState')).toBe(true);
+    restore();
+    expect(Object.prototype.hasOwnProperty.call(history, 'pushState')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(history, 'replaceState')).toBe(false);
+    const later = (): string => 'patched later';
+    proto.pushState = later;
+    expect(history.pushState()).toBe('patched later');
+  });
+  it('a hostile history accessor is skipped, not thrown from install', () => {
+    const host = fakeHost();
+    const history = { get pushState(): never { throw new Error('x'); }, replaceState: host.originals.replaceState };
+    const { records } = (() => {
+      const records: NavigationRecord[] = [];
+      createNavigationCapture(() => ({ history: history as never, location: host.loc, target: host.env.target! })).install({}, (r) => records.push(r));
+      return { records };
+    })();
+    host.fire('popstate');
+    host.loc.pathname = '/z';
+    host.fire('popstate');
+    expect(records).toEqual([{ from: '/home', to: '/z', method: 'popstate' }]);
+  });
   it('installs nothing without a location, tolerates a missing history or target, and a frozen history', () => {
     expect(createNavigationCapture(() => ({}))
       .install({}, () => undefined)()).toBeUndefined();

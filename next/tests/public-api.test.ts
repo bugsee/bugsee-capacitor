@@ -65,6 +65,7 @@ const ROOT_TYPES = [
   'LogFilter',
   'LogLevelValue',
   'NetworkEventData',
+  'NavigationCaptureOptions',
   'NetworkFilter',
   'NotifyOptions',
   'ReportApi',

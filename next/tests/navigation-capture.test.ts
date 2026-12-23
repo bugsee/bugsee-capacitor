@@ -203,6 +203,22 @@ describe('navigation capture (History wrapper)', () => {
     proto.pushState = later;
     expect(history.pushState()).toBe('patched later');
   });
+  it('a prototype patched after install still runs through the wrapper', () => {
+    const host = fakeHost();
+    const proto = { pushState: host.originals.pushState, replaceState: host.originals.replaceState };
+    const history = Object.create(proto) as typeof proto;
+    const records: NavigationRecord[] = [];
+    createNavigationCapture(() => ({ history, location: host.loc, target: host.env.target! })).install({}, (r) => records.push(r));
+    const seen: unknown[] = [];
+    const before = proto.pushState;
+    proto.pushState = function (...args: unknown[]) {
+      seen.push('tracked');
+      return before.apply(this, args);
+    };
+    history.pushState(null, '', '/t');
+    expect(seen).toEqual(['tracked']);
+    expect(records).toEqual([{ from: '/home', to: '/t', method: 'pushState' }]);
+  });
   it('a hostile history accessor is skipped, not thrown from install', () => {
     const host = fakeHost();
     const history = { get pushState(): never { throw new Error('x'); }, replaceState: host.originals.replaceState };

@@ -129,7 +129,17 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
           }
           const call = original;
           const wrapper = function (this: unknown, ...args: unknown[]): unknown {
-            const result = call.apply(this, args); // the app's navigation first; a throw leaves everything untouched
+            // A method inherited from History.prototype is looked up live, so a script that patches the prototype after install is not skipped.
+            let target: Fn = call;
+            if (!own) {
+              try {
+                const live = (Object.getPrototypeOf(history) as HistoryLike | null)?.[method];
+                if (typeof live === 'function') target = live;
+              } catch {
+                // keep the saved original
+              }
+            }
+            const result = target.apply(this, args); // the app's navigation first; a throw leaves everything untouched
             note(method);
             return result;
           };

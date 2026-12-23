@@ -151,9 +151,24 @@ public class BridgeGlueTest {
         }
     }
 
+    private final List<java.util.concurrent.ExecutorService> testLanes = new ArrayList<>();
+
+    /** A lane of the production kind that the test ends (its core thread would otherwise outlive the test). */
+    private java.util.concurrent.ExecutorService testLane(final String name, final int capacity) {
+        final java.util.concurrent.ExecutorService lane = (java.util.concurrent.ExecutorService) ExceptionLanes.lane(name, capacity);
+        testLanes.add(lane);
+        return lane;
+    }
+
     @org.junit.After
     public void closeLanes() {
         glueOps.closeErrorLanes();
+        if (holdHandled != null) {
+            holdHandled.countDown(); // a test that failed while the SDK was held must not park its lane thread
+        }
+        for (final java.util.concurrent.ExecutorService lane : testLanes) {
+            lane.shutdownNow();
+        }
     }
 
     @Before
@@ -1208,7 +1223,7 @@ public class BridgeGlueTest {
 
     @Test
     public void aFatalReportIsNotQueuedBehindHandledReports() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
         final FakeCall first = new FakeCall().with("json", ERR_JSON);
         final FakeCall second = new FakeCall().with("json", ERR_JSON);
@@ -1231,7 +1246,7 @@ public class BridgeGlueTest {
 
     @Test
     public void errorCallsReturnToThePluginThreadAtOnce() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
         final FakeCall a = new FakeCall().with("json", ERR_JSON);
         glue.logException(a); // would block here if it ran inline
@@ -1243,7 +1258,7 @@ public class BridgeGlueTest {
 
     @Test
     public void handledReportsKeepTheirCallOrderOnTheirLane() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         final FakeCall[] calls = new FakeCall[5];
         for (int i = 0; i < calls.length; i++) {
             calls[i] = new FakeCall().with("json", err("m" + i, ""));
@@ -1258,7 +1273,7 @@ public class BridgeGlueTest {
 
     @Test
     public void unhandledReportsKeepTheirCallOrderOnTheirLane() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         final FakeCall[] calls = new FakeCall[4];
         for (int i = 0; i < calls.length; i++) {
             calls[i] = new FakeCall().with("json", err("m" + i, ""));
@@ -1273,7 +1288,7 @@ public class BridgeGlueTest {
 
     @Test
     public void aFullLaneRefusesWithFailedAndTheOtherLaneIsUnaffected() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 2), ExceptionLanes.lane("t-fatal", 2));
+        glueOps.useErrorLanes(testLane("t-handled", 2), testLane("t-fatal", 2));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
         glue.logException(new FakeCall().with("json", ERR_JSON));
         assertTrue(handledEntered.await(5, SEC));
@@ -1298,7 +1313,7 @@ public class BridgeGlueTest {
 
     @Test
     public void anInvalidPayloadAnswersInvalidEvenWhenItsLaneIsFull() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 1), ExceptionLanes.lane("t-fatal", 1));
+        glueOps.useErrorLanes(testLane("t-handled", 1), testLane("t-fatal", 1));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
         glue.logException(new FakeCall().with("json", ERR_JSON));
         assertTrue(handledEntered.await(5, SEC));
@@ -1372,7 +1387,7 @@ public class BridgeGlueTest {
 
     @Test
     public void anAnswerThatThrowsIsRetriedOnceAsFailedAndNothingEscapesTheLane() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         final FakeCall call = new FakeCall().with("json", ERR_JSON);
         call.throwOnAnswers = 1; // the resolve throws; the call must still be answered
         glue.logException(call);
@@ -1388,7 +1403,7 @@ public class BridgeGlueTest {
 
     @Test
     public void anAnswerThatKeepsThrowingIsGivenUpWithoutKillingTheLane() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         final FakeCall call = new FakeCall().with("json", ERR_JSON);
         call.throwOnAnswers = 2;
         glue.logUnhandledException(call);
@@ -1403,7 +1418,7 @@ public class BridgeGlueTest {
 
     @Test
     public void aStopMakesTheReportsStillQueuedStaleAndTheOneInFlightFinishes() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
         final FakeCall inFlight = new FakeCall().with("json", ERR_JSON);
         final FakeCall queued = new FakeCall().with("json", ERR_JSON);
@@ -1457,7 +1472,7 @@ public class BridgeGlueTest {
 
     @Test
     public void aStopThroughAnotherPluginInstanceMakesTheQueuedReportsOfADestroyedOneStale() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
         final FakeCall inFlight = new FakeCall().with("json", ERR_JSON);
         final FakeCall queued = new FakeCall().with("json", ERR_JSON);
@@ -1476,7 +1491,7 @@ public class BridgeGlueTest {
 
     @Test
     public void destroyingThePluginFilesTheAcceptedReportsAndRefusesLaterCalls() throws Exception {
-        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        glueOps.useErrorLanes(testLane("t-handled", 8), testLane("t-fatal", 8));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
         final FakeCall first = new FakeCall().with("json", ERR_JSON);
         final FakeCall second = new FakeCall().with("json", ERR_JSON);

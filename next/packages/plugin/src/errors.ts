@@ -294,14 +294,14 @@ export interface ErrorApi {
    * Android: the report is filed on its own thread, not on the plugin thread, so it is not ordered against other calls. A call made
    * after it (`setAttribute`, `setUserIdentifier`) can run first and the report then carries that state, and a `stop()` issued right
    * after it without awaiting it can run before it is filed: await the promise to order it. Handled reports keep their order among themselves.
-   * A queue that is full rejects `bugsee.logException.failed`; a report still queued when `stop()` runs (whether or not the stop succeeds) rejects `bugsee.logException.stale`
+   * A queue that is full rejects `bugsee.logException.failed`; a report still queued when the SDK is stopped (`stop()`, or the stop inside `relaunch()`; whether or not the stop succeeds) rejects `bugsee.logException.stale`
    * and is not filed. iOS runs it in call order.
    */
   logException(error: unknown, options?: ExceptionOptions): Promise<void>;
   /**
    * Files an unhandled exception (what the global handlers use). On Android it has its own thread and queue, so it is not held up by
    * handled reports, and the same ordering caveat as `logException` applies (await it to order it); a full queue rejects
-   * `bugsee.logUnhandledException.failed`, and a report still queued when `stop()` runs (whether or not the stop succeeds) rejects `bugsee.logUnhandledException.stale`. iOS runs it in call order.
+   * `bugsee.logUnhandledException.failed`, and a report still queued when the SDK is stopped (`stop()`, or the stop inside `relaunch()`; whether or not the stop succeeds) rejects `bugsee.logUnhandledException.stale`. iOS runs it in call order.
    */
   logUnhandledException(error: unknown): Promise<void>;
   /** Crashes the app through the SDK, to check crash reporting. */

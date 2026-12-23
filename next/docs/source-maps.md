@@ -180,9 +180,45 @@ that passes `-PversionCode=...` or `CURRENT_PROJECT_VERSION=...` on the command 
 The files hold the values before signing. If you export the archive with Xcode's "Manage Version and Build Number" (on by default in the Organizer's App Store
 export), Xcode may raise the build number after the web upload; turn that option off, or upload after the export with the final number.
 
-**One web build, two native versions.** Android and iOS often carry different versions and builds, and are separate Bugsee applications with their own token
-([#101](https://github.com/bugsee/bugsee-capacitor/issues/101)). The plugins upload during the build, with the version and build of that build, so run the web
-build once per platform, with that platform's values and token (the Playground's `prepare-native.mjs` builds once per platform when a token is set).
+**One web build, two native versions.** Android and iOS often carry different versions and builds, so the Playground's `prepare-native.mjs` builds the web
+app once per platform, each with its own `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD`. A debug id belongs to one build: two builds have two ids, and that is
+fine as long as each platform ships its own build (the ids of one build are never reused by the other). See [Android and iOS: two Bugsee applications](#android-and-ios-two-bugsee-applications)
+for the tokens.
+
+## Android and iOS: two Bugsee applications
+
+The Android and the iOS app are usually two Bugsee applications, each with its own app token. Symbols are looked up by debug id **across the applications of
+one organization**, not per application: a map uploaded with the token of one application resolves a JavaScript error reported by another application of the
+same organization. A second upload of a debug id the organization already holds is not stored again. Symbols are never shared between organizations.
+
+**Both applications are in the same organization (the usual case).** One upload per build is enough, with the token of either application. Nothing else to
+set up: use the Vite or webpack plugin, or the command line, exactly as above, with one token. If the two platforms get their own web build, each build
+is uploaded once; if one build ships in both apps, it is uploaded once. The dashboard shows the upload under the application and the version and build
+it was recorded with (the first upload of that debug id), whichever app reports the error.
+
+**The applications are in different organizations.** Upload the same stamped maps once per organization, then delete them. Stamp once so that every
+upload carries the same debug ids, and delete only after the last upload:
+
+```sh
+set -euo pipefail                                          # a failed upload must stop the run: the delete below must not follow it
+npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>            # stamp once: the same debug ids for every upload
+for token in "$BUGSEE_APP_TOKEN_ORG_A" "$BUGSEE_APP_TOKEN_ORG_B"; do
+  BUGSEE_APP_TOKEN="$token" npx @bugsee/cli@0.10.0 debug-files upload --type sourcemaps \
+    --version "<app version>" --build "<build number>" <webDir>
+done
+find <webDir> -name '*.map' -delete
+test -z "$(find <webDir> -name '*.map')"
+npx cap sync
+```
+
+With a plugin, set `deleteMaps: false` (Vite and webpack) so that the first upload does not delete the maps the second one needs, run the second upload with the
+command line as above, and delete the maps yourself afterwards. Use one build per platform when the two native versions differ: `--version` and `--build`
+are per upload, so a build shared by both apps carries one version label for both.
+
+Whichever way, the rule above does not change: no map may be left in `<webDir>` when `cap sync` runs (the Playground's `prepare-native.mjs` and the checks
+in [Check the result](#check-the-result) enforce it).
+
+This was derived from how Bugsee looks symbols up. A symbolication of a real error across two applications of one organization was not verified end to end here.
 
 ## Where the ids go at runtime
 
@@ -208,10 +244,9 @@ Nothing here changes what your app sends when no bundle is stamped: no `debug_id
   web assets). CI stamps a build with the plugin against an unreachable endpoint, so nothing is uploaded, and checks that the upload command the plugin prints
   carries the version and build that `native-version.mjs` read from a stand-in Android project.
 - With a token, `prepare-native.mjs` reads the version and build from each generated native project (`scripts/native-version.mjs`), prints them, and builds the web
-  app once per platform with `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` set to them, so the upload matches the app you install.
+  app once per platform with `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` set to them, so the upload matches the app you install. It uses one token for both
+  platforms, which is right when the Android and the iOS application are in the same organization.
 
 ## Related
 
-- [#101](https://github.com/bugsee/bugsee-capacitor/issues/101): one web build, two app tokens (the Android and iOS apps are two Bugsee applications; the
-  plugins take one token).
 - [#103](https://github.com/bugsee/bugsee-capacitor/issues/103): verifying on a device that the stamp survives `cap sync` and the WebView origins.

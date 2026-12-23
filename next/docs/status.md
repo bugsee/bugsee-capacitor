@@ -122,7 +122,7 @@ Not built (later phases): privacy helpers still open (secure activities and a `<
 - Runtime: a frame takes the id of its exact file (query included) first, then the first registration of the same path; parsed registrations are cached (A46).
 
 ## Navigation breadcrumbs (A47)
-- `Bugsee.setNavigationCapture(enabled, options?)`: off by default, JS only (no bridge change), path only unless `includeQuery` / `includeFragment`, through the breadcrumb filter. Playground Capture tab has three controls (VALIDATION N1-N3); the real WebView back button (`popstate`) is not checked on a device.
+- `Bugsee.setNavigationCapture(enabled, options?)`: off by default, JS only (no bridge change), path only unless `includeQuery` / `includeFragment`, through the breadcrumb filter. Playground Capture tab has three controls (VALIDATION N1-N3); the real WebView `popstate` (Playground N3, an in-page `history.back()`) and the Android hardware back button are not checked on a device.
 - Not used: the Navigation API (`window.navigation`); frameworks that change the route without touching `history` are not seen.
 
 ## Known minors left open

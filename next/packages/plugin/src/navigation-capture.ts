@@ -18,7 +18,7 @@ export type NavigationMethod = 'pushState' | 'replaceState' | 'popstate' | 'hash
 export interface NavigationCaptureOptions {
   /** Keep the query string (`?a=1`) in the recorded address. Default false. */
   readonly includeQuery?: boolean;
-  /** Keep the fragment (`#/route`) in the recorded address. Default false. A hash-routed app needs it, or nothing is recorded. */
+  /** Keep the fragment (`#/route`) in the recorded address. Default false. A hash-routed app needs it, or nothing is recorded. A `?query` inside the fragment is cut unless `includeQuery` is also true. */
   readonly includeFragment?: boolean;
 }
 
@@ -70,7 +70,12 @@ export function describeLocation(location: LocationLike | undefined, options: Na
     if (typeof path !== 'string') return undefined;
     let text = path;
     if (options.includeQuery === true && typeof location.search === 'string') text += location.search;
-    if (options.includeFragment === true && typeof location.hash === 'string') text += location.hash;
+    if (options.includeFragment === true && typeof location.hash === 'string') {
+      // A hash router keeps its route query inside the fragment (`#/reset?token=1`): it is left out unless includeQuery is set too.
+      const hash = location.hash;
+      const q = hash.indexOf('?');
+      text += options.includeQuery === true || q < 0 ? hash : hash.slice(0, q);
+    }
     if (text.length > MAX_URL_LENGTH) {
       let end = MAX_URL_LENGTH;
       const last = text.charCodeAt(end - 1);

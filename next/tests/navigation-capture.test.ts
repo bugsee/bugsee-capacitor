@@ -76,6 +76,9 @@ describe('describeLocation', () => {
     expect(describeLocation(loc, { includeQuery: true })).toBe('/a/b?token=1');
     expect(describeLocation(loc, { includeFragment: true })).toBe('/a/b#/x');
     expect(describeLocation(loc, { includeQuery: true, includeFragment: true })).toBe('/a/b?token=1#/x');
+    const hashRoute = { pathname: '/', search: '', hash: '#/reset?token=abc' };
+    expect(describeLocation(hashRoute, { includeFragment: true })).toBe('/#/reset');
+    expect(describeLocation(hashRoute, { includeFragment: true, includeQuery: true })).toBe('/#/reset?token=abc');
   });
   it('is undefined for an unreadable location and cuts a long address without splitting a surrogate pair', () => {
     expect(describeLocation(undefined)).toBeUndefined();

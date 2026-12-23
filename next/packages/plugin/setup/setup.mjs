@@ -102,7 +102,11 @@ function sourcePath(file, text, platform) {
     let end = block + 1;
     for (let depth = 1; end < hid.length && depth > 0; end++) depth += hid[end] === '{' ? 1 : hid[end] === '}' ? -1 : 0;
     const key = keyed('path', block + 1, end, level + 1);
-    if (key === null) return undefined;
+    if (key === null) {
+      // `{ path }` (a variable by that name) is a path that cannot be read, not an absent one.
+      for (const m of hid.slice(block, end).matchAll(/[{,]\s*path\s*(?=[,}])/g)) if (depthAt(hid, block + m.index + 1) === level + 1) throw notPlain();
+      return undefined;
+    }
     const rest = text.slice(key, end);
     const lead = rest.length - rest.trimStart().length;
     const literal = /^(['"`])([^'"`\\$\n]+)\1/.exec(rest.slice(lead));

@@ -863,6 +863,8 @@ export default config;
     expect(paths).toContain('native/droid/app/build.gradle');
     const shared = moved('capacitor.config.ts', "const iosConfig = { path: 'native/ios' };\nexport default { ios: iosConfig };\n");
     expect(() => planSetup({ root: shared, ios: true })).toThrow(/ios\.path in capacitor\.config\.ts is not a plain string/);
+    const shorthand = moved('capacitor.config.ts', "const path = 'native/ios';\nexport default { ios: { path } };\n");
+    expect(() => planSetup({ root: shorthand, ios: true })).toThrow(/ios\.path in capacitor\.config\.ts is not a plain string/);
     const joined = moved('capacitor.config.ts', "export default { ios: { path: 'native/' + 'ios' } };\n");
     expect(() => planSetup({ root: joined, ios: true })).toThrow(/not a plain string/);
   });

@@ -144,12 +144,14 @@ jobs:
         working-directory: next/packages/plugin/ios/harness
         # Allowances: every single wait in the harness (longest 45 s) is under the 60 s default, so a stuck wait fails with its own
         # message. Tests that chain several long waits (the WebKit tests, 155 s worst case) raise executionTimeAllowance to the
-        # 180 s maximum themselves. XCTest rounds allowances up to whole minutes.
+        # 180 s maximum themselves. XCTest rounds allowances up to whole minutes. AAUIKitWarmUpTests runs first (hence the serial run) and pays
+        # UIKit's suspected one-minute first-use cost in the host-less process with the maximum allowance (#112).
         run: |
           set -euo pipefail
           xcodebuild test -scheme BugseeHarness-Package \
             -destination "platform=iOS Simulator,id=$UDID" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180 \
+            -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/harness.xcresult"
       - name: Upload the test result bundle
         if: failure()

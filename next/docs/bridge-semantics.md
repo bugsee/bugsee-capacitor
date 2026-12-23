@@ -213,13 +213,13 @@ This path is covered by the JVM harness only (fake SDK, real lane executors), no
 ## iOS: which thread each SDK call runs on
 
 Capacitor runs every plugin call on its serial `bridge` queue (see Q4). The plugin makes an SDK call there, as it is, unless the call
-is in the first row below, which the plugin hops to the main thread first. The hop is asynchronous (`DispatchQueue.main.async`, or
+is in the first row below (hopped to the main thread first) or in one of the last three rows. The hop is asynchronous (`DispatchQueue.main.async`, or
 inline when already on main): a synchronous hop from the bridge queue could deadlock if main ever waited on that queue.
 
 Basis for the split (public facts only). The SDK's published headers say little about threads: the completion of `deleteCollectedData` and
 of `uploadReport` is delivered on main, a created report's own completion is not, a video export completes on main, and the active span of
 `startTransaction` is kept per thread. They state no main-thread requirement for the data calls. The plugin hops the calls listed in the first row below (those that start or
-stop the SDK, show or change what is on screen, file or send a report or a notification, delete collected data, hand a live report back to
+stop the SDK, show or change what is on screen, upload a bug report, open the report dialog or send a notification, delete collected data, hand a live report back to
 the SDK, or keep per-thread state). That is a description of the current set, not a rule taken from a public requirement. It does not hop the data,
 launch-option, event, trace and error calls, nor the reads and edits of a held created report: the React Native wrapper runs those on main as
 well (it runs nearly every SDK entry point on main, log lines excepted; Flutter's platform channel is already on main), but no public

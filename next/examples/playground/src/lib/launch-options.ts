@@ -28,6 +28,8 @@ export function restoreOptions(stored: Record<string, unknown>): LaunchOptions {
   }
   // A stored log level this version does not offer would be sent and refused at launch with nothing in Setup to show why: leave it unset.
   if (!(LOG_LEVELS as readonly unknown[]).includes(out.captureLogsLevel)) delete out.captureLogsLevel;
+  // Likewise a stored mask that is not a non-negative integer (the picker would show "SDK default" while launch sent it and was refused).
+  if (own(out, 'captureCrashSignals') && chosenSignals(out as LaunchOptions) === undefined) delete out.captureCrashSignals;
   return out as LaunchOptions;
 }
 

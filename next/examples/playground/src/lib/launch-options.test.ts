@@ -55,6 +55,16 @@ describe('launch options chosen in Setup', () => {
     expect(restoreOptions({ captureLogsLevel: 'Warning' })).toEqual({ captureLogsLevel: 'Warning' });
   });
 
+  it('a stored mask that is not a non-negative integer is dropped, so the picker and the launch agree (nothing is sent)', () => {
+    for (const bad of ['63', null, 1.5, true, -1, Number.NaN]) {
+      expect(restoreOptions({ captureCrashSignals: bad, captureLogs: true })).toEqual({ captureLogs: true });
+      expect(restoreOptions({ 'com.bugsee.option.capture.crash-signals': bad })).toEqual({});
+    }
+    expect(restoreOptions({ captureCrashSignals: 0 })).toEqual({ captureCrashSignals: 0 });
+    const plan = planLaunch(restoreOptions({ captureCrashSignals: '63' }), true);
+    expect(plan).toEqual({ ok: true, options: {} });
+  });
+
   it('the log levels offered are the enum names the plugin types', () => {
     expect([...LOG_LEVELS].sort()).toEqual(['Debug', 'Error', 'Info', 'Verbose', 'Warning']);
   });

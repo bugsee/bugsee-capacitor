@@ -170,7 +170,7 @@ describe('registry API (b)', () => {
     expect(weird).toBe('x��');
   });
 
-  it('the crash-signals key the launch contract requires exists on both platforms (and is an int)', () => {
+  it('the crash-signals key exists on both platforms (and is an int)', () => {
     for (const p of ['android', 'ios'] as const) {
       expect(optionEntry(p, crash(p))!.type).toBe('int');
       expect(isAcceptedKey(p, crash(p))).toBe(true);

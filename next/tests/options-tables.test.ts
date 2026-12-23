@@ -84,7 +84,16 @@ describe('the generator refuses what it cannot vouch for', () => {
       { ...constants, ios: { ...ios, constantPrefix: null } },
       { ...constants, ios: { ...ios, extraEnumValues: [] } },
     ];
-    for (const b of bad) expect(() => generate({}, b), JSON.stringify(b).slice(0, 80)).toThrow(/^option tables: enum-constants\.json: .* has the wrong type/);
+    const table = Object.keys(android.extraEnumTables as object)[0]!;
+    bad.push(
+      { ...constants, android: { ...android, extraEnumTables: { ...(android.extraEnumTables as object), [table]: null } } },
+      { ...constants, android: { ...android, extraEnumTables: { ...(android.extraEnumTables as object), [table]: 5 } } },
+      { ...constants, android: { ...android, extraEnumTables: { ...(android.extraEnumTables as object), [table]: { A: null } } } },
+      { ...constants, ios: { ...ios, extraEnumTables: { X: null } } },
+      { ...constants, ios: { ...ios, extraEnumValues: { X: null } } },
+      { ...constants, ios: { ...ios, constantPrefix: { X: 5 } } },
+    );
+    for (const b of bad) expect(() => generate({}, b), JSON.stringify(b).slice(0, 80)).toThrow(/^option tables: enum-constants\.json: /);
   });
   it('a downloaded manifest is checked by the full rules without being committed', () => {
     const ok = { android: Buffer.from(JSON.stringify(real('android'))), ios: Buffer.from(JSON.stringify(real('ios'))) };

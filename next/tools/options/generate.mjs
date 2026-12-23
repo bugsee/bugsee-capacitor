@@ -127,6 +127,20 @@ export function generate(manifests = {}, constants = undefined) {
       if (arrays.has(k) ? !Array.isArray(v) || v.some((x) => typeof x !== 'string') : typeof v !== 'object' || v === null || Array.isArray(v)) fail(`enum-constants.json: ${p}.${k} has the wrong type`);
     }
   }
+  // Entries inside the tables: a table is an object of constant name -> number or string; a prefix is a string.
+  const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const isConst = (v) => typeof v === 'number' || typeof v === 'string';
+  for (const p of PLATFORMS) {
+    for (const [name, t] of Object.entries(cfg[p].extraEnumTables)) {
+      if (!isObj(t) || !Object.values(t).every(isConst)) fail(`enum-constants.json: ${p}.extraEnumTables.${name} is not a table of constants`);
+    }
+  }
+  for (const [name, t] of Object.entries(cfg.ios.extraEnumValues)) {
+    if (!isObj(t) || !Object.values(t).every(isConst)) fail(`enum-constants.json: ios.extraEnumValues.${name} is not a table of constants`);
+  }
+  for (const [name, prefix] of Object.entries(cfg.ios.constantPrefix)) {
+    if (typeof prefix !== 'string') fail(`enum-constants.json: ios.constantPrefix.${name} is not a string`);
+  }
   for (const p of PLATFORMS) for (const k of Object.keys(cfg[p])) if (!allowed[p].includes(k)) fail(`enum-constants.json: unknown key ${p}.${k}`);
   const options = { $comment: COMMENT, sdkVersions: pins };
   const enums = { $comment: COMMENT, sdkVersions: pins };

@@ -1,5 +1,5 @@
 // Automatic navigation breadcrumbs (contract A47): the History wrapper on its own, then the facade switch.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_URL_LENGTH, createNavigationCapture, describeLocation } from '../packages/plugin/src/navigation-capture';
 import type { NavigationEnv, NavigationRecord } from '../packages/plugin/src/navigation-capture';
 import { createBugsee } from '../packages/plugin/src/bugsee';
@@ -293,6 +293,81 @@ describe('navigation capture (History wrapper)', () => {
   });
 });
 
+describe('navigation capture (nested history calls)', () => {
+  it('a router whose pushState calls replaceState inside is reported as pushState, once', () => {
+    const host = fakeHost();
+    const nativePush = host.history.pushState;
+    // the app's own patch, installed before ours: its pushState calls the (live) history.replaceState inside
+    host.history.pushState = function (this: unknown, ...args: unknown[]) {
+      nativePush.apply(this, args);
+      return host.history.replaceState(null, '', `${String(args[2])}?x=1`);
+    };
+    const { records } = capture(host);
+    host.history.pushState(null, '', '/next');
+    expect(records).toEqual([{ from: '/home', to: '/next', method: 'pushState' }]);
+  });
+  it('reports each plain call under its own method', () => {
+    const host = fakeHost();
+    const { records } = capture(host);
+    host.history.replaceState(null, '', '/r');
+    host.history.pushState(null, '', '/p');
+    expect(records.map((r) => r.method)).toEqual(['replaceState', 'pushState']);
+  });
+  it('an outer call that throws keeps the nested navigation\'s own address, even if it then moves on through an unpatched call', () => {
+    const host = fakeHost();
+    const nativePush = host.history.pushState;
+    host.history.pushState = function (this: unknown, ...args: unknown[]) {
+      host.history.replaceState(null, '', '/inner');
+      nativePush.call(this, null, '', '/outer'); // a saved reference to the original: not seen
+      throw new Error('after');
+    };
+    const { records } = capture(host);
+    expect(() => host.history.pushState(null, '', '/a')).toThrow('after');
+    expect(records).toEqual([{ from: '/home', to: '/inner', method: 'replaceState' }]);
+  });
+  it('a later nested call that leaves the address as it was does not take the attribution over', () => {
+    const host = fakeHost();
+    const nativePush = host.history.pushState;
+    host.history.pushState = function (this: unknown, ...args: unknown[]) {
+      nativePush.apply(this, args);
+      host.history.replaceState(null, '', '/y');
+      host.fire('popstate'); // no change: the replaceState stays the attribution
+      throw new Error('after');
+    };
+    const { records } = capture(host);
+    expect(() => host.history.pushState(null, '', '/a')).toThrow('after');
+    expect(records).toEqual([{ from: '/home', to: '/y', method: 'replaceState' }]);
+  });
+  it('a popstate dispatched from inside a router\'s own pushState is reported as the pushState', () => {
+    const host = fakeHost();
+    const nativePush = host.history.pushState;
+    host.history.pushState = function (this: unknown, ...args: unknown[]) {
+      nativePush.apply(this, args);
+      host.fire('popstate');
+    };
+    const { records } = capture(host);
+    host.history.pushState(null, '', '/next');
+    expect(records).toEqual([{ from: '/home', to: '/next', method: 'pushState' }]);
+    host.loc.pathname = '/back';
+    host.fire('popstate'); // outside any call: reported as popstate, and the nesting state is clean
+    expect(records.map((r) => r.method)).toEqual(['pushState', 'popstate']);
+  });
+  it('an outer call that throws after a nested navigation still reports the navigation that happened', () => {
+    const host = fakeHost();
+    const nativePush = host.history.pushState;
+    host.history.pushState = function (this: unknown, ...args: unknown[]) {
+      nativePush.apply(this, args);
+      host.history.replaceState(null, '', '/moved');
+      throw new Error('after');
+    };
+    const { records } = capture(host);
+    expect(() => host.history.pushState(null, '', '/a')).toThrow('after');
+    expect(records).toEqual([{ from: '/home', to: '/moved', method: 'replaceState' }]);
+    host.history.replaceState(null, '', '/again'); // the nesting state was reset
+    expect(records.map((r) => r.method)).toEqual(['replaceState', 'replaceState']);
+  });
+});
+
 describe('Bugsee.setNavigationCapture (facade)', () => {
   const facades: Array<{ stop(): Promise<void> }> = [];
   afterEach(async () => {
@@ -461,6 +536,196 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
     host.history.pushState(null, '', '/q?a=1');
     await flushMicrotasks();
     expect(crumbs(mock).map((c) => c.message)).toEqual(['/q?a=1']);
+  });
+  const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  const drops = (lines: string[]) => lines.filter((l) => /navigationCapture dropped \d+/.test(l));
+  it('names the dropped navigations on a timer, without a later navigation', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const lines: string[] = [];
+      const { mock, bugsee } = make(host, { sink: (l) => lines.push(l) });
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 80; i++) host.history.pushState(null, '', `/p${i}`);
+      expect(drops(lines)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 30']);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(drops(lines)).toHaveLength(1); // nothing more to name
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('the timer diagnostic goes out at most once a second', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const lines: string[] = [];
+      const { mock, bugsee } = make(host, { sink: (l) => lines.push(l) });
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/a${i}`); // 5 refused
+      await vi.advanceTimersByTimeAsync(10);
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 5']); // the first one is not delayed
+      for (let i = 0; i < 20; i++) host.history.pushState(null, '', `/b${i}`); // refused: the bucket is empty
+      await vi.advanceTimersByTimeAsync(500);
+      expect(drops(lines)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(drops(lines)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('names the dropped navigations when the switch is turned off and at stop', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const lines: string[] = [];
+      const { mock, bugsee } = make(host, { sink: (l) => lines.push(l) });
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 60; i++) host.history.pushState(null, '', `/a${i}`);
+      bugsee.setNavigationCapture(false);
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 10']);
+      bugsee.setNavigationCapture(true);
+      for (let i = 0; i < 60; i++) host.history.pushState(null, '', `/b${i}`);
+      await bugsee.stop();
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 10', 'bugsee: navigationCapture dropped 10']);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(drops(lines)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a diagnostic sink that calls the switch while the capture is replaced leaves exactly one installation', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      let bugsee!: ReturnType<typeof make>['bugsee'];
+      let reenter = false;
+      const made = make(host, { sink: (l) => { if (reenter && /navigationCapture dropped/.test(l)) bugsee.setNavigationCapture(true); } });
+      bugsee = made.bugsee;
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, made.mock);
+      for (let i = 0; i < 60; i++) host.history.pushState(null, '', `/a${i}`);
+      reenter = true;
+      bugsee.setNavigationCapture(true, { includeQuery: true }); // flushes the drops, the sink calls the switch again
+      reenter = false;
+      bugsee.setNavigationCapture(false);
+      expect(host.history.pushState).toBe(host.originals.pushState);
+      expect(host.listeners('popstate')).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('names the dropped navigations when a call replaces the options', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const lines: string[] = [];
+      const { mock, bugsee } = make(host, { sink: (l) => lines.push(l) });
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 60; i++) host.history.pushState(null, '', `/a${i}`);
+      bugsee.setNavigationCapture(true, { includeQuery: true });
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 10']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a second call to the switch starts with a full token bucket', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const { mock, bugsee } = make(host);
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 60; i++) host.history.pushState(null, '', `/a${i}`);
+      await flushMicrotasks();
+      expect(crumbs(mock)).toHaveLength(50);
+      bugsee.setNavigationCapture(true, { includeQuery: true });
+      for (let i = 0; i < 60; i++) host.history.pushState(null, '', `/b${i}`);
+      await flushMicrotasks();
+      expect(crumbs(mock)).toHaveLength(100);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('the circuit breaker pauses forwarding after consecutive failed submits and resumes on a success', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const { mock, bugsee } = make(host);
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      mock.rejects['channelBreadcrumb'] = new Error('native');
+      for (let i = 0; i < 10; i++) {
+        host.history.pushState(null, '', `/f${i}`);
+        await flushMicrotasks();
+      }
+      expect(mock.named('channelBreadcrumb')).toHaveLength(3); // the breaker opened after the third failure
+      delete mock.rejects['channelBreadcrumb'];
+      await vi.advanceTimersByTimeAsync(1100);
+      host.history.pushState(null, '', '/ok');
+      await flushMicrotasks();
+      expect(mock.named('channelBreadcrumb')).toHaveLength(4);
+      host.history.pushState(null, '', '/ok2');
+      await flushMicrotasks();
+      expect(mock.named('channelBreadcrumb')).toHaveLength(5); // closed again by the success
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a relaunch starts with a closed breaker and an empty outstanding count', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const { mock, bugsee } = make(host);
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      mock.rejects['channelBreadcrumb'] = new Error('native');
+      for (let i = 0; i < 5; i++) {
+        host.history.pushState(null, '', `/f${i}`);
+        await flushMicrotasks();
+      }
+      expect(mock.named('channelBreadcrumb')).toHaveLength(3); // the breaker is open
+      delete mock.rejects['channelBreadcrumb'];
+      mock.hangs.add('channelBreadcrumb');
+      await vi.advanceTimersByTimeAsync(1100); // the pause is over
+      host.history.pushState(null, '', '/pending'); // one submit that never answers, left outstanding across the relaunch
+      await flushMicrotasks();
+      expect(mock.named('channelBreadcrumb')).toHaveLength(4);
+      await bugsee.relaunch();
+      mock.emitLifecycle({ name: 'Launching', data: null });
+      mock.emitLifecycle({ name: 'Launched', data: null });
+      await flushMicrotasks();
+      const before = mock.named('channelBreadcrumb').length;
+      for (let batch = 0; batch < 8; batch++) {
+        for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/r${batch}-${i}`);
+        await vi.advanceTimersByTimeAsync(6000);
+      }
+      expect(mock.named('channelBreadcrumb').length - before).toBe(100); // not 0 (open breaker), not less (old count)
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a native call that never answers cannot make navigation submits pile up without bound', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const { mock, bugsee } = make(host);
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      mock.hangs.add('channelBreadcrumb');
+      for (let batch = 0; batch < 8; batch++) {
+        for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/h${batch}-${i}`);
+        await vi.advanceTimersByTimeAsync(6000); // the bucket refills; the answers never come
+      }
+      expect(mock.named('channelBreadcrumb')).toHaveLength(100);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('rejects a bad enabled value or bad options synchronously, and changes nothing', () => {
     const host = fakeHost();

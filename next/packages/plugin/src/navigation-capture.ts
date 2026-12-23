@@ -1,6 +1,6 @@
 // Automatic navigation breadcrumbs (contract A47). After launch, and only when the app turned it on (`setNavigationCapture`), the facade
 // wraps `history.pushState` and `history.replaceState` and listens for `popstate` and `hashchange`. Each wrapper runs the original method
-// FIRST (a call that throws changes nothing and records nothing), then reads the new address from `location` and hands one navigation to
+// FIRST (a call that throws changes nothing and records nothing, apart from a navigation nested inside it that already happened), then reads the new address from `location` and hands one navigation to
 // `forward`. Restoring puts the originals back.
 //
 // Rules (this runs inside the application's own navigation calls):
@@ -106,15 +106,30 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
       let fwd: ((record: NavigationRecord) => void) | undefined = forward;
       let adm: (() => boolean) | undefined = admit;
       let last = describeLocation(location, options);
-      const note = (method: NavigationMethod): void => {
+      const note = (method: NavigationMethod, at?: string): void => {
         try {
           if (!live) return;
-          const to = describeLocation(location, options);
+          const to = at ?? describeLocation(location, options);
           if (to === undefined || to === last) return;
           const from = last ?? to;
           last = to;
           if (adm && !adm()) return;
           fwd?.({ from, to, method });
+        } catch {
+          // observe only
+        }
+      };
+      // How many of our wrappers are running at once (a router's own `pushState` that calls `replaceState` inside it, through the patched
+      // `history`): only the outermost one reports, under its own method name, after everything ran. An inner navigation is held in `deferred`
+      // and reported only if the outer call throws (it did happen).
+      let depth = 0;
+      let deferred: { readonly method: NavigationMethod; readonly to: string } | undefined;
+      // A nested navigation is remembered with the address it produced, and only when it changed the address (a nested call that leaves it as it was
+      // does not take the attribution over).
+      const defer = (method: NavigationMethod): void => {
+        try {
+          const to = describeLocation(location, options);
+          if (to !== undefined && to !== (deferred?.to ?? last)) deferred = { method, to };
         } catch {
           // observe only
         }
@@ -148,12 +163,27 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
             }
             const wasRunning = running;
             running = true;
+            depth += 1;
             let result: unknown;
+            let ok = false;
             try {
               result = callee.apply(this, args);
+              ok = true;
             } finally {
+              // the app's navigation first; a throw leaves everything untouched (apart from an inner navigation that already happened)
               running = wasRunning;
-            } // the app's navigation first; a throw leaves everything untouched
+              depth -= 1;
+              if (!ok && depth === 0) {
+                const inner = deferred;
+                deferred = undefined;
+                if (inner) note(inner.method, inner.to);
+              }
+            }
+            if (depth > 0) {
+              defer(method);
+              return result;
+            }
+            deferred = undefined;
             note(method);
             return result;
           };
@@ -176,7 +206,11 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
       }
       if (target) {
         for (const type of ['popstate', 'hashchange'] as const) {
-          const listener = (): void => note(type);
+          // A router can dispatch `popstate` synchronously from inside its own `pushState`: that is part of the outer call, which reports it.
+          const listener = (): void => {
+            if (depth > 0) defer(type);
+            else note(type);
+          };
           try {
             target.addEventListener(type, listener);
             restores.push(() => {

@@ -24,7 +24,13 @@ final class DebugEndpoint {
         private static final long serialVersionUID = 1L;
 
         Invalid() {
-            super(null, null, false, false);
+            // The two-argument constructor exists on every API level (the four-argument one needs API 24; the minimum here is 22).
+            super((String) null, (Throwable) null);
+        }
+
+        @Override
+        public synchronized Throwable fillInStackTrace() {
+            return this;
         }
     }
 
@@ -36,7 +42,13 @@ final class DebugEndpoint {
         private static final long serialVersionUID = 1L;
 
         Unreadable() {
-            super(null, null, false, false);
+            // The two-argument constructor exists on every API level (the four-argument one needs API 24; the minimum here is 22).
+            super((String) null, (Throwable) null);
+        }
+
+        @Override
+        public synchronized Throwable fillInStackTrace() {
+            return this;
         }
     }
 

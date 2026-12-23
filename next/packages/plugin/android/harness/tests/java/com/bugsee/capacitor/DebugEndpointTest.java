@@ -107,6 +107,23 @@ public class DebugEndpointTest {
     }
 
     @Test
+    public void theRefusalsCarryNoMessageNoCauseAndNoStack() {
+        for (final Exception e : new Exception[] {new DebugEndpoint.Invalid(), new DebugEndpoint.Unreadable()}) {
+            assertNull(e.getMessage());
+            assertNull(e.getCause());
+            assertEquals(0, e.getStackTrace().length);
+        }
+    }
+
+    // The four-argument Exception constructor needs API 24; the plugin's minSdk is 22, where it would throw NoSuchMethodError.
+    @Test
+    public void theRefusalsUseNoConstructorAboveApi22() throws Exception {
+        final String source = new String(java.nio.file.Files.readAllBytes(new java.io.File(TestSupport.pluginAndroidDir(),
+                "src/main/java/com/bugsee/capacitor/DebugEndpoint.java").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(false, source.contains("false, false)"));
+    }
+
+    @Test
     public void anAppWhoseFlagsCannotBeReadFailsClosed() throws Exception {
         assertUnreadable(mock(Context.class));
         final Context throwing = mock(Context.class);

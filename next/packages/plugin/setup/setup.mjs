@@ -117,7 +117,7 @@ function sourcePath(file, text, platform) {
     };
     let close = top.index + top[0].length;
     for (let depth = 1; close < hid.length && depth > 0; close++) depth += hid[close] === '{' ? 1 : hid[close] === '}' ? -1 : 0;
-    // A spread after the platform's key may replace what is read here: refuse. (With no key in the file the path can only come from elsewhere, which is not looked at.)
+    // A spread after the platform's key may replace what is read here: refuse. (A path that only a spread or imported object supplies is not looked at.)
     const spreadAfter = (from, to, at) => [...hid.slice(from, to).matchAll(/\.\.\./g)].some((m) => depthAt(hid, from + m.index) === at);
     const block = keyed(platform, top.index, close, level);
     if (block !== null && spreadAfter(block, close, level)) throw notPlain();

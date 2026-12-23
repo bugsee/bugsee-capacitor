@@ -970,9 +970,6 @@ public class BridgeOpsTest {
         assertTrue(BridgeOps.keptAsSent(Long.valueOf(5), Integer.valueOf(5)));
         assertTrue(BridgeOps.keptAsSent(Long.valueOf(Long.MAX_VALUE), Long.valueOf(Long.MAX_VALUE)));
         assertTrue(BridgeOps.keptAsSent(Double.valueOf(0.1), Double.valueOf(0.1)));
-        // the persisted copy holds a 32-bit float
-        assertTrue(BridgeOps.keptAsSent(Double.valueOf(0.1), Float.valueOf(0.1f)));
-        assertTrue(BridgeOps.keptAsSent(Double.valueOf(2.5), Float.valueOf(2.5f)));
     }
 
     @Test
@@ -988,6 +985,10 @@ public class BridgeOpsTest {
         assertFalse(BridgeOps.keptAsSent(Double.valueOf(1.5), Long.valueOf(1)));
         assertFalse(BridgeOps.keptAsSent(Double.valueOf(1.5), Double.valueOf(2.5)));
         assertFalse(BridgeOps.keptAsSent(Double.valueOf(1.5), "1.5"));
+        // a 32-bit float read-back is the copy loaded from storage, not this write; a nearby double is another value
+        assertFalse(BridgeOps.keptAsSent(Double.valueOf(0.1), Float.valueOf(0.1f)));
+        assertFalse(BridgeOps.keptAsSent(Double.valueOf(0.1000000000000001), Double.valueOf(0.1)));
+        assertFalse(BridgeOps.keptAsSent(Double.valueOf(-1e300), Double.valueOf(-2e300)));
     }
 
     @Test

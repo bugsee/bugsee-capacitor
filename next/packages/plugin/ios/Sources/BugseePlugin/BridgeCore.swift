@@ -261,7 +261,7 @@ final class BridgeCore {
     static func kept(_ sent: Any, _ stored: Any?) -> Bool {
         guard let stored = stored, let normalized = JSONPayload.scalar(value: stored) else { return false }
         switch (sent, normalized) {
-        case let (a as String, b as String): return a == b
+        case let (a as String, b as String): return a.utf8.elementsEqual(b.utf8)   // exact characters, not canonical equivalence
         case let (a as Bool, b as Bool): return a == b
         case let (a as Int64, b as Int64): return a == b
         case let (a as Double, b as Double): return a == b

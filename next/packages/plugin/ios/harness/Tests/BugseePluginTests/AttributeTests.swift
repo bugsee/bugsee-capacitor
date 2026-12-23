@@ -98,6 +98,7 @@ final class AttributeTests: XCTestCase {
         XCTAssertTrue(BridgeCore.kept(Int64(5), NSNumber(value: Int64(5))))
         XCTAssertTrue(BridgeCore.kept(Int64(5), NSNumber(value: 5.0)))   // a whole number may come back as a real
         XCTAssertTrue(BridgeCore.kept(0.5, NSNumber(value: 0.5)))
+        XCTAssertFalse(BridgeCore.kept("\u{e9}", "e\u{301}"))   // canonically equivalent is not the same text
         XCTAssertFalse(BridgeCore.kept("a", nil))
         XCTAssertFalse(BridgeCore.kept("a", "b"))
         XCTAssertFalse(BridgeCore.kept("1", NSNumber(value: Int64(1))))

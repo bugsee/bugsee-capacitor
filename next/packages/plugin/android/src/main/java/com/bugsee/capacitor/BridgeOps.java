@@ -447,8 +447,8 @@ final class BridgeOps {
 
     /**
      * Whether the SDK holds {@code stored} for an attribute written as {@code sent} (a String, Boolean, Long or Double from
-     * {@link ScalarJson}). A fractional number may read back narrowed to 32 bits (the persisted copy) or still as the double
-     * (the in-memory copy), so doubles are compared after the same narrowing; an integer and a boolean must keep their kind.
+     * {@link ScalarJson}). The comparison is exact and each kind must be kept: a kept write reads back the very value that was
+     * sent, so a 32-bit float read-back (the copy loaded from storage) means the write was not kept.
      */
     static boolean keptAsSent(final Object sent, final Object stored) {
         if (stored == null) {
@@ -458,8 +458,7 @@ final class BridgeOps {
             return sent.equals(stored);
         }
         if (sent instanceof Double) {
-            return (stored instanceof Double || stored instanceof Float)
-                    && (float) ((Double) sent).doubleValue() == (float) ((Number) stored).doubleValue();
+            return stored instanceof Double && ((Double) sent).doubleValue() == ((Double) stored).doubleValue();
         }
         if (sent instanceof Long) {
             return (stored instanceof Long || stored instanceof Integer)

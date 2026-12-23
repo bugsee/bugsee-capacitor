@@ -130,6 +130,15 @@ describe('patchAppGradle', () => {
     expect(unpatchAppGradle(own)).toBe(own);
     expect(appliesBugseeByHand(patchAppGradle(APP_GRADLE))).toBe(false);
   });
+  it('puts the block after the real application plugin line, not after a commented-out copy of it', () => {
+    const commented = APP_GRADLE.replace("apply plugin: 'com.android.application'\n", "// apply plugin: 'com.android.application' (old)\napply plugin: 'com.android.application'\n");
+    expect(commented).not.toBe(APP_GRADLE);
+    const out = patchAppGradle(commented);
+    expect(out.indexOf("apply plugin: 'com.android.application'\n")).toBeLessThan(out.indexOf('>>> bugsee gradle plugin'));
+    expect(out.indexOf('// apply plugin')).toBeLessThan(out.indexOf("\napply plugin: 'com.android.application'"));
+    expect(unpatchAppGradle(out)).toBe(commented);
+    expect(() => patchAppGradle("// apply plugin: 'com.android.application'\nandroid {}\n")).toThrow(/does not start with/);
+  });
   it('does not take a commented-out apply line for the plugin applied by hand', () => {
     const commented = APP_GRADLE.replace("'com.android.application'\n", "'com.android.application'\n// apply plugin: 'com.bugsee.android.gradle'  // off for now\n/* apply plugin: 'com.bugsee.android.gradle' */\n * apply plugin: 'com.bugsee.android.gradle'\n");
     expect(appliesBugseeByHand(commented)).toBe(false);

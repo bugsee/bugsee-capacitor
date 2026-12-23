@@ -126,8 +126,9 @@ export function appBlock(eol = '\n') {
 
 /** The app build.gradle: the block above, right after `apply plugin: 'com.android.application'`, with one blank line before it. Idempotent. */
 export function patchAppGradle(text) {
-  const apply = /apply plugin: ['"]com\.android\.application['"][^\n]*\n/;
-  if (!/apply plugin: ['"]com\.android\.application['"]/.test(text)) throw refuse("android/app/build.gradle does not start with `apply plugin: 'com.android.application'` (a plugins { } block, or a Kotlin build file, is not supported); add the Bugsee Gradle plugin by hand, see docs/android-gradle-plugin.md.");
+  // A line of its own: a commented-out copy of it earlier in the file is not the one to follow.
+  const apply = /^[ \t]*apply plugin: ['"]com\.android\.application['"][^\n]*\n/m;
+  if (!/^[ \t]*apply plugin: ['"]com\.android\.application['"]/m.test(text)) throw refuse("android/app/build.gradle does not start with `apply plugin: 'com.android.application'` (a plugins { } block, or a Kotlin build file, is not supported); add the Bugsee Gradle plugin by hand, see docs/android-gradle-plugin.md.");
   if (appliesBugseeByHand(text)) return text;
   const eol = eolOf(text);
   const block = appBlock(eol);

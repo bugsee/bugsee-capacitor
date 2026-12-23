@@ -227,14 +227,13 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * The facade composes an internal stop (the one `launch()` uses to retry a failed stop: a blackout the app asked for is kept) and `launch()`; there is no native relaunch.
    *
    * Options: `relaunch(options)` REPLACES the whole option set, exactly like a new `launch(token, options)`: an option not passed goes back
-   * to the SDK default, and `options` must contain `capture.crash-signals` like any launch. `relaunch()` with no argument starts again
+   * to the SDK default (the crash-signals mask included: it is optional, as in `launch()`). `relaunch()` with no argument starts again
    * with the options the last `launch()` or `relaunch()` passed (not the SDK defaults, which is what a bare native relaunch does); what the SDK
-   * accepted of them can be inspected with `getHostLaunchOptions()` (a snapshot for reading, not a copy to pass back). `relaunch({})` is an explicit empty set and rejects `bugsee.relaunch.invalid` like any set without
-   * a crash-signals mask. The options are validated before anything stops (typed names and sections are turned into raw keys first, as in `launch()`): any set `launch()` would refuse (for example a missing crash-signals mask, a bad value, an internal key, a key outside
+   * accepted of them can be inspected with `getHostLaunchOptions()` (a snapshot for reading, not a copy to pass back). `relaunch({})` is an explicit empty set: it launches with all SDK defaults. The options are validated before anything stops (typed names and sections are turned into raw keys first, as in `launch()`): any set `launch()` would refuse (for example a bad value, an internal key, a key outside
    * `com.bugsee.option.*` or one no platform registers, a typed-name conflict or malformed section, a throwing getter), a set that is not an object, and on iOS a string value with a lone surrogate (native refuses that text), all reject `bugsee.relaunch.invalid` and leave the running SDK alone; a key of the
    * other platform only is dropped, as in `launch()`.
    *
-   * A bare `relaunch()` rejects `bugsee.relaunch.invalid` before stopping if the options of the last `launch()` or `relaunch()` had no `capture.crash-signals`. While a launch is still in progress that cannot be known: the relaunch queues behind it and, if that launch had no mask, replays it: native refuses the mask-less set again, so it ends with that rejection and the SDK stopped.
+   * A bare `relaunch()` replays the options of the last `launch()` or `relaunch()` as they were, including a set that had no crash-signals mask (none is sent then). While a launch is still in progress the relaunch queues behind it and replays the options that launch set.
    *
    * A `launch()` called while a relaunch is running shares the relaunch's result like any launch in progress (its own token and options are ignored); a `stop()` called meanwhile runs after it and wins.
    *

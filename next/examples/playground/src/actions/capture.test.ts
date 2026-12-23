@@ -14,7 +14,7 @@ function fake() {
     setBreadcrumbFilter: () => undefined,
     setConsoleCapture: (on) => void calls.push(['setConsoleCapture', on]),
     setNavigationCapture: (on) => void calls.push(['setNavigationCapture', on]),
-    history: { pushState: (...a) => void calls.push(['pushState', ...a]) },
+    history: { pushState: (...a) => void calls.push(['pushState', ...a]), back: () => void calls.push(['back']) },
     console: { log: (...a) => void calls.push(['console.log', ...a]), error: (...a) => void calls.push(['console.error', ...a]) },
     fetchDemo: () => (calls.push(['fetchDemo']), Promise.resolve(200)),
   };
@@ -54,8 +54,8 @@ describe('capture actions', () => {
   });
   it('the navigation actions flip the switch and push one address with a query and a fragment', async () => {
     const { api, calls } = fake();
-    for (const id of ['navigation-on', 'navigation-push', 'navigation-push-other', 'navigation-off']) await byId(id).run(api);
-    expect(calls).toEqual([['setNavigationCapture', true], ['pushState', null, '', '/playground/cart?email=a@b.c#top'], ['pushState', null, '', '/playground/orders'], ['setNavigationCapture', false]]);
+    for (const id of ['navigation-on', 'navigation-push', 'navigation-push-other', 'navigation-back', 'navigation-off']) await byId(id).run(api);
+    expect(calls).toEqual([['setNavigationCapture', true], ['pushState', null, '', '/playground/cart?email=a@b.c#top'], ['pushState', null, '', '/playground/orders'], ['back'], ['setNavigationCapture', false]]);
   });
   it('the redaction filter action installs a filter, and the clear action removes it', async () => {
     const { api, calls } = fake();

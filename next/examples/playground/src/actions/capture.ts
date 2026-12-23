@@ -8,7 +8,7 @@ export interface CaptureHarness extends CaptureApi {
   /** The page's console, which the SDK patches after launch (automatic console capture). */
   console: Pick<Console, 'log' | 'error'>;
   /** The page's history, which the SDK wraps after launch when navigation breadcrumbs are on. */
-  history: Pick<History, 'pushState'>;
+  history: Pick<History, 'pushState' | 'back'>;
 }
 
 const done = (): string => 'done';
@@ -98,6 +98,13 @@ export const captureActions: ReadonlyArray<Action<CaptureHarness>> = [
     call: "history.pushState(null, '', '/playground/orders')",
     expect: 'With navigation breadcrumbs on: one breadcrumb "/playground/orders" with from "/playground/cart". Off: none. The address stays changed until reload.',
     run: async (api) => (api.history.pushState(null, '', '/playground/orders'), done()),
+  },
+  {
+    id: 'navigation-back',
+    title: 'Go back in the page history (history.back)',
+    call: 'history.back()',
+    expect: 'With navigation breadcrumbs on and a different path before it: one breadcrumb with method popstate (from the path you left, to the previous one).',
+    run: async (api) => (api.history.back(), done()),
   },
   {
     id: 'navigation-off',

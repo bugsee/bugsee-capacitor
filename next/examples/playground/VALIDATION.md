@@ -71,7 +71,7 @@ Run on a real device or emulator with a real token entered at run time. Record t
 |---|---|---|
 | N1 | Turn navigation breadcrumbs on, then Change the page address | One breadcrumb in category navigation, message `/playground/cart`, data from, to and method `pushState`; no query, no fragment |
 | N2 | Turn them off, then Change the page address to another path (`/playground/orders`) | No new breadcrumb |
-| N3 | After N2, turn them on again, then press the hardware back button or use history back (a real WebView) | A breadcrumb with method `popstate`, from `/playground/orders`, to `/playground/cart` (a different path than the current one is needed: the same path is skipped) |
+| N3 | After N2, turn them on again, then press Go back in the page history (`history.back()`, in a real WebView) | A breadcrumb with method `popstate`, from `/playground/orders`, to `/playground/cart` (a different path than the current one is needed: the same path is skipped) |
 
 ## Reports tab (needs a launched session)
 

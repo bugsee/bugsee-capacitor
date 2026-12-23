@@ -130,7 +130,7 @@ export interface CaptureApi {
    * `method`) through the same channel as `addBreadcrumb`, so your breadcrumb filter sees it and may drop or rewrite it.
    * Only the PATH is recorded (`location.pathname`): the query and the fragment are left out unless `options.includeQuery` or
    * `options.includeFragment` is true, and the origin never appears. A path can still carry an identifier an app puts in it (`/reset/<token>`): redact it with
-   * `setBreadcrumbFilter`. A navigation whose recorded address equals the previous one is not recorded (so a `replaceState` that only changes
+   * `setBreadcrumbFilter` (the address is in `message`, `data.to` and `data.from`). A navigation whose recorded address equals the previous one is not recorded (so a `replaceState` that only changes
    * the state object, or a query change while the query is left out, adds nothing). A hash-routed app needs `includeFragment`.
    * Addresses are cut at 512 characters. Navigations made before launch are not recorded. The choice is remembered across stop and relaunch;
    * calling it again replaces the options. Stop restores `history`. The Navigation API (`window.navigation`) is not used. Throws `bugsee.setNavigationCapture.invalid`

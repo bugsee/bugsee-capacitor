@@ -121,6 +121,10 @@ Not built (later phases): privacy helpers still open (secure activities and a `<
 - Customer docs for Vite, webpack and Angular / Ionic Angular (`source-maps.md`): build with maps, stamp and upload with the public `@bugsee/*` tooling, delete the maps, all BEFORE `cap sync`. The Playground uses `@bugsee/vite-plugin` behind `BUGSEE_APP_TOKEN` (no token: no plugin, no maps), `prepare-native.mjs` refuses a `.map` left in `dist` (before the sync) or in the synced web assets, and CI stamps a Playground build and checks it (`scripts/check-sourcemaps.mjs`).
 - Runtime: a frame takes the id of its exact file (query included) first, then the first registration of the same path; parsed registrations are cached (A46).
 
+## Navigation breadcrumbs (A47)
+- `Bugsee.setNavigationCapture(enabled, options?)`: off by default, JS only (no bridge change), path only unless `includeQuery` / `includeFragment`, through the breadcrumb filter. Playground Capture tab has three controls (VALIDATION N1-N3); the real WebView back button (`popstate`) is not checked on a device.
+- Not used: the Navigation API (`window.navigation`); frameworks that change the route without touching `history` are not seen.
+
 ## Known minors left open
 - Console capture (A39): the native echo (duplicate lines) and Capacitor's debug-build `console.dir` output reaching the device log are taken from public sources and never checked on a device (VALIDATION row C1).
 - Launch options (A42): the Android behaviour of `getLaunchOptions` / `getHostLaunchOptions` (host options before the first launch and after a stop, a read right after `launch()` resolves) and whether the SDK keeps the user identifier across a relaunch are not checked on a device; the iOS statements come from the published header. `examples/playground/VALIDATION.md` row L7 covers the host options after a stop; the other Android points are not in the checklist yet.

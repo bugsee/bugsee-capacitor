@@ -125,7 +125,7 @@ export function App() {
       {tab === 'capture' && (
         <ActionList
           actions={captureActions}
-          api={{ ...Bugsee, console, fetchDemo: async () => (await fetch('https://httpbin.org/get')).status }}
+          api={{ ...Bugsee, console, history, fetchDemo: async () => (await fetch('https://httpbin.org/get')).status }}
           ready={launch === 'launched'}
         />
       )}

@@ -65,6 +65,14 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | C3 | Turn console capture off, print with console.log | No wrapper line (the browser console still shows it); Turn on restores it |
 | C4 | Redact "secret", then print `console.log('card secret')` from a debugger | The captured line arrives redacted |
 
+### Navigation breadcrumbs (Capture tab, needs a launched session and capture.breadcrumbs on)
+
+| # | Action | Expected |
+|---|---|---|
+| N1 | Turn navigation breadcrumbs on, then Change the page address | One breadcrumb in category navigation, message `/playground/cart`, data from, to and method `pushState`; no query, no fragment |
+| N2 | Turn them off, then Change the page address again | No new breadcrumb |
+| N3 | Turn on, press the hardware back button or use history back (a real WebView) | A breadcrumb with method `popstate` and the previous path |
+
 ## Reports tab (needs a launched session)
 
 | # | Action | Expected |

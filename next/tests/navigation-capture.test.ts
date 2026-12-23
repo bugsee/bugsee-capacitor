@@ -296,14 +296,12 @@ describe('navigation capture (History wrapper)', () => {
 describe('navigation capture (nested history calls)', () => {
   it('a router whose pushState calls replaceState inside is reported as pushState, once', () => {
     const host = fakeHost();
-    const innerReplace = host.history.replaceState;
     const nativePush = host.history.pushState;
     // the app's own patch, installed before ours: its pushState calls the (live) history.replaceState inside
     host.history.pushState = function (this: unknown, ...args: unknown[]) {
       nativePush.apply(this, args);
       return host.history.replaceState(null, '', `${String(args[2])}?x=1`);
     };
-    void innerReplace;
     const { records } = capture(host);
     host.history.pushState(null, '', '/next');
     expect(records).toEqual([{ from: '/home', to: '/next', method: 'pushState' }]);

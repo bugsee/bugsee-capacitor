@@ -61,7 +61,7 @@ Keep the token in the environment for this pattern (the plugin could also find i
 place). Without a token the build has no maps and no stamp. By default the plugin deletes the maps after a confirmed upload (`deleteMaps: true`). With its
 default `failOnError: false` a failed upload (a network error, a wrong or expired token) only prints a message: the build still succeeds and the maps stay in
 `<webDir>`, and an `npm run build && npx cap sync` would copy them into the app. That is why the example sets `failOnError: true`, which fails the build
-instead. Keep the `find <webDir> -name '*.map'` gate before `cap sync` as well (it must print nothing).
+instead (it also fails a build that emitted no source map at all). Keep the `find <webDir> -name '*.map'` gate before `cap sync` as well (it must print nothing).
 
 ## webpack
 

@@ -1793,6 +1793,14 @@ public class BridgeOpsTest {
         assertNull(CapacitorWebException.class.getEnclosingClass());
     }
 
+    /** The largest skipFrames the facade sends (999999999) is accepted as is, as on iOS; a larger one never reaches native. */
+    @Test
+    public void theLargestSkipFramesTheFacadeSendsIsPassedOn() {
+        ops.logException(errJson(frame("\"f\"", "\"a.js\"", "1", "1"), ",\"skipFrames\":999999999"));
+        assertEquals("logException3", lifecycle.errorCalls.get(0));
+        assertEquals(999999999, lifecycle.lastSkip);
+    }
+
     @Test
     public void logExceptionPicksTheOverloadByWhatWasGiven() {
         final String f = frame("\"f\"", "\"a.js\"", "1", "1");

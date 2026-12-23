@@ -174,6 +174,12 @@ final class ErrorTests: XCTestCase {
         XCTAssertSuccess(rig.core.logException(json: payload(document(frames: [frame("f", "a", 2147483647, -2147483648)]))))
     }
 
+    func testTheLargestSkipFramesTheFacadeSendsIsPassedOn() {
+        let rig = Rig()
+        XCTAssertSuccess(rig.core.logException(json: payload(extra: ["skipFrames": 999_999_999])))
+        XCTAssertEqual((rig.driver.errors.handled[0].options?["skipFrames"] as? NSNumber)?.intValue, 999_999_999)
+    }
+
     func testAnOddSkipFramesIsDroppedNotRejected() {
         let rig = Rig()
         XCTAssertSuccess(rig.core.logException(json: payload(extra: ["skipFrames": -1])))

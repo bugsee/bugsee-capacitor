@@ -292,6 +292,15 @@ describe('debug ids', () => {
     expect(d.frames[0]?.debug_id).toBe('id-97');
     expect(d.debug_ids).toEqual({ 'https://localhost/assets/chunk97.js': 'id-97' });
   });
+  it('keeps a frame file named __proto__ (or toJSON) in debug_ids as an ordinary key', () => {
+    registry._bugseeDebugIds = { 'Error\n    at x (__proto__:1:1)': 'id-proto', 'Error\n    at x (toJSON:2:2)': 'id-json' };
+    const payload = buildPayload(errorWith('E', 'm', 'E\n    at a (__proto__:1:5)\n    at b (toJSON:2:3)'), true);
+    const parsed = JSON.parse(payload.document);
+    expect(Object.keys(parsed.debug_ids).sort()).toEqual(['__proto__', 'toJSON']);
+    expect(Object.getOwnPropertyDescriptor(parsed.debug_ids, '__proto__')?.value).toBe('id-proto');
+    expect(parsed.debug_ids.toJSON).toBe('id-json');
+    expect(parsed.frames.map((f: { debug_id?: string }) => f.debug_id)).toEqual(['id-proto', 'id-json']);
+  });
   it('reads a registration made from JavaScriptCore stacks, and frames written that way', () => {
     registry._bugseeDebugIds = { 'a@capacitor://localhost/assets/index-DxK3a9Zq.js:1:1': 'id-ios' };
     const d = buildDocument(errorWith('E', 'm', 'handleClick@capacitor://localhost/assets/index-DxK3a9Zq.js:1:2345\nglobal code@capacitor://localhost/assets/index-DxK3a9Zq.js:1:9000'), true);
@@ -370,6 +379,16 @@ describe('buildPayload', () => {
     const p = buildPayload(new Error('a'), true, { domain: '', skipFrames: -1 });
     expect(p.domain).toBeUndefined();
     expect(p.skipFrames).toBeUndefined();
+  });
+  it('sends a skipFrames beyond both SDKs bridges as the same bounded value, without changing the signature', () => {
+    const a = errorWith('E', 'm', 'E\n    at wrapper (a.js:1:1)\n    at real (a.js:5:5)');
+    for (const huge of [1e9, 2 ** 31, 2 ** 40, Number.MAX_SAFE_INTEGER]) {
+      const p = buildPayload(a, true, { skipFrames: huge });
+      expect(p.skipFrames).toBe(999_999_999);
+      expect(JSON.parse(p.document).signature).toBe(buildDocument(a, true, 0).signature);
+    }
+    expect(buildPayload(a, true, { skipFrames: 999_999_999 }).skipFrames).toBe(999_999_999);
+    expect(buildPayload(a, true, { skipFrames: 1 }).skipFrames).toBe(1);
   });
 });
 

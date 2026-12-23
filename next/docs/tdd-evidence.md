@@ -193,7 +193,7 @@ Failing test names are trimmed (timings and file prefixes removed, at most two p
 | `PayloadJson` | JSON null kept as sentinel object | ChannelBridgeTest > breadcrumbMapsLevelByNameAndAlwaysSubmitsWithRequiresFilteringTrue | restored, suite green |  |
 | `PayloadJson` | string() coerces non-strings | MutationSurvivorsTest > stringReadsOnlyRealStrings | restored; new test green on real code | SURVIVED then fixed. survived the existing suite; killed by the added test |
 | `LaunchOptions` | internal ($$) options allowed | OptionsGateTest > theInternalMarkerRuleHoldsEvenIfAnInternalKeyEverReachedTheList | restored, suite green |  |
-| `LaunchOptions` | crash-signals type not enforced (the mask itself is optional since A50) | OptionsGateTest > crashSignalsMustBeAnInteger; BridgeOpsTest > launchWithoutACrashMaskSendsNoMaskSoTheSdkDefaultApplies | restored, suite green |  |
+| `LaunchOptions` | crash-signals type not enforced (the mask itself is optional since A50) | OptionsGateTest > crashSignalsMustBeAnInteger; BridgeOpsTest > launchWithoutACrashMaskSendsNoMaskSoTheSdkDefaultApplies | restored, suite green | tests renamed or redefined by #75 (A50); this mutation was not re-run |
 | `LaunchOptions` | bad boolean coerced to false | OptionsGateTest > typesAreChecked | restored, suite green |  |
 | `LaunchOptions` | int32 range unchecked | OptionsGateTest > typesAreChecked | restored, suite green |  |
 | `LaunchOptions` | enum names case-insensitive | OptionsGateTest > enumsAreForwardedAsTheirConstantNamesAndOnlyKnownNamesPass | restored, suite green |  |
@@ -202,7 +202,7 @@ Failing test names are trimmed (timings and file prefixes removed, at most two p
 | `WrapperIdentity` | empty/null facts not normalised to unknown | WrapperRegistryTest > jsTypeAndVersionAreIgnoredMissingBuildIsUnknownAndNonStringContextIsDropped | restored, suite green |  |
 | `WrapperIdentity` | null context entries kept | MutationSurvivorsTest > identityContextDropsNullEntriesAndIsAnImmutableCopy | restored; new test green on real code | SURVIVED then fixed. survived the existing suite; killed by the added test |
 | `WrapperIdentity` | context mutable by callers | MutationSurvivorsTest > identityContextDropsNullEntriesAndIsAnImmutableCopy | restored; new test green on real code | SURVIVED then fixed. survived the existing suite; killed by the added test |
-| `WrapperIdentity` | wrapper type changed | VersionPinTest > theTypeConstantIsCapacitor; WrapperRegistryTest > initialIdentityIsTypeAndVersionOnly | restored, suite green |  |
+| `WrapperIdentity` | wrapper type changed | VersionPinTest > theTypeConstantIsCapacitor; WrapperRegistryTest > initialIdentityIsTypeAndVersionOnly | restored, suite green | tests renamed or redefined by #75 (A50); this mutation was not re-run |
 | `Outcome` | reason missing from reject code | BridgeGlueTest > rejectsCarryOnlyTheCode; BridgeGlueTest > channelFieldNames | restored, suite green |  |
 | `Outcome` | stale reason reports as failed | BridgeGlueTest > probeOldPagePublishInFlightAcrossPageStartIsStaleAndTheNewPageIsAccepted; BridgeGlueTest > aStaleNonMainPublishStoresAndEmitsNothing | restored, suite green |  |
 | `Outcome` | every outcome is ok | BridgeGlueTest > rejectsCarryOnlyTheCode; BridgeGlueTest > channelFieldNames | restored, suite green |  |
@@ -319,7 +319,7 @@ Failing test names are trimmed (timings and file prefixes removed, at most two p
 | `BridgeFailure` | reason missing from code | ChannelTests.testBodyAbsenceReasonsMapToTheSdkSymbolsAndKeepTheFiveWireStrings; ChannelTests.testBreadcrumbRejectsMalformedPayloads | restored, suite green |  |
 | `BridgeFailure` | stale reports as failed | PluginTests.testAStaleMainPublishReachesAPageChangedListenerOnlyIfOneExists; RectangleTests.testAPublishForAnotherPageIsStaleStoresNothingAndFailsClosed | restored, suite green |  |
 | `BridgeFailure` | unavailable reports as failed | ChannelTests.testCallsBeforeARegisteredChannelAreDroppedSilently; ChannelTests.testLogFallsBackToTheFourArgumentFormOnAnOlderChannel | restored, suite green |  |
-| `JSONPayload` | booleans indistinguishable from numbers | LaunchTests.testACrashMaskThatIsGivenMustStillBeANumber; PluginTests.testIntegralNumbersArriveAsEitherIntOrDouble | restored, suite green |  |
+| `JSONPayload` | booleans indistinguishable from numbers | LaunchTests.testACrashMaskThatIsGivenMustStillBeANumber; PluginTests.testIntegralNumbersArriveAsEitherIntOrDouble | restored, suite green | tests renamed or redefined by #75 (A50); this mutation was not re-run |
 | `JSONPayload` | non-finite numbers accepted | MutationSurvivorsTests.testNonFiniteNumbersAreNotNumbersAndNotLifecycleData | restored; new test green on real code | SURVIVED then fixed. survived the existing suite; killed by the added test |
 | `JSONPayload` | fractional numbers accepted as integers | RectangleTests.testPageTokenIsRequiredAndMustBeAnInteger | restored, suite green |  |
 | `JSONPayload` | non-finite lifecycle data serialised | - | n/a | EQUIVALENT/unobservable. equivalent: JSONSerialization already refuses a NaN/Infinity array (redundant guard) |
@@ -342,7 +342,7 @@ Failing test names are trimmed (timings and file prefixes removed, at most two p
 | `WrapperAdapter` | secure rectangles not served | IdentityTests.testRectanglesSurviveReplacingTheWrapper | restored, suite green |  |
 | `WrapperAdapter` | channel never stored | ChannelTests.testBodyAbsenceReasonsMapToTheSdkSymbolsAndKeepTheFiveWireStrings; ChannelTests.testBreadcrumbIsBuiltWithTheFactoryAndMappedByName | restored, suite green |  |
 | `WrapperAdapter` | Stopped maps to launched | LifecycleTests.testStatusIsTheLastTransitionAndUnknownBeforeAny | restored, suite green |  |
-| `BridgeCore` | boolean accepted as crash-signals | LaunchTests.testACrashMaskThatIsGivenMustStillBeANumber | restored, suite green |  |
+| `BridgeCore` | boolean accepted as crash-signals | LaunchTests.testACrashMaskThatIsGivenMustStillBeANumber | restored, suite green | tests renamed or redefined by #75 (A50); this mutation was not re-run |
 | `BridgeCore` | internal ($$) options accepted | LaunchTests.testInternalAndNonNamespacedKeysAreNeverForwarded | restored, suite green |  |
 | `BridgeCore` | keys outside the option prefix accepted | LaunchTests.testInternalAndNonNamespacedKeysAreNeverForwarded; LaunchTests.testRejectsMalformedInput | restored, suite green |  |
 | `BridgeCore` | launch wrapper-info type wrong | LaunchTests.testForwardsOptionsAndSetsWrapperInfoType; LaunchTests.testTheOptionsObjectKeepsWrapperInfoAndEveryOptionKey | restored, suite green |  |

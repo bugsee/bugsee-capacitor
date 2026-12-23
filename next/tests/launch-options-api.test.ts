@@ -647,18 +647,16 @@ describe('relaunch', () => {
     expect(launchOptions(mock, 2)).toEqual({ [MASK]: 4 });
   });
 
-  it('a bare relaunch queued behind a mask-less launch that native refuses replays it: native refuses again, the code comes back and the SDK is left stopped', async () => {
+  it('a bare relaunch queued behind a launch that native refuses replays it: native refuses again, the code comes back and the SDK is left stopped', async () => {
     const { mock, bugsee } = setup();
-    const refuse = (a: { optionsJson: string }): Promise<unknown> =>
-      MASK in (JSON.parse(a.optionsJson) as Record<string, unknown>) ? Promise.resolve({}) : Promise.reject({ code: 'bugsee.launch.invalid' });
     const gate = deferred<unknown>();
-    mock.bridge.launch = ((a: { optionsJson: string }) => gate.promise.then(() => refuse(a))) as never;
+    mock.bridge.launch = (() => gate.promise.then(() => Promise.reject({ code: 'bugsee.launch.failed' }))) as never;
     const first = bugsee.launch(TOKEN);
     await flushMicrotasks();
     const re = bugsee.relaunch();
     gate.resolve({});
-    await expect(first).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
-    await expect(re).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    await expect(first).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    await expect(re).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
     expect(await bugsee.getLaunchOptions()).toBeNull();
   });
 

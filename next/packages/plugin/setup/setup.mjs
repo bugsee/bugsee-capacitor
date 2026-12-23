@@ -182,7 +182,7 @@ function planIos(root, opts) {
   // with what remains.
   const key = (e) => `${e.configuration} ${e.key} ${e.value}`;
   const union = [...recorded, ...patched.recorded.filter((r) => !recorded.some((o) => key(o) === key(r)))];
-  sidecarChange.pre = sidecarText(project, union, [...new Set([...created.filter((n) => schemes.includes(n)), ...createdAfter])].sort());
+  sidecarChange.pre = sidecarText(project, union, [...new Set([...created, ...createdAfter])].sort());
   const pbxChange = changes.shift();
   changes.push(...(wanted.post ? [...schemeChanges, pbxChange] : [pbxChange, ...schemeChanges]), sidecarChange);
 
@@ -238,16 +238,20 @@ export const renderDiff = (plan) => plan.changes.map((c) => unifiedDiff(rel(plan
 /** Writes the changes in order, each file through a temporary file and a rename, so that a failed write never leaves a damaged file. */
 export function applyChanges(plan) {
   // A change may carry `pre`: what to write to the file before every other change, so that the state file knows about what is about to be added.
-  for (const c of plan.changes) if (c.pre !== undefined && c.pre !== c.before) writeFile(c.path, c.pre);
+  for (const c of plan.changes) if (typeof c.pre === 'string' && c.pre !== c.before) writeFile(c.path, c.pre);
   for (const c of plan.changes) {
     if (c.after === null) {
-      rmSync(c.path, { force: true });
-      // The folders the setup created for a file it now removes go too, when nothing else is in them.
-      for (let dir = dirname(c.path); dir !== plan.root && existsSync(dir) && readdirSync(dir).length === 0; dir = dirname(dir)) rmdirSync(dir);
+      removeFile(c.path, plan.root);
       continue;
     }
     if (c.pre !== c.after) writeFile(c.path, c.after);
   }
+}
+
+/** Removes a file, and the folders above it that are then empty (the ones the setup made for it), up to the project root. */
+export function removeFile(path, root) {
+  rmSync(path, { force: true });
+  for (let dir = dirname(path); dir !== root && existsSync(dir) && readdirSync(dir).length === 0; dir = dirname(dir)) rmdirSync(dir);
 }
 
 function writeFile(path, text) {

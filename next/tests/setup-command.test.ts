@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { applyChanges, planSetup, renderDiff } from '../packages/plugin/setup/setup.mjs';
+import { applyChanges, planSetup, removeFile, renderDiff } from '../packages/plugin/setup/setup.mjs';
 import { unifiedDiff } from '../packages/plugin/setup/text.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -429,23 +429,42 @@ describe('the order the files are written in', () => {
     expect(order({ undo: true })).toEqual([PBX, SCHEME, STATE]);
     expect(order({ iosMode: 'dsym-phase' })).toEqual([PBX, SCHEME, STATE]);
   });
-  it('an interrupted run (killed after the first file) can still be undone, for a run that adds and removes records', () => {
-    for (const [from, to] of [['post-action', 'dsym-phase'], ['dsym-phase', 'post-action'], ['both', 'dsym-phase'], ['dsym-phase', 'both']] as const) {
-      const root = project('capacitor8');
-      const original = tree(root);
-      setup(root, { ios: true, iosMode: from });
-      const plan = planSetup({ root, ios: true, iosMode: to });
-      // Apply the state file's interim content and the first file only: what a kill after the first write leaves.
-      const state = plan.changes.find((c: { path: string }) => c.path.endsWith('.json'))!;
-      if (state.pre !== undefined && state.pre !== null) writeFileSync(state.path, state.pre);
-      const first = plan.changes[0]!;
-      if (first.after === null) rmSync(first.path);
+  /** Applies the plan the way the command does and stops after `k` of its writes (the state file's interim content counts as the first). */
+  function applyUpTo(plan: { root: string; changes: any[] }, k: number) {
+    let n = 0;
+    const write = (path: string, text: string | null) => {
+      if (n++ >= k) return false;
+      if (text === null) removeFile(path, plan.root);
       else {
-        mkdirSync(dirname(first.path), { recursive: true });
-        writeFileSync(first.path, first.after);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, text);
       }
-      setup(root, { ios: true, undo: true });
-      expect(tree(root), `${from} -> ${to}`).toEqual(original);
+      return true;
+    };
+    for (const c of plan.changes) if (typeof c.pre === 'string' && c.pre !== c.before && !write(c.path, c.pre)) return;
+    for (const c of plan.changes) if (c.pre !== c.after && !write(c.path, c.after)) return;
+  }
+  it('an interrupted run, killed after any of its writes, can still be undone back to the original', () => {
+    const steps: Array<[string | null, Record<string, unknown>]> = [
+      [null, {}],
+      [null, { iosMode: 'dsym-phase' }],
+      [null, { iosMode: 'both' }],
+      ['post-action', { iosMode: 'dsym-phase' }],
+      ['dsym-phase', { iosMode: 'post-action' }],
+      ['both', { iosMode: 'dsym-phase' }],
+      ['dsym-phase', { iosMode: 'both' }],
+      ['both', { iosMode: 'post-action' }],
+    ];
+    for (const [from, opts] of steps) {
+      for (let k = 0; k < 7; k++) {
+        const root = project('capacitor8');
+        const original = tree(root);
+        if (from !== null) setup(root, { iosMode: from });
+        applyUpTo(planSetup({ root, ...opts }), k);
+        setup(root, { undo: true });
+        const t = tree(root);
+        expect(t, `${from} -> ${JSON.stringify(opts)} killed after ${k} writes`).toEqual(original);
+      }
     }
   });
 });
@@ -472,6 +491,21 @@ describe('several targets, one mode each', () => {
     setup(root, { ios: true, undo: true });
     expect(tree(root)).toEqual(original);
     expect(afterPhase).not.toEqual(original);
+  });
+});
+
+describe('a scheme the setup created and somebody deleted', () => {
+  it('undo still works, takes out the Android lines and removes the state file', () => {
+    const root = project('capacitor8');
+    const original = tree(root);
+    setup(root);
+    rmSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'));
+    const r = spawnSync('node', [BIN, 'setup', '--undo', '--root', root], { encoding: 'utf8' });
+    expect(r.status, r.stderr).toBe(0);
+    const left = tree(root);
+    expect(Object.keys(left).filter((k) => k.endsWith('.json'))).toEqual([]);
+    expect(left['android/build.gradle']).toBe(original['android/build.gradle']);
+    expect(left['android/app/build.gradle']).toBe(original['android/app/build.gradle']);
   });
 });
 

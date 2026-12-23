@@ -6,7 +6,8 @@ import XCTest
 ///
 /// The bridge operations that reach the SDK through the plugin's seam are driven from a background queue standing in for Capacitor's `bridge` queue. The probe driver records
 /// the thread of each SDK call it receives. A call the table puts on main must arrive on main; every other call must arrive on the
-/// queue the plugin call came in on (the plugin adds no hop of its own). The wrapper-channel calls do not go through the seam and are not
+/// queue the plugin call came in on (the plugin adds no hop of its own), except the drop of a report's attachments, which the plugin's
+/// scheduler runs on a background queue of its own. The wrapper-channel calls do not go through the seam and are not
 /// seen here.
 final class ThreadingTests: XCTestCase {
     /// SDK calls the plugin hops to the main thread before making them.
@@ -63,7 +64,8 @@ final class ThreadingTests: XCTestCase {
         let probe = ThreadProbeDriver(bridgeQueue: bridgeQueue)
         let core = makeCore(probe)
         let opts = json([WrapperConstants.crashSignalsOption: 63])
-        let error = json(["name": "E", "message": "m", "frames": [[String: Any]]()])
+        let document = json(["name": "E", "message": "m", "frames": [[String: Any]](), "signature": "0123abcd"])
+        let error = json(["document": document])
 
         // Launch hops, so the answer comes on main; the other hopped calls answer from inside their hop too.
         onBridgeQueue(completions: 12) { done in

@@ -229,7 +229,7 @@ to be safe on any thread either. Tests pin the calls that go through the plugin'
 | Thread | SDK calls |
 |---|---|
 | Main (hopped, async) | `launch`, `stop`, `deleteCollectedData`, `startBlackout`, `endBlackout`, `isBlackout`, `captureViewHierarchy`, `upload`, `showReportDialog`, `notify`, `createReport`, `uploadReport`, `startTransaction` and every call on a held span (child, name, description, attribute, status, finish) |
-| Bridge queue (no hop) | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier`, `setAttribute`, `getAttribute`, `clearAttribute`, `clearAllAttributes`, `getAllAttributes`, `getLaunchOptions`, `getHostLaunchOptions`, `event`, `trace`, `logException`, `logUnhandledException`, `testNativeCrash`, every call on a held created report except upload (summary, description, severity, labels, video, attributes, attachments), the wrapper-channel calls (`channelLog`, `channelNetworkEvent`, `channelBreadcrumb`, `channelNow`), and the SDK's exchange factory that `channelBreadcrumb` builds its crumb with |
+| Bridge queue (no hop) | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier`, `setAttribute`, `getAttribute`, `clearAttribute`, `clearAllAttributes`, `getAllAttributes`, `getLaunchOptions`, `getHostLaunchOptions`, `event`, `trace`, `logException`, `logUnhandledException`, `testNativeCrash`, every call on a held created report except upload and the attachment drop in the next row (reads, summary, description, severity, labels, video, attributes, adding an attachment), the wrapper-channel calls (`channelLog`, `channelNetworkEvent`, `channelBreadcrumb`, `channelNow`), and the SDK's exchange factory that `channelBreadcrumb` builds its crumb with |
 | Utility queue | dropping the attachments of a created report that is discarded, expired or released (under the same lock the report operations take) |
 | Whoever answers (the SDK's data-request result callback) | `dataReply` answers the SDK's pending request on the bridge queue; a request nobody can answer is answered nil at once on the thread the SDK asked from; the 450 ms deadline answers nil from the plugin's own `datarequest.deadline` queue. Each request is answered once. Report-handler completions are called inline on the thread the SDK called the handler on |
 | Calling thread, under the plugin's registration lock | `setWrapper`: the early registration runs on the thread Capacitor calls the plugin's `load()` on, a changed identity (`setWrapperInfo`) on the bridge queue; registrations never overlap |
@@ -247,8 +247,8 @@ severity when it builds a call with a severity the app did not give (labels name
 Ordering consequence. Because only the first row hops, a hopped call and a direct call that JS issued one after the other can
 reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. For example, a
 `Bugsee.upload()` that is not awaited, followed by `Bugsee.setAttribute()`, can reach the SDK as `setAttribute` first. Whether an app can
-see this depends on the JS facade, which orders `launch`, `stop` and `relaunch` among themselves but does not hold other calls behind a
-hopped one (and sends `launch` to native only after some awaits of its own). An app that awaits each hopped call before the call that depends on
+see this depends on the JS facade, which orders `launch`, `stop` and `relaunch` among themselves, holds the blackout calls behind a running `stop`, and
+holds no other call behind a hopped one (and sends `launch` to native only after some awaits of its own). An app that awaits each hopped call before the call that depends on
 it is not affected. How the SDK treats an app data call that arrives before its launch is not covered here. Hopped calls keep their order
 among themselves (main is serial), which is what the blackout-before-launch rule relies on. The "native order = issue order" measurements above
 hold for the calls that do not hop.

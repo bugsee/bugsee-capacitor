@@ -20,7 +20,7 @@ Options:
   --ios-target <name>        the application target, when the Xcode project has more than one
   --ios-configuration <name> the configuration you archive, when none has "Release" in its name (repeat for several)
   --dry-run                  print a diff of what would change and write nothing
-  --undo                     remove exactly what the setup added
+  --undo                     remove exactly what the setup added (the iOS options above are not needed and are ignored)
   --root <dir>               the folder that holds android/ and ios/ (default: the current folder)
   -h, --help                 this text
 `;

@@ -521,6 +521,34 @@ describe('schemes and configurations the setup must not misjudge', () => {
   });
 });
 
+describe('a shared scheme and the configuration names', () => {
+  const withSharedScheme = (renameRelease?: string) => {
+    const root = project('capacitor8');
+    const dir = join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes');
+    mkdirSync(dir, { recursive: true });
+    let scheme = readFileSync(join(here, 'fixtures/capacitor-projects/shared-scheme.xcscheme'), 'utf8');
+    if (renameRelease) {
+      const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
+      writeFileSync(p, readFileSync(p, 'utf8').replace(/name = Release;/g, `name = ${renameRelease};`));
+      scheme = scheme.replace('<ArchiveAction\n      buildConfiguration = "Release"', `<ArchiveAction\n      buildConfiguration = "${renameRelease}"`);
+    }
+    writeFileSync(join(dir, 'App.xcscheme'), scheme);
+    return root;
+  };
+  it('warns when the scheme being edited archives a configuration the CLI does not register', () => {
+    const root = withSharedScheme('AppStore');
+    const plan = planSetup({ root, ios: true });
+    expect(plan.changes).toHaveLength(1);
+    expect(plan.notes.join('\n')).toMatch(/the scheme App\.xcscheme archives "AppStore", which has no "Release" in its name.*BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1/);
+    expect(planSetup({ root: withSharedScheme(), ios: true }).notes.join('\n')).not.toContain('BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS');
+  });
+  it('refuses a configuration name the target does not have, also when a scheme exists', () => {
+    const root = withSharedScheme();
+    expect(() => planSetup({ root, ios: true, iosConfigurations: ['Nope'] })).toThrow(/no build configuration named "Nope" \(configurations: Debug, Release\)/);
+    expect(() => planSetup({ root, ios: true, iosConfigurations: ['Debug'] })).not.toThrow();
+  });
+});
+
 describe('a scheme the setup created and somebody deleted', () => {
   it('undo still works, takes out the Android lines and removes the state file', () => {
     const root = project('capacitor8');

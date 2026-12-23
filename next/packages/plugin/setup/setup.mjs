@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { GRADLE_PLUGIN_VERSION, KOTLIN_VERSION } from './pins.mjs';
 import { appliesBugseeByHand, checkToolVersions, patchAppGradle, patchRootGradle, unpatchAppGradle, unpatchRootGradle } from './android.mjs';
 import {
-  addPostAction, freshScheme, postActionScript, hasForeignPostAction, hasOwnPostAction, isSetupScheme, patchProject, releaseConfigurations, removePostAction, schemeBuildsTarget,
+  addPostAction, checkConfigurationNames, freshScheme, postActionScript, schemeFacts, hasForeignPostAction, hasOwnPostAction, isSetupScheme, patchProject, releaseConfigurations, removePostAction, schemeBuildsTarget,
   schemeHasArchiveAction, schemeInfo, selectTarget, targetConfigurations,
 } from './ios.mjs';
 import { refuse, refusalReason, unifiedDiff } from './text.mjs';
@@ -125,6 +125,7 @@ function planIos(root, opts) {
   if (!opts.undo) {
     target = selectTarget(pbx, opts.iosTarget);
     configs = targetConfigurations(pbx, target);
+    checkConfigurationNames(configs, opts.iosConfigurations ?? []);
     if (wanted.phase) release = releaseConfigurations(configs, opts.iosConfigurations ?? []);
     packagePath = findPackagePath(iosDir, [...(wanted.phase ? ['bugsee-upload-dsyms.sh', 'bugsee-find-cli.sh'] : []), ...(wanted.post ? ['bugsee-post-action.sh', 'bugsee-find-cli.sh'] : [])]);
   }
@@ -150,6 +151,8 @@ function planIos(root, opts) {
         notes.push(`ios: the scheme ${name} already runs bugsee-post-action.sh from a post-action of its own; it is left as it is.`);
         continue;
       }
+      const archives = schemeFacts(text)?.archiveConfiguration;
+      if (archives !== undefined && !/release/i.test(archives)) notes.push(`ios: the scheme ${name} archives "${archives}", which has no "Release" in its name: the Bugsee CLI registers such archives only with BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1 in the build environment.`);
       schemeChanges.push({ path, before: text, after: addPostAction(text, info, packagePath) });
     } else if (hasOwnPostAction(text)) {
       // Without the post-action wanted for this target, take it back from the schemes of this target; another target's scheme is its own.

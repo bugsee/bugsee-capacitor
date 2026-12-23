@@ -98,6 +98,12 @@ function configBlock(text, id) {
   return found[0];
 }
 
+/** Refuses a configuration name that the application target does not have. */
+export function checkConfigurationNames(configs, wanted = []) {
+  const names = configs.map((c) => c.name);
+  for (const w of wanted) if (!names.includes(w)) throw refuse(`the application target has no build configuration named "${w}" (configurations: ${names.join(', ')}).`);
+}
+
 /**
  * The configurations the setup treats as release builds: the ones asked for, else those with "release" in their name in any case (the rule the
  * Bugsee CLI uses to decide which archives it registers). Refuses when there is none.
@@ -105,7 +111,7 @@ function configBlock(text, id) {
 export function releaseConfigurations(configs, wanted = []) {
   const names = configs.map((c) => c.name);
   if (wanted.length > 0) {
-    for (const w of wanted) if (!names.includes(w)) throw refuse(`the application target has no build configuration named "${w}" (configurations: ${names.join(', ')}).`);
+    checkConfigurationNames(configs, wanted);
     return configs.filter((c) => wanted.includes(c.name));
   }
   const release = configs.filter((c) => /release/i.test(c.name));

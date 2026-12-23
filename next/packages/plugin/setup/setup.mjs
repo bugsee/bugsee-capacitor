@@ -171,7 +171,9 @@ function planIos(root, opts) {
     if (existsSync(path)) throw refuse(`${rel(root, path)} exists but does not build the application target with an Archive action; add the post-action to the scheme you archive by hand (docs/ios-build-registration.md).`);
     const archiveConfigs = releaseConfigurations(configs, opts.iosConfigurations ?? []);
     const archive = (opts.iosConfigurations ?? [])[0] ?? archiveConfigs.find((c) => c.name === 'Release')?.name ?? archiveConfigs[0].name;
-    schemeChanges.push({ path, before: null, after: freshScheme(info, archive, postActionScript(packagePath)) });
+    // The scheme's other actions use a configuration the target has: its Debug when there is one, else the first that is not for release.
+    const debug = configs.find((c) => c.name === 'Debug')?.name ?? configs.find((c) => !/release/i.test(c.name) && c.name !== archive)?.name ?? configs[0].name;
+    schemeChanges.push({ path, before: null, after: freshScheme(info, archive, postActionScript(packagePath), { debug }) });
     createdNext.add(file);
   }
 
@@ -210,7 +212,7 @@ function planIos(root, opts) {
  */
 export function planSetup(options) {
   const opts = { ...options, iosMode: options.iosMode ?? 'post-action' };
-  if (!IOS_MODES.includes(opts.iosMode)) throw refuse(`--ios-mode must be one of ${IOS_MODES.join(', ')}.`);
+  if (!opts.undo && !IOS_MODES.includes(opts.iosMode)) throw refuse(`--ios-mode must be one of ${IOS_MODES.join(', ')}.`);
   const root = resolve(opts.root ?? process.cwd());
   const explicit = Boolean(opts.android || opts.ios);
   const platforms = [];

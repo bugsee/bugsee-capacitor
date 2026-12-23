@@ -76,7 +76,7 @@ try {
     process.stdout.write(HELP);
     process.exit(0);
   }
-  if (options.iosMode !== undefined && !IOS_MODES.includes(options.iosMode)) throw new SetupRefusal(`--ios-mode must be one of ${IOS_MODES.join(', ')}.`);
+  if (!options.undo && options.iosMode !== undefined && !IOS_MODES.includes(options.iosMode)) throw new SetupRefusal(`--ios-mode must be one of ${IOS_MODES.join(', ')}.`);
   const plan = planSetup(options);
   if (options.dryRun) {
     const diff = renderDiff(plan);

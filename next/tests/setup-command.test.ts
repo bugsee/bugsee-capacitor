@@ -549,6 +549,25 @@ describe('a shared scheme and the configuration names', () => {
   });
 });
 
+describe('the scheme the setup writes names configurations the target has', () => {
+  it('uses the target\'s own configuration names in every action, and undo still deletes it', () => {
+    const root = project('capacitor8');
+    const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
+    writeFileSync(p, readFileSync(p, 'utf8').replace(/name = Debug;/g, 'name = Dev;').replace(/name = Release;/g, 'name = Prod;'));
+    const original = tree(root);
+    setup(root, { ios: true, iosConfigurations: ['Prod'] });
+    const scheme = readFileSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8');
+    expect([...scheme.matchAll(/buildConfiguration = "([^"]*)"/g)].map((m) => m[1])).toEqual(['Dev', 'Dev', 'Prod', 'Dev', 'Prod']);
+    setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+  });
+  it('an invalid --ios-mode does no harm to an undo', () => {
+    const root = project('capacitor8');
+    setup(root);
+    expect(() => planSetup({ root, undo: true, iosMode: 'nope' })).not.toThrow();
+  });
+});
+
 describe('a scheme the setup created and somebody deleted', () => {
   it('undo still works, takes out the Android lines and removes the state file', () => {
     const root = project('capacitor8');

@@ -321,8 +321,11 @@ function executionActionLines(base, info, script) {
 const OWN_ACTION = new RegExp(`^[ \\t]*<ExecutionAction\\b[^>]*>\\s*<ActionContent\\s+title = "${escapeRe(xmlAttr(POST_ACTION_TITLE))}"[\\s\\S]*?</ExecutionAction>[ \\t]*\\r?\\n`, 'm');
 const OWN_ACTION_RE = (flags) => new RegExp(OWN_ACTION.source, flags);
 
-/** The scheme the setup writes when the project has no shared scheme for the target. `script` null: without the post-action. */
-export function freshScheme(info, archiveConfiguration, script) {
+/**
+ * The scheme the setup writes when the project has no shared scheme for the target. `script` null: without the post-action. The Archive and
+ * Profile actions use the release configuration, Test, Launch and Analyze the debug one (`Debug` and the archive configuration unless told).
+ */
+export function freshScheme(info, archiveConfiguration, script, { debug = 'Debug', profile = archiveConfiguration } = {}) {
   const ref = (indent) => referenceLines(info, indent).join('\n');
   const post = script === null ? '' : ['      <PostActions>', ...executionActionLines('      ', info, script), '      </PostActions>'].join('\n') + '\n';
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -344,7 +347,7 @@ ${ref('            ')}
       </BuildActionEntries>
    </BuildAction>
    <TestAction
-      buildConfiguration = "Debug"
+      buildConfiguration = "${xmlAttr(debug)}"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES">
@@ -352,7 +355,7 @@ ${ref('            ')}
       </Testables>
    </TestAction>
    <LaunchAction
-      buildConfiguration = "Debug"
+      buildConfiguration = "${xmlAttr(debug)}"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       launchStyle = "0"
@@ -367,7 +370,7 @@ ${ref('         ')}
       </BuildableProductRunnable>
    </LaunchAction>
    <ProfileAction
-      buildConfiguration = "Release"
+      buildConfiguration = "${xmlAttr(profile)}"
       shouldUseLaunchSchemeArgsEnv = "YES"
       savedToolIdentifier = ""
       useCustomWorkingDirectory = "NO"
@@ -378,7 +381,7 @@ ${ref('         ')}
       </BuildableProductRunnable>
    </ProfileAction>
    <AnalyzeAction
-      buildConfiguration = "Debug">
+      buildConfiguration = "${xmlAttr(debug)}">
    </AnalyzeAction>
    <ArchiveAction
       buildConfiguration = "${xmlAttr(archiveConfiguration)}"
@@ -440,16 +443,22 @@ export function removePostAction(scheme) {
   return head + out.slice(archive).replace(/^[ \t]*<PostActions>\s*<\/PostActions>[ \t]*\r?\n/m, '');
 }
 
-/** What a scheme names as its target and archive configuration, to rebuild the file the setup would have written. */
+/** What a scheme names as its target and its configurations, to rebuild the file the setup would have written. */
 export function schemeFacts(scheme) {
   const ref = /<BuildableReference\s+BuildableIdentifier = "primary"\s+BlueprintIdentifier = "([^"]*)"\s+BuildableName = "([^"]*)"\s+BlueprintName = "([^"]*)"\s+ReferencedContainer = "([^"]*)">/.exec(scheme);
-  const archive = /<ArchiveAction\s+buildConfiguration = "([^"]*)"/.exec(scheme);
-  if (!ref || !archive) return null;
-  return { info: { id: ref[1], product: xmlUnattr(ref[2]), name: xmlUnattr(ref[3]), container: xmlUnattr(ref[4]) }, archiveConfiguration: xmlUnattr(archive[1]) };
+  const configuration = (action) => {
+    const m = new RegExp(`<${action}\\s+buildConfiguration = "([^"]*)"`).exec(scheme);
+    return m ? xmlUnattr(m[1]) : null;
+  };
+  const archive = configuration('ArchiveAction');
+  const debug = configuration('LaunchAction');
+  const profile = configuration('ProfileAction');
+  if (!ref || archive === null || debug === null || profile === null) return null;
+  return { info: { id: ref[1], product: xmlUnattr(ref[2]), name: xmlUnattr(ref[3]), container: xmlUnattr(ref[4]) }, archiveConfiguration: archive, debug, profile };
 }
 
 /** Is this scheme, minus the post-action, exactly what the setup writes for a project that has none? Then undoing it deletes the file. */
 export function isSetupScheme(stripped) {
   const facts = schemeFacts(stripped);
-  return facts !== null && stripped === freshScheme(facts.info, facts.archiveConfiguration, null);
+  return facts !== null && stripped === freshScheme(facts.info, facts.archiveConfiguration, null, { debug: facts.debug, profile: facts.profile });
 }

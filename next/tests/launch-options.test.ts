@@ -294,6 +294,11 @@ describe('typed options at launch', () => {
     expect(mock.calls).toHaveLength(0);
     expect(lines.filter((l) => l.includes('launch.options rejected'))).toHaveLength(4);
     expect(lines.join('\n')).not.toContain('secret-value');
+    // a wrong value for a key only one platform has: refused (the other platform would drop the key unchecked)
+    for (const bad of [{ 'com.bugsee.option.detect.thread_leaks': 'yes' }, { android: { detectMemoryLeaksMode: 'Turbo' } }, { 'com.bugsee.option.capture.avplayer': 'yes' }, { ios: { captureAvplayer: 'yes' } }]) {
+      await expect(web.launch(TOKEN, bad as never), JSON.stringify(bad)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    }
+    await expect(web.launch(TOKEN, { android: { detectThreadLeaks: true }, ios: { captureAvplayer: true } })).resolves.toBeUndefined();
     // right for one platform only: accepted
     await expect(web.launch(TOKEN, { 'com.bugsee.option.capture.video.frame-rate': 'Raw' })).resolves.toBeUndefined();
     await expect(web.launch(TOKEN)).resolves.toBeUndefined();

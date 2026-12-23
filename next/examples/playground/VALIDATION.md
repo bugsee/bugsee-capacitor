@@ -187,7 +187,7 @@ Result key: pass (seen as expected), partial (said what differs), not run, needs
 | 3 | not run | Scanning a QR was not run (no camera target). Pasting a valid token works ("Token saved on this device."). |
 | 4 | not run | Needs a QR on a screen in front of the camera. |
 | 5 | pass | The system camera permission dialog appeared; Deny gave "Camera not available. Paste the token instead." |
-| 5a, 5b, 5c | pass | 5a: Launch with no crash signals chosen did nothing and showed "Choose the crash signals in Setup before launching"; 5b and 5c: the stored choices survived a force stop of the app. |
+| 5a, 5b, 5c | pass | 5a: Launch with no crash signals chosen did nothing and showed "Choose the crash signals in Setup before launching" (superseded by issue 75: launch now needs no mask; 5a not re-run on a device); 5b and 5c: the stored choices survived a force stop of the app. |
 | 6 | pass, dashboard part needs token | Status "launched". "The session appears in the dashboard" needs token. |
 | 6a | pass | Save, Scan and Launch disabled. |
 | 7, 8, 9 | pass | Row 9 also cleared the stored token and the auto-launch flag. |

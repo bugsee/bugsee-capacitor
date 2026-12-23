@@ -55,9 +55,9 @@ export const errorActions: ReadonlyArray<Action<ErrorsApi>> = [
   },
   {
     id: 'native-crash',
-    title: 'Crash the app natively',
+    title: 'Crash the app (a native crash on iOS)',
     call: 'Bugsee.testNativeCrash()',
-    expect: 'The app closes. After the next start with auto-launch on, a native crash report is uploaded (unsymbolicated here).',
+    expect: 'The app closes. After the next start with auto-launch on, a crash report is uploaded: a native one on iOS, a Java-exception one on Android (the native one is unsymbolicated here).',
     destructive: true,
     run: async (api) => (await api.testNativeCrash(), 'the SDK refused'),
   },

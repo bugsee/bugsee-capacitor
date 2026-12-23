@@ -222,9 +222,11 @@ jobs:
         run: |
           node ../../packages/plugin/bin/bugsee-capacitor.mjs setup --android --dry-run | grep -F 'Dry run: nothing would change.'
       # The generated project applies the Bugsee Gradle plugin. No token is set here, so it must be a no-op: the release build passes, nothing is
-      # uploaded, and the plugin still rewrites the merged manifest, which must keep the wrapper's early-registration provider. The build is not
-      # minified and has no token, so no mapping or symbol is actually uploaded: only that the upload tasks exist for the release variant is checked.
-      - name: Release build with the Bugsee Gradle plugin (no token), merged manifest and SDK version convergence
+      # uploaded, and the plugin still rewrites the merged manifest, which must keep the wrapper's early-registration provider and drop the NDK
+      # module's own provider (what that means for native crash capture: next/docs/status.md), while the native
+      # libraries stay in the APK. The build is not minified and has no token, so no mapping or symbol is actually uploaded: only that the upload
+      # tasks exist for the release variant is checked.
+      - name: Release build with the Bugsee Gradle plugin (no token), manifest, native libraries and SDK version checks
         working-directory: next/examples/playground
         run: |
           set -euo pipefail
@@ -240,6 +242,12 @@ jobs:
           node scripts/check-android-integration.mjs android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$RUNNER_TEMP/deps.txt" "$SDK"
           unzip -l android/app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/apk.lst"
           grep -q 'assets/bugsee_build_id.properties' "$RUNNER_TEMP/apk.lst"
+          # The NDK module's provider is removed by the plugin, but the native Bugsee libraries (the core SDK's and the NDK module's) must still be packaged.
+          # The names are those of the pinned SDK artefacts (next/versions.json): update the list when a pin change renames or merges one of them.
+          # Only that each library is in the APK for at least one ABI is checked, not the set per ABI.
+          for lib in libbugsee-native libbugsee-crashcp libbugsee-crashpad-handler libbugsee-crashpad-trampoline; do
+            grep -Eq "lib/[^/]+/$lib\.so$" "$RUNNER_TEMP/apk.lst" || { echo "$lib.so is not in the release APK"; exit 1; }
+          done
 
   playground-ios:
     runs-on: macos-15

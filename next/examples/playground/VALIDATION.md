@@ -1,6 +1,6 @@
 # Validation checklist
 
-Run on a real device or emulator with a real token entered at run time. Record the date, platform, OS version and SDK versions with each pass. Nothing here has been run yet.
+Run on a real device or emulator with a real token entered at run time. Record the date, platform, OS version and SDK versions with each pass. Nothing in the tables above the Android section at the end has been run yet; that section records the runs of 2026-12-23 (dummy token, emulator).
 
 | # | Screen | Action | Expected |
 |---|---|---|---|
@@ -44,7 +44,7 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 23 | Reject a promise nobody handles | App keeps running; a report for `Unhandled rejection demo` |
 | 23a | Test the JavaScript crash path (tap once) | App keeps running; exactly one report for `Bugsee test JS crash` |
 | 24 | Untick Crash detection in Setup, Stop, Launch, repeat 22, 23 and 23a | No report |
-| 25 | Crash the app natively (confirm dialog first) | App closes; after the next launch (auto-launch on) a native crash report appears |
+| 25 | Crash the app (a native crash on iOS; confirm dialog first) | App closes; after the next launch (auto-launch on) a crash report appears: a native one on iOS, a Java-exception one on Android (see the Android section at the end for a real native crash) |
 
 ## Capture tab (needs a launched session)
 
@@ -136,3 +136,24 @@ The not-launched and web no-ops (resolve, nothing native, one diagnostic) are co
 | 38 | Before launching: Secure the sample box on Privacy, then Launch from Setup | On Android the session does not stay blacked out; the box is black from the first frame |
 | 39 | Secure the rectangle box, scroll the page, Clear the rectangles | The black area stays at the screen position it was set at (it does not scroll); after Clear the box shows |
 | 40 | Secure the sample box, Stop, Launch again | The box is black in the new session (the request survives stop); Release removes it |
+
+## Android: native crash capture with the Bugsee Gradle plugin (run 2026-12-23)
+
+Row 25 is not this test on Android: `Bugsee.testNativeCrash()` raises a Java exception there. A native crash needs a fatal signal in the process, and the run below delivers one from outside with `kill`. Setup:
+
+1. `node scripts/prepare-native.mjs android`, put `sdk.dir=<your Android SDK>` in `android/local.properties` if `ANDROID_HOME` is not set, then `./gradlew assembleRelease` in `android/` (the plugin is applied, no token). Sign `app-release-unsigned.apk` with the debug key.
+2. Install it on an emulator image with a root `adb` (an arm64 API 35 `google_apis` image, not Play) and turn on airplane mode so nothing is sent.
+3. In the app the run used a dummy token (`00000000-0000-4000-8000-000000000116`), crash signals 63 and auto-launch. To skip the UI on a fresh install, as root create `shared_prefs/` and write `shared_prefs/CapacitorStorage.xml` with three string keys: `bugsee.playground.token` (the token), `bugsee.playground.auto` (`1`) and `bugsee.playground.options` (the main run used `{"captureCrashSignals":63}`).
+4. Give the folder and the file the app's owner and SELinux label and the file mode 660 (`chown`, `chmod`, `restorecon`, then `chcon` to the label of the app's own files, for example the one `ls -Z` shows for its `files/` folder, such as `u:object_r:app_data_file:s0:c211,c256,c512,c768` for the app user `u0_a211`), or the app cannot read it.
+5. Start the app and wait for the SDK start line in `adb logcat`.
+
+| # | Action | Expected | Seen (Android 15 emulator, SDK 7.7.0, plugin 4.1.2) |
+|---|---|---|---|
+| A1 | With the plugin: `adb root`, `adb shell 'kill -SEGV $(pidof com.bugsee.playground)'` | The app dies with `Fatal signal 11` in logcat; a minidump appears under `files/bugsee_data/ndk/<process>/<id>/pending/` | As expected |
+| A2 | Start the app again, wait (up to a few minutes on a loaded machine; poll until the file appears), `adb shell ls /data/data/com.bugsee.playground/files/bugsee_data/bundles` | One `<id>.bundle.zip`, next to a small `<id>.bundle.zip.apptoken` file | As expected (about 166 KB) |
+| A3 | Pull and unzip it; read `crash.json`, and the merged `AndroidManifest.xml` in the build output | In `crash.json`: `ndkCrash` true, `exception_type` native, signal SIGSEGV with code SI_USER, a crashed thread with frames (system libraries and framework code only for an outside signal) and, with the plugin, no NDK provider in the merged manifest; `tombstone.json` is in the bundle; `crash.json`'s `uuid` equals the merged manifest's `com.bugsee.android.BUILD_UUID` | As expected |
+| A4 | The same A1 to A3 on a build without the plugin (delete the Bugsee plugin's lines in `android/build.gradle` and `android/app/build.gradle`, keep the Kotlin Gradle plugin line, build again) | The same files and fields, except that the merged manifest has the NDK provider (`BugseeNdkInitProvider`) and no `BUILD_UUID` (so the `uuid` check of A3 does not apply) | As expected; `crash.json` has a `uuid` that differs from the plugin's, where it comes from was not checked |
+| A5 | Fresh install of each build, auto-launch off, wait 40 s, look at `files/` and `no_backup/` | No `bugsee_data` and no unpacked handler (`no_backup/` is absent), with or without the plugin | As expected |
+| A6 | Both builds, auto-launch on with the stored options `{"captureCrashSignals":63,"android":{"detectCrashNdk":false}}`, then A1 and A2 | The SDK starts, no handler execution is logged and no `ndk/` state exists; after the crash there is no `ndk/` state and after a restart no bundle (the restart's SDK start line was not checked) | As expected, with and without the plugin |
+
+A debuggable build can use `adb shell run-as com.bugsee.playground` instead of `adb root` to read the files; that variant was not run. Not covered: an upload of the bundle (the device was offline), symbolication (it needs a real upload with a token and the plugin's native-symbol upload), a physical device, Android versions other than API 35, ABIs other than arm64, crash-signal masks other than 63, a crash before launch, non-default NDK options other than `detectCrashNdk: false`, a build with `ndk { enabled = false }`, and a fault raised inside native code instead of a signal sent from outside.

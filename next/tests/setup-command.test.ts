@@ -898,6 +898,13 @@ export default config;
     expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
   });
 
+  it('reads the config past a regular expression with a quote or a brace after => or return', () => {
+    for (const helper of ["const q = (s) => /\"/.test(s);", 'function f(s) { return /[{]/.test(s); }', 'const f = (s) => /[}]/.test(s);']) {
+      const root = moved('capacitor.config.ts', `${helper}\nconst config = { ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\nexport default config;\n`);
+      expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+    }
+  });
+
   it('does not refuse a config with no path because a plugin has its own ios or android option', () => {
     const cfg = "let config: CapacitorConfig;\nconst base: CapacitorConfig = { appId: 'x', plugins: { Foo: { android: false, ios: { path: 'db' } } } };\nswitch (process.env.ENV) { case 'qa': config = { ...base, appName: 'QA' }; break; default: config = { ...base }; }\nexport default config;\n";
     const root = project('capacitor8');

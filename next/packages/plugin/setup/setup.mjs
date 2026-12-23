@@ -41,7 +41,7 @@ function masked(text) {
       const stop = end < 0 ? text.length : end + 2;
       out += text.slice(i, stop).replace(/[^\n]/g, ' ');
       i = stop;
-    } else if (c === '/' && /(?:^|[(,=:[!&|?{};])\s*$/.test(out)) {
+    } else if (c === '/' && /(?:^|[(,=:[!&|?{};>]|\b(?:return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await))\s*$/.test(out)) {
       // A regular expression literal (a slash where a value may start): blanked like a string, so that a quote in it opens nothing.
       let j = i + 1;
       for (let cls = false; j < text.length && text[j] !== '\n' && (cls || text[j] !== '/'); j++) {

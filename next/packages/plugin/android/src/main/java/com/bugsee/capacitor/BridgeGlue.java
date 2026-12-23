@@ -60,10 +60,13 @@ final class BridgeGlue implements EventEmitter {
         runtime.hub.clearEmitter(this);
         // A37: the page that held a handle goes with its WebView; native drops the report this instance handed out (not another
         // instance's) instead of keeping its bytes until the time to live. A stale handle is answered stale and does nothing.
+        destroyed = true; // before the reads below: a create that answers meanwhile sees it (see createReport)
         final String owned = ownedReport;
         if (owned != null) {
             ops.reports().discard(owned);
         }
+        // A create of this instance still waiting for the SDK is ended too: its answer has nowhere to go, and the SDK's late report is refused and discarded.
+        ops.reports().releaseReservation(ownedStamp);
         // A40: the spans this instance started are cancelled with it (the SDK would keep their transactions open); another instance's are left.
         ops.spans().releaseOwned(this);
     }
@@ -446,14 +449,30 @@ final class BridgeGlue implements EventEmitter {
 
     /** The handle this instance handed out last (handles are never reused), so that its destruction drops only its own report. */
     private volatile String ownedReport;
+    /** The reservation this instance made last for a create still waiting for the SDK (0 when none), released if the instance is destroyed first. */
+    private volatile int ownedStamp;
+    /** Set by {@link #onDestroy}; a create answered or reserved after it is released here (each side sets its field, then reads the other's). */
+    private volatile boolean destroyed;
 
     void createReport(final Call call) {
-        ops.reports().create(call.opt("timeToLiveMs"), outcome -> {
+        if (destroyed) {
+            respond(call, "createReport", Outcome.fail(Outcome.Reason.FAILED)); // the page this call came from is gone: no report is asked of the SDK for it
+            return;
+        }
+        final int stamp = ops.reports().create(call.opt("timeToLiveMs"), outcome -> {
             if (outcome.isOk() && outcome.result != null && outcome.result.get("handle") instanceof String) {
-                ownedReport = (String) outcome.result.get("handle");
+                final String handle = (String) outcome.result.get("handle");
+                ownedReport = handle;
+                if (destroyed) {
+                    ops.reports().discard(handle); // destroyed between the SDK's answer and here
+                }
             }
             respond(call, "createReport", outcome);
         });
+        ownedStamp = stamp;
+        if (destroyed) {
+            ops.reports().releaseReservation(stamp); // destroyed between the reservation and here
+        }
     }
 
     void readReport(final Call call) {

@@ -64,11 +64,12 @@ final class CreatedReportBridge {
 
     // ---- create -------------------------------------------------------------------------------------
 
-    void create(final Object timeToLiveMs, final BridgeOps.Done done) {
+    /** @return the stamp of the reservation made (so that the plugin instance asking can release it if it is destroyed first), or 0 when none was made. */
+    int create(final Object timeToLiveMs, final BridgeOps.Done done) {
         final Long ttl = timeToLiveMs instanceof Number ? PayloadJson.integral(timeToLiveMs) : null;
         if (ttl == null || ttl < TTL_MIN_MS || ttl > TTL_MAX_MS) {
             done.done(Outcome.fail(Outcome.Reason.INVALID));
-            return;
+            return 0;
         }
         final AtomicBoolean answered = new AtomicBoolean();
         int reserved;
@@ -81,12 +82,12 @@ final class CreatedReportBridge {
         } catch (final Throwable t) {
             Diag.failure("createReport", t.getClass());
             done.done(Outcome.fail(Outcome.Reason.FAILED));
-            return;
+            return 0;
         }
         final int stamp = reserved;
         if (stamp == CreatedReports.BUSY || stamp == CreatedReports.RATE_LIMITED) {
             done.done(Outcome.fail(Outcome.Reason.UNAVAILABLE));
-            return;
+            return 0;
         }
         final AtomicReference<Report> seen = new AtomicReference<>();
         try {
@@ -116,6 +117,12 @@ final class CreatedReportBridge {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
         }
+        return stamp;
+    }
+
+    /** The plugin instance that asked for the reservation {@code stamp} is destroyed: a create still waiting for the SDK is ended (see {@link CreatedReports#releaseReservation}). */
+    void releaseReservation(final int stamp) {
+        registry.releaseReservation(stamp);
     }
 
     // ---- read, update, attach -------------------------------------------------------------------------

@@ -90,6 +90,13 @@ interface Checked {
   readonly labelsJson: string | null;
 }
 
+/**
+ * How long a `createReport` waits for an earlier `upload()` or `discard()` of a handle (not awaited by the caller) to cross to native
+ * (milliseconds). The crossing waits for that handle's earlier calls to be answered, so a call native never answers would hold every
+ * later create; after this the create goes on without it (native then answers `unavailable` while the old report is still held).
+ */
+export const CLOSING_WAIT_MAX_MS = 30_000;
+
 export function createReportApi(deps: ReportDeps): ReportApi {
   let closing: Promise<void> = Promise.resolve();
   const noop = (): void => undefined;
@@ -235,7 +242,17 @@ export function createReportApi(deps: ReportDeps): ReportApi {
         platform: deps.platform,
         say,
         closing: (reached: Promise<void>): void => {
-          closing = Promise.all([closing, reached]).then(noop);
+          const bounded = new Promise<void>((resolve) => {
+            const timer = setTimeout(() => {
+              say('createReport closing wait expired');
+              resolve();
+            }, CLOSING_WAIT_MAX_MS);
+            void reached.then(() => {
+              clearTimeout(timer);
+              resolve();
+            });
+          });
+          closing = Promise.all([closing, bounded]).then(noop);
         },
       };
       await closing; // an upload or discard that was not awaited has been made natively before this create crosses (not: has answered)

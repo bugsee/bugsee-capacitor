@@ -86,7 +86,10 @@ export interface CreatedReport {
   setAttribute(name: string, value: Scalar): Promise<void>;
   removeAttribute(name: string): Promise<void>;
   clearAttributes(): Promise<void>;
-  /** Attaches a copy of the file at an absolute path or a `file://` URL. */
+  /**
+   * Attaches a copy of the file at an absolute path or a `file://` URL. The wrapper reads any file the app can read, whatever its location: never build
+   * the path from input you do not trust (a deep link, a server response, text a user typed), which could make it send a file you did not mean to.
+   */
   addFileAttachment(path: string, options?: FileAttachmentOptions): Promise<void>;
   /** Attaches base64 data (standard base64 padded to a multiple of four, at most 3 MB decoded). */
   addDataAttachment(base64: string, options: DataAttachmentOptions): Promise<void>;

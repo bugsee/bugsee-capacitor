@@ -35,7 +35,15 @@ function parse(argv) {
     const a = argv[i];
     const eq = a.indexOf('=');
     const [flag, inline] = a.startsWith('--') && eq > 0 ? [a.slice(0, eq), a.slice(eq + 1)] : [a, undefined];
-    const next = () => (inline !== undefined ? inline : (i++, value(i - 1, flag)));
+    const next = () => {
+      if (inline !== undefined) {
+        if (inline === '') throw new SetupRefusal(`${flag} needs a value.`);
+        return inline;
+      }
+      i++;
+      return value(i - 1, flag);
+    };
+    if (inline !== undefined && ['--android', '--ios', '--dry-run', '--undo', '-h', '--help'].includes(flag)) throw new SetupRefusal(`${flag} takes no value.`);
     switch (flag) {
       case '--android': o.android = true; break;
       case '--ios': o.ios = true; break;

@@ -91,7 +91,7 @@ describe.each(['capacitor6', 'capacitor8'] as const)('%s project', (name) => {
     // and through the command, which also reports what it did not do
     const r = spawnSync('node', [BIN, 'setup', '--dry-run', '--root', root], { encoding: 'utf8' });
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('Dry run: 3 file(s) would change; nothing was written.');
+    expect(r.stdout).toContain('Dry run: 4 file(s) would change; nothing was written.');
     expect(r.stdout).toContain('+apply plugin: \'com.bugsee.android.gradle\'');
     expect(tree(root)).toEqual(original);
   });
@@ -116,7 +116,8 @@ describe.each(['capacitor6', 'capacitor8'] as const)('%s project', (name) => {
     const pbx = readFileSync(join(root, 'ios/App/App.xcodeproj/project.pbxproj'), 'utf8');
     expect(pbx).not.toContain('Bugsee');
     expect(readFileSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8')).toContain('Bugsee: Register the build');
-    expect(existsSync(join(root, 'ios/App/.bugsee-capacitor-setup.json'))).toBe(false);
+    // the state file records the scheme the setup created, and no build setting
+    expect(JSON.parse(readFileSync(join(root, 'ios/App/.bugsee-capacitor-setup.json'), 'utf8'))).toMatchObject({ settings: [], createdSchemes: ['App.xcscheme'] });
   });
 
   it('switches between the modes, taking back what the other mode added', () => {
@@ -127,7 +128,7 @@ describe.each(['capacitor6', 'capacitor8'] as const)('%s project', (name) => {
     setup(root, { iosMode: 'post-action' });
     const post = tree(root);
     expect(post['ios/App/App.xcodeproj/project.pbxproj']).toBe(original['ios/App/App.xcodeproj/project.pbxproj']);
-    expect(post).not.toHaveProperty('ios/App/.bugsee-capacitor-setup.json');
+    expect(JSON.parse(post['ios/App/.bugsee-capacitor-setup.json']!).settings).toEqual([]);
     setup(root, { iosMode: 'both' });
     expect(tree(root)).toEqual(both);
     setup(root, { iosMode: 'dsym-phase' });
@@ -323,6 +324,106 @@ describe('iOS projects with more than one target, or other configuration names',
     expect(pbx).toContain('${SRCROOT}/../../../node_modules/bugsee-capacitor/scripts/bugsee-upload-dsyms.sh');
     expect(readFileSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8')).toContain('../../../node_modules/bugsee-capacitor/scripts/bugsee-post-action.sh');
     setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+  });
+});
+
+describe('a scheme the project already had is never deleted', () => {
+  const withScheme = (root: string, strip: boolean) => {
+    const dir = join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes');
+    mkdirSync(dir, { recursive: true });
+    let text = readFileSync(join(here, 'fixtures/capacitor-projects/shared-scheme.xcscheme'), 'utf8');
+    // The scheme exactly as a project that ticked "Shared" gets it from Xcode: the file the setup itself would write, with no post-action.
+    if (strip) text = text.replace(/      <PostActions>[\s\S]*?<\/PostActions>\n/, '');
+    writeFileSync(join(dir, 'App.xcscheme'), text);
+  };
+  it('undo and a change of mode take the action out and leave the file', () => {
+    const root = project('capacitor8');
+    withScheme(root, true);
+    const original = tree(root);
+    setup(root, { ios: true });
+    expect(tree(root)['ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme']).toContain('Bugsee: Register the build');
+    expect(tree(root)).not.toHaveProperty('ios/App/.bugsee-capacitor-setup.json');
+    setup(root, { ios: true, iosMode: 'dsym-phase' });
+    expect(existsSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'))).toBe(true);
+    setup(root, { ios: true });
+    setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+  });
+  it('a scheme the setup created is deleted again, also after a change of mode, and one that was edited afterwards is kept', () => {
+    const root = project('capacitor8');
+    const original = tree(root);
+    setup(root, { ios: true });
+    setup(root, { ios: true, iosMode: 'dsym-phase' });
+    expect(tree(root)).not.toHaveProperty('ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+    setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+    // edited after the setup (a second action added by hand): undo takes out ours and keeps the file
+    setup(root, { ios: true });
+    const file = join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('      <PostActions>\n', '      <PostActions>\n         <ExecutionAction ActionType = "x">\n            <ActionContent title = "Mine" scriptText = "echo mine">\n            </ActionContent>\n         </ExecutionAction>\n'));
+    setup(root, { ios: true, undo: true });
+    expect(readFileSync(file, 'utf8')).toContain('title = "Mine"');
+    expect(readFileSync(file, 'utf8')).not.toContain('Bugsee: Register the build');
+    expect(existsSync(join(root, 'ios/App/.bugsee-capacitor-setup.json'))).toBe(false);
+  });
+  it('a post-action alone needs no Release configuration when the scheme exists', () => {
+    const root = project('capacitor8');
+    withScheme(root, true);
+    const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
+    writeFileSync(p, readFileSync(p, 'utf8').replace(/name = Release;/g, 'name = AppStore;'));
+    expect(planSetup({ root, ios: true }).changes).toHaveLength(1);
+  });
+});
+
+describe('the dSYM phase serves one target', () => {
+  it('refuses to put the one phase on a second target, instead of sharing it', () => {
+    const root = project('capacitor8');
+    const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
+    writeFileSync(p, readFileSync(p, 'utf8').replace('/* End PBXNativeTarget section */', `\t\t504EC4003FED79650016851F /* Companion */ = {
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
+\t\t\tbuildPhases = (
+\t\t\t);
+\t\t\tname = Companion;
+\t\t\tproductReference = 504EC4004FED79650016851F /* Companion.app */;
+\t\t\tproductType = "com.apple.product-type.application";
+\t\t};
+/* End PBXNativeTarget section */`));
+    setup(root, { ios: true, iosTarget: 'App', iosMode: 'dsym-phase' });
+    const after = tree(root);
+    expect(() => planSetup({ root, ios: true, iosTarget: 'Companion', iosMode: 'dsym-phase' })).toThrow(/already on another target of the project \(App\)/);
+    expect(tree(root)).toEqual(after);
+    // post-action mode works for each target
+    expect(() => planSetup({ root, ios: true, iosTarget: 'Companion', iosConfigurations: ['Release'] })).not.toThrow();
+  });
+});
+
+describe('files the setup will not edit', () => {
+  it('a project file with CRLF line endings, a state file with a configuration id that is not one', () => {
+    const root = project('capacitor8');
+    const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
+    const lf = readFileSync(p, 'utf8');
+    writeFileSync(p, lf.replace(/\n/g, '\r\n'));
+    expect(() => planSetup({ root, ios: true })).toThrow(/CRLF/);
+    writeFileSync(p, lf);
+    writeFileSync(join(root, 'ios/App/.bugsee-capacitor-setup.json'), '{"settings":[{"configuration":".*","key":"A","value":"B"}]}');
+    expect(() => planSetup({ root, ios: true, undo: true })).toThrow(/layout the setup writes/);
+  });
+  it('the Android version floor also applies when the project already has the classpath lines', () => {
+    const root = project('capacitor6', { raiseAndroid: false });
+    const g = join(root, 'android/build.gradle');
+    writeFileSync(g, readFileSync(g, 'utf8').replace("classpath 'com.google.gms", "classpath 'com.bugsee:bugsee-android-gradle-plugin:4.1.2'\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.0'\n        classpath 'com.google.gms"));
+    expect(() => planSetup({ root, android: true })).toThrow(/8\.2\.1/);
+  });
+  it('options that take no value refuse one, and options that need one refuse an empty one', () => {
+    const root = project('capacitor8');
+    const original = tree(root);
+    for (const [args, text] of [[['--undo=false'], '--undo takes no value'], [['--android=no'], '--android takes no value'], [['--dry-run=false'], '--dry-run takes no value'], [['--ios-target='], '--ios-target needs a value'], [['--root='], '--root needs a value']] as const) {
+      const r = spawnSync('node', [BIN, 'setup', '--root', root, ...args], { encoding: 'utf8' });
+      expect(r.status, args.join(' ')).toBe(1);
+      expect(r.stderr).toContain(text);
+    }
     expect(tree(root)).toEqual(original);
   });
 });

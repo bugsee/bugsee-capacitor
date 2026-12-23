@@ -39,7 +39,7 @@ function planAndroid(root, opts) {
   } else {
     rootAfter = patchRootGradle(rootText, opts.gradlePluginVersion ?? GRADLE_PLUGIN_VERSION, opts.kotlinVersion ?? KOTLIN_VERSION);
     appAfter = patchAppGradle(appText);
-    if (rootAfter !== rootText) checkToolVersions(rootText, read(join(dir, 'gradle', 'wrapper', 'gradle-wrapper.properties')));
+    if (rootAfter !== rootText || appAfter !== appText) checkToolVersions(rootText, read(join(dir, 'gradle', 'wrapper', 'gradle-wrapper.properties')));
     notes.push('android: give the release build your app token, which the setup never writes: put `app_token=<token>` in android/bugsee.properties (add that file to .gitignore) or set BUGSEE_APP_TOKEN in the environment of the build. Without one the plugin uploads nothing and the build passes. See docs/android-gradle-plugin.md.');
   }
   return {
@@ -72,26 +72,34 @@ function cliInstalled(iosDir) {
   }
 }
 
+/** What an earlier run recorded: the build settings it added to the project file and the scheme files it created. */
 function readSidecar(path) {
   const text = read(path);
-  if (text === null) return [];
+  if (text === null) return { settings: [], created: [] };
   let data;
   try {
     data = JSON.parse(text);
   } catch {
-    throw refuse(`${SIDECAR} is not valid JSON; restore it or delete it (the setup then cannot tell which build settings it added).`);
+    throw refuse(`${SIDECAR} is not valid JSON; restore it or delete it (the setup then cannot tell what it added).`);
   }
-  const list = data?.settings;
-  if (!Array.isArray(list) || !list.every((e) => e && typeof e.configuration === 'string' && typeof e.key === 'string' && typeof e.value === 'string')) {
+  const settings = data?.settings ?? [];
+  const created = data?.createdSchemes ?? [];
+  const okSetting = (e) => e && /^[0-9A-F]{24}$/.test(e.configuration) && typeof e.key === 'string' && /^[A-Za-z0-9_]+$/.test(e.key) && typeof e.value === 'string';
+  const okScheme = (n) => typeof n === 'string' && n.endsWith('.xcscheme') && !/[\\/]/.test(n);
+  if (!Array.isArray(settings) || !settings.every(okSetting) || !Array.isArray(created) || !created.every(okScheme)) {
     throw refuse(`${SIDECAR} does not have the layout the setup writes; restore it or delete it.`);
   }
-  return list.map((e) => ({ configuration: e.configuration, key: e.key, value: e.value }));
+  return { settings: settings.map((e) => ({ configuration: e.configuration, key: e.key, value: e.value })), created: [...created] };
 }
 
-const sidecarText = (project, recorded) =>
-  recorded.length === 0
+const sidecarText = (project, settings, created) =>
+  settings.length === 0 && created.length === 0
     ? null
-    : JSON.stringify({ comment: 'Written by `bugsee-capacitor setup`: the build settings it added to the Xcode project, so that --undo removes only those. Safe to commit.', project, settings: recorded }, null, 2) + '\n';
+    : JSON.stringify(
+        { comment: 'Written by `bugsee-capacitor setup`: the build settings it added to the Xcode project and the scheme files it created, so that --undo removes only those. Safe to commit.', project, settings, createdSchemes: created },
+        null,
+        2,
+      ) + '\n';
 
 function planIos(root, opts) {
   const iosDir = join(root, 'ios', 'App');
@@ -101,8 +109,9 @@ function planIos(root, opts) {
   const pbxPath = join(iosDir, project, 'project.pbxproj');
   const pbx = read(pbxPath);
   if (pbx === null) throw refuse(`${project}/project.pbxproj was not found.`);
+  if (pbx.includes('\r\n')) throw refuse(`${project}/project.pbxproj has Windows (CRLF) line endings, which Xcode does not write and the setup does not edit.`);
   const sidecarPath = join(iosDir, SIDECAR);
-  const recorded = readSidecar(sidecarPath);
+  const { settings: recorded, created } = readSidecar(sidecarPath);
   const schemesDir = join(iosDir, project, 'xcshareddata', 'xcschemes');
   const schemes = existsSync(schemesDir) ? readdirSync(schemesDir).filter((n) => n.endsWith('.xcscheme')).sort() : [];
 
@@ -116,18 +125,17 @@ function planIos(root, opts) {
   if (!opts.undo) {
     target = selectTarget(pbx, opts.iosTarget);
     configs = targetConfigurations(pbx, target);
-    release = releaseConfigurations(configs, opts.iosConfigurations ?? []);
+    if (wanted.phase) release = releaseConfigurations(configs, opts.iosConfigurations ?? []);
     packagePath = findPackagePath(iosDir, [...(wanted.phase ? ['bugsee-upload-dsyms.sh', 'bugsee-find-cli.sh'] : []), ...(wanted.post ? ['bugsee-post-action.sh', 'bugsee-find-cli.sh'] : [])]);
   }
 
   const patched = patchProject(pbx, { target, configs, release, wanted, recorded, packagePath });
   notes.push(...patched.notes.map((n) => `ios: ${n}`));
   const changes = [{ path: pbxPath, before: pbx, after: patched.text }];
-  const sidecarAfter = sidecarText(project, patched.recorded);
-  const sidecarChange = { path: sidecarPath, before: read(sidecarPath), after: sidecarAfter };
 
-  // The shared schemes.
+  // The shared schemes. A scheme file that this setup created is recorded, and only such a file is deleted again.
   const schemeChanges = [];
+  const createdNext = new Set();
   let handled = 0;
   const info = target ? schemeInfo(target, project) : null;
   for (const name of schemes) {
@@ -136,6 +144,7 @@ function planIos(root, opts) {
     if (wanted.post) {
       if (!schemeBuildsTarget(text, target) || !schemeHasArchiveAction(text)) continue;
       handled++;
+      if (created.includes(name)) createdNext.add(name);
       if (hasForeignPostAction(text)) {
         notes.push(`ios: the scheme ${name} already runs bugsee-post-action.sh from a post-action of its own; it is left as it is.`);
         continue;
@@ -143,21 +152,28 @@ function planIos(root, opts) {
       schemeChanges.push({ path, before: text, after: addPostAction(text, info, packagePath) });
     } else if (hasOwnPostAction(text)) {
       const stripped = removePostAction(text);
-      schemeChanges.push({ path, before: text, after: isSetupScheme(stripped) ? null : stripped });
+      schemeChanges.push({ path, before: text, after: created.includes(name) && isSetupScheme(stripped) ? null : stripped });
     }
   }
   if (wanted.post && handled === 0) {
     if (/[\\/]/.test(target.name)) throw refuse(`the target name "${target.name}" cannot be used as a scheme file name; add the post-action to a scheme by hand (docs/ios-build-registration.md).`);
-    const path = join(schemesDir, `${target.name}.xcscheme`);
+    const file = `${target.name}.xcscheme`;
+    const path = join(schemesDir, file);
     if (existsSync(path)) throw refuse(`${rel(root, path)} exists but does not build the application target with an Archive action; add the post-action to the scheme you archive by hand (docs/ios-build-registration.md).`);
-    const wantedArchive = (opts.iosConfigurations ?? [])[0];
-    const archive = wantedArchive ?? release.find((c) => c.name === 'Release')?.name ?? release[0].name;
+    const archiveConfigs = releaseConfigurations(configs, opts.iosConfigurations ?? []);
+    const archive = (opts.iosConfigurations ?? [])[0] ?? archiveConfigs.find((c) => c.name === 'Release')?.name ?? archiveConfigs[0].name;
     if (!/release/i.test(archive)) notes.push(`ios: the Bugsee CLI registers archives of configurations with "Release" in their name only; set BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1 in the build environment to register "${archive}".`);
     schemeChanges.push({ path, before: null, after: freshScheme(info, archive, postActionScript(packagePath)) });
+    createdNext.add(file);
   }
 
-  // Order: nothing may leave the dSYM phase switched off without the post-action, nor a setting that the sidecar does not know about.
-  const grows = patched.recorded.some((r) => !recorded.some((o) => o.configuration === r.configuration && o.key === r.key && o.value === r.value));
+  const createdAfter = [...createdNext].sort();
+  const sidecarChange = { path: sidecarPath, before: read(sidecarPath), after: sidecarText(project, patched.recorded, createdAfter) };
+
+  // Order: nothing may leave the dSYM phase switched off without the post-action, nor a setting or a file that the sidecar does not know about,
+  // so the sidecar is written first when it grows and last when it shrinks.
+  const grows =
+    patched.recorded.some((r) => !recorded.some((o) => o.configuration === r.configuration && o.key === r.key && o.value === r.value)) || createdAfter.some((n) => !created.includes(n));
   if (wanted.post) {
     changes.unshift(...(grows ? [sidecarChange] : []), ...schemeChanges);
     if (!grows) changes.push(sidecarChange);

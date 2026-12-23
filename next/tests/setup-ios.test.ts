@@ -378,6 +378,11 @@ describe('the Archive post-action', () => {
     expect(isSetupScheme(removePostAction(freshScheme(INFO, 'Release-Prod', SCRIPT)))).toBe(true);
   });
 
+  it('takes out the empty PostActions element of the Archive action only, not one elsewhere in the file', () => {
+    const src = xcodeScheme(ARCHIVE_PLAIN).replace('   </BuildAction>', '      <PostActions>\n      </PostActions>\n   </BuildAction>');
+    expect(removePostAction(addPostAction(src, INFO))).toBe(src);
+  });
+
   it('refuses a scheme layout it does not understand rather than guess', () => {
     expect(() => addPostAction('<Scheme></Scheme>', INFO)).toThrow(SetupRefusal);
     expect(() => addPostAction(xcodeScheme('   <ArchiveAction buildConfiguration = "Release"/>\n'), INFO)).toThrow(/empty ArchiveAction/);

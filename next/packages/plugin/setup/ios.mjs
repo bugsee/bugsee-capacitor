@@ -186,6 +186,12 @@ export const hasForeignDsymPhase = (text) => /bugsee-upload-dsyms/.test(removeDs
  * another phase after it; any earlier reference to the phase is dropped whatever its comment says).
  */
 function addDsymPhase(text, target, packagePath) {
+  for (const m of text.matchAll(/^\t\t([0-9A-F]{24}) \/\* [^\n]*? \*\/ = \{\n\t\t\tisa = PBXNativeTarget;\n[\s\S]*?\n\t\t\};\n/gm)) {
+    if (m[1] !== target.id && m[0].includes(DSYM_PHASE_ID)) {
+      const other = /^\t\t\tname = ("?)([^"\n;]+)\1;$/m.exec(m[0]);
+      throw refuse(`the dSYM phase of this setup is already on another target of the project${other ? ` (${other[2]})` : ''}; it serves one target only. Run --undo first, or use --ios-mode post-action, which works for every target.`);
+    }
+  }
   let out = text;
   const object = dsymPhaseObject(packagePath);
   if (OWN_PHASE_OBJECT.test(out)) {
@@ -405,7 +411,11 @@ export function addPostAction(scheme, info, packagePath = DEFAULT_PACKAGE_PATH) 
 /** The scheme without the post-action this setup wrote (and without the PostActions element when that held nothing else). */
 export function removePostAction(scheme) {
   const out = scheme.replace(OWN_ACTION_RE('m'), '');
-  return out.replace(/^[ \t]*<PostActions>\s*<\/PostActions>[ \t]*\r?\n/m, '');
+  // The PostActions element this setup created is the one on the Archive action; an empty one elsewhere in the file is not ours.
+  const archive = out.indexOf('<ArchiveAction');
+  if (archive < 0) return out;
+  const head = out.slice(0, archive);
+  return head + out.slice(archive).replace(/^[ \t]*<PostActions>\s*<\/PostActions>[ \t]*\r?\n/m, '');
 }
 
 /** What a scheme names as its target and archive configuration, to rebuild the file the setup would have written. */

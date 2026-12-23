@@ -128,18 +128,27 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
             continue; // a hostile accessor: leave this method alone
           }
           const call = original;
+          let running = false;
           const wrapper = function (this: unknown, ...args: unknown[]): unknown {
             // A method inherited from History.prototype is looked up live, so a script that patches the prototype after install is not skipped.
-            let target: Fn = call;
-            if (!own) {
+            // Not when this wrapper is already running (another script's patch saved it and calls it back): that would loop, so the saved original is used.
+            let callee: Fn = call;
+            if (!own && !running) {
               try {
-                const live = (Object.getPrototypeOf(history) as HistoryLike | null)?.[method];
-                if (typeof live === 'function') target = live;
+                const inherited = (Object.getPrototypeOf(history) as HistoryLike | null)?.[method];
+                if (typeof inherited === 'function' && inherited !== wrapper) callee = inherited;
               } catch {
                 // keep the saved original
               }
             }
-            const result = target.apply(this, args); // the app's navigation first; a throw leaves everything untouched
+            const wasRunning = running;
+            running = true;
+            let result: unknown;
+            try {
+              result = callee.apply(this, args);
+            } finally {
+              running = wasRunning;
+            } // the app's navigation first; a throw leaves everything untouched
             note(method);
             return result;
           };

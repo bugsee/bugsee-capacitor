@@ -219,6 +219,23 @@ describe('navigation capture (History wrapper)', () => {
     expect(seen).toEqual(['tracked']);
     expect(records).toEqual([{ from: '/home', to: '/t', method: 'pushState' }]);
   });
+  it('a prototype patch that saved our wrapper and calls it back does not loop', () => {
+    const host = fakeHost();
+    const proto = { pushState: host.originals.pushState, replaceState: host.originals.replaceState };
+    const history = Object.create(proto) as typeof proto;
+    const records: NavigationRecord[] = [];
+    const restore = createNavigationCapture(() => ({ history, location: host.loc, target: host.env.target! })).install({}, (r) => records.push(r));
+    const saved = history.pushState; // our wrapper, read from the instance
+    proto.pushState = function (...args: unknown[]) {
+      return saved.apply(this, args);
+    };
+    expect(history.pushState(null, '', '/loop')).toBe('pushed');
+    expect(host.loc.pathname).toBe('/loop');
+    expect(records).toEqual([{ from: '/home', to: '/loop', method: 'pushState' }]);
+    restore();
+    expect(history.pushState(null, '', '/after')).toBe('pushed'); // the patch calls the dead wrapper: no loop, no record
+    expect(records).toHaveLength(1);
+  });
   it('a hostile history accessor is skipped, not thrown from install', () => {
     const host = fakeHost();
     const history = { get pushState(): never { throw new Error('x'); }, replaceState: host.originals.replaceState };
@@ -409,6 +426,21 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
     await flushMicrotasks();
     expect(seen.filter((m) => m.startsWith('app')).length).toBeGreaterThanOrEqual(128);
     expect(seen).not.toContain('/blocked');
+  });
+  it('navigation also stops at half of the held-breadcrumb queue (before the SDK reports its first status)', async () => {
+    const host = fakeHost();
+    const { mock, bugsee } = make(host);
+    bugsee.setNavigationCapture(true);
+    await bugsee.launch(TOKEN, { captureCrashSignals: 128 });
+    for (let i = 0; i < 130; i++) void bugsee.addBreadcrumb({ message: `app${i}`, level: 'info' });
+    await flushMicrotasks();
+    host.history.pushState(null, '', '/blocked');
+    mock.emitLifecycle({ name: 'Launching', data: null });
+    mock.emitLifecycle({ name: 'Launched', data: null });
+    await flushMicrotasks();
+    const sent = crumbs(mock).map((c) => c.message);
+    expect(sent.filter((m) => m.startsWith('app')).length).toBeGreaterThan(100);
+    expect(sent).not.toContain('/blocked');
   });
   it('a bad call while the capture is on leaves it on with its options', async () => {
     const host = fakeHost();

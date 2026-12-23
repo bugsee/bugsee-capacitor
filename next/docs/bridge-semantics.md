@@ -224,7 +224,7 @@ the SDK, or keep per-thread state). That is a description of the current set, no
 launch-option, event, trace and error calls, nor the reads and edits of a held created report: the React Native wrapper runs those on main as
 well (it runs nearly every SDK entry point on main, log lines excepted; Flutter's platform channel is already on main), but no public
 document says they need it, so the plugin leaves them where they arrive. No call is known to require main beyond the first row, and none is known
-to be safe on any thread either. Tests pin the calls that go through the plugin's SDK seam (see below); the wrapper-channel calls are not pinned by a test.
+to be safe on any thread either. Tests pin the calls that go through the plugin's SDK seam, for the paths they drive (see below); the wrapper-channel calls are not pinned by a test.
 
 | Thread | SDK calls |
 |---|---|
@@ -234,12 +234,13 @@ to be safe on any thread either. Tests pin the calls that go through the plugin'
 | Whoever answers (the SDK's data-request result callback) | `dataReply` answers the SDK's pending request on the bridge queue; a request nobody can answer is answered nil at once on the thread the SDK asked from; the 450 ms deadline answers nil from the plugin's own `datarequest.deadline` queue. Each request is answered once. Report-handler completions are called inline on the thread the SDK called the handler on |
 | Calling thread, under the plugin's registration lock | `setWrapper`: the early registration runs on the thread Capacitor calls the plugin's `load()` on, a changed identity (`setWrapperInfo`) on the bridge queue; registrations never overlap |
 
-`ios/harness/Tests/BugseePluginTests/ThreadingTests.swift` drives the bridge operations that reach the SDK through the plugin's SDK seam (the
+`next/packages/plugin/ios/harness/Tests/BugseePluginTests/ThreadingTests.swift` drives the bridge operations that reach the SDK through the plugin's SDK seam (the
 driver, a created report and a span) from a stand-in bridge queue against a probe, and fails when one of those calls arrives on a different
 thread from this table. It does not see the wrapper-channel calls (they go through the SDK's channel object, and the code never hops them) or the
 exchange factory behind `channelBreadcrumb` (a separate seam the harness replaces),
 the registration calls, or the operations that make no SDK call. A new seam method must be added to the probe to compile, but the test
-only notices it if some operation it drives calls it.
+only notices it if some operation it drives calls it. The attachment drop is driven through a discard only; expiry and release of a created report, and the
+cancel of spans on a page reload, reach the SDK through the same code but are not driven.
 
 A hopped call can also make direct SDK calls of its own, on main: `upload` and `showReportDialog` read the SDK's launch options to find the default
 severity when it builds a call with a severity the app did not give (labels named, or, for `upload`, a report sent without its video).
@@ -247,9 +248,11 @@ severity when it builds a call with a severity the app did not give (labels name
 Ordering consequence. Because only the first row hops, a hopped call and a direct call that JS issued one after the other can
 reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. For example, a
 `Bugsee.upload()` that is not awaited, followed by `Bugsee.setAttribute()`, can reach the SDK as `setAttribute` first. Whether an app can
-see this depends on the JS facade, which orders `launch`, `stop` and `relaunch` among themselves, holds the blackout calls behind a running `stop`, and
-holds no other call behind a hopped one, except that the calls on one created report, and on one span, wait for each other's answers (and sends `launch` to native only after some awaits of its own). An app that awaits each hopped call before the call that depends on
-it is not affected. How the SDK treats an app data call that arrives before its launch is not covered here. Hopped calls keep their order
+see this depends on the JS facade, which holds some calls back in its own queues (blackout calls behind a running `stop`, the calls on one created
+report or one span behind each other, a new `createReport` behind a closing report, logs, network events and breadcrumbs until the SDK reports launching) and
+orders `launch`, `stop` and `relaunch` among themselves, but does not hold the app's data, event, trace and attribute calls behind a hopped call.
+An app that awaits each hopped call before the call that depends on
+it is not affected. How the SDK treats an app data call that arrives before its launch is not covered here. Hopped calls from JS keep their order
 among themselves (main is serial), which is what the blackout-before-launch rule relies on. The "native order = issue order" measurements above
 hold for the calls that do not hop.
 
@@ -259,7 +262,7 @@ a UIKit call off main ends the test process, and `TEST_RUNNER_BUGSEE_REQUIRE_MTC
 throwaway test that called UIKit from a background queue crashed under this setup, so it does detect. `MainThreadCheckerTests` then makes the
 plugin's direct data, launch-option, event, trace, `logException` and `logUnhandledException` calls, and the exchange factory `channelBreadcrumb` uses, into the real SDK from a background queue (`testNativeCrash` ends the process and is not run), and the hopped blackout and
 view-hierarchy calls on main. The created-report calls and the wrapper channel need a launched SDK, so they are not under the checker. The real SDK is
-never launched in the harness, so a clean run covers the plugin's own code and the SDK's entry points before a launch, and nothing the SDK
+never launched in the harness, so a clean run covers the plugin's own code and the direct entry points above before a launch, and nothing the SDK
 does on its own threads after one.
 
 Not verified: a launched SDK on a device or simulator (Main Thread Checker output, or the absence of data races, in the direct calls above

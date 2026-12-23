@@ -893,6 +893,12 @@ export default config;
     }
   });
 
+  it('an undo that cannot read the config path says how to undo instead of how to set up', () => {
+    const root = moved('capacitor.config.ts', "export default { ios: { path: process.env.X } };\n");
+    expect(() => planSetup({ root, undo: true })).toThrow(/To undo, restore the path the setup ran with/);
+    expect(() => planSetup({ root, undo: true, android: true })).not.toThrow(/not a plain string/);
+  });
+
   it('leaves the defaults for configs that name no path at all, also with a switch, a spread or a call', () => {
     for (const text of [
       "let config: CapacitorConfig;\nconst baseConfig: CapacitorConfig = { appId: 'x', webDir: 'www' };\nswitch (process.env.NODE_ENV) {\n  case 'qa': config = { ...baseConfig, ios: { scheme: 'App QA' }, android: { flavor: 'qa' } }; break;\n  default: config = { ...baseConfig, ios: { scheme: 'App' }, android: { flavor: 'prod' } }; break;\n}\nexport default config;\n",

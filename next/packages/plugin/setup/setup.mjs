@@ -399,6 +399,7 @@ export function planSetup(options) {
     dirs = nativeDirs(root, ['android', 'ios'].filter((p) => !explicit || opts[p]));
   } catch (caught) {
     const reason = refusalReason(caught);
+    if (reason !== null && opts.undo) throw refuse(`${reason} To undo, restore the path the setup ran with in the config, or take the Bugsee lines out of the native files by hand.`);
     if (reason === null || explicit) throw caught;
     throw refuse(`${reason} Nothing was changed; once the other platform's folder is readable run again, or run with --android or --ios to set up only the one whose config can be read.`);
   }

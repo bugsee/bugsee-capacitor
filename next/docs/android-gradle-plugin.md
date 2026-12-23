@@ -22,7 +22,7 @@ npx bugsee-capacitor setup --android             # makes the edits of steps 1 an
 npx bugsee-capacitor setup --android --undo      # removes exactly what the setup added
 ```
 
-(Without `--android` the command also sets up `ios/App`; see [`ios-build-registration.md`](ios-build-registration.md).) It is safe to run again: a second run changes nothing. The lines it adds to `android/build.gradle` end in `// added by bugsee-capacitor setup`, and the block in `android/app/build.gradle` sits between two `bugsee gradle plugin` comments, so `--undo` takes out only those. A Kotlin Gradle plugin that the project already declares (`classpath 'org...'` or `classpath("org...")`) is kept and none is added, and a Bugsee plugin line you wrote yourself is left alone, also by `--undo`.
+(Without `--android` the command also sets up `ios/App`; see [`ios-build-registration.md`](ios-build-registration.md).) It is safe to run again: a second run changes nothing. The lines it adds to `android/build.gradle` end in `// added by bugsee-capacitor setup`, and the block in `android/app/build.gradle` sits between two `bugsee gradle plugin` comments, so `--undo` takes out only those. A Kotlin Gradle plugin that the project already declares (a `classpath 'org.jetbrains.kotlin...'` or `classpath("...")` line, or an `id 'org.jetbrains.kotlin...'` line in a `plugins { }` block) is kept and none is added, and a Bugsee plugin line you wrote yourself is left alone, also by `--undo`.
 
 **It never writes your token**, and it does not create `android/bugsee.properties`. Give the release build the token as in step 3 below (the block it adds also reads `BUGSEE_APP_TOKEN` from the environment).
 

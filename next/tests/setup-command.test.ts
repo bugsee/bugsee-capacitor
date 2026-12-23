@@ -54,6 +54,7 @@ const COMPANION_LIST = `\t\t504EC4013FED79650016851F /* Build configuration list
 const addCompanion = (pbx: string) =>
   pbx.replace('/* End PBXNativeTarget section */', COMPANION_TARGET).replace('/* End XCBuildConfiguration section */', COMPANION_CONFIGS).replace('/* End XCConfigurationList section */', COMPANION_LIST);
 
+const settingsBlock = (text: string, id: string) => new RegExp(`${id} /\\* \\w+ \\*/ = \\{[\\s\\S]*?\\n\\t\\t\\};`).exec(text)![0];
 type Tree = Record<string, string>;
 /** Every file under a folder (node_modules excluded) with its content, to compare byte for byte; also the empty folders, as `dir/`. */
 function tree(dir: string, base = dir, out: Tree = {}): Tree {
@@ -491,6 +492,32 @@ describe('several targets, one mode each', () => {
     setup(root, { ios: true, undo: true });
     expect(tree(root)).toEqual(original);
     expect(afterPhase).not.toEqual(original);
+  });
+});
+
+describe('schemes and configurations the setup must not misjudge', () => {
+  it('creates the app\'s scheme when the only shared scheme is a test scheme that merely mentions the app', () => {
+    const root = project('capacitor8');
+    const dir = join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes');
+    mkdirSync(dir, { recursive: true });
+    const shared = readFileSync(join(here, 'fixtures/capacitor-projects/shared-scheme.xcscheme'), 'utf8');
+    writeFileSync(join(dir, 'AppTests.xcscheme'), shared.replace(/(<BuildActionEntry\b[\s\S]*?<\/BuildActionEntry>)/, (m) => m.replace('504EC3031FED79650016851F', 'BBBBBBBBBBBBBBBBBBBBBBBB')));
+    const original = tree(root);
+    setup(root, { ios: true });
+    expect(existsSync(join(dir, 'App.xcscheme'))).toBe(true);
+    expect(readFileSync(join(dir, 'AppTests.xcscheme'), 'utf8')).not.toContain('Bugsee: Register');
+    setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+  });
+  it('does not make the dSYM phase stand down for a configuration the CLI does not register, and says what the CLI needs', () => {
+    const root = project('capacitor8');
+    const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
+    writeFileSync(p, readFileSync(p, 'utf8').replace(/name = Debug;/g, 'name = Staging;'));
+    const plan = setup(root, { ios: true, iosMode: 'both', iosConfigurations: ['Staging', 'Release'] });
+    expect(plan.notes.join('\n')).toMatch(/"Staging" has no "Release" in its name.*BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1.*the dSYM phase keeps uploading/);
+    const pbx = readFileSync(p, 'utf8');
+    expect(pbx.match(/BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES;/g)).toHaveLength(1);
+    expect(settingsBlock(pbx, '504EC3171FED79650016851F')).not.toContain('BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE');
   });
 });
 

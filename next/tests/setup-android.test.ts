@@ -63,6 +63,20 @@ describe('patchRootGradle', () => {
     expect(out).toContain('4.0.9');
     expect(unpatchRootGradle(out)).toBe(own);
   });
+  it('recognises a Kotlin Gradle plugin declared in a plugins block or with the group: name: form', () => {
+    for (const own of ["plugins { id 'org.jetbrains.kotlin.android' version '1.9.24' apply false }\n", "plugins {\n    id(\"org.jetbrains.kotlin.jvm\") version \"2.0.0\" apply false\n}\n"]) {
+      const src = own + ROOT_GRADLE;
+      const out = patchRootGradle(src, '4.1.2', '2.2.20');
+      expect(out).not.toContain('kotlin-gradle-plugin');
+      expect(unpatchRootGradle(out)).toBe(src);
+    }
+    const group = ROOT_GRADLE.replace("classpath 'com.google.gms", "classpath group: 'org.jetbrains.kotlin', name: 'kotlin-gradle-plugin', version: '1.9.24'\n        classpath 'com.google.gms");
+    expect(patchRootGradle(group, '4.1.2', '2.2.20')).not.toContain('kotlin-gradle-plugin:2.2.20');
+  });
+  it('does not take a commented-out plugins line for a Kotlin plugin', () => {
+    const commented = "plugins {\n    // id 'org.jetbrains.kotlin.android' version '1.9.24' apply false\n}\n" + ROOT_GRADLE;
+    expect(patchRootGradle(commented, '4.1.2', '2.2.20')).toContain("classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'");
+  });
   it('ignores a commented-out classpath line', () => {
     const commented = ROOT_GRADLE.replace("classpath 'com.google.gms", "// classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24'\n        classpath 'com.google.gms");
     expect(patchRootGradle(commented, '4.1.2', '2.2.20')).toContain("classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'");

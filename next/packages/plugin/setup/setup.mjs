@@ -168,7 +168,6 @@ function planIos(root, opts) {
     if (existsSync(path)) throw refuse(`${rel(root, path)} exists but does not build the application target with an Archive action; add the post-action to the scheme you archive by hand (docs/ios-build-registration.md).`);
     const archiveConfigs = releaseConfigurations(configs, opts.iosConfigurations ?? []);
     const archive = (opts.iosConfigurations ?? [])[0] ?? archiveConfigs.find((c) => c.name === 'Release')?.name ?? archiveConfigs[0].name;
-    if (!/release/i.test(archive)) notes.push(`ios: the Bugsee CLI registers archives of configurations with "Release" in their name only; set BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1 in the build environment to register "${archive}".`);
     schemeChanges.push({ path, before: null, after: freshScheme(info, archive, postActionScript(packagePath)) });
     createdNext.add(file);
   }
@@ -186,6 +185,11 @@ function planIos(root, opts) {
   const pbxChange = changes.shift();
   changes.push(...(wanted.post ? [...schemeChanges, pbxChange] : [pbxChange, ...schemeChanges]), sidecarChange);
 
+  if (!opts.undo && wanted.post) {
+    for (const name of (opts.iosConfigurations ?? []).filter((n) => !/release/i.test(n))) {
+      notes.push(`ios: "${name}" has no "Release" in its name, so the Bugsee CLI registers its archives and uploads their dSYMs from the post-action only with BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1 in the build environment${wanted.phase ? '; the dSYM phase keeps uploading for it' : ''}.`);
+    }
+  }
   if (!opts.undo) {
     notes.push(
       'ios: give the build your app token in the environment variable BUGSEE_APP_TOKEN (the token of the iOS application); the setup never writes it into the project.' +

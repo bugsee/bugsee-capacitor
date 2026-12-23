@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   DSYM_PHASE_INPUTS, DSYM_PHASE_NAME, DSYM_PHASE_SCRIPT, POST_ACTION_SCRIPT, POST_ACTION_TITLE, SKIP_DSYM_PHASE_SETTING, addPostAction, freshScheme, hasForeignPostAction,
-  hasOwnPostAction, isSetupScheme, patchProject, postActionScript, releaseConfigurations, removePostAction, schemeInfo, selectTarget, targetConfigurations,
+  hasOwnPostAction, isSetupScheme, patchProject, schemeBuildsTarget, postActionScript, releaseConfigurations, removePostAction, schemeInfo, selectTarget, targetConfigurations,
 } from '../packages/plugin/setup/ios.mjs';
 import { SetupRefusal } from '../packages/plugin/setup/text.mjs';
 
@@ -254,7 +254,9 @@ describe('the skip setting (phase and post-action together)', () => {
     const multi = PBX.replace(/name = Release;/g, 'name = "Release-Prod";').replace(/name = Debug;/g, 'name = Staging;');
     expect(() => run(multi.replace(/Release-Prod/g, 'AppStore'), BOTH)).toThrow(/no build configuration with "Release" in its name \(configurations: Staging, AppStore\)/);
     const named = run(multi.replace(/Release-Prod/g, 'AppStore'), BOTH, { configurations: ['AppStore'] }).text;
-    expect(settingsOf(named, '504EC3181FED79650016851F')).toContain(`${SKIP_DSYM_PHASE_SETTING} = YES;`);
+    // the CLI registers only archives of configurations with "Release" in their name, so the phase keeps uploading for this one
+    expect(settingsOf(named, '504EC3181FED79650016851F')).not.toContain(SKIP_DSYM_PHASE_SETTING);
+    expect(settingsOf(named, '504EC3181FED79650016851F')).toContain('DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";');
     expect(() => run(multi, BOTH, { configurations: ['Nope'] })).toThrow(/no build configuration named "Nope"/);
     const prod = run(multi, BOTH).text;
     expect(settingsOf(prod, '504EC3181FED79650016851F')).toContain(SKIP_DSYM_PHASE_SETTING);
@@ -381,6 +383,16 @@ describe('the Archive post-action', () => {
   it('takes out the empty PostActions element of the Archive action only, not one elsewhere in the file', () => {
     const src = xcodeScheme(ARCHIVE_PLAIN).replace('   </BuildAction>', '      <PostActions>\n      </PostActions>\n   </BuildAction>');
     expect(removePostAction(addPostAction(src, INFO))).toBe(src);
+  });
+
+  it('counts a scheme as the app\'s only when its Build action builds the target for archiving, not when a test or launch action mentions it', () => {
+    const target = { id: INFO.id };
+    expect(schemeBuildsTarget(freshScheme(INFO, 'Release', null), target)).toBe(true);
+    const test = freshScheme(INFO, 'Release', null).replace(/<BuildActionEntry\b[\s\S]*?<\/BuildActionEntry>/, (m) => m.replace(INFO.id, 'AAAAAAAAAAAAAAAAAAAAAAAA'));
+    expect(test).toContain(INFO.id);
+    expect(schemeBuildsTarget(test, target)).toBe(false);
+    const noArchive = freshScheme(INFO, 'Release', null).replace('buildForArchiving = "YES"', 'buildForArchiving = "NO"');
+    expect(schemeBuildsTarget(noArchive, target)).toBe(false);
   });
 
   it('refuses a scheme layout it does not understand rather than guess', () => {

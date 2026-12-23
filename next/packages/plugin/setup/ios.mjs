@@ -227,7 +227,8 @@ function wantedSettings(configs, release, { phase, skip }) {
     for (const c of configs) wanted.push({ configuration: c.id, key: 'ENABLE_USER_SCRIPT_SANDBOXING', value: 'NO' });
     for (const c of release) wanted.push({ configuration: c.id, key: 'DEBUG_INFORMATION_FORMAT', value: '"dwarf-with-dsym"' });
   }
-  if (skip) for (const c of release) wanted.push({ configuration: c.id, key: SKIP_DSYM_PHASE_SETTING, value: 'YES' });
+  // Only a configuration the CLI registers ("Release" in its name) can leave its archives to the post-action: for another one the phase keeps uploading.
+  if (skip) for (const c of release.filter((x) => /release/i.test(x.name))) wanted.push({ configuration: c.id, key: SKIP_DSYM_PHASE_SETTING, value: 'YES' });
   return wanted;
 }
 
@@ -384,8 +385,9 @@ ${post}   </ArchiveAction>
 /** The target as a scheme names it. */
 export const schemeInfo = (target, projectName) => ({ id: target.id, name: target.name, product: target.product, container: `container:${projectName}` });
 
-/** Does the scheme build this target? */
-export const schemeBuildsTarget = (scheme, target) => scheme.includes(`BlueprintIdentifier = "${target.id}"`);
+/** Does the scheme build this target for archiving (an entry of its Build action, not a mention in a test or launch action)? */
+export const schemeBuildsTarget = (scheme, target) =>
+  [...scheme.matchAll(/<BuildActionEntry\b[\s\S]*?<\/BuildActionEntry>/g)].some((m) => m[0].includes(`BlueprintIdentifier = "${target.id}"`) && /buildForArchiving = "YES"/.test(m[0]));
 export const schemeHasArchiveAction = (scheme) => /<ArchiveAction\b/.test(scheme);
 export const hasOwnPostAction = (scheme) => OWN_ACTION.test(scheme);
 /** True when a post-action of the project's own runs the helper (one that this setup did not write). */

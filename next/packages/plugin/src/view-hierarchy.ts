@@ -109,7 +109,7 @@ export function viewportSizeOf(
 export interface ViewHierarchyDeps {
   /** The page's root element (`document.documentElement`); undefined when there is no document. */
   readonly root: () => TreeElement | undefined;
-  /** The window: `devicePixelRatio`, `visualViewport.scale`, `innerWidth` and `innerHeight`. */
+  /** The window: `devicePixelRatio`, `visualViewport` (`scale`, `width`, `height`, `offsetLeft`, `offsetTop`), `innerWidth` and `innerHeight`. */
   readonly window: () => ViewportWindowLike | undefined;
   isSecure(element: TreeElement): boolean;
   secureBoxes(element: TreeElement): readonly Rect[] | null;

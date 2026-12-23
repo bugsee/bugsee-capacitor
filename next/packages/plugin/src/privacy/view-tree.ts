@@ -50,8 +50,8 @@ export interface ViewTreeEnv {
   readonly placement: TreePlacement;
   /**
    * The viewport the screen shows, in CSS pixels; boxes wholly outside it are not emitted. Absent: nothing is culled. The root box is
-   * `[0, 0, width, height]`; `left` and `top` (default 0) are where that area starts in the page's layout coordinates (the visual viewport's
-   * offset when it has been panned), and only move the culling.
+   * `[0, 0, width, height]`; `left` and `top` (default 0) are the visual viewport's pan offset in the page's layout coordinates; they only widen the culling
+   * (to the far edge of the screen), so a panned page keeps what is on screen.
    */
   readonly viewport?: { readonly width: number; readonly height: number; readonly left?: number; readonly top?: number };
   /** True when the element is secure. A throw counts as true. */
@@ -282,11 +282,11 @@ export function buildViewTree(root: TreeElement, env: ViewTreeEnv): ViewTreeResu
   const first: ArrayLike<TreeElement> = [root];
   stack.push({ list: first, length: 1, i: 0, owner: top, depth: 1 });
 
-  const viewLeft = viewport?.left ?? 0;
-  const viewTop = viewport?.top ?? 0;
-  const visible = (box: Rect): boolean =>
-    !viewport ||
-    (box[2] > viewLeft && box[3] > viewTop && box[0] < viewLeft + viewport.width && box[1] < viewTop + viewport.height);
+  // Boxes are in layout coordinates, which do not move with a panned visual viewport (and are placed as they are, as before): the area is kept
+  // from the page's own origin to the far edge of the screen, so nothing that is on screen is dropped; only what lies beyond it is.
+  const viewRight = viewport ? (viewport.left ?? 0) + viewport.width : 0;
+  const viewBottom = viewport ? (viewport.top ?? 0) + viewport.height : 0;
+  const visible = (box: Rect): boolean => !viewport || (box[2] > 0 && box[3] > 0 && box[0] < viewRight && box[1] < viewBottom);
 
   while (stack.length > 0) {
     const frame = stack[stack.length - 1]!;

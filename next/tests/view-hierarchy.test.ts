@@ -486,12 +486,13 @@ describe('the root box on a page that overflows horizontally (#160)', () => {
     expect(all(run(root, { innerWidth: 1171, innerHeight: 2415 })).map((n) => n.class_name)).toContain('aside');
   });
 
-  it('culls against the visual viewport where it has been panned to (its offset), not against the top left', () => {
-    const root = rootOf('CSS1Compat').add(new FakeElement('aside', box(700, 10, 900, 60)));
+  it('keeps what is on screen when the visual viewport has been panned (the cull reaches the screen\'s far edge, never starts at the offset)', () => {
+    const root = rootOf('CSS1Compat').add(new FakeElement('aside', box(700, 10, 900, 60)), new FakeElement('footer', box(1000, 10, 1100, 60)));
     const panned = { visualViewport: { scale: 1, width: 360, height: 743, offsetLeft: 600, offsetTop: 0 }, innerWidth: 1171, innerHeight: 2415 };
     const names = all(run(root, panned)).map((n) => n.class_name);
-    expect(names).toContain('aside');
-    expect(names).not.toContain('main'); // x 0 to 360 is left of the panned view
+    expect(names).toContain('aside'); // x 700 to 900 is on screen once panned by 600
+    expect(names).toContain('main'); // not dropped: nothing is moved by the pan
+    expect(names).not.toContain('footer'); // beyond the screen's far edge (960)
     expect(run(root, panned).bounds).toEqual([0, 0, 360, 743]);
   });
 

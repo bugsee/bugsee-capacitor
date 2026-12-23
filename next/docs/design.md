@@ -49,7 +49,7 @@ Later phases: customer-facing API, symbol upload and build integrations (Android
 
 ## Known limitations and open items
 - Capacitor logs plugin payloads in debug builds (bridge-contract A13). Tokens and forwarded lines can leak into logcat/console. Needs customer docs and possibly a runtime warning.
-- Console-echo drop is deferred: it needs wrapper-owned filter getters, which neither SDK ships. Automatic console capture (A39) therefore can duplicate a line the native SDK also records; documented, with the switches that avoid it.
+- Console-echo drop is deferred: it needs wrapper-owned filter getters, which neither SDK ships. Automatic console capture (A39) therefore can duplicate a line the native SDK also records, and `setLogFilter` does not reach that native copy (redaction gap, #158: Capacitor's `Capacitor/Console` logcat line on Android, device-verified; the iOS stdout copy is expected, not verified); documented, with the switches that avoid it (Capacitor's `loggingBehavior: none` (read from its sources), an app-owned native log filter, `captureLogs: false` (the last two not device-verified)). Closing it needs the public filter slot (rules 1 and 2) and is an owner decision (`status.md` decisions 3 and 8).
 - Not yet verified anywhere: all device and simulator behaviour (bridge null/long-number/surrogate handling, call ordering, real crash signal, hold behaviour, secure-rect accuracy).
 - Open owner decisions: default `capture.crash-signals` mask, final wrapper type string, TypeScript floor; for console capture (bridge-contract A39): whether it prints object values by default (`status.md` decision 7) and whether it needs a switch that drops only the native copy (decision 8).
 

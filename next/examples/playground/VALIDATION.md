@@ -72,6 +72,8 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 | C2 | Print an Error with console.error | "Playground console error Error: boom" plus up to 8 stack lines at Error |
 | C3 | Turn console capture off, print with console.log | No wrapper line (the browser console still shows it); Turn on restores it |
 | C4 | Redact "secret", then print `console.log('card secret')` from a debugger | The captured line arrives redacted |
+| C5 | Not run yet (#158): build with Capacitor's `loggingBehavior` set to `none` in `capacitor.config` (the Playground's `capacitor.config.ts` sets no `loggingBehavior`, so add it; a per-platform `android.`/`ios.` entry wins), then C1 and C4 | Capacitor's own copy is gone: Android no `Capacitor/Console` line and no `To native ...` or `callback: ...` payload lines (A13); iOS no `⚡️  [level] - ` line and no `⚡️  To Native -> ` or `⚡️  TO JS` lines. The wrapper's `console` line is there and redacted. On iOS note SEPARATELY whether the session still has any other native copy of the line (the SDK's own WebView console capture, which `loggingBehavior` does not affect); that is not a C5 failure |
+| C6 | Not run yet (#158): launch with `captureLogs: false`, then C1 | No wrapper line and no native copy of any form (Android `Capacitor/Console`, iOS stdout line or SDK WebView console line) |
 
 ### Navigation breadcrumbs (Capture tab, needs a launched session and capture.breadcrumbs on)
 

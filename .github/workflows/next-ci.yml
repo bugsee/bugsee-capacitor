@@ -7,6 +7,11 @@ name: next CI
 #   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
 #   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK, then archives Release against an unreachable endpoint, once with the dSYM upload phase and once with the Archive post-action
 # No test launches the real SDK or contacts a Bugsee endpoint.
+#
+# The `changes` job decides which native jobs a pull request needs (path filters below). A job that is not needed is SKIPPED (job-level `if`), never
+# missing, so a required status check on it would still be satisfied. Every push to main and every manual run executes everything, and so does a
+# pull request when the filter itself fails. `js` always runs. The iOS jobs use the Intel macOS 15 image (`macos-15-intel`): it carries the pinned
+# Xcode 26.3 and the same simulator runtimes as the arm64 image. A change outside next/ and this file does not start the workflow at all (`on.paths`).
 
 on:
   pull_request:
@@ -29,6 +34,70 @@ permissions:
   contents: read
 
 jobs:
+  # Which parts of the workspace a pull request touches. Pinned by SHA like every action here. The playground jobs build the plugin from source,
+  # so they also depend on the plugin's TypeScript, setup command and package files (but not on the other platform's native code or the unit tests).
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+      ios: ${{ steps.filter.outputs.ios }}
+      playground-android: ${{ steps.filter.outputs.playground-android }}
+      playground-ios: ${{ steps.filter.outputs.playground-ios }}
+    steps:
+      # Only a pull request needs it: on push and workflow_dispatch the action would diff with git, which needs a checkout, and every job runs anyway.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            common: &common
+              - ".github/workflows/next-ci.yml"
+              - "next/versions.json"
+            workspace: &workspace
+              - "next/package.json"
+              - "next/package-lock.json"
+              - "next/tsconfig.base.json"
+              - "next/.nvmrc"
+              - "next/examples/playground/**"
+              - "next/packages/plugin/package.json"
+              - "next/packages/plugin/tsconfig.json"
+              - "next/packages/plugin/src/**"
+              - "next/packages/plugin/setup/**"
+              - "next/packages/plugin/bin/**"
+              - "next/packages/plugin/scripts/**"
+            android:
+              - *common
+              - "next/packages/plugin/package.json"
+              - "next/packages/plugin/android/**"
+              - "next/tests/fixtures/**"
+              - "next/packages/plugin/src/privacy/generated/**"
+              - "next/tools/options/**"
+              - "next/tools/ci/gradle-*.sh"
+            ios:
+              - *common
+              - "next/packages/plugin/package.json"
+              - "next/packages/plugin/Package.swift"
+              - "next/packages/plugin/BugseeCapacitor.podspec"
+              - "next/packages/plugin/ios/**"
+              - "next/tests/fixtures/**"
+              - "next/packages/plugin/src/privacy/generated/**"
+              - "next/tools/options/**"
+            playground-android:
+              - *common
+              - *workspace
+              - "next/packages/plugin/android/**"
+              - "next/tools/ci/gradle-*.sh"
+            playground-ios:
+              - *common
+              - *workspace
+              - "next/packages/plugin/Package.swift"
+              - "next/packages/plugin/BugseeCapacitor.podspec"
+              - "next/packages/plugin/ios/**"
+
   js:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -77,6 +146,9 @@ jobs:
         run: node tools/privacy/raw-messages.mjs --strict --allow-absent --allow-gaps=.gradle,.podspec,.sh packages/plugin
 
   android:
+    needs: changes
+    # Skipped (not missing) when the pull request does not touch what this job builds; see `changes`. Fails open when `changes` does.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.android == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -85,6 +157,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Caches ~/.gradle/caches (resolved dependencies) and ~/.gradle/wrapper (the Gradle distribution), keyed by the build files.
+          cache: gradle
+          cache-dependency-path: |
+            next/packages/plugin/android/**/*.gradle
+            next/packages/plugin/android/**/gradle-wrapper.properties
+            next/packages/plugin/android/**/gradle.properties
+            next/versions.json
+      - name: Gradle network settings (timeouts, repository retries)
+        run: next/tools/ci/gradle-network.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.12"
@@ -101,16 +182,14 @@ jobs:
           ./setup.sh
           # Prime the Gradle wrapper (the pinned, checksum-verified distribution download is the only step that sometimes answers 403
           # on hosted runners) with a bounded retry. The harness itself then runs ONCE: a flaky test must fail the job, not pass on retry.
-          primed=0
-          for attempt in 1 2 3; do
-            if ./gradlew --no-daemon --version >/dev/null; then primed=1; break; fi
-            echo "gradle distribution download attempt $attempt failed"; sleep $((attempt * 20))
-          done
-          [ "$primed" = 1 ] || { echo "could not obtain the Gradle distribution"; exit 1; }
+          "$GITHUB_WORKSPACE/next/tools/ci/gradle-prime.sh"
           ./gradlew --no-daemon --stacktrace harnessCheck
 
   ios:
-    runs-on: macos-15
+    needs: changes
+    # Skipped (not missing) when the pull request does not touch what this job builds; see `changes`. Fails open when `changes` does.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.ios == 'true') }}
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       # Pinned: the image carries several Xcodes and its default may not target the newest simulator runtime installed.
@@ -190,6 +269,9 @@ jobs:
         run: xcodebuild build -scheme BugseeCapacitor -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 
   playground-android:
+    needs: changes
+    # Skipped (not missing) when the pull request does not touch what this job builds; see `changes`. Fails open when `changes` does.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.playground-android == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -198,6 +280,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          # The Android project is generated at build time, so the key comes from what generates it: the lockfile (Capacitor and plugin
+          # versions), the pins and the plugin's Gradle files.
+          cache: gradle
+          cache-dependency-path: |
+            next/examples/playground/package-lock.json
+            next/versions.json
+            next/packages/plugin/android/*.gradle
+            next/packages/plugin/android/consumer-rules.pro
+      - name: Gradle network settings (timeouts, repository retries)
+        run: next/tools/ci/gradle-network.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.12"
@@ -215,6 +307,7 @@ jobs:
           set -euo pipefail
           node scripts/prepare-native.mjs android
           echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
+          (cd android && "$GITHUB_WORKSPACE/next/tools/ci/gradle-prime.sh")
           (cd android && ./gradlew assembleDebug --console=plain)
       # The generated project was set up with the code of `npx bugsee-capacitor setup`: running the command on it again must change nothing.
       - name: The setup command finds nothing left to change (Android)
@@ -250,7 +343,10 @@ jobs:
           done
 
   playground-ios:
-    runs-on: macos-15
+    needs: changes
+    # Skipped (not missing) when the pull request does not touch what this job builds; see `changes`. Fails open when `changes` does.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.playground-ios == 'true') }}
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       # Pinned, same as the ios job.

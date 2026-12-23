@@ -181,9 +181,9 @@ The files hold the values before signing. If you export the archive with Xcode's
 export), Xcode may raise the build number after the web upload; turn that option off, or upload after the export with the final number.
 
 **One web build, two native versions.** Android and iOS often carry different versions and builds. With a token, the Playground's `prepare-native.mjs` builds the
-web app once per platform, each with its own `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD`. A debug id belongs to the content of one build: builds with different
-content have different ids, and that is fine as long as each platform ships its own build (two builds that happen to be byte-identical share their ids, which is
-harmless). See [Android and iOS: two Bugsee applications](#android-and-ios-two-bugsee-applications) for the tokens.
+web app once per platform, each with its own `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD`. A debug id is computed from the content of the build, and the version
+and build are only labels on the upload: the two builds are normally byte-identical, so they get the same ids. That is fine for symbolication (the id is the link,
+not the label). See [Android and iOS: two Bugsee applications](#android-and-ios-two-bugsee-applications) for what it means for the labels and for the tokens.
 
 ## Android and iOS: two Bugsee applications
 
@@ -192,12 +192,13 @@ one organization**, not per application: a map uploaded with the token of one ap
 same organization. A second upload of a debug id the organization already holds is not stored again. Symbols are never shared between organizations.
 
 **Both applications are in the same organization (the usual case).** One upload per build is enough, with the token of either application. Nothing else to
-set up: use the Vite or webpack plugin, or the command line, exactly as above, with one token. If the two platforms get their own web build, each build
-is uploaded once; if one build ships in both apps, it is uploaded once. The dashboard shows the upload under the application and the version and build
-it was recorded with (the first upload of that debug id), whichever app reports the error.
+set up: use the Vite or webpack plugin, or the command line, exactly as above, with one token. Builds with the same content have the same debug ids and are stored once, so
+two per-platform builds of the same source are stored once as well, and the dashboard labels that upload with the application, version and build of the first
+one (the one uploaded first), whichever app reports the error. Symbolication does not depend on the label. Only builds whose content differs per platform
+(for example code that reads the version at build time) have ids of their own.
 
-**The applications are in different organizations.** Upload each stamped build under the token of each organization it ships to (a build used by one platform only needs that platform's token; the loop below is for a build shipped in both apps), then delete the maps. Stamp once so that every
-upload carries the same debug ids, and delete only after the last upload:
+**The applications are in different organizations.** Upload each stamped build under the token of each organization it ships to (a build used by one platform only needs that platform's token; the loop below is for a build shipped in both apps), then delete the maps. Stamp once, and delete the maps
+only after the last upload:
 
 ```sh
 # save as a script and run it: `set -e` would close an interactive shell on a failure
@@ -213,13 +214,13 @@ npx cap sync
 ```
 
 With a plugin, set `deleteMaps: false` (Vite and webpack) so that the first upload does not delete the maps the second one needs, run the second upload with the
-command line as above, and delete the maps yourself afterwards. Use one build per platform when the two native versions differ: `--version` and `--build`
-are per upload, so a build shared by both apps carries one version label for both.
+command line as above, and delete the maps yourself afterwards (the chained `test -z` gate fails until you do). `--version` and `--build` are per upload, so a build shared by both apps carries one
+version label for both.
 
 Whichever way, the rule above does not change: no map may be left in `<webDir>` when `cap sync` runs (the Playground's `prepare-native.mjs` and the checks
 in [Check the result](#check-the-result) enforce it).
 
-Note: the organization-wide lookup is the documented behaviour of Bugsee symbol lookup; a symbolication of a real error across two applications was not verified end to end for this page.
+Note: a symbolication of a real error across two applications was not verified end to end for this page.
 
 ## Where the ids go at runtime
 
@@ -245,7 +246,7 @@ Nothing here changes what your app sends when no bundle is stamped: no `debug_id
   web assets). CI stamps a build with the plugin against an unreachable endpoint, so nothing is uploaded, and checks that the upload command the plugin prints
   carries the version and build that `native-version.mjs` read from a stand-in Android project.
 - With a token, `prepare-native.mjs` reads the version and build from each generated native project (`scripts/native-version.mjs`), prints them, and builds the web
-  app once per platform with `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` set to them, so the upload matches the app you install. It uses one token for both
+  app once per platform with `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` set to them, so the upload carries the native version and build (see [Android and iOS](#android-and-ios-two-bugsee-applications) for what is stored when the two builds are identical). It uses one token for both
   platforms, which is right when the Android and the iOS application are in the same organization.
 
 ## Related

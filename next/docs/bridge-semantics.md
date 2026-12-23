@@ -210,6 +210,65 @@ still runs first). What this means for ordering:
   may arrive after answers of later calls. iOS is unchanged: both calls run on the serial `bridge` queue.
 This path is covered by the JVM harness only (fake SDK, real lane executors), not by a device run.
 
+## iOS: which thread each SDK call runs on
+
+Capacitor runs every plugin call on its serial `bridge` queue (see Q4). The plugin makes an SDK call there, as it is, unless the call
+is in the first row below (hopped to the main thread first) or in one of the last three rows. The hop is asynchronous (`DispatchQueue.main.async`, or
+inline when already on main): a synchronous hop from the bridge queue could deadlock if main ever waited on that queue.
+
+Basis for the split (public facts only). The SDK's published headers say little about threads: the completion of `deleteCollectedData` and
+of `uploadReport` is delivered on main, a created report's own completion is not, a video export completes on main, and the active span of
+`startTransaction` is kept per thread. They state no main-thread requirement for the data calls. The plugin hops the calls listed in the first row below (those that start or
+stop the SDK, show or change what is on screen, upload a bug report, open the report dialog or send a notification, delete collected data, ask for a new created report or hand one back to
+the SDK, or keep per-thread state). That is a description of the current set, not a rule taken from a public requirement. It does not hop the data,
+launch-option, event, trace and error calls, nor the reads and edits of a held created report: the React Native wrapper runs those on main as
+well (it runs nearly every SDK entry point on main, log lines excepted; Flutter's platform channel is already on main), but no public
+document says they need it, so the plugin leaves them where they arrive. No call is known to require main beyond the first row, and none is known
+to be safe on any thread either. Tests pin the calls that go through the plugin's SDK seam, for the paths they drive (see below); the wrapper-channel calls are not pinned by a test.
+
+| Thread | SDK calls |
+|---|---|
+| Main (hopped, async) | `launch`, `stop`, `deleteCollectedData`, `startBlackout`, `endBlackout`, `isBlackout`, `captureViewHierarchy`, `upload`, `showReportDialog`, `notify`, `createReport`, `uploadReport`, `startTransaction` and every call on a held span (child, name, description, attribute, status, finish, and the reads of its ids, sampled flag and finished state) |
+| Bridge queue (no hop) | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier`, `setAttribute`, `getAttribute`, `clearAttribute`, `clearAllAttributes`, `getAllAttributes`, `getLaunchOptions`, `getHostLaunchOptions`, `event`, `trace`, `logException`, `logUnhandledException`, `testNativeCrash`, every call on a held created report except upload and the attachment drop in the next row (reads, summary, description, severity, labels, video, attributes, adding an attachment), the wrapper-channel calls (`channelLog`, `channelNetworkEvent`, `channelBreadcrumb`, `channelNow`), and the SDK's exchange factory that `channelBreadcrumb` builds its crumb with |
+| Utility queue | dropping the attachments of a created report that is discarded, expired or released, or that the SDK delivers after its create timed out, was released, or a different report delivered by a second answer (under the same lock the report operations take) |
+| Whoever answers (the SDK's data-request result callback) | `dataReply` answers the SDK's pending request on the bridge queue; a request nobody can answer is answered nil at once on the thread the SDK asked from; the 450 ms deadline answers nil from the plugin's own `datarequest.deadline` queue. Each request is answered once. Report-handler completions are called inline on the thread the SDK called the handler on |
+| Calling thread, under the plugin's registration lock | `setWrapper`: the early registration runs on the thread Capacitor calls the plugin's `load()` on, a changed identity (`setWrapperInfo`) on the bridge queue; registrations never overlap |
+
+`next/packages/plugin/ios/harness/Tests/BugseePluginTests/ThreadingTests.swift` drives the bridge operations that reach the SDK through the plugin's SDK seam (the
+driver, a created report and a span) from a stand-in bridge queue against a probe, and fails when one of those calls arrives on a different
+thread from this table. It does not see the wrapper-channel calls (they go through the SDK's channel object, and the code never hops them) or the
+exchange factory behind `channelBreadcrumb` (a separate seam the harness replaces),
+the registration calls, or the operations that make no SDK call. A new seam method must be added to the probe to compile, but the test
+only notices it if some operation it drives calls it. The attachment drop is driven through a discard only; expiry and release of a created report, and the
+cancel of spans on a page reload, reach the SDK through the same code but are not driven.
+
+A hopped call can also make direct SDK calls of its own, on main: `upload` and `showReportDialog` read the SDK's launch options to find the default
+severity when it builds a call with a severity the app did not give (labels named, or, for `upload`, a report sent without its video).
+
+Ordering consequence. Because only the first row hops, a hopped call and a direct call that JS issued one after the other can
+reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. For example, a
+`Bugsee.upload()` that is not awaited, followed by `Bugsee.setAttribute()`, can reach the SDK as `setAttribute` first. Whether an app can
+see this depends on the JS facade, which holds some calls back in its own queues (blackout calls behind a running `stop`, the calls on one created
+report or one span behind each other, a new `createReport` behind a closing report, logs, network events and breadcrumbs while the SDK is not in a state that accepts them) and
+orders `launch`, `stop` and `relaunch` among themselves, but does not hold the app's data, event, trace and attribute calls behind a hopped call.
+An app that awaits each hopped call before the call that depends on
+it is not affected. How the SDK treats an app data call that arrives before its launch is not covered here. Hopped calls from JS keep their order
+among themselves (main is serial), which is what the blackout-before-launch rule relies on. The "native order = issue order" measurements above
+hold for the calls that do not hop.
+
+Main Thread Checker. A host-less test process does not load it by default (checked: no `libMainThreadChecker` image). The iOS job loads it
+with `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"` and sets `TEST_RUNNER_MTC_CRASH_ON_REPORT=1`, so
+a UIKit call off main ends the test process, and `TEST_RUNNER_BUGSEE_REQUIRE_MTC=1`, so a run without the checker fails (without it the check skips). A
+throwaway test that called UIKit from a background queue crashed under this setup, so it does detect. `MainThreadCheckerTests` then makes the
+plugin's direct data, launch-option, event, trace, `logException` and `logUnhandledException` calls, and the exchange factory `channelBreadcrumb` uses, into the real SDK from a background queue (`testNativeCrash` ends the process and is not run), and the hopped blackout and
+view-hierarchy calls on main. The created-report calls and the wrapper channel need a launched SDK, so they are not under the checker. The real SDK is
+never launched in the harness, so a clean run covers the plugin's own code for the operations `ThreadingTests` drives off main (against a probe, not the real SDK) and the direct entry points above (against the real SDK), before a launch, and nothing the SDK
+does on its own threads after one.
+
+Not verified: a launched SDK on a device or simulator (Main Thread Checker output, or the absence of data races, in the direct calls above
+while the SDK records), the real SDK's thread-safety under concurrent calls from the bridge queue and from main, and the thread a `lifecycle` or
+data-request callback arrives on. Android calls the SDK on the plugin thread for most calls; that is tracked on its own (#108, #120).
+
 ## What was NOT tested or could not be run
 
 - Physical devices (only a simulator and an emulator were used).

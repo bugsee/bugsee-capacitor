@@ -72,7 +72,7 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 | C2 | Print an Error with console.error | "Playground console error Error: boom" plus up to 8 stack lines at Error |
 | C3 | Turn console capture off, print with console.log | No wrapper line (the browser console still shows it); Turn on restores it |
 | C4 | Redact "secret", then print `console.log('card secret')` from a debugger | The captured line arrives redacted |
-| C5 | Not run yet (#158): build with Capacitor's `loggingBehavior` set to `none` in `capacitor.config` (the Playground's config has none; a per-platform `android.`/`ios.` entry wins), then C1 and C4; the `To native ...` and `callback: ...` payload lines (A13) should be gone too | No `Capacitor/Console` line in the session (Android) and no `⚡️  [level] - ` line (iOS); the wrapper's `console` line is there and redacted |
+| C5 | Not run yet (#158): build with Capacitor's `loggingBehavior` set to `none` in `capacitor.config` (the Playground's `capacitor.config.ts` sets no `loggingBehavior`, so add it; a per-platform `android.`/`ios.` entry wins), then C1 and C4; the `To native ...` and `callback: ...` payload lines (A13) should be gone too | No `Capacitor/Console` line in the session (Android) and no `⚡️  [level] - ` line (iOS); the wrapper's `console` line is there and redacted |
 | C6 | Not run yet (#158): launch with `captureLogs: false`, then C1 | No wrapper line and no native copy (Android `Capacitor/Console`, iOS stdout line) |
 
 ### Navigation breadcrumbs (Capture tab, needs a launched session and capture.breadcrumbs on)

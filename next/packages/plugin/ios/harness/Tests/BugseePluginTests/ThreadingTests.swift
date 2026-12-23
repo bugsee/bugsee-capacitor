@@ -167,8 +167,8 @@ final class ThreadingTests: XCTestCase {
 ///
 /// The checker is not loaded into a host-less test process by default. Run the harness with
 /// `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib" TEST_RUNNER_MTC_CRASH_ON_REPORT=1
-/// TEST_RUNNER_BUGSEE_REQUIRE_MTC=1`: a UIKit call made off main then ends the test process, and without the checker the second variable
-/// makes these tests fail instead of skip.
+/// TEST_RUNNER_BUGSEE_REQUIRE_MTC=1`: a UIKit call made off main then ends the test process, and without the checker the third variable
+/// (BUGSEE_REQUIRE_MTC) makes these tests fail instead of skip.
 final class MainThreadCheckerTests: XCTestCase {
     private static var checkerLoaded: Bool {
         (0..<_dyld_image_count()).contains { index in
@@ -182,8 +182,8 @@ final class MainThreadCheckerTests: XCTestCase {
         if ProcessInfo.processInfo.environment["BUGSEE_REQUIRE_MTC"] == "1" {
             XCTAssertTrue(Self.checkerLoaded, "BUGSEE_REQUIRE_MTC=1 but libMainThreadChecker is not loaded in this process")
             XCTAssertEqual(ProcessInfo.processInfo.environment["MTC_CRASH_ON_REPORT"], "1")
-        } else if !Self.checkerLoaded {
-            throw XCTSkip("Main Thread Checker not loaded; see the class comment")
+        } else if !Self.checkerLoaded || ProcessInfo.processInfo.environment["MTC_CRASH_ON_REPORT"] != "1" {
+            throw XCTSkip("Main Thread Checker not loaded, or not set to crash on a report; see the class comment")
         }
     }
 

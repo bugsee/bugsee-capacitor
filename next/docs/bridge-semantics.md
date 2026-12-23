@@ -240,7 +240,7 @@ the registration calls, or the operations that make no SDK call. A new seam meth
 only notices it if some operation it drives calls it.
 
 A hopped call can also make direct SDK calls of its own, on main: `upload` and `showReportDialog` read the SDK's launch options to find the default
-severity when the app names labels but no severity.
+severity when it builds a call with a severity the app did not give (labels named, or, for `upload`, a report sent without its video).
 
 Ordering consequence. Because only the first row hops, a hopped call and a direct call that JS issued one after the other can
 reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. Whether an app can

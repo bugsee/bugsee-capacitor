@@ -56,11 +56,11 @@ describe('launch options chosen in Setup', () => {
   });
 
   it('a stored mask that is not a non-negative integer is dropped, so the picker and the launch agree (nothing is sent)', () => {
-    for (const bad of ['63', null, 1.5, true, -1, Number.NaN]) {
+    for (const bad of ['63', null, 1.5, true, -1, Number.NaN, 5, 2147483648]) {
       expect(restoreOptions({ captureCrashSignals: bad, captureLogs: true })).toEqual({ captureLogs: true });
       expect(restoreOptions({ 'com.bugsee.option.capture.crash-signals': bad })).toEqual({});
     }
-    expect(restoreOptions({ captureCrashSignals: 0 })).toEqual({ captureCrashSignals: 0 });
+    for (const c of SIGNAL_CHOICES) expect(restoreOptions({ captureCrashSignals: c.value })).toEqual({ captureCrashSignals: c.value });
     const plan = planLaunch(restoreOptions({ captureCrashSignals: '63' }), true);
     expect(plan).toEqual({ ok: true, options: {} });
   });

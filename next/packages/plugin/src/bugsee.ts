@@ -207,7 +207,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * left out nothing is sent for it and each native SDK applies its own default.
    *
    * On a platform without a native SDK (web) the options are still checked, against both platforms' tables: an object neither platform accepts
-   * (a typo, a wrong value type) rejects `bugsee.launch.invalid`, so a mistake shows up in a browser build too.
+   * (a typo, a value wrong for both platforms) rejects `bugsee.launch.invalid`, so a mistake shows up in a browser build too.
    *
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
    * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,

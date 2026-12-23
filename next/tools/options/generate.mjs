@@ -119,7 +119,14 @@ export function generate(manifests = {}, constants = undefined) {
   const allowed = { android: ['allowListExcludesModules', 'omitEnums', 'extraEnumTables'], ios: ['constantPrefix', 'omitEnums', 'extraEnumValues', 'extraEnumTables'] };
   for (const k of Object.keys(cfg)) if (k !== '$comment' && !PLATFORMS.includes(k)) fail(`enum-constants.json: unknown section ${k}`);
   for (const p of PLATFORMS) if (typeof cfg[p] !== 'object' || cfg[p] === null || Array.isArray(cfg[p])) fail(`enum-constants.json: missing or malformed section ${p}`);
-  for (const [p, keys] of Object.entries(allowed)) for (const k of keys) if (cfg[p][k] === undefined) fail(`enum-constants.json: ${p}.${k} is missing`);
+  const arrays = new Set(['allowListExcludesModules', 'omitEnums']);
+  for (const [p, keys] of Object.entries(allowed)) {
+    for (const k of keys) {
+      if (cfg[p][k] === undefined) fail(`enum-constants.json: ${p}.${k} is missing`);
+      const v = cfg[p][k];
+      if (arrays.has(k) ? !Array.isArray(v) || v.some((x) => typeof x !== 'string') : typeof v !== 'object' || v === null || Array.isArray(v)) fail(`enum-constants.json: ${p}.${k} has the wrong type`);
+    }
+  }
   for (const p of PLATFORMS) for (const k of Object.keys(cfg[p])) if (!allowed[p].includes(k)) fail(`enum-constants.json: unknown key ${p}.${k}`);
   const options = { $comment: COMMENT, sdkVersions: pins };
   const enums = { $comment: COMMENT, sdkVersions: pins };

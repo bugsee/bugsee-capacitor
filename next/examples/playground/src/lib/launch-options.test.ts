@@ -11,8 +11,9 @@ describe('launch options chosen in Setup', () => {
   it('a fresh install has no crash-signal mask and launches without one: the SDK default applies', async () => {
     const { options } = await createSessionStore(memory()).load();
     expect(options.captureCrashSignals).toBeUndefined();
-    expect(planLaunch(options, true)).toEqual({ ok: true, options });
-    expect('captureCrashSignals' in planLaunch(options, true)).toBe(false);
+    const plan = planLaunch(options, true);
+    expect(plan).toEqual({ ok: true, options });
+    if (plan.ok) expect('captureCrashSignals' in plan.options).toBe(false);
   });
 
   it('once a mask is chosen and saved, the launch carries it together with the toggles', async () => {

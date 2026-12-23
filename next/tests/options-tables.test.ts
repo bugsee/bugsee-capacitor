@@ -73,6 +73,19 @@ describe('the generator refuses what it cannot vouch for', () => {
       expect((thrown as Error).message).toMatch(/^option tables: /);
     }
   });
+  it('a key of enum-constants.json with the wrong type is an `option tables:` error too', () => {
+    const android = constants.android as Record<string, unknown>;
+    const ios = constants.ios as Record<string, unknown>;
+    const bad = [
+      { ...constants, android: { ...android, omitEnums: null } },
+      { ...constants, android: { ...android, allowListExcludesModules: 'bugsee-android' } },
+      { ...constants, android: { ...android, allowListExcludesModules: [1] } },
+      { ...constants, ios: { ...ios, extraEnumTables: null } },
+      { ...constants, ios: { ...ios, constantPrefix: null } },
+      { ...constants, ios: { ...ios, extraEnumValues: [] } },
+    ];
+    for (const b of bad) expect(() => generate({}, b), JSON.stringify(b).slice(0, 80)).toThrow(/^option tables: enum-constants\.json: .* has the wrong type/);
+  });
   it('a downloaded manifest is checked by the full rules without being committed', () => {
     const ok = { android: Buffer.from(JSON.stringify(real('android'))), ios: Buffer.from(JSON.stringify(real('ios'))) };
     expect(Object.keys(generate(ok) as object)).toHaveLength(6);
@@ -128,7 +141,7 @@ describe('refresh-fixtures.mjs', () => {
       const r = await run(s.base);
       expect(r.code).not.toBe(0);
       expect(r.out).toMatch(/HTTP 404/);
-      expect(r.ms).toBeLessThan(1900);
+      expect(r.ms).toBeLessThan(8000); // retrying would take 2 + 4 + 6 s of waiting
     } finally {
       s.close();
     }

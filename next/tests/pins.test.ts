@@ -156,3 +156,4 @@ describe('no local package repository resolution in what ships', () => {
     expect(findLocalResolution('pod', "s.source = { :http => 'https://download.bugsee.com/x.zip', :sha256 => 'a' }")).toEqual([]);
   });
 });
+// ci path-filter probe (throwaway)

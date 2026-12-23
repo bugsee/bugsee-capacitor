@@ -544,6 +544,20 @@ describe('relaunch', () => {
     expect(launchOptions(mock, 3)).toEqual({ [`${K}capture.logs`]: true });
   });
 
+  it('a customer null for the crash-signals mask is refused by the JS gate before native (A50), typed or raw, launch and relaunch', async () => {
+    const { mock, bugsee } = setup();
+    for (const bad of [{ [MASK]: null }, { captureCrashSignals: null }]) {
+      await expect(bugsee.launch(TOKEN, bad as never), JSON.stringify(bad)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    }
+    expect(mock.named('launch')).toHaveLength(0);
+    await bugsee.launch(TOKEN);
+    const before = mock.calls.length;
+    for (const bad of [{ [MASK]: null }, { captureCrashSignals: null }]) {
+      await expect(bugsee.relaunch(bad as never), JSON.stringify(bad)).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
+    }
+    expect(mock.calls).toHaveLength(before);
+  });
+
   it('a bare relaunch after launch(token) with no options replays that: no mask is sent', async () => {
     const { mock, bugsee } = setup();
     await bugsee.launch(TOKEN);

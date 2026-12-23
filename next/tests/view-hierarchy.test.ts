@@ -511,6 +511,11 @@ describe('the root box on a page that overflows horizontally (#160)', () => {
     expect(all(run(root, win)).map((n) => n.class_name)).toContain('nav');
   });
 
+  it('the whole Android case together: layout 1171 x 2415, screen 360 x 743, every source present', () => {
+    const win = { visualViewport: { scale: 1, width: 360, height: 743, offsetLeft: 0, offsetTop: 0 }, innerWidth: 1171, innerHeight: 2415 };
+    expect(run(rootOf('CSS1Compat', [360, 743]), win).bounds).toEqual([0, 0, 360, 743]);
+  });
+
   it('keeps a page that fits as it was (all sources agree)', () => {
     expect(run(rootOf('CSS1Compat', [400, 800]), { visualViewport: { scale: 1, width: 400, height: 800 }, innerWidth: 400, innerHeight: 800 }).bounds).toEqual([0, 0, 400, 800]);
   });

@@ -451,6 +451,55 @@ describe('the vh request', () => {
   });
 });
 
+describe('the root box on a page that overflows horizontally (#160)', () => {
+  // The Android case: the layout viewport is 1171 x 2415 CSS px on a 360 x 743 screen; the screen-sized values are visualViewport and clientWidth.
+  const request = { id: 'o', type: 'vh', remainingMs: 400, placement: { ...placement, originY: 0, density: 1, unit: 1 } };
+  const rootOf = (mode: string, client?: [number, number]) => {
+    const root = new FakeElement('html', box(0, 0, 360, 743)).add(new FakeElement('main', box(0, 0, 360, 100)), new FakeElement('pre', box(0, 800, 1100, 900)));
+    Object.assign(root, { ownerDocument: { compatMode: mode }, ...(client ? { clientWidth: client[0], clientHeight: client[1] } : {}) });
+    return root;
+  };
+  const run = (root: FakeElement, win: Record<string, unknown>) => {
+    const handler = createViewHierarchyHandler({ root: () => root, window: () => ({ devicePixelRatio: 1, ...win }) as never, isSecure: () => false, secureBoxes: () => null });
+    return JSON.parse(handler(request)!) as ViewTreeNode;
+  };
+  const wideWindow = { visualViewport: { scale: 1, width: 360, height: 743 }, innerWidth: 1171, innerHeight: 2415 };
+
+  it('clips the root box to the visual viewport, not the layout viewport', () => {
+    const tree = run(rootOf('CSS1Compat'), wideWindow);
+    expect(tree.bounds).toEqual([0, 0, 360, 743]);
+  });
+
+  it('uses the root element\'s client size in standards mode, when there is no visual viewport', () => {
+    expect(run(rootOf('CSS1Compat', [360, 743]), { innerWidth: 1171, innerHeight: 2415 }).bounds).toEqual([0, 0, 360, 743]);
+  });
+
+  it('ignores the root element\'s client size in quirks mode (it is the element\'s own size there)', () => {
+    expect(run(rootOf('BackCompat', [360, 50]), { innerWidth: 400, innerHeight: 800 }).bounds).toEqual([0, 0, 400, 800]);
+  });
+
+  it('culls what lies right of the screen, which the wide layout viewport kept', () => {
+    const wideBox = new FakeElement('aside', box(500, 10, 900, 60));
+    const root = rootOf('CSS1Compat').add(wideBox);
+    const clipped = all(run(root, wideWindow)).map((n) => n.class_name);
+    expect(clipped).not.toContain('aside');
+    expect(all(run(root, { innerWidth: 1171, innerHeight: 2415 })).map((n) => n.class_name)).toContain('aside');
+  });
+
+  it('keeps a page that fits as it was (all sources agree)', () => {
+    expect(run(rootOf('CSS1Compat', [400, 800]), { visualViewport: { scale: 1, width: 400, height: 800 }, innerWidth: 400, innerHeight: 800 }).bounds).toEqual([0, 0, 400, 800]);
+  });
+
+  it('skips a source that is not a positive finite number', () => {
+    const win = { visualViewport: { scale: 1, width: 0, height: Number.NaN }, innerWidth: 400, innerHeight: 800 };
+    expect(run(rootOf('CSS1Compat', [Number.NaN, -5]), win).bounds).toEqual([0, 0, 400, 800]);
+  });
+
+  it('leaves the root box out when no source gives a size', () => {
+    expect(run(rootOf('CSS1Compat'), {}).bounds).toBeUndefined();
+  });
+});
+
 describe('cost on a large page (a synthetic DOM; the node, depth and visit caps bound the work, the wall time is measured by hand and recorded in the PR)', () => {
   it('a page of 2000 on-screen elements is answered whole, up to the node cap', async () => {
     const root = wide(13, 4); // 1 + 13 + 169 + 2197 elements, all on screen

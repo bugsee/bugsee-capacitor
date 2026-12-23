@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 
 // The Run Script helper shipped in the package (#99): no token, no CLI and a failing upload are all non-events for the build.
@@ -62,7 +63,7 @@ function setup(): Setup {
 const STAGING = '/dd/Build/Intermediates.noindex/ArchiveIntermediates/App/InstallationBuildProductsLocation';
 
 describe('bugsee-upload-dsyms.sh', () => {
-  it('is a no-op without a token (unset, empty or blank) and never calls the CLI', () => {
+  it('never calls the CLI without a token (unset, empty or blank)', () => {
     const s = setup();
     stub(join(s.bin, 'bugsee-cli'));
     for (const token of [undefined, '', '   ', '\n']) {
@@ -73,7 +74,7 @@ describe('bugsee-upload-dsyms.sh', () => {
     }
   });
 
-  it('is a no-op when the build produces no dSYMs (Debug, or the format unset)', () => {
+  it('never calls the CLI when the build produces no dSYMs (Debug, or the format unset)', () => {
     const s = setup();
     stub(join(s.bin, 'bugsee-cli'));
     for (const format of ['dwarf', 'dwarf-with-dsym-x', '', undefined]) {
@@ -140,7 +141,7 @@ describe('bugsee-upload-dsyms.sh', () => {
     rmSync(s.log);
     const tools = join(dirname(s.bin), 'tools');
     mkdirSync(tools);
-    for (const tool of ['dirname', 'tr', 'sed']) {
+    for (const tool of ['dirname', 'tr', 'sed', 'shasum', 'cut']) {
       const found = ['/usr/bin', '/bin'].map((d) => join(d, tool)).find((f) => existsSync(f));
       if (!found) throw new Error(`${tool} not found`);
       symlinkSync(found, join(tools, tool));
@@ -270,5 +271,169 @@ describe('bugsee-upload-dsyms.sh', () => {
     expect(readFileSync(SCRIPT, 'utf8').split('\n')[0]).toBe('#!/bin/sh');
     expect(spawnSync('/bin/sh', ['-n', SCRIPT]).status).toBe(0);
     expect(spawnSync('/bin/sh', ['-n', resolve(dirname(SCRIPT), 'bugsee-find-cli.sh')]).status).toBe(0);
+  });
+});
+
+// A48: the helper keeps one Info.plist entry in step with the token: the first 16 hex characters of its SHA-256, never the token.
+describe('bugsee-upload-dsyms.sh records the token fingerprint in the built Info.plist', () => {
+  const fp = (token: string): string => createHash('sha256').update(token).digest('hex').slice(0, 16);
+
+  /** A PlistBuddy stand-in that keeps the entry in a file next to the plist and logs each command it is given. */
+  function fakePlistBuddy(dir: string, plistBuddyLog: string): string {
+    const path = join(dir, 'PlistBuddy');
+    writeFileSync(
+      path,
+      [
+        '#!/bin/sh',
+        'cmd="$2"; file="$3"',
+        'echo "$cmd" >> "' + plistBuddyLog + '"',
+        'state="$file.entry"',
+        'case "$cmd" in',
+        '  "Set :BugseeBuildTokenFingerprint "*) [ -f "$state" ] || exit 1; echo "${cmd#Set :BugseeBuildTokenFingerprint }" > "$state" ;;',
+        '  "Add :BugseeBuildTokenFingerprint string "*) echo "${cmd#Add :BugseeBuildTokenFingerprint string }" > "$state" ;;',
+        '  "Delete :BugseeBuildTokenFingerprint") [ -f "$state" ] || exit 1; [ -f "$state.nodelete" ] && exit 1; rm "$state" ;;',
+        '  "Print :BugseeBuildTokenFingerprint") [ -f "$state" ] || exit 1; cat "$state" ;;',
+        '  *) exit 1 ;;',
+        'esac',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(path, 0o755);
+    return path;
+  }
+
+  function app(s: Setup) {
+    const products = join(dirname(s.srcroot), 'products');
+    mkdirSync(join(products, 'App.app'), { recursive: true });
+    const plist = join(products, 'App.app', 'Info.plist');
+    writeFileSync(plist, '');
+    const pbLog = join(dirname(s.srcroot), 'pb.log');
+    const pb = fakePlistBuddy(dirname(s.srcroot), pbLog);
+    const env = { TARGET_BUILD_DIR: products, INFOPLIST_PATH: 'App.app/Info.plist', BUGSEE_PLISTBUDDY: pb };
+    const entry = (): string | undefined => (existsSync(`${plist}.entry`) ? readFileSync(`${plist}.entry`, 'utf8').trim() : undefined);
+    const commands = (): string[] => (existsSync(pbLog) ? readFileSync(pbLog, 'utf8').split('\n').filter(Boolean) : []);
+    return { env, entry, commands, plist };
+  }
+
+  it('writes the fingerprint when there is a token and the build produces dSYMs, and neither prints the fingerprint nor the token', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const a = app(s);
+    const r = s.run({ ...a.env });
+    expect(r.status).toBe(0);
+    expect(a.entry()).toBe(fp(SECRET));
+    expect(a.commands()).toEqual([`Set :BugseeBuildTokenFingerprint ${fp(SECRET)}`, `Add :BugseeBuildTokenFingerprint string ${fp(SECRET)}`]);
+    expect(r.out).toContain('note: Bugsee: recorded a fingerprint of BUGSEE_APP_TOKEN');
+    expect(r.out).not.toContain(fp(SECRET));
+    expect(r.out).not.toContain(SECRET);
+    expect(a.commands().join('\n')).not.toContain(SECRET);
+    // The upload still runs after it.
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it('replaces an earlier entry (Set) when the token changes, and trims the token like the upload does', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const a = app(s);
+    s.run({ ...a.env });
+    s.run({ ...a.env, BUGSEE_APP_TOKEN: `  ${SECRET}-2\n` });
+    expect(a.entry()).toBe(fp(`${SECRET}-2`));
+  });
+
+  it('removes a stale entry when the token is gone, the build has no dSYMs, or the check is switched off', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const a = app(s);
+    const cases: Array<Record<string, string | undefined>> = [
+      { BUGSEE_APP_TOKEN: undefined },
+      { BUGSEE_APP_TOKEN: '   ' },
+      { DEBUG_INFORMATION_FORMAT: 'dwarf' },
+      { BUGSEE_NO_TOKEN_CHECK: '1' },
+      { BUGSEE_NO_TOKEN_CHECK: '' },
+    ];
+    for (const change of cases) {
+      s.run({ ...a.env });
+      expect(a.entry()).toBe(fp(SECRET));
+      const r = s.run({ ...a.env, ...change });
+      expect(r.status, JSON.stringify(change)).toBe(0);
+      expect(a.entry(), JSON.stringify(change)).toBeUndefined();
+    }
+  });
+
+  it('warns when a stale entry cannot be removed, and says nothing when there was none', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const a = app(s);
+    expect(s.run({ ...a.env, BUGSEE_APP_TOKEN: undefined }).out).not.toContain('could not remove');
+    s.run({ ...a.env });
+    expect(a.entry()).toBe(fp(SECRET));
+    writeFileSync(`${a.plist}.entry.nodelete`, '');
+    rmSync(s.log);
+    const r = s.run({ ...a.env, BUGSEE_NO_TOKEN_CHECK: '1' });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('could not remove the token fingerprint left in');
+    expect(a.entry()).toBe(fp(SECRET));
+    expect(r.calls).toHaveLength(1); // the upload is not affected
+  });
+
+  it('records it before the archive skip and before a missing CLI, and never fails the build', () => {
+    const s = setup();
+    const a = app(s);
+    const archived = s.run({ ...a.env, ACTION: 'install', INSTALL_ROOT: STAGING, BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE: 'YES' });
+    expect(archived.status).toBe(0);
+    expect(archived.out).toContain('BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE is YES');
+    expect(a.entry()).toBe(fp(SECRET));
+    const noCli = s.run({ ...a.env });
+    expect(noCli.status).toBe(0);
+    expect(noCli.out).toContain('bugsee-cli was not found');
+    expect(a.entry()).toBe(fp(SECRET));
+  });
+
+  it('does nothing to a build that has no Info.plist path, and warns (without failing) when PlistBuddy is missing', () => {
+    const s = setup();
+    const a = app(s);
+    expect(s.run({ TARGET_BUILD_DIR: undefined, INFOPLIST_PATH: undefined, BUGSEE_PLISTBUDDY: a.env.BUGSEE_PLISTBUDDY }).status).toBe(0);
+    expect(s.run({ ...a.env, INFOPLIST_PATH: 'App.app/Missing.plist' }).status).toBe(0);
+    expect(a.commands()).toEqual([]);
+    const r = s.run({ ...a.env, BUGSEE_PLISTBUDDY: join(dirname(s.srcroot), 'no-such-tool') });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('PlistBuddy was not found, so the token fingerprint was not recorded');
+    expect(s.run({ ...a.env, BUGSEE_PLISTBUDDY: join(dirname(s.srcroot), 'no-such-tool'), BUGSEE_APP_TOKEN: undefined }).out).not.toContain('PlistBuddy was not found');
+  });
+
+  it('warns and goes on when the entry cannot be written', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const a = app(s);
+    const failing = join(dirname(s.srcroot), 'failing-plistbuddy');
+    writeFileSync(failing, '#!/bin/sh\nexit 1\n');
+    chmodSync(failing, 0o755);
+    const r = s.run({ ...a.env, BUGSEE_PLISTBUDDY: failing });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('could not record the token fingerprint');
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform !== 'darwin')('works with the real PlistBuddy on an XML and a binary plist', () => {
+    const s = setup();
+    const products = join(dirname(s.srcroot), 'real');
+    mkdirSync(join(products, 'App.app'), { recursive: true });
+    const plist = join(products, 'App.app', 'Info.plist');
+    writeFileSync(plist, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleName</key><string>App</string></dict></plist>');
+    const env = { TARGET_BUILD_DIR: products, INFOPLIST_PATH: 'App.app/Info.plist' };
+    const read = (): string =>
+      spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Print :BugseeBuildTokenFingerprint', plist], { encoding: 'utf8' }).stdout.trim();
+    for (const format of ['xml1', 'binary1']) {
+      spawnSync('/usr/bin/plutil', ['-convert', format, plist]);
+      expect(s.run({ ...env }).status).toBe(0);
+      expect(read(), format).toBe(fp(SECRET));
+      expect(s.run({ ...env, BUGSEE_APP_TOKEN: `${SECRET}-2` }).status).toBe(0);
+      expect(read(), format).toBe(fp(`${SECRET}-2`));
+      expect(s.run({ ...env, BUGSEE_APP_TOKEN: '' }).status).toBe(0);
+      expect(read(), format).toBe('');
+      const bundleName = spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleName', plist], { encoding: 'utf8' }).stdout.trim();
+      expect(bundleName).toBe('App');
+      expect(readFileSync(plist).includes(SECRET)).toBe(false);
+    }
   });
 });

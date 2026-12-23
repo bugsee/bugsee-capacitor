@@ -138,6 +138,13 @@ final class BridgeOps {
 
     volatile EndpointSource endpointSource = DebugEndpoint::configured;
 
+    /** Where the build token fingerprint comes from (A48); a seam for the harness. */
+    interface FingerprintSource {
+        String fingerprint(Context context);
+    }
+
+    volatile FingerprintSource fingerprintSource = BuildTokenFingerprint::recorded;
+
     BridgeOps(final WrapperRuntime runtime, final ChannelBridge channel, final SdkPort sdk) {
         this(runtime, channel, sdk, DeadlineThread.INSTANCE, new MainLooperExecutor());
     }
@@ -493,6 +500,16 @@ final class BridgeOps {
         return guarded("getHostLaunchOptions", () -> {
             final Map<String, ?> host = sdk.getHostLaunchOptions();
             return optionsOutcome(host == null ? java.util.Collections.<String, Object>emptyMap() : host);
+        });
+    }
+
+    // ---- build token fingerprint (A48) --------------------------------------------------------------
+
+    /** The fingerprint the build recorded in the app, or the empty string. A missing record is not a failure; only an exception is. */
+    Outcome getBuildTokenFingerprint(final Context context) {
+        return guarded("getBuildTokenFingerprint", () -> {
+            final String value = fingerprintSource.fingerprint(context);
+            return Outcome.with("fingerprint", value == null ? "" : value);
         });
     }
 

@@ -138,6 +138,12 @@ export interface BugseeWrapperBridge {
    */
   getLaunchOptions(options: Record<string, never>): Promise<{ json: string }>;
   getHostLaunchOptions(options: Record<string, never>): Promise<{ json: string }>;
+  /**
+   * A48: the fingerprint the build integrations recorded in the app for the token they upload symbols and build records for: 16 lower-case hex
+   * characters, or `''` when the build recorded none (or something else that is not a fingerprint). Never rejects for a missing record; `failed`
+   * only if native cannot read its own app. The token is never on the bridge.
+   */
+  getBuildTokenFingerprint(options: Record<string, never>): Promise<{ fingerprint: string }>;
 
   /**
    * A41: asks the SDK for a view-hierarchy pass now (the public `captureViewHierarchy`); the SDK then asks for the page's tree through

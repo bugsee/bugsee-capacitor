@@ -34,6 +34,7 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getAllAttributes", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getLaunchOptions", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getHostLaunchOptions", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getBuildTokenFingerprint", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearAttribute", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearAllAttributes", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "event", returnType: CAPPluginReturnPromise),
@@ -170,6 +171,10 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getHostLaunchOptions(_ call: CAPPluginCall) {
         finish(call, core.getHostLaunchOptions())
+    }
+
+    @objc func getBuildTokenFingerprint(_ call: CAPPluginCall) {
+        finish(call, core.getBuildTokenFingerprint())
     }
 
     @objc func clearAttribute(_ call: CAPPluginCall) {

@@ -63,6 +63,8 @@ export class MockBridge {
   /** What the launch-option getters answer (A42). */
   launchOptionsJson = '{}';
   hostLaunchOptionsJson = '{}';
+  /** What native answers for the build token fingerprint ('' = none recorded). */
+  buildTokenFingerprint = '';
 
   private answer(method: string, args: unknown, value: unknown): Promise<unknown> {
     this.calls.push({ method, args });
@@ -119,6 +121,7 @@ export class MockBridge {
       getAllAttributes: (args: unknown) => this.answer('getAllAttributes', args, { json: this.allAttributesJson }),
       getLaunchOptions: (args: unknown) => this.answer('getLaunchOptions', args, { json: this.launchOptionsJson }),
       getHostLaunchOptions: (args: unknown) => this.answer('getHostLaunchOptions', args, { json: this.hostLaunchOptionsJson }),
+      getBuildTokenFingerprint: (args: unknown) => this.answer('getBuildTokenFingerprint', args, { fingerprint: this.buildTokenFingerprint }),
       channelLog: rec('channelLog'),
       channelNetworkEvent: rec('channelNetworkEvent'),
       channelBreadcrumb: rec('channelBreadcrumb'),

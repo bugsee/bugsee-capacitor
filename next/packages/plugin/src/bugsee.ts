@@ -41,6 +41,7 @@ import { createApmApi } from './apm.js';
 import type { ApmApi } from './apm.js';
 import { createReportApi } from './reports.js';
 import type { ReportApi } from './reports.js';
+import { checkBuildToken } from './build-token.js';
 import { createLaunchOptionsApi } from './launch-options.js';
 import type { LaunchOptionsApi } from './launch-options.js';
 import { createViewHierarchyApi, createViewHierarchyHandler, globalWindow, rootElementOf } from './view-hierarchy.js';
@@ -507,11 +508,13 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       navigationDiagAt = -Infinity;
       navigationRuntime = rt;
       syncNavigation();
+      // A48: one read of what the build recorded, after everything else, so it can neither delay nor fail the launch.
+      void checkBuildToken({ bridge: () => bridge, ...(sink ? { sink } : {}) }, token);
     } catch (caught) {
       runtime = undefined;
       removeCapture?.();
       removeCapture = undefined;
-      endConsole(); // defensive: the console is patched by the last statements of the try block, so nothing can fail after them
+      endConsole(); // defensive: the console and navigation captures are armed by the last statements of the try block that can fail (the fingerprint check after them is not awaited and cannot throw), so nothing can fail after them
       endNavigation();
       await rt.stop().catch(() => undefined);
       detach();

@@ -43,6 +43,67 @@ android {
     }
 }
 
+// A48: record a one-way fingerprint of the app token the build uploads symbols and build records for, as one asset of RELEASE builds (the
+// builds that upload), so the facade can warn at launch when the app is launched with another token. The token is never written: only the
+// first 16 hex characters of its SHA-256. Only a build that applies the Bugsee Gradle plugin (`com.bugsee.android.gradle`, in any project of
+// the build) uploads anything, so only then is anything recorded. The token comes from `app_token` in android/bugsee.properties, the one
+// source the plugin reads by itself. BUGSEE_APP_TOKEN is NOT used: the plugin has no environment lookup, it reaches it only if the app's
+// `bugsee { }` block passes it on, which this script cannot see (and the same variable often holds the iOS token). Nothing is recorded when
+// the variable is set to another token than the file's (the block may then use it), when per-variant tokens (`variant.<name>.app_token`)
+// exist, or when BUGSEE_NO_TOKEN_CHECK (any value) is set. A token set in the block is not seen. The asset name is shared with
+// BuildTokenFingerprint.java (a test compares them). The answer is a lazy provider because the app project may be evaluated after this one.
+// Empty: record nothing.
+def bugseeTokenFingerprint = providers.provider {
+    if (System.getenv('BUGSEE_NO_TOKEN_CHECK') != null) return ''
+    if (!rootProject.allprojects.any { it.pluginManager.hasPlugin('com.bugsee.android.gradle') }) return ''
+    def trim = { String text -> (text ?: '').replaceAll('^[ \\t\\r\\n]+|[ \\t\\r\\n]+$', '') }
+    def properties = rootProject.file('bugsee.properties')
+    if (!properties.isFile()) return ''
+    def loaded = new Properties()
+    // A file the plugin itself cannot read is the plugin's problem to report; this only records nothing.
+    try {
+        properties.withInputStream { loaded.load(it) }
+    } catch (Exception ignored) {
+        return ''
+    }
+    if (loaded.stringPropertyNames().any { it.startsWith('variant.') && !trim(loaded.getProperty(it)).isEmpty() }) return ''
+    String token = trim(loaded.getProperty('app_token'))
+    String fromEnv = trim(System.getenv('BUGSEE_APP_TOKEN'))
+    if (token.isEmpty() || (!fromEnv.isEmpty() && fromEnv != token)) return ''
+    def digest = java.security.MessageDigest.getInstance('SHA-256').digest(token.getBytes('UTF-8'))
+    return (0..<8).collect { String.format('%02x', digest[it] & 0xff) }.join('')
+}
+
+abstract class WriteBugseeTokenFingerprint extends DefaultTask {
+    // The fingerprint is the input, so a changed token re-runs the task and nothing in the build cache holds the token. Empty: record nothing.
+    @Input
+    abstract Property<String> getFingerprint()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void write() {
+        def dir = outputDir.get().asFile
+        dir.mkdirs()
+        def file = new File(dir, 'bugsee_build_token_fingerprint.txt')
+        if (fingerprint.get().isEmpty()) {
+            file.delete()
+        } else {
+            file.text = fingerprint.get() + '\n'
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('release')) { variant ->
+        def write = tasks.register("write${variant.name.capitalize()}BugseeTokenFingerprint", WriteBugseeTokenFingerprint) {
+            it.fingerprint.set(bugseeTokenFingerprint)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(write, { it.outputDir })
+    }
+}
+
 repositories {
     google()
     mavenCentral()

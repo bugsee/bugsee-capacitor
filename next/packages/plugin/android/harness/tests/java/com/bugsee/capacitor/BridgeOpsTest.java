@@ -410,6 +410,26 @@ public class BridgeOpsTest {
     }
 
     @Test
+    public void theBuildTokenFingerprintIsWhatTheSourceHoldsAndNeverAFailureWhenThereIsNone() {
+        final Context context = org.mockito.Mockito.mock(Context.class);
+        ops.fingerprintSource = c -> {
+            assertSame(context, c);
+            return "0123456789abcdef";
+        };
+        final Outcome some = ops.getBuildTokenFingerprint(context);
+        assertTrue(some.isOk());
+        assertEquals("0123456789abcdef", some.result.get("fingerprint"));
+        ops.fingerprintSource = c -> "";
+        assertEquals("", ops.getBuildTokenFingerprint(context).result.get("fingerprint"));
+        ops.fingerprintSource = c -> null;
+        assertEquals("", ops.getBuildTokenFingerprint(context).result.get("fingerprint"));
+        ops.fingerprintSource = c -> {
+            throw new IllegalStateException("native text that must not travel");
+        };
+        assertEquals(Outcome.Reason.FAILED, ops.getBuildTokenFingerprint(context).reason);
+    }
+
+    @Test
     public void launchRejectsMalformedPayloadsAndBadTokens() {
         assertEquals(Outcome.Reason.INVALID, launch("T", "not json").reason);
         assertEquals(Outcome.Reason.INVALID, launch("T", "[1]").reason);

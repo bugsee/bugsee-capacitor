@@ -314,6 +314,10 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "getHostLaunchOptions", ops.getHostLaunchOptions());
     }
 
+    void getBuildTokenFingerprint(final Context applicationContext, final Call call) {
+        respond(call, "getBuildTokenFingerprint", ops.getBuildTokenFingerprint(applicationContext));
+    }
+
     void clearAttribute(final Call call) {
         respond(call, "clearAttribute", ops.clearAttribute(call.opt("name")));
     }

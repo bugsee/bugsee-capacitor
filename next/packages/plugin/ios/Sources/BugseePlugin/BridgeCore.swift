@@ -71,6 +71,8 @@ final class BridgeCore {
     private let stopDeadline: TimeInterval
     /// The development endpoint of a debug build (A44).
     private let endpointSource: DebugEndpoint.Source
+    /// The build token fingerprint recorded in the app (A48).
+    private let fingerprintSource: BuildTokenFingerprint.Source
     /// Created reports (A37).
     let reports: CreatedReportOps
     /// Performance spans (A40).
@@ -79,8 +81,10 @@ final class BridgeCore {
     init(state: BridgeState, driver: SDKDriver, breadcrumbs: BreadcrumbFactory,
          stopDeadline: TimeInterval = WrapperConstants.stopSafetyDeadline,
          scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler,
-         endpointSource: @escaping DebugEndpoint.Source = { try DebugEndpoint.fromMainBundle() }) {
+         endpointSource: @escaping DebugEndpoint.Source = { try DebugEndpoint.fromMainBundle() },
+         fingerprintSource: @escaping BuildTokenFingerprint.Source = BuildTokenFingerprint.fromMainBundle) {
         self.endpointSource = endpointSource
+        self.fingerprintSource = fingerprintSource
         self.state = state
         self.driver = driver
         self.breadcrumbs = breadcrumbs
@@ -291,6 +295,13 @@ final class BridgeCore {
 
     /// Only the options the app passed, as one JSON object text.
     func getHostLaunchOptions() -> BridgeResult { optionsResult(driver.getHostLaunchOptions()) }
+
+    // MARK: build token fingerprint (A48)
+
+    /// What the build recorded in the app: 16 hex characters, or the empty string. No record is not a failure.
+    func getBuildTokenFingerprint() -> BridgeResult {
+        .success(["fingerprint": BuildTokenFingerprint.parse(fingerprintSource())])
+    }
 
     private func optionsResult(_ options: [String: Any]) -> BridgeResult {
         .success(["json": ReportedOptions.objectText(options)])

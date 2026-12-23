@@ -1,14 +1,14 @@
 // Idempotent, reversible edits to a Capacitor iOS project (Swift Package Manager or CocoaPods): the dSYM Run Script phase
 // (docs/ios-dsym-upload.md) and the scheme's Archive post-action (docs/ios-build-registration.md). Text edits on the project file and the
 // scheme files, so that nothing else in them is rewritten. A file the code does not understand makes it throw a refusal rather than write garbage.
-// Nothing here writes a token: both helpers read BUGSEE_APP_TOKEN from the build's environment and do nothing without it.
+// Nothing here writes a token: both helpers read BUGSEE_APP_TOKEN from the build's environment and upload nothing without it (the dSYM helper also records, or removes, a token fingerprint in the built app's Info.plist).
 import { eolOf, refuse, withEol } from './text.mjs';
 
 // ---- What the setup writes ---------------------------------------------------------------------------------------------------------
 export const DSYM_PHASE_NAME = 'Bugsee: Upload dSYMs';
 const DSYM_PHASE_ID = 'B5EE0D5E00000000000A0001';
 // The phase reads the dSYM folder, so it declares the app's own dSYM as an input: that makes Xcode finish writing it first (a phase with
-// no inputs is not ordered after the dSYM step). A build without dSYMs (Debug) has no such file; Xcode does not mind, and the phase skips it.
+// no inputs is not ordered after the dSYM step). A build without dSYMs (Debug) has no such file; Xcode does not mind, and the phase uploads nothing for it.
 export const DSYM_PHASE_INPUTS = [
   '${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${EXECUTABLE_NAME}',
   '${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist',

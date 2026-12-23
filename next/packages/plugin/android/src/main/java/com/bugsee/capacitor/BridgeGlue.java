@@ -55,6 +55,8 @@ final class BridgeGlue implements EventEmitter {
     }
 
     void onDestroy() {
+        // A30: the error lanes end after the reports they already hold; a report is not lost because its page is.
+        ops.closeErrorLanes();
         runtime.hub.clearEmitter(this);
         // A37: the page that held a handle goes with its WebView; native drops the report this instance handed out (not another
         // instance's) instead of keeping its bytes until the time to live. A stale handle is answered stale and does nothing.
@@ -64,8 +66,6 @@ final class BridgeGlue implements EventEmitter {
         }
         // A40: the spans this instance started are cancelled with it (the SDK would keep their transactions open); another instance's are left.
         ops.spans().releaseOwned(this);
-        // A30: the error lanes end after the reports they already hold; a report is not lost because its page is.
-        ops.closeErrorLanes();
     }
 
     /**

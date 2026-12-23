@@ -1,0 +1,165 @@
+# JavaScript source maps for a Capacitor app
+
+A Capacitor app runs your web bundle inside the native app, usually minified. To read a JavaScript error's stack as your original source, Bugsee needs the
+source maps of that exact bundle. It finds them through a **debug id**: a UUID that a build step writes into each bundle and into its map. When the app
+reports a JavaScript error, every frame whose file has a debug id carries it, and Bugsee picks the uploaded map with the same id. The id, not the file
+name or the URL, is the link, so the `https://localhost` (Android) and `capacitor://localhost` (iOS) origins of the WebView do not matter.
+
+Per build, you do three things:
+
+1. Build the web app with source maps.
+2. **Stamp** every bundle and map with a debug id, and **upload** the maps with your Bugsee app token.
+3. **Delete** the maps, so none of them ships inside the APK or IPA.
+
+> **Order matters: do all three BEFORE `npx cap sync` (or `npx cap copy`).** `cap sync` copies the web build into `android/app/src/main/assets/public`
+> and `ios/App/App/public`. The copied files must be the stamped bundles (without the stamp the running code has no debug id and nothing matches), and
+> the maps must already be gone, or they ship in the app and anyone can read your original source from the package. Build, stamp, upload, delete, then sync.
+> Make that a gate: chain the sync after `test -z "$(find <webDir> -name '*.map')"`, which fails when a map is left (see [Check the result](#check-the-result); the Playground's
+> `prepare-native.mjs` does the same), so a failed upload cannot be followed by a sync.
+
+The tools are public npm packages from [bugsee/bugsee-javascript](https://github.com/bugsee/bugsee-javascript) (see its
+[`docs/source-maps-usage.md`](https://github.com/bugsee/bugsee-javascript/blob/main/docs/source-maps-usage.md) for every option). They are in beta
+(`0.1.0-beta.9` at the time of writing); pin the exact version. The runtime half, reading the ids and sending them with a JavaScript error, is part of
+this plugin and needs no setup (contract A43, A46).
+
+## What you need
+
+- The app token of your Bugsee application, in the environment of the build as `BUGSEE_APP_TOKEN`. Keep it out of the repository and out of the web bundle.
+  Without a token (the plugins also read it from a `.env.bugsee-build-plugin` file next to your project) the plugins do nothing and the build is the build you had.
+- A version and a build number recorded with the maps (`appVersion` and `appBuild` for the plugins, `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` in the
+  environment, `--version` and `--build` for the command line). The plugins default to the `version` of `package.json` and to the commit id of your CI; the command line has no defaults. Keeping
+  them equal to the native app's version and build is tracked in [#102](https://github.com/bugsee/bugsee-capacitor/issues/102).
+- Your web output directory is the `webDir` of `capacitor.config.*`: `dist` for Vite, `www` for Ionic Angular, `build` or `dist` for webpack. The examples
+  below call it `<webDir>`.
+
+## Vite (Ionic React, Ionic Vue, plain Vite)
+
+```sh
+npm install --save-dev --save-exact @bugsee/vite-plugin@0.1.0-beta.9
+```
+
+```ts
+// vite.config.ts
+import { bugseeVitePlugin } from '@bugsee/vite-plugin';
+import { defineConfig } from 'vite';
+
+// Maps are built only when there is a token to upload them with: a build without one must not leave maps behind.
+const token = process.env.BUGSEE_APP_TOKEN?.trim();
+
+export default defineConfig({
+  build: { sourcemap: Boolean(token) },
+  plugins: token ? [bugseeVitePlugin({ appToken: token, failOnError: true })] : [],
+});
+```
+
+```sh
+# stamps inside the build, uploads the maps at its end, deletes them; the sync runs only if the build passed and no map is left
+BUGSEE_APP_TOKEN=<your token> npm run build \
+  && test -z "$(find <webDir> -name '*.map')" \
+  && npx cap sync
+```
+
+Keep the token in the environment for this pattern (the plugin could also find it in `.env.bugsee-build-plugin`, but then your config does not see it: use one
+place). Without a token the build has no maps and no stamp. By default the plugin deletes the maps after a confirmed upload (`deleteMaps: true`). With its
+default `failOnError: false` a failed upload (a network error, a wrong or expired token) only prints a message: the build still succeeds and the maps stay in
+`<webDir>`, and a bare `npm run build; npx cap sync` would copy them into the app. That is why the example sets `failOnError: true`, which fails the build
+instead (it also fails a build that emitted no source map at all). Keep the chained `test -z` gate before `cap sync` as well: a build that fails must not be followed by a sync.
+
+## webpack
+
+```sh
+npm install --save-dev --save-exact @bugsee/webpack-plugin@0.1.0-beta.9
+```
+
+```js
+// webpack.config.js
+const { bugseeWebpackPlugin } = require('@bugsee/webpack-plugin');
+
+// Maps are built only when there is a token to upload them with: a build without one must not leave maps behind.
+const token = (process.env.BUGSEE_APP_TOKEN || '').trim();
+
+module.exports = {
+  devtool: token ? 'source-map' : false,
+  plugins: token ? [bugseeWebpackPlugin({ appToken: token, failOnError: true })] : [],
+};
+```
+
+Build with `BUGSEE_APP_TOKEN` set in the environment, chained to the same `test -z` gate and `npx cap sync` as above. Same behaviour as the Vite plugin: stamp inside the build, upload at the end, delete the maps; `failOnError: true` fails the build when the upload fails.
+Do not set `devtool` to an `eval` or `inline` kind: there is no map file to upload.
+
+## Angular and Ionic Angular
+
+The Angular builders accept no bundler plugin, so run the command line tool on the finished output (the tool is `@bugsee/cli`; pin its version like the plugins'):
+
+```sh
+set -euo pipefail                                          # a failed step must stop the run: step 4 deletes the maps
+export BUGSEE_APP_TOKEN=<your token>
+ng build --configuration production --source-map          # 1. build with maps (the output directory is <webDir>, "www" in an Ionic app)
+npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>                 # 2. stamp every bundle and map with a debug id
+npx @bugsee/cli@0.10.0 debug-files upload --type sourcemaps \
+  --version "<app version>" --build "<build number>" <webDir>   # 3. upload the maps
+find <webDir> -name '*.map' -delete                        # 4. delete them
+test -z "$(find <webDir> -name '*.map')"      # 5. nothing left to ship
+npx cap sync
+```
+
+- `inject` is deterministic and running it again is harmless. It appends a registration stub and a `//# debugId=` comment to each `.js` and writes the same
+  id into the map. Run `--dry-run` on `inject` or on `debug-files upload` to see what would happen without changing or sending anything.
+- `debug-files upload` needs `--version` and `--build`, and the token in `BUGSEE_APP_TOKEN` (or `--app-token`). It uploads nothing and exits with an error if
+  a map has no debug id, so a missed `inject` is caught there. Step 4 must run only if the upload succeeded: keep `set -e` (or `&&` between the steps), as in the block above.
+- Do not use `inject` on an Ionic Angular app that has a service worker (`@angular/service-worker`): `ngsw.json` lists the hash of every cached file, and a
+  stamped file no longer matches it. Use the upstream `@bugsee/angular` package instead (`ng add @bugsee/angular`, then its `bugsee-angular-upload` step after
+  `ng build`), which re-computes those hashes; it is described in the upstream documentation linked above.
+- `inject` refuses a build whose `index.html` pins script hashes (Angular's `subresourceIntegrity`), because stamping changes the bytes and the WebView
+  would refuse to run the scripts. Leave that option off for a Capacitor app (the files are local to the app), or see the upstream documentation.
+
+Any other build (esbuild, Rollup, a custom pipeline) follows the same four steps; the plugins for Rollup, esbuild and Rspack are in
+`@bugsee/bundler-plugin-core`.
+
+## Check the result
+
+Before `cap sync` (and again after it, on the native projects), or at any time on the output directory:
+
+```sh
+find <webDir> -name '*.map'                                                       # lists the maps left (no output is good); test -z "$(find <webDir> -name '*.map')" is the same as a gate
+npx --package=@bugsee/bundler-plugin-core@0.1.0-beta.9 bugsee-sourcemaps-doctor <webDir>     # offline; add --deployed to turn a leftover .map into a warning
+grep -rL 'debugId=' --include='*.js' --include='*.mjs' --include='*.cjs' <webDir>                                     # lists every bundle that is NOT stamped (no output is good)
+```
+
+After `cap sync`, no map may be in the native projects:
+
+```sh
+find android/app/src/main/assets/public ios/App/App/public -name '*.map'          # no output is good
+```
+
+The Playground's own checks are described at the end.
+
+## Where the ids go at runtime
+
+When the page loads a stamped bundle, its stub registers the id in `globalThis._bugseeDebugIds` (a lazy-loaded chunk registers when it loads). When
+`logException`, `logUnhandledException` or the global error capture build the error document, the plugin reads that registry:
+
+- Each frame whose file has an id carries `debug_id`, and the document has a `debug_ids` map from file to id (contract A43). This was already in place.
+- A frame is matched to the registration of its exact file first (query string included), and otherwise to the first registration of the same path without
+  query or fragment. So a bundle served as `app.js?v=2` after `app.js?v=1` was loaded keeps its own id (contract A46).
+- The parsed registrations are cached, so an error does not parse every registration again. The registry itself is read on every error, so a chunk loaded
+  later is seen (contract A46).
+
+Nothing here changes what your app sends when no bundle is stamped: no `debug_id`, no `debug_ids`.
+
+## Playground
+
+`next/examples/playground` uses `@bugsee/vite-plugin` behind the token:
+
+- `BUGSEE_APP_TOKEN=<token> node scripts/prepare-native.mjs android` (or `ios`) builds with maps, stamps and uploads them, deletes them, then syncs.
+  Without a token the plugin is not added and no map is built.
+- `prepare-native.mjs` stops before `cap sync` when a `.map` is left in `dist` (a failed upload leaves them there), and checks the synced native web assets again.
+- `node scripts/check-sourcemaps.mjs stamped <dir>` and `... no-maps <dir>...` are the two checks CI runs (stamped bundles and maps; no maps in the native
+  web assets). CI stamps a build with the plugin against an unreachable endpoint, so nothing is uploaded.
+
+## Related
+
+- [#101](https://github.com/bugsee/bugsee-capacitor/issues/101): one web build, two app tokens (the Android and iOS apps are two Bugsee applications; the
+  plugins take one token).
+- [#102](https://github.com/bugsee/bugsee-capacitor/issues/102): recording the native app version and build with the JavaScript upload.
+- [#103](https://github.com/bugsee/bugsee-capacitor/issues/103): verifying on a device that the stamp survives `cap sync` and the WebView origins.

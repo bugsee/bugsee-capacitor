@@ -1,7 +1,7 @@
 name: next CI
 
 # Verifies the next-generation SDK under next/. Independent jobs:
-#   js       vitest (pin guard, cross-package tests, integration tests), tsc, the raw-message scanner
+#   js       vitest (pin guard, cross-package tests, integration tests), tsc, the raw-message scanner, the Playground source-map stamp check
 #   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + merged-manifest check)
 #   ios      XCTest harness on a simulator + an SPM compile of the plugin
 #   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
@@ -51,6 +51,17 @@ jobs:
       - name: Tests
         working-directory: next
         run: npx vitest run
+      # The Playground build with the Bugsee Vite plugin and a dummy token. The endpoint refuses connections, so nothing is uploaded (and the maps stay,
+      # as after any failed upload); what is checked is that every bundle and map is stamped with a debug id and carries the registration stub.
+      - name: Playground build is stamped with debug ids (nothing uploaded)
+        working-directory: next/examples/playground
+        env:
+          BUGSEE_APP_TOKEN: ci-dummy-token
+          BUGSEE_ENDPOINT: http://127.0.0.1:9
+        run: |
+          set -euo pipefail
+          npx vite build --outDir "$RUNNER_TEMP/pg-dist" --emptyOutDir
+          node scripts/check-sourcemaps.mjs stamped "$RUNNER_TEMP/pg-dist"
       - name: Option tables equal a fresh generation from the committed manifest fixtures
         working-directory: next
         run: node tools/options/generate.mjs --check

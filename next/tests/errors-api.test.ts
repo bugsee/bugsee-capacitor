@@ -298,6 +298,55 @@ describe('debug ids', () => {
     expect(d.frames.map((f) => f.debug_id)).toEqual(['id-ios', 'id-ios']);
     expect(d.debug_ids).toEqual({ 'capacitor://localhost/assets/index-DxK3a9Zq.js': 'id-ios' });
   });
+  it('prefers the registration of the exact file, query included, and falls back to the first one for the same path', () => {
+    registry._bugseeDebugIds = {
+      'Error\n    at x (https://localhost/assets/app.js?v=1:1:1)': 'id-v1',
+      'Error\n    at x (https://localhost/assets/app.js?v=2:1:1)': 'id-v2',
+    };
+    const at = (q: string) => `E\n    at a (https://localhost/assets/app.js${q}:1:5)`;
+    const d2 = buildDocument(errorWith('E', 'm', at('?v=2')), true);
+    expect(d2.frames[0]?.debug_id).toBe('id-v2');
+    expect(d2.debug_ids).toEqual({ 'https://localhost/assets/app.js?v=2': 'id-v2' });
+    expect(buildDocument(errorWith('E', 'm', at('?v=1')), true).frames[0]?.debug_id).toBe('id-v1');
+    // no registration for this query: the first one for the path
+    expect(buildDocument(errorWith('E', 'm', at('?v=3')), true).frames[0]?.debug_id).toBe('id-v1');
+    expect(buildDocument(errorWith('E', 'm', at('')), true).frames[0]?.debug_id).toBe('id-v1');
+  });
+  it('matches a registration without a query to frames that carry one, and the other way round', () => {
+    registry._bugseeDebugIds = { 'Error\n    at x (https://localhost/a.js:1:1)': 'id-plain', 'Error\n    at x (https://localhost/b.js?t=9:1:1)': 'id-b' };
+    const d = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/a.js?t=1:1:5)\n    at b (https://localhost/b.js:2:2)\n    at c (https://localhost/b.js#frag:2:2)'), true);
+    expect(d.frames.map((f) => f.debug_id)).toEqual(['id-plain', 'id-b', 'id-b']);
+  });
+  it('does not stop at the first registration of a path while a frame names another query of it', () => {
+    const reg: Record<string, string> = { 'Error\n    at x (https://localhost/a.js?v=1:1:1)': 'id-1' };
+    for (let i = 0; i < 50; i++) reg[`Error\n    at x (https://localhost/o${i}.js:1:1)`] = `id-o${i}`;
+    reg['Error\n    at x (https://localhost/a.js?v=2:1:1)'] = 'id-2';
+    registry._bugseeDebugIds = reg;
+    expect(buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/a.js?v=2:1:5)\n    at b (https://localhost/o3.js:1:5)'), true).frames.map((f) => f.debug_id)).toEqual(['id-2', 'id-o3']);
+  });
+  it('reads the registration afresh on every document: later registrations, changed ids and a replaced registry are seen', () => {
+    const reg: Record<string, string> = { 'Error\n    at x (https://localhost/a.js:1:1)': 'id-a' };
+    registry._bugseeDebugIds = reg;
+    const e = () => errorWith('E', 'm', 'E\n    at a (https://localhost/a.js:1:5)\n    at b (https://localhost/lazy.js:1:5)');
+    expect(buildDocument(e(), true).frames.map((f) => f.debug_id)).toEqual(['id-a', undefined]);
+    reg['Error\n    at x (https://localhost/lazy.js:1:1)'] = 'id-lazy';
+    reg['Error\n    at x (https://localhost/a.js:1:1)'] = 'id-a2';
+    expect(buildDocument(e(), true).frames.map((f) => f.debug_id)).toEqual(['id-a2', 'id-lazy']);
+    delete reg['Error\n    at x (https://localhost/a.js:1:1)'];
+    expect(buildDocument(e(), true).frames.map((f) => f.debug_id)).toEqual([undefined, 'id-lazy']);
+    registry._bugseeDebugIds = { 'Error\n    at x (https://localhost/a.js:1:1)': 'id-new' };
+    expect(buildDocument(e(), true).frames.map((f) => f.debug_id)).toEqual(['id-new', undefined]);
+  });
+  it('keeps working past the bound of the parsed-registration cache', () => {
+    const reg: Record<string, string> = {};
+    for (let i = 0; i < 6000; i++) reg[`Error\n    at x (https://localhost/c${i}.js:1:1)`] = `id-${i}`;
+    registry._bugseeDebugIds = reg;
+    for (let round = 0; round < 3; round++) {
+      const d = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/c5.js:1:5)\n    at b (https://localhost/c4000.js:1:5)\n    at c (https://localhost/c5990.js:1:5)'), true);
+      // the first 4096 registrations are examined, as before
+      expect(d.frames.map((f) => f.debug_id)).toEqual(['id-5', 'id-4000', undefined]);
+    }
+  });
   it('is absent without the registration, and a hostile or malformed registration is ignored', () => {
     const e = errorWith('E', 'm', 'E\n    at a (https://localhost/a.js:1:1)');
     expect(buildDocument(e, true).debug_ids).toBeUndefined();

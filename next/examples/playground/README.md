@@ -62,12 +62,22 @@ BUGSEE_APP_TOKEN=<your token> xcodebuild archive -project App.xcodeproj -scheme 
 
 `CODE_SIGNING_ALLOWED=NO` is there because the generated project has no signing team; the dSYM upload does not need a signed archive. Without a token the phase prints a note and the build passes; an upload failure is a warning, never a failed build. The phase stays in an already generated `ios/` project; to remove it, delete `ios/` and run the script again on the checkout you want.
 
+## Source maps for the JS bundle
+
+The web build uses `@bugsee/vite-plugin` behind a token (steps and the reasons for the order: `next/docs/source-maps.md`):
+
+```sh
+BUGSEE_APP_TOKEN=<your token> node scripts/prepare-native.mjs android   # or ios
+```
+
+With a token the build emits maps, stamps every bundle with a debug id, uploads the maps and deletes them, and only then syncs, so no map reaches the native projects. Without a token the plugin is not added and no map is built. The script stops before the sync if a `.map` file is left in `dist` (for example after a failed upload), and checks the synced web assets again. The upload records the `version` of `package.json` and, on a CI that sets a commit id variable such as `GITHUB_SHA`, that commit id as the build (otherwise build `0`); `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` override them. `node scripts/check-sourcemaps.mjs stamped dist` and `node scripts/check-sourcemaps.mjs no-maps android/app/src/main/assets/public ios/App/App/public` run the checks by hand.
+
 ## Layout
 
 - `src/lib/token.ts`: the token and QR payload parser. `session.ts`: what is remembered. `scan.ts`: frame decoding. Each has unit tests (`npm test`).
-- `scripts/prepare-native.mjs`: generates and patches the native projects. `scripts/check-android-integration.mjs`: the merged-manifest and SDK-version checks CI runs on the release build.
+- `scripts/prepare-native.mjs`: generates and patches the native projects. `scripts/check-android-integration.mjs`: the merged-manifest and SDK-version checks CI runs on the release build. `scripts/check-sourcemaps.mjs`: the stamping and no-map checks.
 - `VALIDATION.md`: the manual checks, one row per behaviour, with the expected result.
 
 ## Not covered yet
 
-Symbol upload for the JS bundle (source maps), and the capability tabs that are not built yet, which arrive with the matching SDK features. Capture, Data, Errors, Reports, Perf, Lifecycle and Privacy tabs exist.
+The capability tabs that are not built yet, which arrive with the matching SDK features. Capture, Data, Errors, Reports, Perf, Lifecycle and Privacy tabs exist.

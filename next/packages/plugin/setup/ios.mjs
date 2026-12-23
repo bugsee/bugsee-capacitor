@@ -178,6 +178,12 @@ export function removeDsymPhase(text) {
   return out;
 }
 
+/** The id of the target that has the phase of this setup in its build phases, or null. */
+function phaseHolder(text) {
+  for (const m of text.matchAll(/^\t\t([0-9A-F]{24}) \/\* [^\n]*? \*\/ = \{\n\t\t\tisa = PBXNativeTarget;\n[\s\S]*?\n\t\t\};\n/gm)) if (m[0].includes(DSYM_PHASE_ID)) return m[1];
+  return null;
+}
+
 /** True when the project runs the dSYM helper from a phase that this setup did not write. */
 export const hasForeignDsymPhase = (text) => /bugsee-upload-dsyms/.test(removeDsymPhase(text));
 
@@ -239,18 +245,25 @@ export function patchProject(text, { target, configs, release, wanted, recorded 
   const foreign = hasForeignDsymPhase(out);
   const phase = wanted.phase && !foreign;
   if (wanted.phase && foreign) notes.push('the project already runs bugsee-upload-dsyms.sh from a Run Script phase of its own; that phase is left as it is.');
-  out = phase ? addDsymPhase(out, target, packagePath) : removeDsymPhase(out);
+  // Without the phase wanted for this target, take back the one that an earlier run put on it; one on another target is that target's own.
+  const holder = phaseHolder(out);
+  out = phase ? addDsymPhase(out, target, packagePath) : !target || holder === null || holder === target.id ? removeDsymPhase(out) : out;
+  const mine = target ? new Set(configs.map((c) => c.id)) : null;
+  const nextRecorded = [];
 
   const want = wantedSettings(configs, release, { phase, skip: wanted.skip });
   const same = (a, b) => a.configuration === b.configuration && a.key === b.key && normValue(a.value) === normValue(b.value);
   // Take back what an earlier run added and is no longer wanted.
   for (const r of recorded) {
+    if (mine && !mine.has(r.configuration)) {
+      nextRecorded.push(r);
+      continue;
+    }
     if (want.some((w) => same(w, r))) continue;
     if (!new RegExp(`\\t\\t${r.configuration} /\\*`).test(out)) continue;
     const block = configBlock(out, r.configuration);
     out = out.replace(block, () => removeBuildSetting(block, r.key, r.value));
   }
-  const nextRecorded = [];
   for (const w of want) {
     const block = configBlock(out, w.configuration);
     const have = settingOf(block, w.key);
@@ -264,6 +277,7 @@ export function patchProject(text, { target, configs, release, wanted, recorded 
       nextRecorded.push(w);
     }
   }
+  nextRecorded.sort((a, b) => (`${a.configuration} ${a.key}` < `${b.configuration} ${b.key}` ? -1 : 1));
   return { text: out, recorded: nextRecorded, notes };
 }
 

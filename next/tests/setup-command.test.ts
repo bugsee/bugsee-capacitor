@@ -16,6 +16,44 @@ const fixtures = join(here, 'fixtures/capacitor-projects');
 const made: string[] = [];
 afterAll(() => made.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
+
+/** A second application target, "Companion", with a build configuration list of its own (as Xcode writes a target). */
+const COMPANION_TARGET = `\t\t504EC4003FED79650016851F /* Companion */ = {
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = 504EC4013FED79650016851F /* Build configuration list for PBXNativeTarget "Companion" */;
+\t\t\tbuildPhases = (
+\t\t\t);
+\t\t\tname = Companion;
+\t\t\tproductReference = 504EC4004FED79650016851F /* Companion.app */;
+\t\t\tproductType = "com.apple.product-type.application";
+\t\t};
+/* End PBXNativeTarget section */`;
+const COMPANION_CONFIGS = `\t\t504EC4023FED79650016851F /* Debug */ = {
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {
+\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";
+\t\t\t};
+\t\t\tname = Debug;
+\t\t};
+\t\t504EC4033FED79650016851F /* Release */ = {
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {
+\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";
+\t\t\t};
+\t\t\tname = Release;
+\t\t};
+/* End XCBuildConfiguration section */`;
+const COMPANION_LIST = `\t\t504EC4013FED79650016851F /* Build configuration list for PBXNativeTarget "Companion" */ = {
+\t\t\tisa = XCConfigurationList;
+\t\t\tbuildConfigurations = (
+\t\t\t\t504EC4023FED79650016851F /* Debug */,
+\t\t\t\t504EC4033FED79650016851F /* Release */,
+\t\t\t);
+\t\t};
+/* End XCConfigurationList section */`;
+const addCompanion = (pbx: string) =>
+  pbx.replace('/* End PBXNativeTarget section */', COMPANION_TARGET).replace('/* End XCBuildConfiguration section */', COMPANION_CONFIGS).replace('/* End XCConfigurationList section */', COMPANION_LIST);
+
 type Tree = Record<string, string>;
 /** Every file under a folder (node_modules excluded) with its content, to compare byte for byte; also the empty folders, as `dir/`. */
 function tree(dir: string, base = dir, out: Tree = {}): Tree {
@@ -223,20 +261,7 @@ describe('iOS projects with more than one target, or other configuration names',
     const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
     writeFileSync(p, fn(readFileSync(p, 'utf8')));
   };
-  const addTarget = (pbx: string) =>
-    pbx.replace(
-      '/* End PBXNativeTarget section */',
-      `\t\t504EC4003FED79650016851F /* Companion */ = {
-\t\t\tisa = PBXNativeTarget;
-\t\t\tbuildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
-\t\t\tbuildPhases = (
-\t\t\t);
-\t\t\tname = Companion;
-\t\t\tproductReference = 504EC4004FED79650016851F /* Companion.app */;
-\t\t\tproductType = "com.apple.product-type.application";
-\t\t};
-/* End PBXNativeTarget section */`,
-    );
+  const addTarget = addCompanion;
 
   it('asks for --ios-target, then sets up that target only, and undo restores the original', () => {
     const root = project('capacitor8');
@@ -380,16 +405,7 @@ describe('several targets, each with its own scheme', () => {
   it('keeps the scheme created for the first target recorded when the second one is set up, and undo removes both', () => {
     const root = project('capacitor8');
     const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
-    writeFileSync(p, readFileSync(p, 'utf8').replace('/* End PBXNativeTarget section */', `\t\t504EC4003FED79650016851F /* Companion */ = {
-\t\t\tisa = PBXNativeTarget;
-\t\t\tbuildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
-\t\t\tbuildPhases = (
-\t\t\t);
-\t\t\tname = Companion;
-\t\t\tproductReference = 504EC4004FED79650016851F /* Companion.app */;
-\t\t\tproductType = "com.apple.product-type.application";
-\t\t};
-/* End PBXNativeTarget section */`));
+    writeFileSync(p, addCompanion(readFileSync(p, 'utf8')));
     const original = tree(root);
     setup(root, { ios: true, iosTarget: 'App' });
     setup(root, { ios: true, iosTarget: 'Companion' });
@@ -400,15 +416,62 @@ describe('several targets, each with its own scheme', () => {
 });
 
 describe('the order the files are written in', () => {
-  it('writes the state file before the project file whenever the project file gains a setting, and last when it only shrinks', () => {
+  const STATE = 'ios/App/.bugsee-capacitor-setup.json';
+  const PBX = 'ios/App/App.xcodeproj/project.pbxproj';
+  const SCHEME = 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme';
+  it('the state file is last, and first as well (with everything the run adds) when the run adds something it records', () => {
     const root = project('capacitor8');
     const order = (o: Record<string, unknown>) => planSetup({ root, ios: true, ...o }).changes.map((c: { path: string }) => relative(root, c.path));
-    expect(order({ iosMode: 'dsym-phase' })).toEqual(['ios/App/.bugsee-capacitor-setup.json', 'ios/App/App.xcodeproj/project.pbxproj']);
-    expect(order({ iosMode: 'both' })).toEqual(['ios/App/.bugsee-capacitor-setup.json', 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme', 'ios/App/App.xcodeproj/project.pbxproj']);
+    expect(order({ iosMode: 'dsym-phase' })).toEqual([PBX, STATE]);
+    expect(order({ iosMode: 'both' })).toEqual([SCHEME, PBX, STATE]);
     setup(root, { ios: true, iosMode: 'both' });
-    expect(order({ iosMode: 'post-action' })).toEqual(['ios/App/App.xcodeproj/project.pbxproj', 'ios/App/.bugsee-capacitor-setup.json']);
-    expect(order({ undo: true })).toEqual(['ios/App/App.xcodeproj/project.pbxproj', 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme', 'ios/App/.bugsee-capacitor-setup.json']);
-    expect(order({ iosMode: 'dsym-phase' })).toEqual(['ios/App/App.xcodeproj/project.pbxproj', 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme', 'ios/App/.bugsee-capacitor-setup.json']);
+    expect(order({ iosMode: 'post-action' })).toEqual([PBX, STATE]);
+    expect(order({ undo: true })).toEqual([PBX, SCHEME, STATE]);
+    expect(order({ iosMode: 'dsym-phase' })).toEqual([PBX, SCHEME, STATE]);
+  });
+  it('an interrupted run (killed after the first file) can still be undone, for a run that adds and removes records', () => {
+    for (const [from, to] of [['post-action', 'dsym-phase'], ['dsym-phase', 'post-action'], ['both', 'dsym-phase'], ['dsym-phase', 'both']] as const) {
+      const root = project('capacitor8');
+      const original = tree(root);
+      setup(root, { ios: true, iosMode: from });
+      const plan = planSetup({ root, ios: true, iosMode: to });
+      // Apply the state file's interim content and the first file only: what a kill after the first write leaves.
+      const state = plan.changes.find((c: { path: string }) => c.path.endsWith('.json'))!;
+      if (state.pre !== undefined && state.pre !== null) writeFileSync(state.path, state.pre);
+      const first = plan.changes[0]!;
+      if (first.after === null) rmSync(first.path);
+      else {
+        mkdirSync(dirname(first.path), { recursive: true });
+        writeFileSync(first.path, first.after);
+      }
+      setup(root, { ios: true, undo: true });
+      expect(tree(root), `${from} -> ${to}`).toEqual(original);
+    }
+  });
+});
+
+describe('several targets, one mode each', () => {
+  it('setting up a target in one mode leaves the other target\'s integration of the other mode alone', () => {
+    const root = project('capacitor8');
+    const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
+    writeFileSync(p, addCompanion(readFileSync(p, 'utf8')));
+    const original = tree(root);
+    setup(root, { ios: true, iosTarget: 'App', iosMode: 'dsym-phase' });
+    const afterPhase = tree(root);
+    setup(root, { ios: true, iosTarget: 'Companion', iosMode: 'post-action' });
+    expect(readFileSync(p, 'utf8')).toContain('Bugsee: Upload dSYMs');
+    expect(JSON.parse(readFileSync(join(root, 'ios/App/.bugsee-capacitor-setup.json'), 'utf8')).settings.length).toBeGreaterThan(0);
+    expect(existsSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/Companion.xcscheme'))).toBe(true);
+    // and the other way round: App's scheme survives Companion's phase request
+    setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+    setup(root, { ios: true, iosTarget: 'App', iosMode: 'post-action' });
+    const appScheme = tree(root)['ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'];
+    setup(root, { ios: true, iosTarget: 'Companion', iosMode: 'dsym-phase' });
+    expect(tree(root)['ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme']).toBe(appScheme);
+    setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+    expect(afterPhase).not.toEqual(original);
   });
 });
 
@@ -416,16 +479,7 @@ describe('the dSYM phase serves one target', () => {
   it('refuses to put the one phase on a second target, instead of sharing it', () => {
     const root = project('capacitor8');
     const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
-    writeFileSync(p, readFileSync(p, 'utf8').replace('/* End PBXNativeTarget section */', `\t\t504EC4003FED79650016851F /* Companion */ = {
-\t\t\tisa = PBXNativeTarget;
-\t\t\tbuildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
-\t\t\tbuildPhases = (
-\t\t\t);
-\t\t\tname = Companion;
-\t\t\tproductReference = 504EC4004FED79650016851F /* Companion.app */;
-\t\t\tproductType = "com.apple.product-type.application";
-\t\t};
-/* End PBXNativeTarget section */`));
+    writeFileSync(p, addCompanion(readFileSync(p, 'utf8')));
     setup(root, { ios: true, iosTarget: 'App', iosMode: 'dsym-phase' });
     const after = tree(root);
     expect(() => planSetup({ root, ios: true, iosTarget: 'Companion', iosMode: 'dsym-phase' })).toThrow(/already on another target of the project \(App\)/);

@@ -152,6 +152,11 @@ function planIos(root, opts) {
       }
       schemeChanges.push({ path, before: text, after: addPostAction(text, info, packagePath) });
     } else if (hasOwnPostAction(text)) {
+      // Without the post-action wanted for this target, take it back from the schemes of this target; another target's scheme is its own.
+      if (target && !schemeBuildsTarget(text, target)) {
+        if (created.includes(name)) createdNext.add(name);
+        continue;
+      }
       const stripped = removePostAction(text);
       schemeChanges.push({ path, before: text, after: created.includes(name) && isSetupScheme(stripped) ? null : stripped });
     }
@@ -171,13 +176,15 @@ function planIos(root, opts) {
   const createdAfter = [...createdNext].sort();
   const sidecarChange = { path: sidecarPath, before: read(sidecarPath), after: sidecarText(project, patched.recorded, createdAfter) };
 
-  // Write order, so that an interrupted run never leaves something the state file does not know about, nor the dSYM phase standing down for
-  // archives without the post-action to take over: the state file first when it grows and last otherwise; with the post-action wanted, the schemes
-  // before the project file (which may add the setting that makes the phase stand down), and without it the project file first (which removes it).
-  const grows =
-    patched.recorded.some((r) => !recorded.some((o) => o.configuration === r.configuration && o.key === r.key && o.value === r.value)) || createdAfter.some((n) => !created.includes(n));
+  // Write order, so that an interrupted run never leaves something the state file does not know about: first the state file with the union of what
+  // it knew and what this run adds (`pre`), then the files, with the post-action's schemes before the project file when it is wanted (the project
+  // file may add the setting that makes the phase stand down for archives) and after it when not (it removes that setting), and last the state file
+  // with what remains.
+  const key = (e) => `${e.configuration} ${e.key} ${e.value}`;
+  const union = [...recorded, ...patched.recorded.filter((r) => !recorded.some((o) => key(o) === key(r)))];
+  sidecarChange.pre = sidecarText(project, union, [...new Set([...created.filter((n) => schemes.includes(n)), ...createdAfter])].sort());
   const pbxChange = changes.shift();
-  changes.push(...(grows ? [sidecarChange] : []), ...(wanted.post ? [...schemeChanges, pbxChange] : [pbxChange, ...schemeChanges]), ...(grows ? [] : [sidecarChange]));
+  changes.push(...(wanted.post ? [...schemeChanges, pbxChange] : [pbxChange, ...schemeChanges]), sidecarChange);
 
   if (!opts.undo) {
     notes.push(
@@ -230,6 +237,8 @@ export const renderDiff = (plan) => plan.changes.map((c) => unifiedDiff(rel(plan
 
 /** Writes the changes in order, each file through a temporary file and a rename, so that a failed write never leaves a damaged file. */
 export function applyChanges(plan) {
+  // A change may carry `pre`: what to write to the file before every other change, so that the state file knows about what is about to be added.
+  for (const c of plan.changes) if (c.pre !== undefined && c.pre !== c.before) writeFile(c.path, c.pre);
   for (const c of plan.changes) {
     if (c.after === null) {
       rmSync(c.path, { force: true });
@@ -237,10 +246,14 @@ export function applyChanges(plan) {
       for (let dir = dirname(c.path); dir !== plan.root && existsSync(dir) && readdirSync(dir).length === 0; dir = dirname(dir)) rmdirSync(dir);
       continue;
     }
-    mkdirSync(dirname(c.path), { recursive: true });
-    const tmp = `${c.path}.bugsee-tmp`;
-    writeFileSync(tmp, c.after);
-    if (c.before !== null) chmodSync(tmp, statSync(c.path).mode);
-    renameSync(tmp, c.path);
+    if (c.pre !== c.after) writeFile(c.path, c.after);
   }
+}
+
+function writeFile(path, text) {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.bugsee-tmp`;
+  writeFileSync(tmp, text);
+  if (existsSync(path)) chmodSync(tmp, statSync(path).mode);
+  renameSync(tmp, path);
 }

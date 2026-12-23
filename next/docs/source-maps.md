@@ -251,7 +251,8 @@ Nothing here changes what your app sends when no bundle is stamped: no `debug_id
   carries the version and build that `native-version.mjs` read from a stand-in Android project.
 - With a token, `prepare-native.mjs` reads the version and build from each generated native project (`scripts/native-version.mjs`), prints them, and builds the web
   app once per platform with `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` set to them, so the upload carries the native version and build (see [Android and iOS](#android-and-ios-two-bugsee-applications) for what is stored when the two builds are identical). It uses one token for both
-  platforms, which is right when the Android and the iOS application are in the same organization.
+  platforms, which is right when the Android and the iOS application are in the same organization; for different organizations, run it once per platform with that
+  platform's token.
 
 ## Related
 

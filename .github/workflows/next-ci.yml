@@ -74,6 +74,8 @@ jobs:
               - "next/packages/plugin/package.json"
               - "next/packages/plugin/android/**"
               - "next/tests/fixtures/**"
+              - "next/packages/plugin/src/privacy/generated/**"
+              - "next/tools/options/**"
               - "next/tools/ci/gradle-*.sh"
             ios:
               - *common
@@ -82,6 +84,8 @@ jobs:
               - "next/packages/plugin/BugseeCapacitor.podspec"
               - "next/packages/plugin/ios/**"
               - "next/tests/fixtures/**"
+              - "next/packages/plugin/src/privacy/generated/**"
+              - "next/tools/options/**"
             playground-android:
               - *common
               - *workspace

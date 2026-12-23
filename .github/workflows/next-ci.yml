@@ -219,7 +219,8 @@ jobs:
       # The generated project was set up with the code of `npx bugsee-capacitor setup`: running the command on it again must change nothing.
       - name: The setup command finds nothing left to change (Android)
         working-directory: next/examples/playground
-        run: node ../../packages/plugin/bin/bugsee-capacitor.mjs setup --android --dry-run | grep -F 'Dry run: nothing would change.'
+        run: |
+          node ../../packages/plugin/bin/bugsee-capacitor.mjs setup --android --dry-run | grep -F 'Dry run: nothing would change.'
       # The generated project applies the Bugsee Gradle plugin. No token is set here, so it must be a no-op: the release build passes, nothing is
       # uploaded, and the plugin still rewrites the merged manifest, which must keep the wrapper's early-registration provider. The build is not
       # minified and has no token, so no mapping or symbol is actually uploaded: only that the upload tasks exist for the release variant is checked.
@@ -279,7 +280,8 @@ jobs:
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
       - name: The setup command finds nothing left to change (iOS, phase and post-action)
         working-directory: next/examples/playground
-        run: node ../../packages/plugin/bin/bugsee-capacitor.mjs setup --ios --ios-mode both --dry-run | grep -F 'Dry run: nothing would change.'
+        run: |
+          node ../../packages/plugin/bin/bugsee-capacitor.mjs setup --ios --ios-mode both --dry-run | grep -F 'Dry run: nothing would change.'
       # The dSYM upload phase (#99): a Release archive with a throwaway token and an unreachable endpoint. The phase must find the CLI,
       # reach the upload (exit status 31 is the CLI's network failure) and warn, and still leave a green archive that holds the Bugsee framework's dSYM. Nothing leaves the runner.
       # The Playground also has the Archive post-action (#100) and tells the phase to leave archives to it; this step sets the phase back to

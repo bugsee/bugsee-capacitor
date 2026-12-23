@@ -42,17 +42,17 @@ A plain `http` URL also switches on cleartext traffic (Android) or the local-net
 
 ## Symbols and build info for Android (release builds)
 
-`prepare-native.mjs` applies the Bugsee Gradle plugin to the generated Android project (version from `next/versions.json`, the Kotlin Gradle plugin it needs, `ndk { enabled = true }`). Nothing is written about your token. To upload symbols and register the build, give the release build a token:
+`prepare-native.mjs` applies the Bugsee Gradle plugin to the generated Android project with the code of `npx bugsee-capacitor setup` (`next/packages/plugin/setup`, the command a customer runs; version from `next/versions.json`, the Kotlin Gradle plugin it needs, `ndk { enabled = true }`). Nothing is written about your token. To upload symbols and register the build, give the release build a token:
 
 ```sh
 BUGSEE_APP_TOKEN=<your token> ./gradlew assembleRelease   # in android/; or put app_token=<your token> in android/bugsee.properties
 ```
 
-Without a token the plugin uploads nothing and the build passes. The plugin stays applied in an already generated `android/` project; to remove it, delete `android/` and run `prepare-native.mjs` again on the checkout you want. The Playground release is not minified, so no mapping is uploaded. The setup, the options and the Capacitor 6 path are in `next/docs/android-gradle-plugin.md`.
+Without a token the plugin uploads nothing and the build passes. The plugin stays applied in an already generated `android/` project; to remove it, run `npx bugsee-capacitor setup --android --undo` there (`node ../../packages/plugin/bin/bugsee-capacitor.mjs setup --android --undo`), or delete `android/` and run `prepare-native.mjs` again. The Playground release is not minified, so no mapping is uploaded. The setup, the options and the Capacitor 6 path are in `next/docs/android-gradle-plugin.md`.
 
 ## Symbols and build registration for iOS (Release archives)
 
-`prepare-native.mjs ios` adds a Run Script phase, "Bugsee: Upload dSYMs", to the generated app target and turns user script sandboxing off for it (the setup and the reasons are in [`docs/ios-dsym-upload.md`](../../docs/ios-dsym-upload.md)). `@bugsee/cli` is a development dependency of the Playground. It also writes a shared `App` scheme whose Archive action runs `bugsee-cli xcode post-action` (through the helper shipped in the package; see [`docs/ios-build-registration.md`](../../docs/ios-build-registration.md)), which registers the build with its dependencies and uploads the archive's dSYMs, so the phase leaves archives to it (`BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES` for Release; the phase still serves other builds that produce dSYMs). Nothing is written about your token. To register and upload an archive, give it a token:
+`prepare-native.mjs ios` runs the same code as `npx bugsee-capacitor setup --ios-mode both`: it adds a Run Script phase, "Bugsee: Upload dSYMs", to the generated app target and turns user script sandboxing off for it (the setup and the reasons are in [`docs/ios-dsym-upload.md`](../../docs/ios-dsym-upload.md)). `@bugsee/cli` is a development dependency of the Playground. It also writes a shared `App` scheme whose Archive action runs `bugsee-cli xcode post-action` (through the helper shipped in the package; see [`docs/ios-build-registration.md`](../../docs/ios-build-registration.md)), which registers the build with its dependencies and uploads the archive's dSYMs, so the phase leaves archives to it (`BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES` for Release; the phase still serves other builds that produce dSYMs). Nothing is written about your token. To register and upload an archive, give it a token:
 
 ```sh
 cd ios/App

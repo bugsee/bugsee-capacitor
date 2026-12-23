@@ -4,6 +4,20 @@ A Capacitor iOS app does not tell Bugsee about the build it came from. To get th
 
 The public Bugsee iOS documentation describes the build record as holding the bundle identifier, version and build number, the executable's Mach-O UUID, version control context (commit, branch), the Xcode version, build timings and the dependency graph; no IPA bytes are sent by default. By default the CLI registers Archive actions of Release configurations only: as observed with `@bugsee/cli` 0.10.0, a configuration whose name contains "Release" in any case (`Release`, `Release-Prod`) qualifies, and one that does not (`Staging`, `AppStore`, `Debug`) is skipped unless `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1` is set.
 
+## Quick setup: `npx bugsee-capacitor setup`
+
+From the root of your app, with `bugsee-capacitor` installed (`npm install bugsee-capacitor`):
+
+```sh
+npx bugsee-capacitor setup --ios --dry-run   # prints a diff of what would change, writes nothing
+npx bugsee-capacitor setup --ios             # adds the post-action (this page's default; the Android project too without --ios)
+npx bugsee-capacitor setup --ios --undo      # removes exactly what the setup added
+```
+
+The default is the post-action recommended below. It does step 3 of "Set it up": it adds the "Bugsee: Register the build" action to the Archive action of every shared scheme that builds the app target (with the path to the script following where `bugsee-capacitor` is installed), or, when the project has no shared scheme for it (the Capacitor template has none), writes a shared scheme named after the target. It touches no build setting and writes no token; steps 1 and 4 (the CLI, the token in the environment) are yours. It is safe to run again; `--undo` removes the action, and deletes a scheme file that holds nothing else.
+
+Options: `--ios-mode post-action|dsym-phase|both` (`dsym-phase` is [`ios-dsym-upload.md`](ios-dsym-upload.md); `both` also sets `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES` on the release configurations, as the Playground does, and a later run with another mode takes back what the previous one added), `--ios-target <name>` (needed when the project has several application targets), `--ios-configuration <name>` (needed when no configuration has "Release" in its name; the CLI then registers that archive only with `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1`), `--root <dir>`. The command leaves a scheme that already runs `bugsee-post-action.sh` from an action of your own as it is, and refuses (writing nothing) when a scheme has an empty `PostActions` element, or the project file is not in the layout Xcode writes. Only shared schemes are edited, not the ones under `xcuserdata`.
+
 ## Phase or post-action: pick one
 
 Two things upload dSYMs, and `bugsee-cli xcode post-action` has no switch to leave the dSYMs out of what it does. Use one of them for a given build:
@@ -27,7 +41,7 @@ If a project has both, tell the phase to leave archives to the post-action, so t
 
 3. **Add the post-action** to the scheme that you archive: **Product** > **Scheme** > **Edit Scheme...** > **Archive** > expand it > **Post-actions** > **+** > **New Run Script Action**. Set **Provide build settings from** to the app target (without it the script gets no `SRCROOT` and no `ARCHIVE_PATH`), leave the shell as `/bin/sh` and paste:
 
-   <!-- keep in step with POST_ACTION_SCRIPT in examples/playground/scripts/native-patch.mjs (a test compares them) -->
+   <!-- keep in step with POST_ACTION_SCRIPT in packages/plugin/setup/ios.mjs (a test compares them) -->
    ```sh
    script="${SRCROOT}/../../node_modules/bugsee-capacitor/scripts/bugsee-post-action.sh"
    if [ -f "$script" ]; then
@@ -63,7 +77,7 @@ If a project has both, tell the phase to leave archives to the post-action, so t
 
 ## The Playground
 
-`node scripts/prepare-native.mjs ios` in `next/examples/playground` writes a shared `App` scheme whose Archive action runs the post-action above, and sets `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES` on the app target's Release configuration so that the dSYM phase it also adds leaves archives to it. No token is written anywhere.
+`node scripts/prepare-native.mjs ios` in `next/examples/playground` (through the setup command's code, `--ios-mode both`) writes a shared `App` scheme whose Archive action runs the post-action above, and sets `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES` on the app target's Release configuration so that the dSYM phase it also adds leaves archives to it. No token is written anywhere.
 
 ```sh
 cd next/examples/playground

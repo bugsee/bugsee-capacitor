@@ -2,12 +2,13 @@
 // Builds the web app, adds the Android and iOS projects when missing, syncs, applies the camera permissions, (Android) the Bugsee Gradle plugin, (iOS) the dSYM upload phase and the Archive post-action that registers the build.
 // The native projects are generated, never committed. Usage: node scripts/prepare-native.mjs [android] [ios]
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNoMaps } from './check-sourcemaps.mjs';
 import { readNativeVersion } from './native-version.mjs';
-import { checkDebugEndpoint, patchAndroidDebugEndpoint, patchAndroidManifest, patchAppGradle, patchRootGradle, patchInfoPlist, patchIosDebugEndpoint, patchIosDsymUpload, patchIosPostActionSettings, iosSchemeWithPostAction } from './native-patch.mjs';
+import { checkDebugEndpoint, patchAndroidDebugEndpoint, patchAndroidManifest, patchInfoPlist, patchIosDebugEndpoint } from './native-patch.mjs';
+import { applyChanges, planSetup } from '../../../packages/plugin/setup/setup.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const wanted = process.argv.slice(2).filter((a) => a === 'android' || a === 'ios');
@@ -15,8 +16,6 @@ const platforms = wanted.length > 0 ? wanted : ['android', 'ios'];
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit', env });
 // The Gradle plugin version is the one pin in next/versions.json (tests/pins.test.ts compares it with the plugin's own copy).
 const pins = JSON.parse(readFileSync(join(root, '../../versions.json'), 'utf8'));
-// The Bugsee Gradle plugin needs the Kotlin Gradle plugin on the classpath; any release that works with the template's AGP will do.
-const KOTLIN_VERSION = '2.2.20';
 const patch = (file, fn) => writeFileSync(file, fn(readFileSync(file, 'utf8')));
 
 // Optional development endpoint (see the README): read from the environment, written only into the generated native projects.
@@ -68,23 +67,14 @@ for (const platform of platforms) {
   const webAssets = join(root, platform === 'android' ? 'android/app/src/main/assets/public' : 'ios/App/App/public');
   const shipped = checkNoMaps(webAssets);
   if (shipped.length > 0) throw new Error(shipped.join('\n'));
+  // The Bugsee build integrations are the package's own `bugsee-capacitor setup` (packages/plugin/setup), so that the Playground and a customer
+  // project get the same edits: the Gradle plugin (version from versions.json), and on iOS both the dSYM phase and the Archive post-action,
+  // with the setting that makes the phase leave archives to the post-action. Inert without BUGSEE_APP_TOKEN; no token is written anywhere.
+  // The plan is computed first and refuses before anything is written; a re-run changes nothing.
+  applyChanges(planSetup({ root, [platform]: true, iosMode: 'both', gradlePluginVersion: pins.android.gradlePlugin }));
   if (platform === 'android') {
-    patch(join(root, 'android/build.gradle'), (t) => patchRootGradle(t, pins.android.gradlePlugin, KOTLIN_VERSION));
-    patch(join(root, 'android/app/build.gradle'), patchAppGradle);
     patch(join(root, 'android/app/src/main/AndroidManifest.xml'), (t) => patchAndroidDebugEndpoint(patchAndroidManifest(t), endpoint));
   } else {
     patch(join(root, 'ios/App/App/Info.plist'), (t) => patchIosDebugEndpoint(patchInfoPlist(t), endpoint));
-    // The dSYM upload phase (#99): inert without BUGSEE_APP_TOKEN in the build's environment; no token is written to the project.
-    patch(join(root, 'ios/App/App.xcodeproj/project.pbxproj'), patchIosDsymUpload);
-    // The Archive post-action (#100): a shared scheme that runs `bugsee-cli xcode post-action`, and then the setting that makes the dSYM phase leave
-    // archives to it (written last, so that an interrupted run never leaves the phase switched off without the post-action). Also inert without a token.
-    const pbx = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
-    const schemes = join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes');
-    mkdirSync(schemes, { recursive: true });
-    // Through a temporary file and a rename, so that a failed write never leaves a damaged scheme next to the skip setting of an earlier run.
-    const scheme = join(schemes, 'App.xcscheme');
-    writeFileSync(`${scheme}.tmp`, iosSchemeWithPostAction(readFileSync(pbx, 'utf8')));
-    renameSync(`${scheme}.tmp`, scheme);
-    patch(pbx, patchIosPostActionSettings);
   }
 }

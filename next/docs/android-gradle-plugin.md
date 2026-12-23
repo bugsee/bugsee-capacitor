@@ -12,6 +12,27 @@ registered. With it, a release build:
 Version: **4.1.2** (the version this repository is tested with; `next/versions.json`). The plugin is published on **Maven Central**, not on the Gradle
 Plugin Portal.
 
+## Quick setup: `npx bugsee-capacitor setup`
+
+From the root of your app (the folder that holds `android/`), with `bugsee-capacitor` installed:
+
+```sh
+npx bugsee-capacitor setup --android --dry-run   # prints a diff of what would change, writes nothing
+npx bugsee-capacitor setup --android             # makes the edits of steps 1 and 2 below
+npx bugsee-capacitor setup --android --undo      # removes exactly what the setup added
+```
+
+(Without `--android` the command also sets up `ios/App`; see [`ios-build-registration.md`](ios-build-registration.md).) It is safe to run again: a second run changes nothing. The lines it adds to `android/build.gradle` end in `// added by bugsee-capacitor setup`, and the block in `android/app/build.gradle` sits between two `bugsee gradle plugin` comments, so `--undo` takes out only those. A Kotlin Gradle plugin that the project already declares (`classpath 'org...'` or `classpath("org...")`) is kept and none is added, and a Bugsee plugin line you wrote yourself is left alone, also by `--undo`.
+
+**It never writes your token**, and it does not create `android/bugsee.properties`. Give the release build the token as in step 3 below (the block it adds also reads `BUGSEE_APP_TOKEN` from the environment).
+
+It refuses, with the reason and without changing any file, when:
+
+- the Android Gradle plugin is older than 8.6.0 or the Gradle wrapper older than 8.7, which includes the Capacitor 6 template (raise them first, see [Capacitor 6](#capacitor-6));
+- a build file is a Kotlin script (`build.gradle.kts`), or `android/build.gradle` declares the Android Gradle plugin in a `plugins { }` block instead of a `buildscript` `classpath` line: add the plugin by hand with the steps below.
+
+The Playground uses this same code (see [The Playground](#the-playground)). The manual steps follow, for projects the command refuses and for reading what it does.
+
 ## Requirements
 
 | Host | Android Gradle Plugin | Gradle | Status |
@@ -132,7 +153,7 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 
 ## The Playground
 
-`next/examples/playground/scripts/prepare-native.mjs` applies the plugin to the generated Android project, with the version from `versions.json`, the Kotlin
+`next/examples/playground/scripts/prepare-native.mjs` applies the plugin to the generated Android project with the setup command's own code (`next/packages/plugin/setup`), with the version from `versions.json`, the Kotlin
 Gradle plugin and `ndk { enabled = true }`. It writes no token: set `BUGSEE_APP_TOKEN` (or create `android/bugsee.properties`) when you build a release to upload.
 Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping.
 

@@ -234,6 +234,9 @@ describe('the dSYM phase', () => {
     expect(notes).toMatch(/phase of its own, next to the post-action, so an archive uploads its dSYMs from both/);
     expect(notes).toContain('BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES');
     expect(notes).not.toContain('stays silent');
+    // no advice once the Release configuration already leaves archives to the post-action
+    const skipping = own.replace(/(ENABLE_USER_SCRIPT_SANDBOXING = NO;\n)/g, '$1\t\t\t\tBUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES;\n');
+    expect(run(skipping, POST).notes).toEqual([]);
     // neither note when the phase is wanted or the post-action is not
     expect(run(PBX, PHASE).notes).toEqual([]);
     expect(run(PBX, NONE).notes).toEqual([]);

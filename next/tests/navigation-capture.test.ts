@@ -380,6 +380,30 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
     await flushMicrotasks();
     expect(lines.some((l) => /navigationCapture dropped \d+/.test(l))).toBe(true);
   });
+  it('leaves the app\'s own breadcrumbs room: navigation stops at half of the shared filter budget', async () => {
+    const host = fakeHost();
+    const { mock, bugsee } = make(host);
+    bugsee.setNavigationCapture(true);
+    await up(bugsee, mock);
+    const seen: string[] = [];
+    bugsee.setBreadcrumbFilter((e) => (seen.push(e.message), new Promise(() => undefined)));
+    for (let i = 0; i < 130; i++) void bugsee.addBreadcrumb({ message: `app${i}`, level: 'info' });
+    await flushMicrotasks();
+    host.history.pushState(null, '', '/blocked');
+    await flushMicrotasks();
+    expect(seen.filter((m) => m.startsWith('app')).length).toBeGreaterThanOrEqual(128);
+    expect(seen).not.toContain('/blocked');
+  });
+  it('a bad call while the capture is on leaves it on with its options', async () => {
+    const host = fakeHost();
+    const { mock, bugsee } = make(host);
+    await up(bugsee, mock);
+    bugsee.setNavigationCapture(true, { includeQuery: true });
+    expect(() => bugsee.setNavigationCapture(false, { includeQuery: 'no' } as never)).toThrow('bugsee.setNavigationCapture.invalid');
+    host.history.pushState(null, '', '/q?a=1');
+    await flushMicrotasks();
+    expect(crumbs(mock).map((c) => c.message)).toEqual(['/q?a=1']);
+  });
   it('rejects a bad enabled value or bad options synchronously, and changes nothing', () => {
     const host = fakeHost();
     const { bugsee } = make(host);

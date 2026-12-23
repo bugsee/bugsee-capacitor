@@ -206,10 +206,10 @@ still runs first). What this means for ordering:
 - Between the lanes, and against every other plugin call, there is no order. A call made after `logException` (for example
   `setAttribute`) can run before the report is filed. An unhandled report is handed to its lane in issue order, after every
   earlier plugin call has run on the plugin thread.
-- Each call still answers once, after the SDK call returns (or `failed` at once when its queue is full, or `invalid` at once, on the plugin thread, for a payload of the wrong shape). Answers of these calls
+- Each call still answers once, after the SDK call returns (or `stale` without one, when a stop ended its run, `failed` at once when its queue is full, or `invalid` at once, on the plugin thread, for a payload of the wrong shape). Answers of these calls
   may arrive after answers of later calls. iOS is unchanged: both calls run on the serial `bridge` queue.
 - A `stop` through the wrapper (whether or not it succeeds) ends the run the queued reports belong to: reports accepted before it that have not started
-  reject `stale` and are not filed (one already inside the SDK call finishes). Reports accepted after it belong to the next run.
+  reject `stale` and are not filed (one already inside the SDK call finishes). Reports accepted after the stop call belong to the next run, but one sent before the stop has answered reaches an SDK that is still stopping: await `stop()` first.
 - Destroying the plugin closes the lanes: later calls reject `failed`, accepted reports are still filed and answered, then the lane
   thread ends. An SDK call that throws is answered `failed`; an answer that fails to be delivered is retried once as `failed`, then given up.
 This path is covered by the JVM harness only (fake SDK, real lane executors), not by a device run.

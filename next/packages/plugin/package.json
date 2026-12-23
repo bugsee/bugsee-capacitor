@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "description": "Bugsee SDK for Capacitor (next generation).",
   "type": "module",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "MIT",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -16,7 +16,8 @@
     "scripts/bugsee-upload-dsyms.sh",
     "ios/Sources/",
     "Package.swift",
-    "BugseeCapacitor.podspec"
+    "BugseeCapacitor.podspec",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=18"

@@ -13,10 +13,11 @@
     "ios/Sources/",
     "BugseeCapacitor.podspec",
     "Package.swift",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "author": "Bugsee",
-  "license": "Commercial",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/bugsee/bugsee-capacitor.git"

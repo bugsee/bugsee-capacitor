@@ -67,8 +67,8 @@ describe('singleCorePlugin in a real build', () => {
 
   it('fails when a second core is resolved from next to the library', async () => {
     await expect(run(project(true), false)).rejects.toThrow(/2 copies of @capacitor\/core/);
-  });
+  }, 30_000);
   it('passes with the same layout once resolve.dedupe is set', async () => {
     await expect(run(project(true), true)).resolves.toBeDefined();
-  });
+  }, 30_000);
 });

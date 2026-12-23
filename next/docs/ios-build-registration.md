@@ -2,7 +2,7 @@
 
 A Capacitor iOS app does not tell Bugsee about the build it came from. To get that, add one post-action to the app scheme's **Archive** action. It runs the shipped helper script, which calls `bugsee-cli xcode post-action` from the public [`@bugsee/cli`](https://www.npmjs.com/package/@bugsee/cli) package. For an archive it registers the build with Bugsee, collects the dependency graph (CocoaPods, Swift Package Manager, Carthage) and uploads the build's dSYMs. Without a token it does nothing, and a problem never fails the archive.
 
-The public Bugsee iOS documentation describes the build record as holding the bundle identifier, version and build number, the executable's Mach-O UUID, version control context (commit, branch), the Xcode version, build timings and the dependency graph; no IPA bytes are sent by default. By default the CLI registers Archive actions of Release configurations only.
+The public Bugsee iOS documentation describes the build record as holding the bundle identifier, version and build number, the executable's Mach-O UUID, version control context (commit, branch), the Xcode version, build timings and the dependency graph; no IPA bytes are sent by default. By default the CLI registers Archive actions of Release configurations only: as observed with `@bugsee/cli` 0.10.0, a configuration whose name contains "Release" in any case (`Release`, `Release-Prod`) qualifies, and one that does not (`Staging`, `AppStore`, `Debug`) is skipped unless `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1` is set.
 
 ## Phase or post-action: pick one
 
@@ -12,12 +12,12 @@ Two things upload dSYMs, and `bugsee-cli xcode post-action` has no switch to lea
 |---|---|---|
 | Uploads dSYMs | yes | yes |
 | Registers the build, dependency graph | no | yes |
-| Runs on | any build that produces dSYMs and has a token | Archive of a Release configuration |
+| Runs on | any build that produces dSYMs and has a token | Archive of a Release configuration (see above for the names) |
 | Result in the log | in the build log (`note:` and `warning:` lines) | in a log file (see below); `xcodebuild` does not print it |
 
 **Recommended: the post-action**, because it does everything the phase does for an archive and registers the build too. Add the phase as well only when you also need symbols from builds that are not archives (`xcodebuild build` of a Release configuration, or a Debug build run on a device; the phase skips a build whose `DEBUG_INFORMATION_FORMAT` is not `dwarf-with-dsym`, which is the Debug default, so that needs the setting on that configuration).
 
-If a project has both, tell the phase to leave archives to the post-action, so that the dSYMs are not sent twice: set the build setting `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE` to `YES` (on the app target, for the Release configuration; if you archive another configuration, the CLI skips it unless you also set `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1`, so set the skip setting there only together with that variable, or the archive uploads no dSYMs at all). The helper script of the phase then prints a note and does nothing when Xcode is archiving (`ACTION` is `install` and `INSTALL_ROOT` is Xcode's archive staging folder, under `ArchiveIntermediates`), and still uploads in every other build, `xcodebuild install` included. The setting belongs to the target and configuration, not to a scheme: every scheme that you archive with must carry the post-action, or its archives upload no dSYMs. The Playground has both and sets it.
+If a project has both, tell the phase to leave archives to the post-action, so that the dSYMs are not sent twice: set the build setting `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE` to `YES` (on the app target, for every configuration that you archive and that the CLI registers, which by default means the ones with "Release" in their name, `Release-Prod` as well as `Release`; for a configuration that the CLI skips (`Staging`, say) set the skip setting only together with `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1`, or that archive uploads no dSYMs at all). The helper script of the phase then prints a note and does nothing when Xcode is archiving (`ACTION` is `install` and `INSTALL_ROOT` is Xcode's archive staging folder, under `ArchiveIntermediates`), and still uploads in every other build, `xcodebuild install` included. The setting belongs to the target and configuration, not to a scheme: every scheme that you archive with must carry the post-action, or its archives upload no dSYMs. The Playground has both and sets it.
 
 ## Set it up
 

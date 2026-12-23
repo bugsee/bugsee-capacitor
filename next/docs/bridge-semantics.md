@@ -221,7 +221,8 @@ delivered on main, a video export completes on main, and the active span of `sta
 main-thread requirement for the data calls. What the plugin hops are the calls that start or stop the SDK, show or change what is on
 screen, hand a live report object back to the SDK, or keep per-thread state, and it also hops the ones the React Native wrapper hops
 (that wrapper runs every SDK entry point on main except log lines; Flutter's platform channel is already on main). No call is known to
-require main beyond that, and none is known to be safe on any thread either: only these two sets are pinned by tests.
+require main beyond that, and none is known to be safe on any thread either. Tests pin the calls that go through the plugin's SDK seam (see below); the
+wrapper-channel calls are not pinned by a test.
 
 | Thread | SDK calls |
 |---|---|
@@ -230,8 +231,11 @@ require main beyond that, and none is known to be safe on any thread either: onl
 | Utility queue | dropping the attachments of a created report that is discarded, expired or released (under the same lock the report operations take) |
 | Calling thread, under the plugin's registration lock | `setWrapper`: the early registration runs on the thread Capacitor calls the plugin's `load()` on, a changed identity (`setWrapperInfo`) on the bridge queue; registrations never overlap |
 
-`ios/harness/Tests/BugseePluginTests/ThreadingTests.swift` drives every bridge operation from a stand-in bridge queue against a probe
-driver and fails when a call arrives on a different thread from this table, or when an SDK call is added without a row.
+`ios/harness/Tests/BugseePluginTests/ThreadingTests.swift` drives the bridge operations that reach the SDK through the plugin's SDK seam (the
+driver, a created report and a span) from a stand-in bridge queue against a probe, and fails when one of those calls arrives on a different
+thread from this table. It does not see the wrapper-channel calls (they go through the SDK's channel object, and the code never hops them),
+the registration calls, or the operations that make no SDK call. A new seam method must be added to the probe to compile, but the test
+only notices it if some operation it drives calls it.
 
 Ordering consequence. Because only the first row hops, a hopped call and a direct call that JS issued one after the other can
 reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. For example, a
@@ -245,7 +249,8 @@ Main Thread Checker. A host-less test process does not load it by default (check
 with `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"` and sets `TEST_RUNNER_MTC_CRASH_ON_REPORT=1`, so
 a UIKit call off main ends the test process, and `TEST_RUNNER_BUGSEE_REQUIRE_MTC=1`, so a run without the checker fails (without it the check skips). A
 throwaway test that called UIKit from a background queue crashed under this setup, so it does detect. `MainThreadCheckerTests` then makes the
-plugin's direct calls into the real SDK from a background queue and the hopped blackout and view-hierarchy calls on main. The real SDK is
+plugin's direct data, launch-option, event, trace and error calls into the real SDK from a background queue, and the hopped blackout and
+view-hierarchy calls on main. The created-report calls and the wrapper channel need a launched SDK, so they are not under the checker. The real SDK is
 never launched in the harness, so a clean run covers the plugin's own code and the SDK's entry points before a launch, and nothing the SDK
 does on its own threads after one.
 

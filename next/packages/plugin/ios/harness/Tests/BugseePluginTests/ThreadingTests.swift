@@ -4,10 +4,10 @@ import XCTest
 
 /// Which thread each SDK call is made on (the table in `docs/bridge-semantics.md`, "iOS: which thread each SDK call runs on").
 ///
-/// Every bridge operation is driven from a background queue standing in for Capacitor's `bridge` queue. The probe driver records
+/// The bridge operations that reach the SDK through the plugin's seam are driven from a background queue standing in for Capacitor's `bridge` queue. The probe driver records
 /// the thread of each SDK call it receives. A call the table puts on main must arrive on main; every other call must arrive on the
-/// queue the plugin call came in on (the plugin adds no hop of its own). A new SDK call added without a row here fails the
-/// coverage test, so a call cannot go unclassified.
+/// queue the plugin call came in on (the plugin adds no hop of its own). The wrapper-channel calls do not go through the seam and are not
+/// seen here.
 final class ThreadingTests: XCTestCase {
     /// SDK calls the plugin hops to the main thread before making them.
     static let mainCalls: Set<String> = [
@@ -212,6 +212,7 @@ final class MainThreadCheckerTests: XCTestCase {
     func testTheCallsThePluginHopsAreMadeOnMainAgainstTheRealSdk() {
         let driver = RealDriver()
         XCTAssertTrue(Thread.isMainThread)
+        addTeardownBlock { driver.endBlackout() }
         driver.startBlackout()
         XCTAssertTrue(driver.isBlackout())
         driver.endBlackout()

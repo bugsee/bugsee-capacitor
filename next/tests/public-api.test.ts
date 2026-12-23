@@ -65,6 +65,7 @@ const ROOT_TYPES = [
   'LogFilter',
   'LogLevelValue',
   'NetworkEventData',
+  'NavigationCaptureOptions',
   'NetworkFilter',
   'NotifyOptions',
   'ReportApi',
@@ -132,6 +133,10 @@ describe('public API surface', () => {
   it('the facade instance carries setConsoleCapture', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     expect(typeof facade.setConsoleCapture).toBe('function');
+  });
+  it('the facade instance carries setNavigationCapture', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.setNavigationCapture).toBe('function');
   });
   it('the facade instance carries the launch-option methods', () => {
     const facade = testing.createBugsee({ platform: 'web' });

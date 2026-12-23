@@ -26,6 +26,9 @@ import {
   createRateLimiter,
   monotonicNow,
 } from './console-capture.js';
+
+import { NAVIGATION_CATEGORY, createNavigationCapture } from './navigation-capture.js';
+import type { NavigationCaptureOptions, NavigationEnv } from './navigation-capture.js';
 import { createErrorApi, installGlobalCapture } from './errors.js';
 import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
@@ -46,6 +49,10 @@ import { createLifecycleApi } from './lifecycle-api.js';
 import type { LifecycleApi } from './lifecycle-api.js';
 import { createRuntime } from './runtime.js';
 import type { Runtime } from './runtime.js';
+
+/** Navigation breadcrumbs: at most this many in a burst, then this many per second. */
+const NAVIGATION_BURST = 50;
+const NAVIGATION_PER_SECOND = 10;
 
 /**
  * The launch options. Three ways to say the same thing, mixable in one object:
@@ -116,6 +123,20 @@ export interface CaptureApi {
    * again (they are only rate limited). Throws `bugsee.setConsoleCapture.invalid` (synchronously) for a non-boolean.
    */
   setConsoleCapture(enabled: boolean): void;
+  /**
+   * Turns the automatic navigation breadcrumbs off or on (contract A47). Off by default. While on, after a successful launch, calls to
+   * `history.pushState` and `history.replaceState` (the original runs first and its result and errors are untouched) and the `popstate` and
+   * `hashchange` events add one breadcrumb each (category and type `navigation`, level `info`, message the new address, data `from`, `to` and
+   * `method`) through the same channel as `addBreadcrumb`, so your breadcrumb filter sees it and may drop or rewrite it.
+   * Only the PATH is recorded (`location.pathname`): the query and the fragment are left out unless `options.includeQuery` or
+   * `options.includeFragment` is true, and the origin never appears. A path can still carry an identifier an app puts in it (`/reset/<token>`): redact it with
+   * `setBreadcrumbFilter` (the address is in `message`, `data.to` and `data.from`). A navigation whose recorded address equals the previous one is not recorded (so a `replaceState` that only changes
+   * the state object, or a query change while the query is left out, adds nothing). A hash-routed app needs `includeFragment`.
+   * Addresses are cut at 512 characters. Navigations made before launch are not recorded. The choice is remembered across stop and relaunch;
+   * calling it again replaces the options. Stop restores `history`. The Navigation API (`window.navigation`) is not used. Throws `bugsee.setNavigationCapture.invalid`
+   * (synchronously) for a non-boolean `enabled`, or `options` that is not an object with only boolean `includeQuery` and `includeFragment`.
+   */
+  setNavigationCapture(enabled: boolean, options?: NavigationCaptureOptions): void;
 }
 
 export interface BugseeDeps {
@@ -135,6 +156,8 @@ export interface BugseeDeps {
   readonly ready?: () => Promise<void>;
   /** What the secure-region API reads from the page (document, MutationObserver, timers). Default: `globalThis`. Tests inject fakes. */
   readonly dom?: SecureDom;
+  /** What the navigation breadcrumbs wrap and listen to (history, location, window). Default: `globalThis`, read when the capture is installed. Tests inject fakes. */
+  readonly navigation?: () => NavigationEnv;
   /** Runs a callback in a fresh task, for `testJsCrash`. Default: `setTimeout(fn, 0)`. Tests inject it to observe the throw. */
   readonly schedule?: (task: () => void) => void;
 }
@@ -342,6 +365,44 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     consoleRuntime = undefined;
     syncConsole();
   };
+  // Navigation breadcrumbs (A47): the same shape as the console capture. Off until the app asks; the runtime of the running launch; the
+  // app's choice (kept across relaunch); the restore function while patched. A rate limiter and the shared filter budget keep a burst of
+  // route changes from crowding out the app's own breadcrumbs.
+  const navigationCapture = createNavigationCapture(deps.navigation);
+  let navigationRuntime: Runtime | undefined;
+  let navigationChoice: { readonly on: boolean; readonly options: NavigationCaptureOptions } = { on: false, options: {} };
+  let navigationLimiter = createRateLimiter(undefined, NAVIGATION_BURST, NAVIGATION_PER_SECOND);
+  let navigationSkipped = 0;
+  let navigationDiagAt = -Infinity;
+  let removeNavigation: (() => void) | undefined;
+  const syncNavigation = (): void => {
+    removeNavigation?.();
+    removeNavigation = undefined;
+    const rt = navigationRuntime;
+    if (!rt || !navigationChoice.on) return;
+    const limiter = navigationLimiter;
+    removeNavigation = navigationCapture.install(
+      navigationChoice.options,
+      ({ from, to, method }) => {
+        if (navigationSkipped > 0 && monotonicNow() - navigationDiagAt >= DROPPED_DIAG_INTERVAL_MS) {
+          diag(sink, `navigationCapture dropped ${navigationSkipped}`);
+          navigationSkipped = 0;
+          navigationDiagAt = monotonicNow();
+        }
+        void rt.channel.breadcrumb({ message: to, level: 'info', category: NAVIGATION_CATEGORY, type: NAVIGATION_CATEGORY, data: { from, to, method } }).catch(() => undefined);
+      },
+      () => {
+        const room = rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * 0.5 && rt.channel.stats().queued.breadcrumb < DEFAULT_MAX_QUEUE * 0.5;
+        if (room && limiter.take()) return true;
+        navigationSkipped += 1;
+        return false;
+      },
+    );
+  };
+  const endNavigation = (): void => {
+    navigationRuntime = undefined;
+    syncNavigation();
+  };
   // Detaches the current runtime's hub from the customer's lifecycle listeners (after that runtime is stopped).
   let detachLifecycle: (() => void) | undefined;
   // Detaches the current runtime from the secure-region requests (after that runtime is stopped); the requests themselves stay on the facade.
@@ -441,11 +502,17 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       consoleOutstanding = { count: 0 };
       consoleRuntime = rt;
       syncConsole();
+      navigationLimiter = createRateLimiter(undefined, NAVIGATION_BURST, NAVIGATION_PER_SECOND);
+      navigationSkipped = 0;
+      navigationDiagAt = -Infinity;
+      navigationRuntime = rt;
+      syncNavigation();
     } catch (caught) {
       runtime = undefined;
       removeCapture?.();
       removeCapture = undefined;
-      endConsole(); // defensive: the console is patched by the last statement of the try block, so nothing can fail after it
+      endConsole(); // defensive: the console is patched by the last statements of the try block, so nothing can fail after them
+      endNavigation();
       await rt.stop().catch(() => undefined);
       detach();
       if (detachLifecycle === detach) detachLifecycle = undefined;
@@ -572,6 +639,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       removeCapture?.();
       removeCapture = undefined;
       endConsole();
+      endNavigation();
       const rt = runtime;
       const detach = detachLifecycle;
       detachLifecycle = undefined;
@@ -677,6 +745,30 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (typeof enabled !== 'boolean') throw invalid('setConsoleCapture');
       consoleChoice = enabled;
       syncConsole();
+    },
+    setNavigationCapture(enabled, options) {
+      const given = options === undefined ? {} : options;
+      let ok = typeof enabled === 'boolean';
+      let includeQuery = false;
+      let includeFragment = false;
+      if (ok) {
+        try {
+          // Inside the try: Array.isArray throws for a revoked Proxy.
+          if (given === null || typeof given !== 'object' || Array.isArray(given)) throw new Error('not an options object');
+          const read = given as Record<string, unknown>;
+          for (const key of Object.keys(read)) if (key !== 'includeQuery' && key !== 'includeFragment') ok = false;
+          const q = read['includeQuery'];
+          const f = read['includeFragment'];
+          if ((q !== undefined && typeof q !== 'boolean') || (f !== undefined && typeof f !== 'boolean')) ok = false;
+          includeQuery = q === true;
+          includeFragment = f === true;
+        } catch {
+          ok = false; // a throwing getter or Proxy
+        }
+      }
+      if (!ok) throw invalid('setNavigationCapture');
+      navigationChoice = { on: enabled, options: { includeQuery, includeFragment } };
+      syncNavigation();
     },
     setNetworkFilter(filter) {
       filterChoice.network = filter;

@@ -7,6 +7,8 @@ export interface CaptureHarness extends CaptureApi {
   fetchDemo(): Promise<number>;
   /** The page's console, which the SDK patches after launch (automatic console capture). */
   console: Pick<Console, 'log' | 'error'>;
+  /** The page's history, which the SDK wraps after launch when navigation breadcrumbs are on. */
+  history: Pick<History, 'pushState' | 'back'>;
 }
 
 const done = (): string => 'done';
@@ -75,6 +77,41 @@ export const captureActions: ReadonlyArray<Action<CaptureHarness>> = [
     call: 'Bugsee.setConsoleCapture(true)',
     expect: 'Console lines are added again (not when the SDK was launched with the log capture option off).',
     run: async (api) => (api.setConsoleCapture(true), done()),
+  },
+  {
+    id: 'navigation-on',
+    title: 'Turn navigation breadcrumbs on',
+    call: 'Bugsee.setNavigationCapture(true)',
+    expect: 'History changes made after this add a breadcrumb in category navigation with the path only (needs a launched session and capture.breadcrumbs on).',
+    run: async (api) => (api.setNavigationCapture(true), done()),
+  },
+  {
+    id: 'navigation-push',
+    title: 'Change the page address (history.pushState)',
+    call: "history.pushState(null, '', '/playground/cart?email=a@b.c#top')",
+    expect: 'One breadcrumb "/playground/cart" (data from, to, method pushState). The query and the fragment are not in it. The address of the page stays changed until reload.',
+    run: async (api) => (api.history.pushState(null, '', '/playground/cart?email=a@b.c#top'), done()),
+  },
+  {
+    id: 'navigation-push-other',
+    title: 'Change the page address to another path',
+    call: "history.pushState(null, '', '/playground/orders')",
+    expect: 'With navigation breadcrumbs on: one breadcrumb "/playground/orders" with from "/playground/cart". Off: none. The address stays changed until reload.',
+    run: async (api) => (api.history.pushState(null, '', '/playground/orders'), done()),
+  },
+  {
+    id: 'navigation-back',
+    title: 'Go back in the page history (history.back)',
+    call: 'history.back()',
+    expect: 'With navigation breadcrumbs on and a different path before it: one breadcrumb with method popstate (from the path you left, to the previous one).',
+    run: async (api) => (api.history.back(), done()),
+  },
+  {
+    id: 'navigation-off',
+    title: 'Turn navigation breadcrumbs off',
+    call: 'Bugsee.setNavigationCapture(false)',
+    expect: 'History changes made after this add no breadcrumb.',
+    run: async (api) => (api.setNavigationCapture(false), done()),
   },
   {
     id: 'log-secret',

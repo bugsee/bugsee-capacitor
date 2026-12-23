@@ -36,6 +36,15 @@ public class BridgeGlueTest {
         int resolveWiths;
         /** Counted down by whichever answer arrives (lane tests answer from another thread). */
         final java.util.concurrent.CountDownLatch answered = new java.util.concurrent.CountDownLatch(1);
+        /** Answers that throw before delivering (a broken bridge): the first N of them. */
+        volatile int throwOnAnswers;
+
+        private void maybeThrow() {
+            if (throwOnAnswers > 0) {
+                throwOnAnswers--;
+                throw new IllegalStateException("secret native text");
+            }
+        }
 
         FakeCall with(final String key, final Object value) {
             data.put(key, value);
@@ -49,6 +58,7 @@ public class BridgeGlueTest {
 
         @Override
         public void resolve() {
+            maybeThrow();
             resolves++;
             answered.countDown();
         }
@@ -62,6 +72,7 @@ public class BridgeGlueTest {
 
         @Override
         public void rejectCode(final String code) {
+            maybeThrow();
             rejects.add(code);
             answered.countDown();
         }
@@ -1308,31 +1319,151 @@ public class BridgeGlueTest {
     }
 
     @Test
-    public void productionOpsUseTheTwoDistinctStaticLanes() {
+    public void productionOpsGetTheirOwnTwoDistinctLanes() {
         final BridgeOps fresh = new BridgeOps(runtime, null, null);
-        assertTrue(fresh.handledLane() == ExceptionLanes.HANDLED);
-        assertTrue(fresh.unhandledLane() == ExceptionLanes.UNHANDLED);
+        final BridgeOps other = new BridgeOps(runtime, null, null);
         assertFalse(fresh.handledLane() == fresh.unhandledLane());
+        assertFalse(fresh.handledLane() == other.handledLane());
+        assertFalse(fresh.unhandledLane() == other.unhandledLane());
+        fresh.closeErrorLanes();
+        other.closeErrorLanes();
     }
 
     @Test
-    public void theLanesAreDistinctDaemonThreads() throws Exception {
+    public void theLanesAreDistinctNamedDaemonThreads() throws Exception {
+        final BridgeOps fresh = new BridgeOps(runtime, null, null);
         final String[] names = new String[2];
         final boolean[] daemon = new boolean[2];
         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(2);
-        ExceptionLanes.HANDLED.execute(() -> {
+        fresh.handledLane().execute(() -> {
             names[0] = Thread.currentThread().getName();
             daemon[0] = Thread.currentThread().isDaemon();
             done.countDown();
         });
-        ExceptionLanes.UNHANDLED.execute(() -> {
+        fresh.unhandledLane().execute(() -> {
             names[1] = Thread.currentThread().getName();
             daemon[1] = Thread.currentThread().isDaemon();
             done.countDown();
         });
         assertTrue(done.await(5, SEC));
-        assertFalse(names[0].equals(names[1]));
+        assertEquals("bugsee-capacitor-exceptions", names[0]);
+        assertEquals("bugsee-capacitor-fatal", names[1]);
         assertTrue(daemon[0] && daemon[1]);
+        fresh.closeErrorLanes();
+    }
+
+    @Test
+    public void anAnswerThatThrowsIsRetriedOnceAsFailedAndNothingEscapesTheLane() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        final FakeCall call = new FakeCall().with("json", ERR_JSON);
+        call.throwOnAnswers = 1; // the resolve throws; the call must still be answered
+        glue.logException(call);
+        assertTrue(call.answered.await(5, SEC));
+        assertEquals(java.util.Arrays.asList("bugsee.logException.failed"), call.rejects);
+        assertEquals(0, call.resolves);
+        // The lane thread survived: the next report is answered.
+        final FakeCall next = new FakeCall().with("json", ERR_JSON);
+        glue.logException(next);
+        assertTrue(next.answered.await(5, SEC));
+        assertEquals(1, next.resolves);
+    }
+
+    @Test
+    public void anAnswerThatKeepsThrowingIsGivenUpWithoutKillingTheLane() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        final FakeCall call = new FakeCall().with("json", ERR_JSON);
+        call.throwOnAnswers = 2;
+        glue.logUnhandledException(call);
+        final FakeCall next = new FakeCall().with("json", ERR_JSON);
+        glue.logUnhandledException(next);
+        assertTrue(next.answered.await(5, SEC));
+        assertEquals(1, next.resolves);
+        assertEquals(0, call.throwOnAnswers);
+        assertEquals(0, call.resolves);
+        assertTrue(call.rejects.isEmpty());
+    }
+
+    @Test
+    public void aStopMakesTheReportsStillQueuedStaleAndTheOneInFlightFinishes() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        holdHandled = new java.util.concurrent.CountDownLatch(1);
+        final FakeCall inFlight = new FakeCall().with("json", ERR_JSON);
+        final FakeCall queued = new FakeCall().with("json", ERR_JSON);
+        glue.logException(inFlight);
+        glue.logException(queued);
+        assertTrue(handledEntered.await(5, SEC));
+        final FakeCall stop = new FakeCall();
+        glue.stop(stop);
+        assertEquals(1, stop.resolves);
+        final FakeCall after = new FakeCall().with("json", ERR_JSON); // a report of the next run is not stale
+        glue.logException(after);
+        holdHandled.countDown();
+        assertTrue(inFlight.answered.await(5, SEC));
+        assertTrue(queued.answered.await(5, SEC));
+        assertTrue(after.answered.await(5, SEC));
+        assertEquals(1, inFlight.resolves);
+        assertEquals(java.util.Arrays.asList("bugsee.logException.stale"), queued.rejects);
+        assertEquals(0, queued.resolves);
+        assertEquals(1, after.resolves);
+        assertEquals(2, errorCalls.size()); // the in-flight one and the later one; the stale one never reached the SDK
+    }
+
+    @Test
+    public void aStopAlsoMakesAQueuedUnhandledReportStale() throws Exception {
+        final java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.ExecutorService fatal = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            // Hold the fatal lane's thread with a task of the test's own, so the report waits in the queue.
+            final java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(1);
+            glueOps.useErrorLanes(Runnable::run, fatal);
+            fatal.execute(() -> {
+                busy.countDown();
+                try {
+                    gate.await(5, SEC);
+                } catch (final InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(busy.await(5, SEC));
+            final FakeCall queued = new FakeCall().with("json", ERR_JSON);
+            glue.logUnhandledException(queued);
+            glue.stop(new FakeCall());
+            gate.countDown();
+            assertTrue(queued.answered.await(5, SEC));
+            assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.stale"), queued.rejects);
+            assertTrue(errorCalls.isEmpty());
+        } finally {
+            fatal.shutdownNow();
+        }
+    }
+
+    @Test
+    public void destroyingThePluginFilesTheAcceptedReportsThenEndsTheLanes() throws Exception {
+        final java.util.concurrent.ThreadPoolExecutor handled = (java.util.concurrent.ThreadPoolExecutor) ExceptionLanes.lane("t-handled", 8);
+        final java.util.concurrent.ThreadPoolExecutor fatal = (java.util.concurrent.ThreadPoolExecutor) ExceptionLanes.lane("t-fatal", 8);
+        glueOps.useErrorLanes(handled, fatal);
+        holdHandled = new java.util.concurrent.CountDownLatch(1);
+        final FakeCall first = new FakeCall().with("json", ERR_JSON);
+        final FakeCall second = new FakeCall().with("json", ERR_JSON);
+        glue.logException(first);
+        glue.logException(second);
+        assertTrue(handledEntered.await(5, SEC));
+        glue.onDestroy();
+        assertTrue(handled.isShutdown());
+        assertTrue(fatal.isShutdown());
+        final FakeCall late = new FakeCall().with("json", ERR_JSON);
+        glue.logException(late);
+        assertEquals("a lane that is closed refuses at once", java.util.Arrays.asList("bugsee.logException.failed"), late.rejects);
+        final FakeCall lateFatal = new FakeCall().with("json", ERR_JSON);
+        glue.logUnhandledException(lateFatal);
+        assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.failed"), lateFatal.rejects);
+        holdHandled.countDown();
+        assertTrue(first.answered.await(5, SEC));
+        assertTrue(second.answered.await(5, SEC));
+        assertEquals(1, first.resolves);
+        assertEquals(1, second.resolves);
+        assertTrue("the lane thread ends once the queue is empty", handled.awaitTermination(5, SEC));
+        glue.onDestroy(); // twice is harmless
     }
 
     @Test

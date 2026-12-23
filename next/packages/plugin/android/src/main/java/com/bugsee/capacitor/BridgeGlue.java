@@ -64,6 +64,8 @@ final class BridgeGlue implements EventEmitter {
         }
         // A40: the spans this instance started are cancelled with it (the SDK would keep their transactions open); another instance's are left.
         ops.spans().releaseOwned(this);
+        // A30: the error lanes end after the reports they already hold; a report is not lost because its page is.
+        ops.closeErrorLanes();
     }
 
     /**
@@ -387,17 +389,34 @@ final class BridgeGlue implements EventEmitter {
             return;
         }
         try {
-            lane.execute(() -> {
-                try {
-                    respond(call, operation, work.get());
-                } catch (final Throwable t) {
-                    // Nothing may escape a lane thread: it would reach the uncaught handler and take the app down.
-                    Diag.failure(operation, t.getClass());
-                }
-            });
+            lane.execute(() -> answerFromLane(call, operation, work));
         } catch (final Throwable t) {
             Diag.failure(operation, t.getClass());
             respond(call, operation, Outcome.fail(Outcome.Reason.FAILED));
+        }
+    }
+
+    /**
+     * Runs on a lane thread. Every accepted call is answered, and nothing may escape the thread (it would reach the uncaught handler
+     * and take the app down): a task that throws, or an answer that throws, is retried once as {@code failed}.
+     */
+    private static void answerFromLane(final Call call, final String operation, final java.util.function.Supplier<Outcome> work) {
+        Outcome outcome;
+        try {
+            outcome = work.get();
+        } catch (final Throwable t) {
+            Diag.failure(operation, t.getClass());
+            outcome = Outcome.fail(Outcome.Reason.FAILED);
+        }
+        try {
+            respond(call, operation, outcome);
+        } catch (final Throwable t) {
+            Diag.failure(operation, t.getClass());
+            try {
+                respond(call, operation, Outcome.fail(Outcome.Reason.FAILED));
+            } catch (final Throwable again) {
+                Diag.failure(operation, again.getClass());
+            }
         }
     }
 

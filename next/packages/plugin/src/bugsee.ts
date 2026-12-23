@@ -203,6 +203,8 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * Option keys, once typed names are turned into raw keys: an internal key, a key outside `com.bugsee.option.*` (a name that is neither
    * typed nor raw) or a key no platform registers rejects `bugsee.launch.invalid` (native is not called); a key registered for the other platform only is dropped and named in a diagnostic.
    *
+   * `options` is an object or left out: `null`, an array or a primitive rejects `bugsee.launch.invalid`.
+   *
    * The crash-signal mask, `captureCrashSignals` (a number; the raw key is `com.bugsee.option.capture.crash-signals`), is optional: when it is
    * left out nothing is sent for it and each native SDK applies its own default.
    *
@@ -858,6 +860,17 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     },
     launch(token, options) {
       if (typeof token !== 'string' || token.trim() === '') return Promise.reject(new BugseeError('bugsee.launch.invalid'));
+      // `options` is an object or not passed (as for relaunch): the gate alone would read null, an array or a primitive as "no options" and start the SDK on defaults.
+      let notAnObject = false;
+      try {
+        notAnObject = options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options)); // Array.isArray throws for a revoked Proxy
+      } catch {
+        notAnObject = true;
+      }
+      if (notAnObject) {
+        diag(sink, 'launch.options rejected: not an object');
+        return Promise.reject(new BugseeError('bugsee.launch.invalid'));
+      }
       if (platform !== 'android' && platform !== 'ios') {
         if (!warnedUnsupported) diag(sink, `launch unsupported on ${platform}`);
         warnedUnsupported = true;

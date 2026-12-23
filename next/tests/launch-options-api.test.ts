@@ -831,3 +831,18 @@ describe('relaunch', () => {
     expect(lines).toContain('bugsee: relaunch.options rejected: not an object');
   });
 });
+
+describe('launch options that are not an object', () => {
+  it('are refused like relaunch refuses them, on android, ios and web, before native', async () => {
+    for (const platform of ['android', 'ios', 'web'] as const) {
+      const { mock, bugsee, lines } = setup(platform);
+      for (const bad of [null, [], 5, 'x', true]) {
+        await expect(bugsee.launch(TOKEN, bad as never), `${platform} ${JSON.stringify(bad)}`).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+      }
+      expect(mock.named('launch')).toHaveLength(0);
+      expect(lines.filter((l) => l === 'bugsee: launch.options rejected: not an object')).toHaveLength(5);
+      await expect(bugsee.launch(TOKEN)).resolves.toBeUndefined();
+      await expect(bugsee.launch(TOKEN, undefined)).resolves.toBeUndefined();
+    }
+  });
+});

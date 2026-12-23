@@ -216,19 +216,21 @@ Capacitor runs every plugin call on its serial `bridge` queue (see Q4). The plug
 is in the first row below, which the plugin hops to the main thread first. The hop is asynchronous (`DispatchQueue.main.async`, or
 inline when already on main): a synchronous hop from the bridge queue could deadlock if main ever waited on that queue.
 
-Basis for the split (public facts only). The SDK's published headers say little about threads: a created report's completion is not
-delivered on main, a video export completes on main, and the active span of `startTransaction` is kept per thread. They state no
-main-thread requirement for the data calls. What the plugin hops are the calls that start or stop the SDK, show or change what is on
-screen, hand a live report object back to the SDK, or keep per-thread state, and it also hops the ones the React Native wrapper hops
-(that wrapper runs every SDK entry point on main except log lines; Flutter's platform channel is already on main). No call is known to
-require main beyond that, and none is known to be safe on any thread either. Tests pin the calls that go through the plugin's SDK seam (see below); the
-wrapper-channel calls are not pinned by a test.
+Basis for the split (public facts only). The SDK's published headers say little about threads: the completion of `deleteCollectedData` and
+of `uploadReport` is delivered on main, a created report's own completion is not, a video export completes on main, and the active span of
+`startTransaction` is kept per thread. They state no main-thread requirement for the data calls. The plugin hops the calls that start or
+stop the SDK, show or change what is on screen, hand a live report back to the SDK, or keep per-thread state. It does not hop the data,
+launch-option, event, trace and error calls, nor the reads and edits of a held created report: the React Native wrapper runs those on main as
+well (it runs nearly every SDK entry point on main, log lines excepted; Flutter's platform channel is already on main), but no public
+document says they need it, so the plugin leaves them where they arrive. No call is known to require main beyond the first row, and none is known
+to be safe on any thread either. Tests pin the calls that go through the plugin's SDK seam (see below); the wrapper-channel calls are not pinned by a test.
 
 | Thread | SDK calls |
 |---|---|
 | Main (hopped, async) | `launch`, `stop`, `deleteCollectedData`, `startBlackout`, `endBlackout`, `isBlackout`, `captureViewHierarchy`, `upload`, `showReportDialog`, `notify`, `createReport`, `uploadReport`, `startTransaction` and every call on a held span (child, name, description, attribute, status, finish) |
 | Bridge queue (no hop) | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier`, `setAttribute`, `getAttribute`, `clearAttribute`, `clearAllAttributes`, `getAllAttributes`, `getLaunchOptions`, `getHostLaunchOptions`, `event`, `trace`, `logException`, `logUnhandledException`, `testNativeCrash`, every call on a held created report except upload (summary, description, severity, labels, video, attributes, attachments), the wrapper-channel calls (`channelLog`, `channelNetworkEvent`, `channelBreadcrumb`, `channelNow`) |
 | Utility queue | dropping the attachments of a created report that is discarded, expired or released (under the same lock the report operations take) |
+| Whoever answers (the SDK's data-request result callback) | `dataReply` answers the SDK's pending request on the bridge queue; a request nobody can answer is answered nil at once on the thread the SDK asked from; the 450 ms deadline answers nil from the plugin's own `datarequest.deadline` queue. Each request is answered once. Report-handler completions are called inline on the thread the SDK called the handler on |
 | Calling thread, under the plugin's registration lock | `setWrapper`: the early registration runs on the thread Capacitor calls the plugin's `load()` on, a changed identity (`setWrapperInfo`) on the bridge queue; registrations never overlap |
 
 `ios/harness/Tests/BugseePluginTests/ThreadingTests.swift` drives the bridge operations that reach the SDK through the plugin's SDK seam (the

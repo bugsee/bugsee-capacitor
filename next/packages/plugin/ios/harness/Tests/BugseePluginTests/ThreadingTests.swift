@@ -16,7 +16,7 @@ final class ThreadingTests: XCTestCase {
         "captureViewHierarchy",
         "upload", "showReportDialog", "notify",
         "createReport", "uploadReport",
-        "startTransaction", "span.startChild", "span.setName", "span.setDescription", "span.setAttribute", "span.setStatus", "span.finish",
+        "startTransaction", "span.read", "span.startChild", "span.setName", "span.setDescription", "span.setAttribute", "span.setStatus", "span.finish",
     ]
     /// SDK calls the plugin makes on the thread the bridge call arrived on, with no hop.
     static let directCalls: Set<String> = [
@@ -26,7 +26,7 @@ final class ThreadingTests: XCTestCase {
         "event", "trace",
         "logException", "logUnhandledException", "testCrash",
         "report.setSummary", "report.setDescription", "report.setSeverity", "report.setLabels", "report.setVideoIncluded",
-        "report.setAttribute", "report.clearAttribute", "report.clearAllAttributes", "report.addAttachment",
+        "report.read", "report.setAttribute", "report.clearAttribute", "report.clearAllAttributes", "report.addAttachment",
     ]
     /// SDK calls made on a utility queue, under the plugin's own report lock: dropping the attachments of a report that is not sent.
     static let workerCalls: Set<String> = ["report.clearAllAttachments"]
@@ -282,13 +282,13 @@ final class ThreadProbeDriver: SDKDriver {
 final class ProbeReport: ReportModel {
     private unowned let probe: ThreadProbeDriver
     init(_ probe: ThreadProbeDriver) { self.probe = probe }
-    var summary: String? { nil }
-    var reportDescription: String? { nil }
-    var severity: Int { 0 }
-    var labels: [String] { [] }
-    var attributes: [String: Any] { [:] }
-    var attachmentNames: [String] { [] }
-    var videoIncluded: Bool { true }
+    var summary: String? { probe.note("report.read"); return nil }
+    var reportDescription: String? { probe.note("report.read"); return nil }
+    var severity: Int { probe.note("report.read"); return 0 }
+    var labels: [String] { probe.note("report.read"); return [] }
+    var attributes: [String: Any] { probe.note("report.read"); return [:] }
+    var attachmentNames: [String] { probe.note("report.read"); return [] }
+    var videoIncluded: Bool { probe.note("report.read"); return true }
     func isSame(as other: ReportModel) -> Bool { other === self }
     func setSummary(_ value: String?) { probe.note("report.setSummary") }
     func setDescription(_ value: String?) { probe.note("report.setDescription") }
@@ -304,15 +304,17 @@ final class ProbeReport: ReportModel {
 
 final class ProbeSpan: SpanModel {
     private unowned let probe: ThreadProbeDriver
-    let spanId: String
-    var traceId: String { "t-" + spanId }
-    var isFinished = false
-    var sampled: Bool? { true }
-    init(_ probe: ThreadProbeDriver, id: String) { self.probe = probe; spanId = id }
+    private let id: String
+    var spanId: String { probe.note("span.read"); return id }
+    var traceId: String { probe.note("span.read"); return "t-" + id }
+    private var finished = false
+    var isFinished: Bool { probe.note("span.read"); return finished }
+    var sampled: Bool? { probe.note("span.read"); return true }
+    init(_ probe: ThreadProbeDriver, id: String) { self.probe = probe; self.id = id }
     func setName(_ value: String) { probe.note("span.setName") }
     func setDescription(_ value: String?) { probe.note("span.setDescription") }
     func setAttribute(_ name: String, value: Any) { probe.note("span.setAttribute") }
     func setStatus(_ status: Int) { probe.note("span.setStatus") }
-    func startChild(operation: String, description: String?) -> SpanModel? { probe.note("span.startChild"); return ProbeSpan(probe, id: spanId + ".1") }
-    func finish(status: Int?) { probe.note("span.finish"); isFinished = true }
+    func startChild(operation: String, description: String?) -> SpanModel? { probe.note("span.startChild"); return ProbeSpan(probe, id: id + ".1") }
+    func finish(status: Int?) { probe.note("span.finish"); finished = true }
 }

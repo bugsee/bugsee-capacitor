@@ -151,6 +151,11 @@ public class BridgeGlueTest {
         }
     }
 
+    @org.junit.After
+    public void closeLanes() {
+        glueOps.closeErrorLanes();
+    }
+
     @Before
     public void setUp() {
         sdk = new FakeSdk();
@@ -1435,6 +1440,24 @@ public class BridgeGlueTest {
         } finally {
             fatal.shutdownNow();
         }
+    }
+
+    @Test
+    public void aStopThroughAnotherPluginInstanceMakesTheQueuedReportsOfADestroyedOneStale() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
+        holdHandled = new java.util.concurrent.CountDownLatch(1);
+        final FakeCall inFlight = new FakeCall().with("json", ERR_JSON);
+        final FakeCall queued = new FakeCall().with("json", ERR_JSON);
+        glue.logException(inFlight);
+        glue.logException(queued);
+        assertTrue(handledEntered.await(5, SEC));
+        glue.onDestroy(); // the lanes keep draining
+        final BridgeOps second = new BridgeOps(runtime, null, mock(BridgeOps.SdkPort.class), (java.util.concurrent.Executor) posted::add);
+        second.stop(outcome -> { }); // bumps the process-wide run; the mock never completes, only the number matters
+        holdHandled.countDown();
+        assertTrue(queued.answered.await(5, SEC));
+        assertEquals(java.util.Arrays.asList("bugsee.logException.stale"), queued.rejects);
+        second.closeErrorLanes();
     }
 
     @Test

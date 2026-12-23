@@ -135,11 +135,6 @@ final class BridgeOps {
     /** Where handled and unhandled error reports run (see {@link ExceptionLanes}); a seam for the harness. */
     private volatile Executor handledLane = ExceptionLanes.handled();
     private volatile Executor unhandledLane = ExceptionLanes.unhandled();
-    /**
-     * The SDK run the queued error reports belong to: {@code stop} bumps it, and a report accepted under an earlier value is answered
-     * {@code stale} when its turn comes instead of being filed into a later run (or a stopped SDK).
-     */
-    private final java.util.concurrent.atomic.AtomicInteger errorRun = new java.util.concurrent.atomic.AtomicInteger();
     private final CreatedReportBridge reports;
     private final SpanBridge spans;
     /** Where the development endpoint comes from (A44); a seam for the harness. */
@@ -332,7 +327,7 @@ final class BridgeOps {
         // A report created while the stop is still running (JS sends calls until the stop answers) is released when it answers.
         // A37: a created report does not outlive the SDK run it came from, whether or not the stop succeeds. A later run's report is left alone.
         // A40: open spans are cancelled the same way, with the same stop numbering.
-        errorRun.incrementAndGet(); // reports still queued on the error lanes belong to the run that is ending
+        runtime.errorRun.incrementAndGet(); // reports still queued on the error lanes belong to the run that is ending
         final int stopSeq = reports.beginStop();
         final int spanStop = spans.beginStop();
         final Done done = outcome -> {
@@ -765,8 +760,8 @@ final class BridgeOps {
         if (report == null) {
             return null;
         }
-        final int run = errorRun.get();
-        return () -> run != errorRun.get() ? Outcome.fail(Outcome.Reason.STALE) : guarded("logException", () -> {
+        final int run = runtime.errorRun.get();
+        return () -> run != runtime.errorRun.get() ? Outcome.fail(Outcome.Reason.STALE) : guarded("logException", () -> {
             if (report.domain == null && report.skipFrames == null) {
                 sdk.logException(report.throwable);
             } else {
@@ -782,8 +777,8 @@ final class BridgeOps {
         if (report == null) {
             return null;
         }
-        final int run = errorRun.get();
-        return () -> run != errorRun.get() ? Outcome.fail(Outcome.Reason.STALE) : guarded("logUnhandledException", () -> {
+        final int run = runtime.errorRun.get();
+        return () -> run != runtime.errorRun.get() ? Outcome.fail(Outcome.Reason.STALE) : guarded("logUnhandledException", () -> {
             sdk.logUnhandledException(report.throwable);
             return Outcome.ok();
         });

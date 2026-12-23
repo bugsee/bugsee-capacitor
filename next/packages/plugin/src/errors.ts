@@ -300,8 +300,8 @@ export interface ErrorApi {
   logException(error: unknown, options?: ExceptionOptions): Promise<void>;
   /**
    * Files an unhandled exception (what the global handlers use). On Android it has its own thread and queue, so it is not held up by
-   * handled reports, and the same ordering caveat as `logException` applies (await it to order it); a report still queued when
-   * `stop()` runs rejects `bugsee.logUnhandledException.stale`. iOS runs it in call order.
+   * handled reports, and the same ordering caveat as `logException` applies (await it to order it); a full queue rejects
+   * `bugsee.logUnhandledException.failed`, and a report still queued when `stop()` runs rejects `bugsee.logUnhandledException.stale`. iOS runs it in call order.
    */
   logUnhandledException(error: unknown): Promise<void>;
   /** Crashes the app through the SDK, to check crash reporting. */

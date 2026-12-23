@@ -211,6 +211,7 @@ final class MainThreadCheckerTests: XCTestCase {
             driver.trace("mtc", value: 1)
             driver.logException(name: "E", reason: "r", options: nil)
             driver.logUnhandledException(name: "E", reason: "r")
+            _ = RealBreadcrumbFactory().make(timestamp: nil, category: "c", level: 3, message: "m", type: "t", data: nil)
             done.fulfill()
         }
         wait(for: [done], timeout: 30)

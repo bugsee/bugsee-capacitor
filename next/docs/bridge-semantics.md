@@ -254,7 +254,7 @@ Main Thread Checker. A host-less test process does not load it by default (check
 with `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"` and sets `TEST_RUNNER_MTC_CRASH_ON_REPORT=1`, so
 a UIKit call off main ends the test process, and `TEST_RUNNER_BUGSEE_REQUIRE_MTC=1`, so a run without the checker fails (without it the check skips). A
 throwaway test that called UIKit from a background queue crashed under this setup, so it does detect. `MainThreadCheckerTests` then makes the
-plugin's direct data, launch-option, event, trace, `logException` and `logUnhandledException` calls into the real SDK from a background queue (`testNativeCrash` ends the process and is not run), and the hopped blackout and
+plugin's direct data, launch-option, event, trace, `logException` and `logUnhandledException` calls, and the exchange factory `channelBreadcrumb` uses, into the real SDK from a background queue (`testNativeCrash` ends the process and is not run), and the hopped blackout and
 view-hierarchy calls on main. The created-report calls and the wrapper channel need a launched SDK, so they are not under the checker. The real SDK is
 never launched in the harness, so a clean run covers the plugin's own code and the SDK's entry points before a launch, and nothing the SDK
 does on its own threads after one.

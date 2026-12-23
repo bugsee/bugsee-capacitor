@@ -42,6 +42,8 @@ import type { ApmApi } from './apm.js';
 import { createReportApi } from './reports.js';
 import type { ReportApi } from './reports.js';
 import { checkBuildToken } from './build-token.js';
+import { createAppearanceApi } from './appearance.js';
+import type { AppearanceApi } from './appearance.js';
 import { createLaunchOptionsApi } from './launch-options.js';
 import type { LaunchOptionsApi } from './launch-options.js';
 import { createViewHierarchyApi, createViewHierarchyHandler, globalWindow, rootElementOf } from './view-hierarchy.js';
@@ -186,7 +188,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi, LaunchOptionsApi, ViewHierarchyApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi, LaunchOptionsApi, ViewHierarchyApi, AppearanceApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
@@ -621,6 +623,13 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...(sink ? { sink } : {}),
   });
 
+  const appearance = createAppearanceApi({
+    bridge: () => deps.bridge ?? nativeBridge(),
+    supported: platform === 'android' || platform === 'ios',
+    platform,
+    ...(sink ? { sink } : {}),
+  });
+
   const launchOptions = createLaunchOptionsApi({
     bridge: () => deps.bridge ?? nativeBridge(),
     platform,
@@ -727,6 +736,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...blackout,
     ...secure.api,
     ...viewHierarchy,
+    ...appearance,
     async log(message, level = LOG_LEVEL.Info) {
       if (typeof message !== 'string' || !LOG_LEVEL_VALUES.has(level)) throw invalid('log');
       await runtime?.channel.log({ message, level });

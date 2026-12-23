@@ -109,6 +109,18 @@ final class FakeDriver: SDKDriver {
     /// Whether each call ran on main, read under the lock the writers hold.
     var viewHierarchyCalls: [Bool] { lock.lock(); defer { lock.unlock() }; return viewHierarchyStore }
     func captureViewHierarchy() { lock.lock(); viewHierarchyStore.append(Thread.isMainThread); order.append("vh"); lock.unlock() }
+    /// Report colors (A49): what the fake theme holds, and every call with the thread it ran on.
+    private(set) var reportColors: [ReportColorName: ReportColor] = [:]
+    private(set) var reportColorCalls: [(call: String, name: ReportColorName, onMain: Bool)] = []
+    func setReportColor(_ name: ReportColorName, _ color: ReportColor) {
+        lock.lock(); reportColorCalls.append(("set", name, Thread.isMainThread)); reportColors[name] = color; lock.unlock()
+    }
+    func reportColor(_ name: ReportColorName) -> ReportColor? {
+        lock.lock(); defer { lock.unlock() }
+        reportColorCalls.append(("get", name, Thread.isMainThread))
+        return reportColors[name]
+    }
+    func holdReportColor(_ name: ReportColorName, _ color: ReportColor) { lock.lock(); reportColors[name] = color; lock.unlock() }
     let errors = ErrorCallLog()
     func logException(name: String, reason: String, options: [String: Any]?) { errors.log(name, reason, options) }
     func logUnhandledException(name: String, reason: String) { errors.unhandled(name, reason) }

@@ -26,6 +26,7 @@ export type {
   NetworkEventData,
   SdkStatus,
 } from './core/index.js';
+export type { AppearanceApi, ReportColorName, ReportColors } from './appearance.js';
 export type { LaunchOptionsApi, LaunchOptionsSnapshot } from './launch-options.js';
 export type { NavigationCaptureOptions } from './navigation-capture.js';
 export type { ViewHierarchyApi } from './view-hierarchy.js';

@@ -59,6 +59,8 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "updateSpan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "finishSpan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureViewHierarchy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setAppearance", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getAppearance", returnType: CAPPluginReturnPromise),
     ]
 
     private var core: BridgeCore { BridgeRuntime.shared.core }
@@ -207,6 +209,14 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func captureViewHierarchy(_ call: CAPPluginCall) {
         core.captureViewHierarchy { r in Self.finish(call, r) }
+    }
+
+    @objc func setAppearance(_ call: CAPPluginCall) {
+        core.setAppearance(json: call.getValue("json")) { r in Self.finish(call, r) }
+    }
+
+    @objc func getAppearance(_ call: CAPPluginCall) {
+        core.getAppearance { r in Self.finish(call, r) }
     }
 
     @objc func logException(_ call: CAPPluginCall) {

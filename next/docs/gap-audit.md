@@ -7,7 +7,7 @@ and later steps have shipped more than the notes record (see `status.md`).
 ## Bridged today (phase 1)
 
 <!-- bridged:start -->
-`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `getLaunchOptions` `getHostLaunchOptions` `getBuildTokenFingerprint` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startTransaction` `startChildSpan` `updateSpan` `finishSpan` `captureViewHierarchy` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `getLaunchOptions` `getHostLaunchOptions` `getBuildTokenFingerprint` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startTransaction` `startChildSpan` `updateSpan` `finishSpan` `captureViewHierarchy` `setAppearance` `getAppearance` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
 `publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
 <!-- bridged:end -->
 
@@ -47,6 +47,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Performance | `startTransaction`, child spans (`startChild`), span methods (`setName`, `setDescription`, `setAttribute`, `setStatus`, `finish`) | B | added (contract A40); four bridge methods, native handle table bounded at 128 open spans, open spans cancelled on stop, page reload and (Android) plugin destruction |
 | Performance | `startSpan`, `getActiveSpan` | - | deliberately not built: the SDKs keep the active span per native thread, which a bridge call cannot rely on (Flutter skipped spans for the same reason); a child is started from a held span |
 | View hierarchy | `captureViewHierarchy` | B | done (contract A41): the SDK's public trigger is one new native method on both platforms; the DOM walk is JS and answers the existing `vh` data request (the event now carries emission time and the web view's placement) |
+| Appearance | `setAppearance`, `getAppearance` (report dialog colors) | B | done (contract A49): two new bridge methods, one camelCase name set for both platforms, validated as a whole, a name with no key on the platform skipped and named; placeholder texts and feedback colors are not covered |
 
 ## Native methods to add (proposed contract amendment A28)
 

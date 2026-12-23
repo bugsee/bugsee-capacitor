@@ -65,6 +65,12 @@ final class BridgeOps {
         /** The SDK's public view-hierarchy trigger (A41). Synchronous, called on the plugin thread; the SDK does nothing when it is not running (by its documentation; not verified on a device). Any exception is a failure. */
         void captureViewHierarchy();
 
+        // The report colors (A49). Synchronous, called on the plugin thread; any exception is a failure. {@code key} is a ReportAppearance constant, {@code argb} a packed color.
+        void setReportColor(String key, int argb);
+
+        /** The packed ARGB color the SDK holds for {@code key}, or null for none. */
+        Integer getReportColor(String key);
+
         // The launch-option reads (A42). Synchronous, called on the plugin thread; any exception is a failure; a null answer is a failure for getLaunchOptions only (getHostLaunchOptions reads it as the empty object).
         /** The options in effect: the SDK's defaults with the host's merged over them. */
         Map<String, ?> getLaunchOptions();
@@ -485,6 +491,51 @@ final class BridgeOps {
     /** A JSON object text of the scalar attributes; a non-scalar value is left out. */
     Outcome getAllAttributes() {
         return guarded("getAllAttributes", () -> Outcome.with("json", ScalarJson.toObjectText(sdk.getAllAttributes())));
+    }
+
+    // ---- report colors (A49) ------------------------------------------------------------------------
+
+    /**
+     * {@code json} is an object text of camelCase color names to {@code #rrggbbaa}. All of it is checked before anything is set: an unknown name,
+     * a color of another form, a non-string or a text that is not such an object is {@code invalid} and sets nothing. Every name has an
+     * Android key, so nothing is skipped; the answer is the skipped names as an array text, as on iOS.
+     */
+    Outcome setAppearance(final Object json) {
+        final java.util.LinkedHashMap<String, Object> given = ScalarJson.parseFlatObject(json);
+        if (given == null) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        final Integer[] colors = new Integer[ReportColors.NAMES.length];
+        for (final Map.Entry<String, Object> entry : given.entrySet()) {
+            final int at = ReportColors.indexOf(entry.getKey());
+            final Integer color = at < 0 ? null : ReportColors.parse(entry.getValue());
+            if (color == null) {
+                return Outcome.fail(Outcome.Reason.INVALID);
+            }
+            colors[at] = color;
+        }
+        return guarded("setAppearance", () -> {
+            for (int i = 0; i < colors.length; i++) {
+                if (colors[i] != null) {
+                    sdk.setReportColor(ReportColors.KEYS[i], colors[i].intValue());
+                }
+            }
+            return Outcome.with("json", "[]");
+        });
+    }
+
+    /** An object text of the names the SDK holds a color for, as {@code #rrggbbaa}. */
+    Outcome getAppearance() {
+        return guarded("getAppearance", () -> {
+            final java.util.LinkedHashMap<String, Object> held = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < ReportColors.NAMES.length; i++) {
+                final Integer color = sdk.getReportColor(ReportColors.KEYS[i]);
+                if (color != null) {
+                    held.put(ReportColors.NAMES[i], ReportColors.format(color.intValue()));
+                }
+            }
+            return Outcome.with("json", ScalarJson.toObjectText(held));
+        });
     }
 
     // ---- launch options (A42) ------------------------------------------------------------------------

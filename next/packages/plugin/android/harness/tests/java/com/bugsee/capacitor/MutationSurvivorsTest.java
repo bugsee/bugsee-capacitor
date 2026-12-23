@@ -224,6 +224,14 @@ public class MutationSurvivorsTest {
             public void captureViewHierarchy() {}
 
             @Override
+            public void setReportColor(final String key, final int argb) {}
+
+            @Override
+            public Integer getReportColor(final String key) {
+                return null;
+            }
+
+            @Override
             public void startBlackout() {}
 
             @Override

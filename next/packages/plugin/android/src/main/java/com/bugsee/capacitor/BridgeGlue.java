@@ -354,6 +354,16 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "captureViewHierarchy", ops.captureViewHierarchy());
     }
 
+    // ---- report colors (A49) ------------------------------------------------------------------------
+
+    void setAppearance(final Call call) {
+        respond(call, "setAppearance", ops.setAppearance(call.opt("json")));
+    }
+
+    void getAppearance(final Call call) {
+        respond(call, "getAppearance", ops.getAppearance());
+    }
+
     // ---- error calls (A30) --------------------------------------------------------------------------
 
     /**

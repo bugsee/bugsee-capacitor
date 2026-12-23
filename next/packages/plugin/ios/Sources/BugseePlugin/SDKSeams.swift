@@ -2,6 +2,7 @@
 // test launches the real SDK. The real implementations are one-liners over the public API
 // (launch/stop) and the SPI (setWrapper). Everything else goes through the wrapper channel.
 import Foundation
+import UIKit
 import Bugsee
 import Bugsee.SPI
 
@@ -41,6 +42,11 @@ protocol SDKDriver {
 
     /// The SDK's public view-hierarchy trigger (A41). Called on the main thread; does nothing while the SDK is not running (by its documentation; not verified on a device).
     func captureViewHierarchy()
+
+    // Report colors (A49). Both are called on the main thread: the theme's properties are plain (nonatomic) and read there. Only a name that is not
+    // Android-only is passed. `reportColor` is nil when the theme holds none, or one that has no RGB form.
+    func setReportColor(_ name: ReportColorName, _ color: ReportColor)
+    func reportColor(_ name: ReportColorName) -> ReportColor?
 
     // Error calls (A30). The SDK files the report asynchronously; none of these is main-bound.
     func logException(name: String, reason: String, options: [String: Any]?)
@@ -119,6 +125,34 @@ struct RealDriver: SDKDriver {
     func endBlackout() { Bugsee.endBlackout() }
     func isBlackout() -> Bool { Bugsee.isBlackout() }
     func captureViewHierarchy() { Bugsee.captureViewHierarchy() }
+    func setReportColor(_ name: ReportColorName, _ color: ReportColor) {
+        guard let key = Self.themeKey(name) else { return }
+        let value = Self.uiColor(color)
+        Bugsee.getAppearance()[keyPath: key] = value
+    }
+
+    func reportColor(_ name: ReportColorName) -> ReportColor? {
+        guard let key = Self.themeKey(name), let value = Bugsee.getAppearance()[keyPath: key] else { return nil }
+        return ReportColor(uiColor: value)
+    }
+
+    /// The public `BugseeTheme` property of each name; nil for an Android-only name.
+    static func themeKey(_ name: ReportColorName) -> ReferenceWritableKeyPath<BugseeTheme, UIColor?>? {
+        switch name {
+        case .actionBarColor: return \.reportNavigationBarColor
+        case .editTextBackgroundColor: return \.reportCellBackgroundColor
+        case .versionColor: return \.reportVersionColor
+        case .textColor: return \.reportTextColor
+        case .hintColor: return \.reportPlaceholderColor
+        case .backgroundColor: return \.reportBackgroundColor
+        case .actionBarTextColor, .actionBarButtonBackgroundClickedColor, .severityLabelActiveColor: return nil
+        }
+    }
+
+    static func uiColor(_ color: ReportColor) -> UIColor {
+        UIColor(red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255, blue: CGFloat(color.blue) / 255, alpha: CGFloat(color.alpha) / 255)
+    }
+
     func logException(name: String, reason: String, options: [String: Any]?) {
         Bugsee.logException(name: name, reason: reason, options: options, completion: nil)
     }

@@ -15,7 +15,7 @@ final class PluginTests: XCTestCase {
                                                 "startBlackout", "endBlackout", "isBlackout",
                                                 "createReport", "readReport", "updateReport", "addAttachment", "uploadReport", "discardReport",
                                                 "startTransaction", "startChildSpan", "updateSpan", "finishSpan",
-                                                "getLaunchOptions", "getHostLaunchOptions", "getBuildTokenFingerprint", "captureViewHierarchy"]
+                                                "getLaunchOptions", "getHostLaunchOptions", "getBuildTokenFingerprint", "captureViewHierarchy", "setAppearance", "getAppearance"]
 
     func testPluginNameAndMethodsMatchTheBridgeContract() {
         let plugin = BugseeWrapperBridge()

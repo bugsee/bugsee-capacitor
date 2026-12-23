@@ -294,6 +294,10 @@ function canonicalAndroidEnumName(entry: OptionEntry, value: string): string {
   for (const name of Object.keys(table)) {
     if (name.toLowerCase() === lower) return name;
   }
+  // A value string the gate accepted ('DeepEverywhere' for DEEP_EVERYWHERE): native compares the constant name exactly.
+  for (const [name, v] of Object.entries(table)) {
+    if (typeof v === 'string' && v === value) return name;
+  }
   return value;
 }
 

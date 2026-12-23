@@ -38,8 +38,8 @@ const atLeast = (v, min) => {
 
 /** The literal version of the Android Gradle plugin in the root build file, as [major, minor, patch], or null when it is not a literal. */
 export function agpVersion(rootGradle) {
-  const m = /classpath\s*\(?\s*['"]com\.android\.tools\.build:gradle:([^'"]*)['"]/.exec(rootGradle);
-  return m ? parseVersion(m[1]) : null;
+  const m = AGP_LINE.exec(rootGradle);
+  return m ? parseVersion(m[4].slice(m[4].lastIndexOf(':') + 1)) : null;
 }
 
 /** The Gradle version of the wrapper (gradle-wrapper.properties), as [major, minor, patch], or null. */
@@ -88,7 +88,7 @@ export function unpatchRootGradle(text) {
 
 /** True when the app build file applies the Bugsee Gradle plugin itself (outside the block of this setup). */
 export function appliesBugseeByHand(appText) {
-  return /['"]com\.bugsee\.android\.gradle['"]/.test(removeOwnBlock(appText));
+  return removeOwnBlock(appText).split('\n').some((line) => !/^\s*(?:\/\/|\/?\*)/.test(line) && /['"]com\.bugsee\.android\.gradle['"]/.test(line));
 }
 
 function blockBounds(text) {

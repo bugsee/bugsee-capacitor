@@ -370,6 +370,21 @@ describe('a delivery', () => {
         vi.useRealTimers();
       }
     });
+    it('never resends an older handler\'s flags when the page number moves during a handler switch', async () => {
+      const { mock, bugsee } = make();
+      await bugsee.setReportHandler({ onBeforeReportCreated: () => undefined });
+      const gate = deferred<void>();
+      mock.holds['setReportHandler'] = gate.promise;
+      const switched = bugsee.setReportHandler({ onAfterReportCreated: () => undefined });
+      await flushMicrotasks(20);
+      mock.emitPageChanged({ page: 2 });
+      delete mock.holds['setReportHandler'];
+      gate.resolve();
+      await switched;
+      await flushMicrotasks(50);
+      const sent = mock.named('setReportHandler').map((c) => c.args);
+      expect(sent[sent.length - 1]).toEqual({ before: false, after: true });
+    });
     it('tells native again when the page number moves while the same page is still running', async () => {
       const { mock, bugsee } = make();
       await bugsee.setReportHandler({ onBeforeReportCreated: () => undefined });

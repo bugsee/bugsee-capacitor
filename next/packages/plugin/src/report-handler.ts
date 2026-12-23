@@ -188,10 +188,11 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
   // The page number native keeps can move up while this page's script is already running (a commit that follows the script's start), and then
   // native no longer takes the handler as set by the current page. The same page is still here, so it says so again.
   const resend = (): void => {
-    const told = flags;
-    if (current === null || told === null) return;
     tail = tail
-      .then(() => (current === null ? undefined : deps.bridge().setReportHandler(told)))
+      .then(() => {
+        const told = flags; // read when the call runs, behind any change already queued: never an older handler's flags
+        return current === null || told === null ? undefined : deps.bridge().setReportHandler(told);
+      })
       .then(
         () => undefined,
         (caught: unknown) => say(`setReportHandler ${codeOf(caught, 'setReportHandler')}`),

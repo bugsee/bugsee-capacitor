@@ -419,9 +419,11 @@ ${post}   </ArchiveAction>
 /** The target as a scheme names it. */
 export const schemeInfo = (target, projectName) => ({ id: target.id, name: target.name, product: target.product, container: `container:${projectName}` });
 
-/** Does the scheme build this target for archiving (an entry of its Build action, not a mention in a test or launch action)? */
-export const schemeBuildsTarget = (scheme, target) =>
-  [...scheme.matchAll(/<BuildActionEntry\b[\s\S]*?<\/BuildActionEntry>/g)].some((m) => m[0].includes(`BlueprintIdentifier = "${target.id}"`) && /buildForArchiving = "YES"/.test(m[0]));
+/** Does the scheme build this target of this project (`project`: the .xcodeproj name) for archiving (an entry of its Build action, not a mention in a test or launch action)? */
+export const schemeBuildsTarget = (scheme, target, project) =>
+  [...scheme.matchAll(/<BuildActionEntry\b[\s\S]*?<\/BuildActionEntry>/g)].some(
+    (m) => m[0].includes(`BlueprintIdentifier = "${target.id}"`) && /buildForArchiving = "YES"/.test(m[0]) && (project === undefined || m[0].includes(`ReferencedContainer = "container:${xmlAttr(project)}"`)),
+  );
 export const schemeHasArchiveAction = (scheme) => /<ArchiveAction\b/.test(scheme);
 export const hasOwnPostAction = (scheme) => OWN_ACTION.test(scheme);
 /** True when a post-action of the project's own runs the helper (one that this setup did not write). */

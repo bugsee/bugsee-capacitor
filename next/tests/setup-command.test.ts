@@ -741,6 +741,14 @@ describe('schemes in the workspace and under xcuserdata, and schemes that only m
     expect(readFileSync(join(root, WORKSPACE_SCHEMES, 'App.xcscheme'), 'utf8')).toBe(sharedText());
   });
 
+  it('a workspace scheme that builds a target of the same id in another project is not the app\'s scheme', () => {
+    const root = project('capacitor6');
+    put(root, `${WORKSPACE_SCHEMES}/Other.xcscheme`, sharedText().replace(/container:App\.xcodeproj/g, 'container:Other/App.xcodeproj'));
+    setup(root, { ios: true });
+    expect(readFileSync(join(root, WORKSPACE_SCHEMES, 'Other.xcscheme'), 'utf8')).not.toContain('Bugsee: Register');
+    expect(existsSync(join(root, PROJECT_SCHEMES, 'App.xcscheme'))).toBe(true);
+  });
+
   it('a scheme under xcuserdata that runs the helper itself is not reported', () => {
     const root = project('capacitor6');
     put(root, 'ios/App/App.xcodeproj/xcuserdata/dev.xcuserdatad/xcschemes/Mine.xcscheme', sharedText().replace('echo hello', 'sh ${SRCROOT}/x/bugsee-post-action.sh'));
@@ -885,6 +893,23 @@ export default config;
     }
   });
 
+  it('refuses what it cannot resolve: a spread after the key, an export that is a call, and says how to set up the other platform', () => {
+    const iosDir = (text: string) => {
+      const root = moved('capacitor.config.ts', text);
+      return () => planSetup({ root, ios: true });
+    };
+    expect(iosDir("export default { ios: { path: 'native/ios' }, ...overrides };\n")).toThrow(/not a plain string/);
+    expect(iosDir("export default { ios: { path: 'native/ios', ...more } };\n")).toThrow(/not a plain string/);
+    expect(iosDir("const unused = { ios: { path: 'native/stale' } };\nexport default makeConfig();\n")).toThrow(/not a plain string/);
+    // a spread before the key is overridden by it; an export with no mention of the platform leaves the default
+    expect(iosDir("export default { ...base, ios: { path: 'native/ios' } };\n")).not.toThrow();
+    const root = moved('capacitor.config.ts', "export default { ios: { path: process.env.X }, android: { path: 'native/droid' } };\n");
+    expect(() => planSetup({ root })).toThrow(/Nothing was changed; .* run with --android or --ios/);
+    // `satisfies` after the name of the exported variable
+    const sat = moved('capacitor.config.ts', "const config = { ios: { path: 'native/ios' } };\nexport default config satisfies Config;\n");
+    expect(planSetup({ root: sat, ios: true }).changes.length).toBeGreaterThan(0);
+  });
+
   it('does not take an ios block of another object after the config object', () => {
     const root = project('capacitor8');
     writeFileSync(join(root, 'capacitor.config.ts'), "const config = { appId: 'x', ios: { contentInset: 'always' } };\nconst other = { ios: { path: 'bad' } };\nexport default config;\n");
@@ -940,6 +965,9 @@ describe('unifiedDiff', () => {
     expect(unifiedDiff('x', 'a\nb', 'a\nb\nc\n')).toBe('--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n a\n-b\n\\ No newline at end of file\n+b\n+c\n');
     expect(unifiedDiff('x', 'a\nb\n', 'a\nb')).toBe('--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+b\n\\ No newline at end of file\n');
     expect(unifiedDiff('x', null, 'one')).toBe('--- /dev/null\n+++ b/x\n@@ -0,0 +1,1 @@\n+one\n\\ No newline at end of file\n');
+  });
+  it('does not mistake a line that ends in a control character for a missing final newline', () => {
+    expect(unifiedDiff('x', 'a', 'a\u0001\n')).toBe('--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n-a\n\\ No newline at end of file\n+a\u0001\n');
   });
   it('stays fast and exact on a large file with edits far apart, and falls back to a whole replacement past the edit limit', () => {
     const lines = Array.from({ length: 250000 }, (_, i) => `line ${i}`);

@@ -68,15 +68,19 @@ const depthAt = (text, index) => {
 /** `path` of the `ios` or `android` block of the config object in a TypeScript or JavaScript config: a plain string literal, or a refusal when it is anything else. */
 function sourcePath(file, text, platform) {
   const hid = masked(text);
+  const notPlain = () => refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
   // The config object: the one that is exported (directly, or by the name of a variable), else any object assigned; the first with the platform's block is it.
   const EXPORT = '(?:\\bexport\\s+default|\\bmodule\\.exports\\s*=)';
   const direct = new RegExp(`${EXPORT}\\s*(?:[\\w$.]+\\s*\\()?\\s*\\(?\\s*\\{`).exec(hid);
-  const named = new RegExp(`${EXPORT}\\s*([\\w$]+)\\s*;?\\s*$`, 'm').exec(hid);
+  const named = new RegExp(`${EXPORT}\\s*([\\w$]+)\\s*(?:(?:as|satisfies)\\s+[\\w$.<>]+\\s*)?;?\\s*$`, 'm').exec(hid);
+  const exported = new RegExp(EXPORT).test(hid);
   const tops = direct
     ? [direct]
     : named
       ? [...hid.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${named[1].replace(/\$/g, '\\$')}\\b[^=\\n]*=\\s*(?:[\\w$.]+\\s*\\()?\\s*\\(?\\s*\\{`, 'g'))]
-      : [...hid.matchAll(/=\s*\(?\s*\{/g)];
+      : [];
+  // An export the code cannot resolve to an object literal (a call, a function) may set the platform's path: refuse rather than guess or use the default.
+  if (tops.length === 0 && exported && new RegExp(`\\b${platform}\\b\\s*:`).test(hid)) throw notPlain();
   for (const top of tops) {
     const found = pathIn(top);
     if (found !== undefined) return found;
@@ -84,7 +88,6 @@ function sourcePath(file, text, platform) {
   return undefined;
   function pathIn(top) {
     const level = depthAt(hid, top.index + top[0].length - 1) + 1;
-    const notPlain = () => refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
     // A property of the object at depth `at` (preceded by `{` or `,`, so not the branch of a conditional): the position of its value.
     const keyed = (name, from, to, at) => {
       const re = new RegExp(`['"]?${name}['"]?\\s*:\\s*`, 'g');
@@ -96,12 +99,16 @@ function sourcePath(file, text, platform) {
     };
     let close = top.index + top[0].length;
     for (let depth = 1; close < hid.length && depth > 0; close++) depth += hid[close] === '{' ? 1 : hid[close] === '}' ? -1 : 0;
+    // A spread after the platform's key (or any, when there is no key) may replace what is read here: refuse.
+    const spreadAfter = (from, to, at) => [...hid.slice(from, to).matchAll(/\.\.\./g)].some((m) => depthAt(hid, from + m.index) === at);
     const block = keyed(platform, top.index, close, level);
+    if (spreadAfter(block ?? top.index, close, level)) throw notPlain();
     if (block === null) return undefined;
     if (hid[block] !== '{') throw notPlain();
     let end = block + 1;
     for (let depth = 1; end < hid.length && depth > 0; end++) depth += hid[end] === '{' ? 1 : hid[end] === '}' ? -1 : 0;
     const key = keyed('path', block + 1, end, level + 1);
+    if (spreadAfter(key ?? block, end, level + 1)) throw notPlain();
     if (key === null) {
       // `{ path }` (a variable by that name) is a path that cannot be read, not an absent one.
       for (const m of hid.slice(block, end).matchAll(/[{,]\s*path\s*(?=[,}])/g)) if (depthAt(hid, block + m.index + 1) === level + 1) throw notPlain();
@@ -302,7 +309,7 @@ function planIos(root, opts, iosDir) {
     const text = read(path);
     const mine = own && created.includes(name);
     if (wanted.post) {
-      if (!schemeBuildsTarget(text, target) || !schemeHasArchiveAction(text)) continue;
+      if (!schemeBuildsTarget(text, target, project) || !schemeHasArchiveAction(text)) continue;
       handled++;
       if (hasForeignPostAction(text)) {
         notes.push(`ios: the scheme ${name} already runs bugsee-post-action.sh from a post-action of its own; it is left as it is.`);
@@ -313,7 +320,7 @@ function planIos(root, opts, iosDir) {
       schemeChanges.push({ path, before: text, after: addPostAction(text, info, packagePath) });
     } else if (hasOwnPostAction(text)) {
       // Without the post-action wanted for this target, take it back from the schemes of this target; another target's scheme is its own.
-      if (target && !schemeBuildsTarget(text, target)) {
+      if (target && !schemeBuildsTarget(text, target, project)) {
         if (mine) createdNext.add(name);
         continue;
       }
@@ -327,7 +334,7 @@ function planIos(root, opts, iosDir) {
     // A scheme of the current user (xcuserdata) is not committed: it is left alone, but its archives are not registered.
     const personal = userSchemes(iosDir).filter((f) => {
       const text = read(f.path);
-      return schemeBuildsTarget(text, target) && schemeHasArchiveAction(text) && !hasOwnPostAction(text) && !hasForeignPostAction(text);
+      return schemeBuildsTarget(text, target, project) && schemeHasArchiveAction(text) && !hasOwnPostAction(text) && !hasForeignPostAction(text);
     });
     if (personal.length > 0) notes.push(`ios: ${personal.map((f) => f.name).join(', ')} (under xcuserdata) build${personal.length === 1 ? 's' : ''} the app but ${personal.length === 1 ? 'is' : 'are'} not shared, so ${personal.length === 1 ? 'it was' : 'they were'} not edited; archive from a shared scheme, or share ${personal.length === 1 ? 'it' : 'them'} (Product > Scheme > Manage Schemes) and run the setup again.`);
   }
@@ -384,7 +391,14 @@ export function planSetup(options) {
   const explicit = Boolean(opts.android || opts.ios);
   const platforms = [];
   const notes = [];
-  const dirs = nativeDirs(root, ['android', 'ios'].filter((p) => !explicit || opts[p]));
+  let dirs;
+  try {
+    dirs = nativeDirs(root, ['android', 'ios'].filter((p) => !explicit || opts[p]));
+  } catch (caught) {
+    const reason = refusalReason(caught);
+    if (reason === null || explicit) throw caught;
+    throw refuse(`${reason} Nothing was changed; once the other platform's folder is readable run again, or run with --android or --ios to set up only the one whose config can be read.`);
+  }
   const where = { android: resolve(root, dirs.android), ios: resolve(root, dirs.ios, 'App') };
   const shown = { android: `${dirs.android}/`, ios: `${dirs.ios}/App` };
   for (const p of ['android', 'ios']) {

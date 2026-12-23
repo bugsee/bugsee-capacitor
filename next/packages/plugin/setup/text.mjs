@@ -22,7 +22,7 @@ export const eolOf = (text) => (text.includes('\r\n') ? '\r\n' : '\n');
 export const withEol = (text, eol) => (eol === '\n' ? text : text.replace(/\n/g, eol));
 
 // The lines of a text; a last line without a newline carries NO_EOL, so that a file that only gains or loses its final newline differs.
-const NO_EOL = '\u0001';
+const NO_EOL = '\n'; // a line holds no newline, so no line can end in it already
 const splitLines = (text) => {
   const lines = text.split('\n');
   const last = lines.pop();
@@ -107,7 +107,7 @@ export function unifiedDiff(label, before, after) {
     const newLen = slice.filter((o) => o[0] !== '-').length;
     out.push(`@@ -${oldLen === 0 ? oldStart - 1 : oldStart},${oldLen} +${newLen === 0 ? newStart - 1 : newStart},${newLen} @@`);
     for (const [op, line] of slice) {
-      out.push(op + (line.endsWith(NO_EOL) ? line.slice(0, -1) : line));
+      out.push(op + (line.endsWith(NO_EOL) ? line.slice(0, -NO_EOL.length) : line));
       if (line.endsWith(NO_EOL)) out.push('\\ No newline at end of file');
     }
   }

@@ -376,6 +376,42 @@ describe('a scheme the project already had is never deleted', () => {
   });
 });
 
+describe('several targets, each with its own scheme', () => {
+  it('keeps the scheme created for the first target recorded when the second one is set up, and undo removes both', () => {
+    const root = project('capacitor8');
+    const p = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
+    writeFileSync(p, readFileSync(p, 'utf8').replace('/* End PBXNativeTarget section */', `\t\t504EC4003FED79650016851F /* Companion */ = {
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
+\t\t\tbuildPhases = (
+\t\t\t);
+\t\t\tname = Companion;
+\t\t\tproductReference = 504EC4004FED79650016851F /* Companion.app */;
+\t\t\tproductType = "com.apple.product-type.application";
+\t\t};
+/* End PBXNativeTarget section */`));
+    const original = tree(root);
+    setup(root, { ios: true, iosTarget: 'App' });
+    setup(root, { ios: true, iosTarget: 'Companion' });
+    expect(JSON.parse(readFileSync(join(root, 'ios/App/.bugsee-capacitor-setup.json'), 'utf8')).createdSchemes).toEqual(['App.xcscheme', 'Companion.xcscheme']);
+    setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+  });
+});
+
+describe('the order the files are written in', () => {
+  it('writes the state file before the project file whenever the project file gains a setting, and last when it only shrinks', () => {
+    const root = project('capacitor8');
+    const order = (o: Record<string, unknown>) => planSetup({ root, ios: true, ...o }).changes.map((c: { path: string }) => relative(root, c.path));
+    expect(order({ iosMode: 'dsym-phase' })).toEqual(['ios/App/.bugsee-capacitor-setup.json', 'ios/App/App.xcodeproj/project.pbxproj']);
+    expect(order({ iosMode: 'both' })).toEqual(['ios/App/.bugsee-capacitor-setup.json', 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme', 'ios/App/App.xcodeproj/project.pbxproj']);
+    setup(root, { ios: true, iosMode: 'both' });
+    expect(order({ iosMode: 'post-action' })).toEqual(['ios/App/App.xcodeproj/project.pbxproj', 'ios/App/.bugsee-capacitor-setup.json']);
+    expect(order({ undo: true })).toEqual(['ios/App/App.xcodeproj/project.pbxproj', 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme', 'ios/App/.bugsee-capacitor-setup.json']);
+    expect(order({ iosMode: 'dsym-phase' })).toEqual(['ios/App/App.xcodeproj/project.pbxproj', 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme', 'ios/App/.bugsee-capacitor-setup.json']);
+  });
+});
+
 describe('the dSYM phase serves one target', () => {
   it('refuses to put the one phase on a second target, instead of sharing it', () => {
     const root = project('capacitor8');

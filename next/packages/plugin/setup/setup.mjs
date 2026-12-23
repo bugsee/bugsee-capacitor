@@ -138,13 +138,14 @@ function planIos(root, opts) {
   const createdNext = new Set();
   let handled = 0;
   const info = target ? schemeInfo(target, project) : null;
+  // A scheme created for another target (an earlier run with --ios-target) stays recorded while its file is there.
+  if (wanted.post) for (const name of created) if (schemes.includes(name)) createdNext.add(name);
   for (const name of schemes) {
     const path = join(schemesDir, name);
     const text = read(path);
     if (wanted.post) {
       if (!schemeBuildsTarget(text, target) || !schemeHasArchiveAction(text)) continue;
       handled++;
-      if (created.includes(name)) createdNext.add(name);
       if (hasForeignPostAction(text)) {
         notes.push(`ios: the scheme ${name} already runs bugsee-post-action.sh from a post-action of its own; it is left as it is.`);
         continue;
@@ -170,16 +171,13 @@ function planIos(root, opts) {
   const createdAfter = [...createdNext].sort();
   const sidecarChange = { path: sidecarPath, before: read(sidecarPath), after: sidecarText(project, patched.recorded, createdAfter) };
 
-  // Order: nothing may leave the dSYM phase switched off without the post-action, nor a setting or a file that the sidecar does not know about,
-  // so the sidecar is written first when it grows and last when it shrinks.
+  // Write order, so that an interrupted run never leaves something the state file does not know about, nor the dSYM phase standing down for
+  // archives without the post-action to take over: the state file first when it grows and last otherwise; with the post-action wanted, the schemes
+  // before the project file (which may add the setting that makes the phase stand down), and without it the project file first (which removes it).
   const grows =
     patched.recorded.some((r) => !recorded.some((o) => o.configuration === r.configuration && o.key === r.key && o.value === r.value)) || createdAfter.some((n) => !created.includes(n));
-  if (wanted.post) {
-    changes.unshift(...(grows ? [sidecarChange] : []), ...schemeChanges);
-    if (!grows) changes.push(sidecarChange);
-  } else {
-    changes.push(...schemeChanges, sidecarChange);
-  }
+  const pbxChange = changes.shift();
+  changes.push(...(grows ? [sidecarChange] : []), ...(wanted.post ? [...schemeChanges, pbxChange] : [pbxChange, ...schemeChanges]), ...(grows ? [] : [sidecarChange]));
 
   if (!opts.undo) {
     notes.push(
@@ -197,7 +195,7 @@ function planIos(root, opts) {
  * Returns { changes: [{ path, before, after }], notes } with the files that would change (before/after null: absent). Throws a SetupRefusal.
  */
 export function planSetup(options) {
-  const opts = { iosMode: 'post-action', ...options };
+  const opts = { ...options, iosMode: options.iosMode ?? 'post-action' };
   if (!IOS_MODES.includes(opts.iosMode)) throw refuse(`--ios-mode must be one of ${IOS_MODES.join(', ')}.`);
   const root = resolve(opts.root ?? process.cwd());
   const explicit = Boolean(opts.android || opts.ios);

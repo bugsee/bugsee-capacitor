@@ -35,7 +35,7 @@ export interface ReportHandlerApi {
    * set after `launch()` misses the reports the SDK recovers at launch (until it is set they are stripped if the app set a handler in its last run, else uploaded as they are).
    *
    * Native waits for the handler at most the SDK's per-callback time less a third (20 s of the default 30 s; Android reads the
-   * `configReportHandlerCallbackTimeout` option). Where the SDK does not wait for it (a report recovered after a crash, and a report made while
+   * `configReportHandlerCallbackTimeout` option). Where the SDK does not wait for it (every report recovered after a crash on iOS, one recovered off the SDK's handler thread on Android, and a report made while
    * the process is ending) or JS cannot be reached (a page reload that has not set the handler again, no listener), the handler is NOT run and the
    * report is uploaded without its video and attachments, because a handler may be what redacts them. The same happens when a handler throws, rejects or
    * misses its deadline: the report is kept, stripped. A report whose `onBeforeReportCreated` failed is stripped again in the after phase without asking.

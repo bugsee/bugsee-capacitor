@@ -538,6 +538,7 @@ public class CreatedReportBridgeTest {
     private static final class RecordingCall implements BridgeGlue.Call {
         final java.util.Map<String, Object> data = new java.util.HashMap<>();
         final java.util.Map<String, Object> resolved = new java.util.HashMap<>();
+        final List<String> rejected = new ArrayList<>();
 
         @Override
         public Object opt(final String key) {
@@ -554,8 +555,112 @@ public class CreatedReportBridgeTest {
 
         @Override
         public void rejectCode(final String code) {
-            throw new AssertionError(code);
+            rejected.add(code);
         }
+    }
+
+    @Test
+    public void aDestroyedPluginEndsItsCreateThatIsStillWaitingForTheSdk() {
+        answerCreate = false;
+        final BridgeGlue first = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));
+        first.onLoad();
+        final RecordingCall call = new RecordingCall();
+        call.data.put("timeToLiveMs", 600000L);
+        first.createReport(call);
+        assertTrue(call.rejected.isEmpty() && call.resolved.isEmpty());
+        assertReason(Outcome.Reason.UNAVAILABLE, create(600000L)); // the slot is held while it waits
+        first.onDestroy();
+        assertEquals("answered at once, not left to the create deadline", java.util.Collections.singletonList("bugsee.createReport.failed"), call.rejected);
+        assertFalse("its deadline is cancelled", scheduler.has(CreatedReportBridge.CREATE_TIMEOUT_MS));
+        final Report late = newReport();
+        listener.onCreated(late); // the SDK answers afterwards: refused, and discarded
+        scheduler.fire(0L);
+        verify(late).clearAttachments();
+        assertEquals("answered once", 1, call.rejected.size());
+        assertTrue(call.resolved.isEmpty());
+        answerCreate = true;
+        assertEquals("the slot is free at once", "cr-1", create(600000L).result.get("handle"));
+    }
+
+    @Test
+    public void aRefusedSecondCreateDoesNotMakeThePluginForgetItsCreateThatIsStillWaiting() {
+        answerCreate = false;
+        final BridgeGlue first = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));
+        first.onLoad();
+        final RecordingCall waiting = new RecordingCall();
+        waiting.data.put("timeToLiveMs", 600000L);
+        first.createReport(waiting);
+        final RecordingCall refused = new RecordingCall(); // busy: the slot is taken by the first
+        refused.data.put("timeToLiveMs", 600000L);
+        first.createReport(refused);
+        assertEquals(java.util.Collections.singletonList("bugsee.createReport.unavailable"), refused.rejected);
+        final RecordingCall invalid = new RecordingCall();
+        invalid.data.put("timeToLiveMs", 5L);
+        first.createReport(invalid);
+        assertEquals(java.util.Collections.singletonList("bugsee.createReport.invalid"), invalid.rejected);
+        first.onDestroy();
+        assertEquals(java.util.Collections.singletonList("bugsee.createReport.failed"), waiting.rejected);
+        assertFalse(scheduler.has(CreatedReportBridge.CREATE_TIMEOUT_MS));
+    }
+
+    @Test
+    public void aDestroyedPluginLeavesAnotherInstancesCreateWaiting() {
+        answerCreate = false;
+        final BridgeGlue first = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));
+        final BridgeGlue second = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));
+        first.onLoad();
+        second.onLoad();
+        final RecordingCall call = new RecordingCall();
+        call.data.put("timeToLiveMs", 600000L);
+        second.createReport(call);
+        first.onDestroy(); // it asked for nothing: the reservation is not its own
+        assertTrue(call.rejected.isEmpty());
+        listener.onCreated(newReport());
+        assertEquals("cr-1", call.resolved.get("handle"));
+    }
+
+    @Test
+    public void aCreateAnsweredAfterItsPluginWasDestroyedIsReleasedAtOnce() {
+        answerCreate = false;
+        final BridgeGlue first = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));
+        first.onLoad();
+        final RecordingCall call = new RecordingCall();
+        call.data.put("timeToLiveMs", 600000L);
+        first.createReport(call);
+        // The SDK's answer is on its way when the destruction starts: the answer registers the report, then the destruction runs.
+        listener.onCreated(newReport());
+        assertEquals("cr-1", call.resolved.get("handle"));
+        first.onDestroy();
+        assertReason(Outcome.Reason.STALE, reports.read("cr-1"));
+        // A call the destroyed instance still receives is refused without asking the SDK for a report.
+        final RecordingCall zombie = new RecordingCall();
+        zombie.data.put("timeToLiveMs", 600000L);
+        first.createReport(zombie);
+        assertEquals(java.util.Collections.singletonList("bugsee.createReport.failed"), zombie.rejected);
+        verify(sdk, times(1)).createReport(any());
+        answerCreate = true;
+        assertEquals("no slot is held", "cr-2", create(600000L).result.get("handle"));
+    }
+
+    @Test
+    public void aCreateReservedWhileItsPluginIsBeingDestroyedIsReleasedByTheCaller() {
+        // The destruction runs after the reservation but before the glue has stored its stamp: the glue releases it once create returns.
+        answerCreate = false;
+        final BridgeGlue first = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));
+        first.onLoad();
+        doAnswer(inv -> {
+            listener = inv.getArgument(0);
+            first.onDestroy(); // on another thread in life: here, between the reservation and the return of create
+            return null;
+        }).when(sdk).createReport(any());
+        final RecordingCall call = new RecordingCall();
+        call.data.put("timeToLiveMs", 600000L);
+        first.createReport(call);
+        assertEquals(java.util.Collections.singletonList("bugsee.createReport.failed"), call.rejected);
+        final Report late = newReport();
+        listener.onCreated(late);
+        scheduler.fire(0L);
+        verify(late).clearAttachments();
     }
 
     @Test

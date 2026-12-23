@@ -196,6 +196,28 @@ final class CreatedReports {
         return held;
     }
 
+    /**
+     * Ends the reservation {@code stamp} names when it is still waiting for the SDK (the plugin instance that asked is gone): its caller
+     * is answered at once and the SDK's late report is refused by {@link #fulfil}. A stamp that is not the current reservation (answered,
+     * timed out, released, or 0) changes nothing, and a held report is not touched.
+     */
+    void releaseReservation(final int stamp) {
+        final Runnable answer;
+        synchronized (this) {
+            if (stamp <= 0 || !creating || stamp != currentStamp) {
+                return;
+            }
+            cancelTimerLocked();
+            answer = abandon;
+            creating = false;
+            currentStamp = 0;
+            abandon = null;
+        }
+        if (answer != null) {
+            answer.run();
+        }
+    }
+
     private void cancelTimerLocked() {
         final Runnable cancel = cancelTimer;
         cancelTimer = null;

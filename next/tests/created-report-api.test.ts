@@ -1,7 +1,8 @@
 // Created reports (contract A37): Bugsee.createReport() and the handle. Validation before the bridge, ordering, the attachment budget,
 // stale and spent handles, the inert report where there is no native SDK, codes only.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
+import { CLOSING_WAIT_MAX_MS } from '../packages/plugin/src/reports';
 import { BugseeError } from '../packages/plugin/src/core/index';
 import type { CreatedReport } from '../packages/plugin/src/created-report';
 import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
@@ -75,6 +76,47 @@ describe('a discard or upload that was not awaited', () => {
     ]);
     gate.resolve();
     await uploaded;
+  });
+});
+
+describe('a create that waits for an upload or discard that was not awaited', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('waits at most the bounded time when an earlier call on that handle is never answered, then goes on and says so once', async () => {
+    const lines: string[] = [];
+    const { mock, bugsee, created } = await (async () => {
+      const ctx = await launched('android', (l) => lines.push(l));
+      return { ...ctx, created: await ctx.bugsee.createReport() };
+    })();
+    vi.useFakeTimers();
+    mock.holds['updateReport'] = new Promise<void>(() => undefined); // native never answers it
+    void created.setSummary('s').catch(() => undefined);
+    void created.discard().catch(() => undefined);
+    let made = false;
+    const next = bugsee.createReport().then((h) => ((made = true), h));
+    await vi.advanceTimersByTimeAsync(CLOSING_WAIT_MAX_MS - 1);
+    expect(made).toBe(false);
+    expect(mock.named('createReport')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await next;
+    expect(mock.named('createReport')).toHaveLength(2);
+    expect(lines.filter((l) => l.includes('closing wait expired'))).toHaveLength(1);
+    // a later create does not wait that long again for the same stuck call
+    const again = bugsee.createReport();
+    await flushMicrotasks();
+    await again;
+    expect(mock.named('createReport')).toHaveLength(3);
+  });
+
+  it('does not wait the bound, and leaves no timer, when the call is made in time', async () => {
+    vi.useFakeTimers();
+    const ctx = await launched();
+    const created = await ctx.bugsee.createReport();
+    const before = vi.getTimerCount(); // whatever the facade itself keeps
+    await created.discard();
+    await ctx.bugsee.createReport();
+    expect(vi.getTimerCount()).toBe(before);
+    expect(ctx.mock.named('createReport')).toHaveLength(2);
   });
 });
 

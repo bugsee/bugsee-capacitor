@@ -14,8 +14,8 @@ Per build, you do three things:
 > **Order matters: do all three BEFORE `npx cap sync` (or `npx cap copy`).** `cap sync` copies the web build into `android/app/src/main/assets/public`
 > and `ios/App/App/public`. The copied files must be the stamped bundles (without the stamp the running code has no debug id and nothing matches), and
 > the maps must already be gone, or they ship in the app and anyone can read your original source from the package. Build, stamp, upload, delete, then sync.
-> Make that a gate: run the `find <webDir> -name '*.map'` check from [Check the result](#check-the-result) before every sync (the Playground's
-> `prepare-native.mjs` does).
+> Make that a gate: chain the sync after `test -z "$(find <webDir> -name '*.map')"`, which fails when a map is left (see [Check the result](#check-the-result); the Playground's
+> `prepare-native.mjs` does the same), so a failed upload cannot be followed by a sync.
 
 The tools are public npm packages from [bugsee/bugsee-javascript](https://github.com/bugsee/bugsee-javascript) (see its
 [`docs/source-maps-usage.md`](https://github.com/bugsee/bugsee-javascript/blob/main/docs/source-maps-usage.md) for every option). They are in beta
@@ -35,7 +35,7 @@ this plugin and needs no setup (contract A43, A46).
 ## Vite (Ionic React, Ionic Vue, plain Vite)
 
 ```sh
-npm install --save-dev --save-exact @bugsee/vite-plugin
+npm install --save-dev --save-exact @bugsee/vite-plugin@0.1.0-beta.9
 ```
 
 ```ts
@@ -53,20 +53,22 @@ export default defineConfig({
 ```
 
 ```sh
-BUGSEE_APP_TOKEN=<your token> npm run build   # stamps inside the build, uploads the maps at its end, deletes them
-npx cap sync
+# stamps inside the build, uploads the maps at its end, deletes them; the sync runs only if the build passed and no map is left
+BUGSEE_APP_TOKEN=<your token> npm run build \
+  && test -z "$(find <webDir> -name '*.map')" \
+  && npx cap sync
 ```
 
 Keep the token in the environment for this pattern (the plugin could also find it in `.env.bugsee-build-plugin`, but then your config does not see it: use one
 place). Without a token the build has no maps and no stamp. By default the plugin deletes the maps after a confirmed upload (`deleteMaps: true`). With its
 default `failOnError: false` a failed upload (a network error, a wrong or expired token) only prints a message: the build still succeeds and the maps stay in
-`<webDir>`, and an `npm run build && npx cap sync` would copy them into the app. That is why the example sets `failOnError: true`, which fails the build
-instead (it also fails a build that emitted no source map at all). Keep the `find <webDir> -name '*.map'` gate before `cap sync` as well (it must print nothing).
+`<webDir>`, and a bare `npm run build; npx cap sync` would copy them into the app. That is why the example sets `failOnError: true`, which fails the build
+instead (it also fails a build that emitted no source map at all). Keep the chained `test -z` gate before `cap sync` as well: a build that fails must not be followed by a sync.
 
 ## webpack
 
 ```sh
-npm install --save-dev --save-exact @bugsee/webpack-plugin
+npm install --save-dev --save-exact @bugsee/webpack-plugin@0.1.0-beta.9
 ```
 
 ```js
@@ -82,7 +84,7 @@ module.exports = {
 };
 ```
 
-Build with `BUGSEE_APP_TOKEN` set in the environment, then `npx cap sync`. Same behaviour as the Vite plugin: stamp inside the build, upload at the end, delete the maps; `failOnError: true` fails the build when the upload fails.
+Build with `BUGSEE_APP_TOKEN` set in the environment, chained to the same `test -z` gate and `npx cap sync` as above. Same behaviour as the Vite plugin: stamp inside the build, upload at the end, delete the maps; `failOnError: true` fails the build when the upload fails.
 Do not set `devtool` to an `eval` or `inline` kind: there is no map file to upload.
 
 ## Angular and Ionic Angular
@@ -97,6 +99,7 @@ npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>                 # 2. stamp eve
 npx @bugsee/cli@0.10.0 debug-files upload --type sourcemaps \
   --version "<app version>" --build "<build number>" <webDir>   # 3. upload the maps
 find <webDir> -name '*.map' -delete                        # 4. delete them
+test -z "$(find <webDir> -name '*.map')"      # 5. nothing left to ship
 npx cap sync
 ```
 
@@ -118,7 +121,7 @@ Any other build (esbuild, Rollup, a custom pipeline) follows the same four steps
 Before `cap sync` (and again after it, on the native projects), or at any time on the output directory:
 
 ```sh
-find <webDir> -name '*.map'                                                       # no output is good: nothing left to ship (this is the gate before cap sync)
+find <webDir> -name '*.map'                                                       # lists the maps left (no output is good); test -z "$(find <webDir> -name '*.map')" is the same as a gate
 npx --package=@bugsee/bundler-plugin-core@0.1.0-beta.9 bugsee-sourcemaps-doctor <webDir>     # offline; add --deployed to turn a leftover .map into a warning
 grep -rL 'debugId=' --include='*.js' --include='*.mjs' --include='*.cjs' <webDir>                                     # lists every bundle that is NOT stamped (no output is good)
 ```

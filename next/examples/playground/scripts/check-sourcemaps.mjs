@@ -3,7 +3,7 @@
 //   node scripts/check-sourcemaps.mjs stamped <dir>...   every .js under the directories carries a debug id and the registration stub,
 //                                                         and each .map next to a bundle carries the same id
 //   node scripts/check-sourcemaps.mjs no-maps <dir>...   no .map file under the directories (the web assets of a native project)
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,7 +61,8 @@ export function checkNoMaps(dir) {
   return listed(dir).filter((f) => f.endsWith('.map')).map((f) => `${f}: a source map would ship in the app`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// compared by real path: Node resolves symlinks in import.meta.url but not in argv[1]
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [mode, ...dirs] = process.argv.slice(2);
   const check = mode === 'stamped' ? checkStamped : mode === 'no-maps' ? checkNoMaps : undefined;
   if (check === undefined || dirs.length === 0) {

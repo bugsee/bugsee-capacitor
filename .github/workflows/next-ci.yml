@@ -153,18 +153,6 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180 \
             -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/harness.xcresult"
-      - name: TEMPORARY (#112) repeat the harness in fresh processes
-        working-directory: next/packages/plugin/ios/harness
-        run: |
-          for i in 1 2 3 4 5; do
-            xcrun simctl shutdown "$UDID" || true
-            xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
-            xcodebuild test-without-building -scheme BugseeHarness-Package \
-              -destination "platform=iOS Simulator,id=$UDID" \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180 \
-              -parallel-testing-enabled NO 2>&1 | grep -E "warm-up took|OutsideAWindow.*(passed|exceeded)|Executed [0-9]+ tests, with [0-9]+ failures.*seconds$|error:" | tail -5
-            test "${PIPESTATUS[0]}" -eq 0
-          done
       - name: Upload the test result bundle
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

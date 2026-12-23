@@ -2,12 +2,9 @@
 # Bugsee: upload the dSYMs of an Xcode build. Run it from a Run Script build phase of the app target (documented in next/docs/ios-dsym-upload.md of the bugsee-capacitor repository).
 #
 #   BUGSEE_APP_TOKEN   the app token. Unset or empty: the phase does nothing and the build is unaffected.
+#   BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE   a build setting; YES makes the phase do nothing in an archive (the scheme's post-action uploads there).
 #
-# It calls `bugsee-cli xcode upload-dsyms` (the public @bugsee/cli package). The binary is looked up, in this order:
-#   1. the native binary of the @bugsee/cli devDependency (node_modules/@bugsee/cli-darwin-*), which needs no Node.js;
-#   2. node_modules/.bin/bugsee-cli of the same devDependency (needs `node` on the build's PATH);
-#   3. a `bugsee-cli` on PATH.
-# node_modules is searched upwards from the Xcode project folder (SRCROOT), so a hoisted monorepo install is found too.
+# It calls `bugsee-cli xcode upload-dsyms` (the public @bugsee/cli package), found as bugsee-find-cli.sh describes.
 #
 # This script never fails the build: a missing token, a missing CLI or a failed upload is reported as a note or a warning and the
 # exit status is 0. The token is read from the environment only; it is never put on a command line or printed.
@@ -22,38 +19,32 @@ if [ -z "$token" ]; then
   exit 0
 fi
 
+# An archive whose scheme runs `bugsee-cli xcode post-action` uploads the dSYMs there; with this build setting at YES the phase leaves the
+# archive to it, so the dSYMs are not sent twice. A build phase sees no ARCHIVE_PATH, so an archive is recognised as ACTION=install into
+# Xcode's archive staging folder (INSTALL_ROOT .../ArchiveIntermediates/<scheme>/InstallationBuildProductsLocation). Any other build (Debug,
+# `xcodebuild build`, a plain `xcodebuild install` into a DSTROOT of your own) is still handled here; when in doubt the phase uploads.
+case "${INSTALL_ROOT:-}" in
+  */ArchiveIntermediates/*) staging=1 ;;
+  *) staging=0 ;;
+esac
+if [ "${ACTION:-}" = "install" ] && [ "$staging" = 1 ] && [ "${BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE:-}" = "YES" ]; then
+  note "BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE is YES; leaving the dSYM upload of this archive to the scheme's post-action."
+  exit 0
+fi
+
 # Only a build that produces dSYMs has anything to upload (a Debug build usually does not).
 if [ "${DEBUG_INFORMATION_FORMAT:-}" != "dwarf-with-dsym" ]; then
   note "DEBUG_INFORMATION_FORMAT is '${DEBUG_INFORMATION_FORMAT:-}', not 'dwarf-with-dsym'; there are no dSYMs to upload for this build."
   exit 0
 fi
 
-# Xcode starts build phases with a minimal PATH; a Node.js or CLI installed with Homebrew is usually not on it. The directories added
-# can be replaced (an empty value adds none) with BUGSEE_DSYM_EXTRA_PATH; the tests use it to stay independent of the machine.
-extra_path="${BUGSEE_DSYM_EXTRA_PATH-/opt/homebrew/bin:/usr/local/bin}"
-if [ -n "$extra_path" ]; then PATH="$PATH:$extra_path"; fi
-
-# Prints the first existing executable <dir>/node_modules/<relative path>, searching from the project folder upwards.
-find_in_node_modules() {
-  dir="${SRCROOT:-$PWD}"
-  while :; do
-    if [ -x "$dir/node_modules/$1" ]; then printf '%s' "$dir/node_modules/$1"; return 0; fi
-    parent=$(dirname "$dir")
-    [ "$parent" = "$dir" ] && return 1
-    dir="$parent"
-  done
-}
-
-# The order is global, not per folder: a native binary anywhere above the project wins over a Node wrapper nearer to it.
-find_cli() {
-  for arch in arm64 x64; do
-    found=$(find_in_node_modules "@bugsee/cli-darwin-$arch/bin/bugsee-cli") && { printf '%s' "$found"; return 0; }
-  done
-  if command -v node >/dev/null 2>&1; then
-    found=$(find_in_node_modules ".bin/bugsee-cli") && { printf '%s' "$found"; return 0; }
-  fi
-  command -v bugsee-cli 2>/dev/null
-}
+# find_cli and the PATH extension (Xcode starts build phases with a minimal PATH) live in a file next to this one.
+lib="$(dirname "$0")/bugsee-find-cli.sh"
+if [ ! -f "$lib" ]; then
+  warn "$lib was not found (the bugsee-capacitor package is incomplete), so the dSYMs were not uploaded."
+  exit 0
+fi
+. "$lib"
 
 cli=$(find_cli)
 if [ -z "$cli" ]; then

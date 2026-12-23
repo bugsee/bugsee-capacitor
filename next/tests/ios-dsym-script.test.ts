@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -57,6 +57,9 @@ function setup(): Setup {
   };
   return { srcroot, bin, log, run };
 }
+
+// What Xcode sets as INSTALL_ROOT for the build phases of an archive.
+const STAGING = '/dd/Build/Intermediates.noindex/ArchiveIntermediates/App/InstallationBuildProductsLocation';
 
 describe('bugsee-upload-dsyms.sh', () => {
   it('is a no-op without a token (unset, empty or blank) and never calls the CLI', () => {
@@ -221,10 +224,51 @@ describe('bugsee-upload-dsyms.sh', () => {
     expect(r.calls[0]).toContain('@bugsee/cli-darwin-arm64/bin/bugsee-cli');
   });
 
-  it('is shipped in the npm package and is POSIX sh', () => {
+  it('leaves an archive to the scheme post-action only when BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE is YES (#100)', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const skipped = s.run({ ACTION: 'install', INSTALL_ROOT: STAGING, BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE: 'YES' });
+    expect(skipped.status).toBe(0);
+    expect(skipped.out).toContain('note: Bugsee: BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE is YES');
+    expect(skipped.calls).toEqual([]);
+    // Every other combination still uploads: another action (a plain build, Debug), the setting at NO or unset, or any other value.
+    for (const env of [
+      { ACTION: 'build', INSTALL_ROOT: STAGING, BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE: 'YES' },
+      { ACTION: 'install', INSTALL_ROOT: STAGING, BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE: 'NO' },
+      { ACTION: 'install', INSTALL_ROOT: STAGING, BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE: undefined },
+      { ACTION: undefined, INSTALL_ROOT: STAGING, BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE: 'YES' },
+      // `xcodebuild install` into a DSTROOT of your own is not an archive, and nothing else would upload its dSYMs.
+      { ACTION: 'install', INSTALL_ROOT: '/tmp/dst', BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE: 'YES' },
+      { ACTION: 'install', INSTALL_ROOT: undefined, BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE: 'YES' },
+    ].map((env, i) => ({ env, calls: i + 1 }))) {
+      const r = s.run(env.env);
+      expect(r.status, JSON.stringify(env.env)).toBe(0);
+      expect(r.calls, JSON.stringify(env.env)).toHaveLength(env.calls); // the stand-in's log grows by one call per run
+    }
+  });
+
+  it('warns and succeeds when the shared CLI lookup file next to it is missing', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'));
+    const alone = join(dirname(s.srcroot), 'alone');
+    mkdirSync(alone, { recursive: true });
+    copyFileSync(SCRIPT, join(alone, 'bugsee-upload-dsyms.sh'));
+    const r = spawnSync('/bin/sh', [join(alone, 'bugsee-upload-dsyms.sh')], {
+      env: { PATH: `${s.bin}:/usr/bin:/bin`, SRCROOT: s.srcroot, DEBUG_INFORMATION_FORMAT: 'dwarf-with-dsym', BUGSEE_APP_TOKEN: SECRET, STUB_LOG: s.log },
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(0);
+    expect(`${r.stdout}${r.stderr}`).toContain('warning: Bugsee:');
+    expect(`${r.stdout}${r.stderr}`).toContain('bugsee-find-cli.sh was not found');
+    expect(existsSync(s.log)).toBe(false);
+  });
+
+  it('is shipped in the npm package (with the lookup file it sources) and is POSIX sh', () => {
     const pkg = JSON.parse(readFileSync(resolve(__dirname, '../packages/plugin/package.json'), 'utf8')) as { files: string[] };
     expect(pkg.files).toContain('scripts/bugsee-upload-dsyms.sh');
+    expect(pkg.files).toContain('scripts/bugsee-find-cli.sh');
     expect(readFileSync(SCRIPT, 'utf8').split('\n')[0]).toBe('#!/bin/sh');
     expect(spawnSync('/bin/sh', ['-n', SCRIPT]).status).toBe(0);
+    expect(spawnSync('/bin/sh', ['-n', resolve(dirname(SCRIPT), 'bugsee-find-cli.sh')]).status).toBe(0);
   });
 });

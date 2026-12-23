@@ -242,3 +242,143 @@ export function patchIosDsymUpload(text) {
   }
   return out;
 }
+
+// ---- iOS build registration (#100) ----------------------------------------------------------------------------------------------
+// The Capacitor template has no shared scheme (Xcode makes one implicitly), so the Playground writes a shared `App` scheme whose Archive
+// action runs the post-action helper of the bugsee-capacitor package, which calls `bugsee-cli xcode post-action`. The doc
+// (next/docs/ios-build-registration.md) shows the same script by hand; a test keeps the two in step. No token is written anywhere.
+export const POST_ACTION_TITLE = 'Bugsee: Register the build';
+export const POST_ACTION_SCRIPT = [
+  'script="${SRCROOT}/../../node_modules/bugsee-capacitor/scripts/bugsee-post-action.sh"',
+  'if [ -f "$script" ]; then',
+  '  /bin/sh "$script" || true',
+  'else',
+  '  echo "warning: Bugsee: $script was not found, so the build was not registered." | tee "${PROJECT_TEMP_DIR:-${TMPDIR:-/tmp}}/bugsee-post-action.log"',
+  'fi',
+  '',
+].join('\n');
+// The post-action uploads the dSYMs of an archive, so the Release configuration tells the dSYM phase to leave archives to it.
+export const SKIP_DSYM_PHASE_SETTING = 'BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE';
+
+const xmlAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '&#10;');
+
+/** The application target of an Xcode project: its object id, its name and its product (`App.app`). */
+function appTarget(text) {
+  const targetRe = new RegExp(`^\\t\\t([0-9A-F]{24}) /\\* [^\\n]*? \\*/ = \\{\\n\\t\\t\\tisa = PBXNativeTarget;\\n[\\s\\S]*?\\n\\t\\t\\};\\n`, 'm');
+  const target = targetRe.exec(text);
+  if (!target || !target[0].includes('productType = "com.apple.product-type.application";')) throw new Error('no application target found in the Xcode project');
+  const name = /^\t\t\tname = ("?)([^"\n;]+)\1;$/m.exec(target[0]);
+  const product = /^\t\t\tproductReference = [0-9A-F]{24} \/\* ([^*\n]+?) \*\/;$/m.exec(target[0]);
+  const configList = /buildConfigurationList = ([0-9A-F]{24}) /.exec(target[0]);
+  if (!name || !product || !configList) throw new Error('unexpected application target in the Xcode project');
+  return { id: target[1], name: name[2], product: product[1], configList: configList[1] };
+}
+
+/** Sets the dSYM-phase skip setting to YES on the Release configuration of the app target (a Debug build keeps uploading from the phase). */
+export function patchIosPostActionSettings(text) {
+  const { configList } = appTarget(text);
+  const list = new RegExp(`\\t\\t${configList} /\\* [^\\n]*? \\*/ = \\{\\n\\t\\t\\tisa = XCConfigurationList;\\n\\t\\t\\tbuildConfigurations = \\(\\n([\\s\\S]*?)\\t\\t\\t\\);`).exec(text);
+  const ids = list ? [...list[1].matchAll(/^\t\t\t\t([0-9A-F]{24}) /gm)].map((m) => m[1]) : [];
+  let out = text;
+  let found = false;
+  for (const id of ids) {
+    const block = new RegExp(`\\t\\t${id} /\\* [^\\n]*? \\*/ = \\{\\n\\t\\t\\tisa = XCBuildConfiguration;\\n[\\s\\S]*?\\n\\t\\t\\};\\n`).exec(out);
+    if (!block) throw new Error('missing build configuration in the Xcode project');
+    if (!/^\t\t\tname = Release;$/m.test(block[0])) continue;
+    found = true;
+    out = out.replace(block[0], () => setBuildSetting(block[0], SKIP_DSYM_PHASE_SETTING, 'YES'));
+  }
+  if (!found) throw new Error('no Release configuration for the application target');
+  return out;
+}
+
+/** The shared scheme of the app target, with the Bugsee post-action on its Archive action. */
+export function iosSchemeWithPostAction(pbxText) {
+  const t = appTarget(pbxText);
+  const ref = (indent) =>
+    [
+      '<BuildableReference',
+      '   BuildableIdentifier = "primary"',
+      `   BlueprintIdentifier = "${t.id}"`,
+      `   BuildableName = "${xmlAttr(t.product)}"`,
+      `   BlueprintName = "${xmlAttr(t.name)}"`,
+      '   ReferencedContainer = "container:App.xcodeproj">',
+      '</BuildableReference>',
+    ]
+      .map((l) => indent + l)
+      .join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion = "1130"
+   version = "1.3">
+   <BuildAction
+      parallelizeBuildables = "YES"
+      buildImplicitDependencies = "YES">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+${ref('            ')}
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction
+      buildConfiguration = "Debug"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      shouldUseLaunchSchemeArgsEnv = "YES">
+      <Testables>
+      </Testables>
+   </TestAction>
+   <LaunchAction
+      buildConfiguration = "Debug"
+      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+      selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+      launchStyle = "0"
+      useCustomWorkingDirectory = "NO"
+      ignoresPersistentStateOnLaunch = "NO"
+      debugDocumentVersioning = "YES"
+      debugServiceExtension = "internal"
+      allowLocationSimulation = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+${ref('         ')}
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <ProfileAction
+      buildConfiguration = "Release"
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      savedToolIdentifier = ""
+      useCustomWorkingDirectory = "NO"
+      debugDocumentVersioning = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+${ref('         ')}
+      </BuildableProductRunnable>
+   </ProfileAction>
+   <AnalyzeAction
+      buildConfiguration = "Debug">
+   </AnalyzeAction>
+   <ArchiveAction
+      buildConfiguration = "Release"
+      revealArchiveInOrganizer = "YES">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "${xmlAttr(POST_ACTION_TITLE)}"
+               scriptText = "${xmlAttr(POST_ACTION_SCRIPT)}"
+               shellToInvoke = "/bin/sh">
+               <EnvironmentBuildable>
+${ref('                  ')}
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
+   </ArchiveAction>
+</Scheme>
+`;
+}

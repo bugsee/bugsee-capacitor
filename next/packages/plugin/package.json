@@ -13,6 +13,8 @@
     "android/src/main/",
     "android/build.gradle",
     "android/consumer-rules.pro",
+    "scripts/bugsee-find-cli.sh",
+    "scripts/bugsee-post-action.sh",
     "scripts/bugsee-upload-dsyms.sh",
     "ios/Sources/",
     "Package.swift",

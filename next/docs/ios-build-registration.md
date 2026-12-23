@@ -1,0 +1,78 @@
+# iOS: register the build (dependencies, version control, build environment)
+
+A Capacitor iOS app does not tell Bugsee about the build it came from. To get that, add one post-action to the app scheme's **Archive** action. It runs the shipped helper script, which calls `bugsee-cli xcode post-action` from the public [`@bugsee/cli`](https://www.npmjs.com/package/@bugsee/cli) package. For an archive it registers the build with Bugsee, collects the dependency graph (CocoaPods, Swift Package Manager, Carthage) and uploads the build's dSYMs. Without a token it does nothing, and a problem never fails the archive.
+
+The public Bugsee iOS documentation describes the build record as holding the bundle identifier, version and build number, the executable's Mach-O UUID, version control context (commit, branch), the Xcode version, build timings and the dependency graph; no IPA bytes are sent by default. By default the CLI registers Archive actions of Release configurations only: as observed with `@bugsee/cli` 0.10.0, a configuration whose name contains "Release" in any case (`Release`, `Release-Prod`) qualifies, and one that does not (`Staging`, `AppStore`, `Debug`) is skipped unless `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1` is set.
+
+## Phase or post-action: pick one
+
+Two things upload dSYMs, and `bugsee-cli xcode post-action` has no switch to leave the dSYMs out of what it does. Use one of them for a given build:
+
+| | Run Script phase ([`ios-dsym-upload.md`](ios-dsym-upload.md)) | Archive post-action (this page) |
+|---|---|---|
+| Uploads dSYMs | yes | yes |
+| Registers the build, dependency graph | no | yes |
+| Runs on | any build that produces dSYMs and has a token | Archive of a Release configuration (see above for the names) |
+| Result in the log | in the build log (`note:` and `warning:` lines) | in a log file (see below); `xcodebuild` does not print it |
+
+**Recommended: the post-action**, because it does everything the phase does for an archive and registers the build too. Add the phase as well only when you also need symbols from builds that are not archives (`xcodebuild build` of a Release configuration, or a Debug build run on a device; the phase skips a build whose `DEBUG_INFORMATION_FORMAT` is not `dwarf-with-dsym`, which is the Debug default, so that needs the setting on that configuration).
+
+If a project has both, tell the phase to leave archives to the post-action, so that the dSYMs are not sent twice: set the build setting `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE` to `YES` (on the app target, for every configuration that you archive and that the CLI registers, which by default means the ones with "Release" in their name, `Release-Prod` as well as `Release`; for a configuration that the CLI skips (`Staging`, say) set the skip setting only together with `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1`, or that archive uploads no dSYMs at all). The helper script of the phase then prints a note and does nothing when Xcode is archiving (`ACTION` is `install` and `INSTALL_ROOT` is Xcode's archive staging folder, under `ArchiveIntermediates`), and still uploads in every other build, `xcodebuild install` included. The setting belongs to the target and configuration, not to a scheme: every scheme that you archive with must carry the post-action, or its archives upload no dSYMs. The Playground has both and sets it.
+
+## Set it up
+
+1. **Install the CLI** as a development dependency of the app, as in [`ios-dsym-upload.md`](ios-dsym-upload.md) (`npm install --save-dev @bugsee/cli`). The helper finds it in `node_modules` by itself, searching upwards from `ios/App`, or uses a `bugsee-cli` on the `PATH` of the build.
+
+2. **Produce dSYMs in Release** (`DEBUG_INFORMATION_FORMAT = dwarf-with-dsym`, the default of the Capacitor template).
+
+3. **Add the post-action** to the scheme that you archive: **Product** > **Scheme** > **Edit Scheme...** > **Archive** > expand it > **Post-actions** > **+** > **New Run Script Action**. Set **Provide build settings from** to the app target (without it the script gets no `SRCROOT` and no `ARCHIVE_PATH`), leave the shell as `/bin/sh` and paste:
+
+   <!-- keep in step with POST_ACTION_SCRIPT in examples/playground/scripts/native-patch.mjs (a test compares them) -->
+   ```sh
+   script="${SRCROOT}/../../node_modules/bugsee-capacitor/scripts/bugsee-post-action.sh"
+   if [ -f "$script" ]; then
+     /bin/sh "$script" || true
+   else
+     echo "warning: Bugsee: $script was not found, so the build was not registered." | tee "${PROJECT_TEMP_DIR:-${TMPDIR:-/tmp}}/bugsee-post-action.log"
+   fi
+   ```
+
+   `SRCROOT` is `ios/App`, so the path is the usual `node_modules/bugsee-capacitor` of the app. Change it if your `node_modules` is elsewhere. A scheme is a file of the project: make it **Shared** (**Manage Schemes...**) so that it is committed and CI sees it. The Capacitor template has no shared scheme; Xcode creates one implicitly. The post-action holds no token.
+
+4. **Give the build your app token** in the environment variable `BUGSEE_APP_TOKEN` (the token of the application for the iOS platform; do not commit it), exactly as for the phase: `BUGSEE_APP_TOKEN=... xcodebuild archive -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath build/App.xcarchive`. Xcode started from the Dock has no token, and the post-action then does nothing; start it from a shell that has the variable, or archive from the terminal. Post-actions are not sandboxed by *User Script Sandboxing*, so unlike the phase this needs no build setting.
+
+## What the post-action does
+
+- **No token** (unset, empty or blank): writes `note: Bugsee: BUGSEE_APP_TOKEN is not set; skipping the build registration and the dSYM upload.` and succeeds.
+- **Otherwise** it runs `bugsee-cli xcode post-action --force-foreground` with the token in the environment (never on a command line, never printed). The CLI decides whether the archive qualifies (an Archive of a Release configuration, by default), finds the `.app` in the archive, registers the build, collects the dependency graph and uploads the dSYMs. `--force-foreground` makes it wait: the CLI's default is a detached process whose output goes to `$PROJECT_TEMP_DIR/bugsee-cli.log`, which a CI job can end before it finishes and which shows no failure. The cost is that the archive step waits for the upload.
+- **The result** is written to `$PROJECT_TEMP_DIR/bugsee-post-action.log` (`$TMPDIR` when Xcode does not set it; for an archive that is a folder inside DerivedData, `.../ArchiveIntermediates/<scheme>/IntermediateBuildFilesPath/<name>.build/`), because `xcodebuild` does not print the output of a post-action. The log holds the helper's notes, the CLI's output and, at its end, the CLI's one-line summary, for example `{"build_registered":true,"artifact_uploaded":false,"dsym_uploaded":true,"deps_collected":true,...}`.
+- **Never a failed archive:** a missing CLI, a non-zero exit of the CLI, an unreachable server (which the CLI itself reports with exit status 0 and `"build_registered":false` in its summary) and `"dsym_uploaded":false` all become `warning:` lines in that log, and the helper exits 0. The CLI's `error:` lines are rewritten to `warning:`. The size-growth check (`BUGSEE_SIZE_CHECK_*`, off by default) is meant to fail a build with exit status 40; the helper swallows that on purpose, so to gate a build on it call `bugsee-cli xcode post-action --force-foreground` yourself.
+- **The CLI's `BUGSEE_*` switches** are read from the environment of the build (`bugsee-cli xcode post-action --help` lists them, and each has a flag): `BUGSEE_BUILD_INFO_ENABLED=0` turns the whole post-action off, dSYM upload included (the opt-out for a CI job or a developer who does not want it; if the dSYM phase has `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE` at `YES`, that archive then uploads no dSYMs at all, so pass `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE=NO` to `xcodebuild` as well, which overrides the project's setting); `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1` also registers non-Release archives; `BUGSEE_BUILD_INFO_ALL_ACTIONS=1` lets the CLI accept a plain build too, but it does not run the Archive-only post-action of step 3 on one: registering plain builds needs an invocation of your own (for example a post-action on the scheme's Build action), and the dSYM phase does not stand down for a plain build, so that build's dSYMs would be sent by both; `BUGSEE_DEPENDENCIES_ENABLED=0` skips the dependency graph; `BUGSEE_BUILD_INFO_TIMINGS_ENABLED=0` skips build timings; `BUGSEE_SIZE_ANALYSIS_ENABLED=1` uploads the packaged IPA for size analysis (off by default).
+- To register against another Bugsee endpoint, set `BUGSEE_ENDPOINT`. It does not change where the app sends its reports.
+
+## Troubleshooting
+
+| What `bugsee-post-action.log` says | Why, and what to do |
+|---|---|
+| no file at all | The post-action did not run: the scheme is not the one you archive, is not shared, or the action is under Build rather than Archive. (If you also have the dSYM phase with `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE` at `YES`, that archive uploaded no dSYMs either.) |
+| `BUGSEE_APP_TOKEN is not set` | The build did not get the variable (step 4). |
+| `bugsee-cli was not found` | Run `npm install --save-dev @bugsee/cli`, or put `bugsee-cli` on the `PATH` of the build. |
+| `bugsee-capacitor/scripts/bugsee-post-action.sh was not found` | The path in the post-action does not match where `bugsee-capacitor` is installed (step 3). |
+| `the build was not registered` / `the dSYMs were not uploaded` | Read the CLI's lines above it: a rejected token, no network (set `SSL_CERT_FILE` if a corporate proxy re-signs TLS) or a server error. |
+| the note, then a CLI line saying the build-info upload was skipped (for a configuration, for example) and no summary | The CLI gated the run out (a configuration other than Release, a plain build); see the switches above. The dSYMs were not uploaded either. |
+
+## The Playground
+
+`node scripts/prepare-native.mjs ios` in `next/examples/playground` writes a shared `App` scheme whose Archive action runs the post-action above, and sets `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES` on the app target's Release configuration so that the dSYM phase it also adds leaves archives to it. No token is written anywhere.
+
+```sh
+cd next/examples/playground
+node scripts/prepare-native.mjs ios
+cd ios/App
+BUGSEE_APP_TOKEN=... xcodebuild archive -project App.xcodeproj -scheme App -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/App.xcarchive CODE_SIGNING_ALLOWED=NO
+```
+
+## Not verified
+
+A real registered build: every run so far used a stand-in CLI or an unreachable endpoint, so that the build appearing in Bugsee with its commit, branch, machine and dependencies has not been seen. Archiving from the Xcode app (and where it shows the post-action's output), `npx cap build ios`, a CocoaPods project and Capacitor 7 were not run either.

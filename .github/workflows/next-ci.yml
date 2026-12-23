@@ -5,7 +5,7 @@ name: next CI
 #   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + merged-manifest check)
 #   ios      XCTest harness on a simulator + an SPM compile of the plugin
 #   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
-#   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK, then archives Release with the dSYM upload phase against an unreachable endpoint
+#   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK, then archives Release against an unreachable endpoint, once with the dSYM upload phase and once with the Archive post-action
 # No test launches the real SDK or contacts a Bugsee endpoint.
 
 on:
@@ -268,15 +268,41 @@ jobs:
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
       # The dSYM upload phase (#99): a Release archive with a throwaway token and an unreachable endpoint. The phase must find the CLI,
       # reach the upload (exit status 31 is the CLI's network failure) and warn, and still leave a green archive that holds the Bugsee framework's dSYM. Nothing leaves the runner.
+      # The Playground also has the Archive post-action (#100) and tells the phase to leave archives to it; this step sets the phase back to
+      # uploading and switches the post-action off, so that only the phase runs.
       - name: Archive in Release and run the dSYM upload phase
+        working-directory: next/examples/playground/ios/App
+        env:
+          BUGSEE_APP_TOKEN: not-a-real-token
+          BUGSEE_ENDPOINT: http://127.0.0.1:9
+          BUGSEE_BUILD_INFO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          xcodebuild archive -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" CODE_SIGNING_ALLOWED=NO BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE=NO | tee "$RUNNER_TEMP/archive.log"
+          grep -F 'note: Bugsee: uploading the dSYMs with' "$RUNNER_TEMP/archive.log"
+          grep -F 'warning: Bugsee: the dSYM upload did not complete (bugsee-cli exit status 31)' "$RUNNER_TEMP/archive.log"
+          test -d "$RUNNER_TEMP/App.xcarchive/dSYMs/Bugsee.framework.dSYM"
+      # The Archive post-action (#100): the same archive as the app has it by default. The phase must leave the archive to the post-action (so
+      # the dSYMs are sent once), and the post-action must run the CLI in the foreground, find the .app, collect the dependency graph and
+      # try the registration and the upload against the unreachable endpoint. xcodebuild does not print a post-action's output, so the result is read from its log file.
+      - name: Archive in Release and run the Archive post-action
         working-directory: next/examples/playground/ios/App
         env:
           BUGSEE_APP_TOKEN: not-a-real-token
           BUGSEE_ENDPOINT: http://127.0.0.1:9
         run: |
           set -euo pipefail
-          xcodebuild archive -project App.xcodeproj -scheme App -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/archive.log"
-          grep -F 'note: Bugsee: uploading the dSYMs with' "$RUNNER_TEMP/archive.log"
-          grep -F 'warning: Bugsee: the dSYM upload did not complete (bugsee-cli exit status 31)' "$RUNNER_TEMP/archive.log"
-          test -d "$RUNNER_TEMP/App.xcarchive/dSYMs/Bugsee.framework.dSYM"
+          xcodebuild archive -project App.xcodeproj -scheme App -configuration Release -derivedDataPath "$RUNNER_TEMP/dd-post" \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Post.xcarchive" CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/post.log"
+          grep -F 'note: Bugsee: BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE is YES' "$RUNNER_TEMP/post.log"
+          if grep -F 'note: Bugsee: uploading the dSYMs with' "$RUNNER_TEMP/post.log"; then echo 'the dSYM phase uploaded in an archive that the post-action handles'; exit 1; fi
+          log=$(find "$RUNNER_TEMP/dd-post" -name bugsee-post-action.log | head -1)
+          test -n "$log"
+          cat "$log"
+          grep -F 'note: Bugsee: registering the build with' "$log"
+          grep -F 'located .app' "$log"
+          grep -F '"deps_collected":true' "$log"
+          grep -F 'warning: Bugsee: the build was not registered' "$log"
+          grep -F '"dsym_uploaded":false' "$log"
+          test -d "$RUNNER_TEMP/Post.xcarchive/dSYMs/Bugsee.framework.dSYM"

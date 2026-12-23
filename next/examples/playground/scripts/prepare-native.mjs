@@ -2,7 +2,7 @@
 // Builds the web app, adds the Android and iOS projects when missing, syncs, applies the camera permissions, (Android) the Bugsee Gradle plugin, (iOS) the dSYM upload phase and the Archive post-action that registers the build.
 // The native projects are generated, never committed. Usage: node scripts/prepare-native.mjs [android] [ios]
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNoMaps } from './check-sourcemaps.mjs';
@@ -46,7 +46,10 @@ for (const platform of platforms) {
     const pbx = join(root, 'ios/App/App.xcodeproj/project.pbxproj');
     const schemes = join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes');
     mkdirSync(schemes, { recursive: true });
-    writeFileSync(join(schemes, 'App.xcscheme'), iosSchemeWithPostAction(readFileSync(pbx, 'utf8')));
+    // Through a temporary file and a rename, so that a failed write never leaves a damaged scheme next to the skip setting of an earlier run.
+    const scheme = join(schemes, 'App.xcscheme');
+    writeFileSync(`${scheme}.tmp`, iosSchemeWithPostAction(readFileSync(pbx, 'utf8')));
+    renameSync(`${scheme}.tmp`, scheme);
     patch(pbx, patchIosPostActionSettings);
   }
 }

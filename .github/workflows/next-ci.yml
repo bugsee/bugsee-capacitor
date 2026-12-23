@@ -304,5 +304,5 @@ jobs:
           grep -F 'located .app' "$log"
           grep -F '"deps_collected":true' "$log"
           grep -F 'warning: Bugsee: the build was not registered' "$log"
-          grep -F '"dsym_uploaded":' "$log"
+          grep -F '"dsym_uploaded":false' "$log"
           test -d "$RUNNER_TEMP/Post.xcarchive/dSYMs/Bugsee.framework.dSYM"

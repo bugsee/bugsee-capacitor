@@ -161,7 +161,9 @@ jobs:
         # BUGSEE_REQUIRE_MTC makes a missing checker a test failure instead of a skip.
         run: |
           set -euo pipefail
-          export TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"
+          MTC="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"
+          test -f "$MTC" || { echo "::error::Main Thread Checker not found at $MTC"; exit 1; }
+          export TEST_RUNNER_DYLD_INSERT_LIBRARIES="$MTC"
           export TEST_RUNNER_MTC_CRASH_ON_REPORT=1
           export TEST_RUNNER_BUGSEE_REQUIRE_MTC=1
           xcodebuild test -scheme BugseeHarness-Package \

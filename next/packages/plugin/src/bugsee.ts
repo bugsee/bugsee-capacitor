@@ -262,7 +262,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * Sequencing: the stop waits for a launch in progress and for a stop in progress, so calls run in order and the last one wins; two
    * relaunches in a row end with the second one's options. If the facade has already stopped the SDK it just launches; after the SDK stopped on its own the native stop is still called first, and its failure rejects as below. If a stop fails (normally
    * `bugsee.stop.failed`) the SDK is still running and nothing is launched, and the wrapper's runtime is already torn down as after a failed `stop()` (the last secure set stays in force but is no longer followed, and JS errors and console lines are no longer captured, until a later `launch()` or `relaunch()` retries the stop); a launch failure rejects with the launch's own code
-   * (`bugsee.launch.invalid|failed`). After the options check above, a relaunch with no previous launch in this page session rejects `bugsee.relaunch.unavailable`
+   * (`bugsee.launch.invalid|unavailable|failed`). After the options check above, a relaunch with no previous launch in this page session rejects `bugsee.relaunch.unavailable`
    * and does nothing. Resolves once the SDK has launched, like `launch()`.
    *
    * What is kept and what is not (open spans and created reports are not kept: the stop releases them, and later calls on their handles reject `stale`, except `finish()` on a span and `discard()` on a report, which resolve; on Android an error report still queued, sent with `logException` or `logUnhandledException`, rejects `stale` and is not filed): status and lifecycle listeners (when the SDK was running they hear `stopped`, usually after `stopping`, then `launching` and `launched`), the log,

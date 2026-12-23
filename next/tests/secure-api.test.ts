@@ -273,6 +273,19 @@ describe('Bugsee.secure()', () => {
     expect(lastMain(s.mock)!.rects).toEqual([[5, 5, 15, 15]]);
   });
 
+  it('the tracker still measures all of a boxless secure element with far more children than the hierarchy budget', async () => {
+    const s = setup();
+    await launched(s);
+    const el = s.doc.make();
+    el.display = 'contents';
+    for (let i = 0; i < 3000; i++) el.children.push(s.doc.make([0, i, 10, i + 1]));
+    s.bugsee.secure(el as never);
+    await flushMicrotasks();
+    const rects = lastMain(s.mock)!.rects;
+    expect(rects.length).toBeGreaterThan(0);
+    expect(Math.max(...rects.map((r) => r[3]!))).toBe(3000); // the last child's bottom edge
+  });
+
   it('a display: contents element is measured through its content, not dropped for having no box', async () => {
     const s = setup();
     await launched(s);
@@ -1294,5 +1307,33 @@ describe('createSecure attachments', () => {
     await flushMicrotasks();
     const sent = mock.named('publishSecureRectangles').map((c) => JSON.parse((c.args as { json: string }).json));
     expect(sent.at(-1)).toMatchObject({ surface: 'main', rects: [[1, 1, 2, 2], [5, 5, 6, 6]] });
+  });
+});
+
+describe('secureBoxes for a view-hierarchy request is bounded', () => {
+  const make = async () => {
+    const { createSecure } = await import('../packages/plugin/src/secure');
+    const doc = new FakeDoc();
+    const scheduler = { setInterval: () => () => undefined, beforePaint: () => () => undefined };
+    return { doc, secure: createSecure({ supported: true, platform: 'android', dom: { document: doc as never, scheduler } }) };
+  };
+
+  it('a display: contents element with a few children is measured', async () => {
+    const { doc, secure } = await make();
+    const el = doc.make();
+    el.display = 'contents';
+    for (let i = 0; i < 5; i++) el.children.push(doc.make([i, 0, i + 1, 10]));
+    expect(secure.secureBoxes(el as never)).toHaveLength(5);
+  });
+
+  it('one with far more children than the budget gives null instead of reading them all', async () => {
+    const { doc, secure } = await make();
+    const el = doc.make();
+    el.display = 'contents';
+    const kids: FakeEl[] = [];
+    for (let i = 0; i < 20_000; i++) kids.push(doc.make([0, i, 10, i + 1]));
+    el.children = kids;
+    expect(secure.secureBoxes(el as never)).toBeNull();
+    expect(kids.reduce((n, k) => n + k.measured, 0)).toBeLessThan(5000); // it stopped early
   });
 });

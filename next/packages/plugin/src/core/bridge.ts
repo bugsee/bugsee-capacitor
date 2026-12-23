@@ -20,9 +20,24 @@ export interface LifecycleEventPayload {
 /** Contract A1. `unknown` = native has seen no transition yet. */
 export type NativeStatus = 'launching' | 'launched' | 'stopping' | 'stopped' | 'unknown';
 
+/**
+ * A41: `emittedAt` is the native wall clock (epoch ms) at the moment the SDK asked, before the placement is sampled and native arms its own deadline. A `vh`
+ * request also carries where the web view sits (the SDK's unit, screen space) so JS can place boxes: `originX`/`originY` (the viewport's
+ * top-left), `unit` (SDK units per device pixel: 1 on Android, 1/screen scale on iOS), `density` (device pixels per CSS pixel the display
+ * is at: the sampled density on Android, the screen scale on iOS), `tolerance` (how far `devicePixelRatio / density` may be from 1) and
+ * `decimals` (digits boxes are rounded outward to). Native sends no placement when it has none (unbound or never sampled): it then answers
+ * the SDK null itself and emits nothing.
+ */
 export interface DataRequestPayload {
   id: string;
   type: string;
+  emittedAt?: number;
+  originX?: number;
+  originY?: number;
+  unit?: number;
+  density?: number;
+  tolerance?: number;
+  decimals?: number;
 }
 
 /** A22: native emits this on every page generation bump (page start, renderer loss). */
@@ -123,6 +138,13 @@ export interface BugseeWrapperBridge {
    */
   getLaunchOptions(options: Record<string, never>): Promise<{ json: string }>;
   getHostLaunchOptions(options: Record<string, never>): Promise<{ json: string }>;
+
+  /**
+   * A41: asks the SDK for a view-hierarchy pass now (the public `captureViewHierarchy`); the SDK then asks for the page's tree through
+   * the `vh` data request. Resolves once the SDK took the call. By the SDK's documentation it does nothing while the SDK is not launched or the
+   * option `capture.view-hierarchy` is off (not verified on a device). Rejects `bugsee.captureViewHierarchy.failed` when the SDK call throws (Android only; iOS always resolves).
+   */
+  captureViewHierarchy(options: Record<string, never>): Promise<Empty>;
 
   channelLog(options: {
     tag: string;

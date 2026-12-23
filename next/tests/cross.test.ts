@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { DEFAULT_MAX_PENDING_REQUESTS } from '../packages/plugin/src/core/index';
 import { BODY_ABSENCE_REASONS, LOG_LEVEL, LOG_SOURCE, NETWORK_EVENT_FIELDS, WRAPPER_TYPE, WRAPPER_VERSION } from '../packages/plugin/src/core/index';
 import { SPAN_STATUS_CODES, SPAN_TEXT_MAX_UNITS } from '../packages/plugin/src/apm';
 import { CREATED_REPORT_TTL_MAX_MS, CREATED_REPORT_TTL_MIN_MS } from '../packages/plugin/src/created-report';
@@ -132,6 +133,15 @@ describe('the reject reason set is closed and identical in the contract, TS, And
   });
 });
 
+describe('the cap on data requests waiting for JS is the same number in JS, Android and iOS', () => {
+  it('32 on all three sides', () => {
+    const android = Number(one(read(`${javaDir}/DataRequestBroker.java`), /MAX_PENDING\s*=\s*(\d+)\s*;/, 'android cap'));
+    const ios = Number(one(read(`${swiftDir}/DataRequestBroker.swift`), /maxPending\s*=\s*(\d+)/, 'ios cap'));
+    expect(android).toBe(DEFAULT_MAX_PENDING_REQUESTS);
+    expect(ios).toBe(DEFAULT_MAX_PENDING_REQUESTS);
+  });
+});
+
 describe('the per-publish rectangle cap is the same number in JS, Android and iOS (fail-closed fallback must rarely trigger)', () => {
   it('JS MAX_RECTS_PER_PUBLISH equals the Android and iOS native caps', () => {
     const android = Number(one(read(`${javaDir}/SecureRectangleStore.java`), /MAX_RECTS_PER_PUBLISH\s*=\s*(\d+)\s*;/, 'android cap'));
@@ -233,6 +243,24 @@ describe('the phase 2 gap audit lists exactly the bridge methods that exist toda
     const java = read(`${javaDir}/BugseeWrapperBridge.java`);
     const found = [...java.matchAll(/@PluginMethod[^\n]*\n\s*public void (\w+)\(/g)].map((m) => m[1] as string).sort();
     expect(found).toEqual(methods);
+  });
+  it('matches the iOS plugin methods', () => {
+    const swift = read('ios/Sources/BugseePlugin/BugseeWrapperBridge.swift');
+    const found = [...swift.matchAll(/CAPPluginMethod\(name: "(\w+)"/g)].map((m) => m[1] as string).sort();
+    // `addListener` is Capacitor's own on iOS (the base plugin class), declared by the plugin on Android.
+    expect(found).toEqual(methods.filter((m) => m !== 'addListener'));
+  });
+});
+
+describe('the dataRequest event carries the same fields on all three sides (A41)', () => {
+  const ts = [...one(read('src/core/bridge.ts'), /export interface DataRequestPayload \{([\s\S]*?)\n\}/, 'DataRequestPayload').matchAll(/^\s+([A-Za-z]+)\??:/gm)].map((m) => m[1] as string).sort();
+  it('Android writes them', () => {
+    const java = one(read(`${javaDir}/BridgeGlue.java`), /public void emitDataRequest\([^)]*\) \{([\s\S]*?)\n    \}/, 'emitDataRequest');
+    expect([...java.matchAll(/payload\.put\("(\w+)"/g)].map((m) => m[1] as string).sort()).toEqual(ts);
+  });
+  it('iOS writes them', () => {
+    const swift = one(read('ios/Sources/BugseePlugin/DataRequestBroker.swift'), /var fields: \[String: Any\] \{([\s\S]*?)\n    \}/, 'fields');
+    expect([...swift.matchAll(/"(\w+)":/g)].map((m) => m[1] as string).sort()).toEqual(ts);
   });
 });
 

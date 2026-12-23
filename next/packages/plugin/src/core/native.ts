@@ -39,6 +39,7 @@ export function createUnavailableBridge(): BugseeWrapperBridge {
     startChildSpan: unavailable('startChildSpan'),
     updateSpan: unavailable('updateSpan'),
     finishSpan: unavailable('finishSpan'),
+    captureViewHierarchy: unavailable('captureViewHierarchy'),
     trace: unavailable('trace'),
     startBlackout: unavailable('startBlackout'),
     endBlackout: unavailable('endBlackout'),

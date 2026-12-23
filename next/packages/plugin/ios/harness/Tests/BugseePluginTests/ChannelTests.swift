@@ -40,7 +40,7 @@ final class ChannelTests: XCTestCase {
     }
 
     func testLogFallsBackToTheFourArgumentFormOnAnOlderChannel() {
-        let state = BridgeState(registrar: FakeRegistrar(), rectangleSource: nil)
+        let state = BridgeState(registrar: FakeRegistrar(), rectangleSource: nil, dataRequests: DataRequestBroker(placement: { nil }))
         let old = OldChannel()
         state.channel.set(old)
         let core = BridgeCore(state: state, driver: FakeDriver(), breadcrumbs: FakeBreadcrumbFactory())
@@ -50,7 +50,7 @@ final class ChannelTests: XCTestCase {
     }
 
     func testCallsBeforeARegisteredChannelAreDroppedSilently() {
-        let state = BridgeState(registrar: FakeRegistrar(), rectangleSource: nil)
+        let state = BridgeState(registrar: FakeRegistrar(), rectangleSource: nil, dataRequests: DataRequestBroker(placement: { nil }))
         let core = BridgeCore(state: state, driver: FakeDriver(), breadcrumbs: FakeBreadcrumbFactory())
         XCTAssertSuccess(core.channelLog(tag: nil, message: "m", level: 3, source: nil, timestamp: nil))
         XCTAssertSuccess(core.channelNetworkEvent(json: json(["id": "1", "stage": "before"])))

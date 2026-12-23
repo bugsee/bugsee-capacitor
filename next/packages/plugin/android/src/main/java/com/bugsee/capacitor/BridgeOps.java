@@ -62,6 +62,9 @@ final class BridgeOps {
 
         boolean isBlackout();
 
+        /** The SDK's public view-hierarchy trigger (A41). Synchronous, called on the plugin thread; the SDK does nothing when it is not running (by its documentation; not verified on a device). Any exception is a failure. */
+        void captureViewHierarchy();
+
         // The launch-option reads (A42). Synchronous, called on the plugin thread; any exception is a failure; a null answer is a failure for getLaunchOptions only (getHostLaunchOptions reads it as the empty object).
         /** The options in effect: the SDK's defaults with the host's merged over them. */
         Map<String, ?> getLaunchOptions();
@@ -414,6 +417,15 @@ final class BridgeOps {
 
     Outcome isBlackout() {
         return guarded("isBlackout", () -> Outcome.with("blackout", sdk.isBlackout()));
+    }
+
+    // ---- view hierarchy (A41) -----------------------------------------------------------------------
+
+    Outcome captureViewHierarchy() {
+        return guarded("captureViewHierarchy", () -> {
+            sdk.captureViewHierarchy();
+            return Outcome.ok();
+        });
     }
 
     private static boolean validName(final Object name) {

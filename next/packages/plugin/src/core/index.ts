@@ -70,4 +70,4 @@ export type {
   FilterOutcome,
 } from './filters.js';
 export { DEFAULT_DATA_REQUEST_DEADLINE_MS, DEFAULT_MAX_PENDING_REQUESTS, DataRequests } from './data-requests.js';
-export type { DataRequestHandler, DataRequestOptions } from './data-requests.js';
+export type { DataRequest, DataRequestHandler, DataRequestOptions, DataRequestPlacement } from './data-requests.js';

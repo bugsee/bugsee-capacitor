@@ -104,6 +104,11 @@ final class FakeDriver: SDKDriver {
     func startBlackout() { lock.lock(); blackoutCalls.append(("start", Thread.isMainThread)); order.append("start"); blackout = true; lock.unlock() }
     func endBlackout() { lock.lock(); blackoutCalls.append(("end", Thread.isMainThread)); order.append("end"); blackout = false; lock.unlock() }
     func isBlackout() -> Bool { lock.lock(); defer { lock.unlock() }; blackoutCalls.append(("is", Thread.isMainThread)); return blackout }
+    /// View hierarchy (A41): the thread of every call.
+    private var viewHierarchyStore: [Bool] = []
+    /// Whether each call ran on main, read under the lock the writers hold.
+    var viewHierarchyCalls: [Bool] { lock.lock(); defer { lock.unlock() }; return viewHierarchyStore }
+    func captureViewHierarchy() { lock.lock(); viewHierarchyStore.append(Thread.isMainThread); order.append("vh"); lock.unlock() }
     let errors = ErrorCallLog()
     func logException(name: String, reason: String, options: [String: Any]?) { errors.log(name, reason, options) }
     func logUnhandledException(name: String, reason: String) { errors.unhandled(name, reason) }
@@ -178,16 +183,22 @@ struct Rig {
     let state: BridgeState
     let core: BridgeCore
 
+    /// The queue events are emitted on (a test can drain it to prove nothing more is coming).
+    let emitQueue = DispatchQueue(label: "test.rig.emit")
+
     init(deadline: TimeInterval = WrapperConstants.dataRequestDeadline, stopDeadline: TimeInterval = 10,
          scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler,
          endpointSource: @escaping DebugEndpoint.Source = { nil }) {
-        state = BridgeState(registrar: registrar, rectangleSource: geometry, dataRequests: DataRequestBroker(deadline: deadline))
+        state = BridgeState(registrar: registrar, rectangleSource: geometry, dataRequests: DataRequestBroker(deadline: deadline, queue: emitQueue, placement: { Rig.placed }))
         core = BridgeCore(state: state, driver: driver, breadcrumbs: crumbs, stopDeadline: stopDeadline, scheduler: scheduler,
                           endpointSource: endpointSource)
         state.registry.registerEarly(state: state)
     }
 
     var channel: FakeChannel { registrar.lastChannel! }
+
+    /// Where the fake web view sits, for every request a Rig's broker gets.
+    static let placed = DataRequestPlacement(originX: 0, originY: 59, unit: 1.0 / 3.0, density: 3, tolerance: 0.05, decimals: 2)
 
 }
 

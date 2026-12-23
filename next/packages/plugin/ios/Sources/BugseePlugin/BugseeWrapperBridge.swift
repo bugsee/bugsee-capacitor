@@ -57,6 +57,7 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "startChildSpan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateSpan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "finishSpan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "captureViewHierarchy", returnType: CAPPluginReturnPromise),
     ]
 
     private var core: BridgeCore { BridgeRuntime.shared.core }
@@ -85,7 +86,7 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
                            self.emit("lifecycle", ["name": name, "data": data ?? NSNull()])
                            return true
                        },
-                       dataRequest: { [weak self] id, type in self?.emit("dataRequest", ["id": id, "type": type]) },
+                       dataRequest: { [weak self] event in self?.emit("dataRequest", event.fields) },
                        hasDataRequestListener: { reg.has("dataRequest") },
                        pageChanged: { [weak self] page in
                            guard let self = self, reg.has("pageChanged") else { return }
@@ -197,6 +198,10 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func isBlackout(_ call: CAPPluginCall) {
         core.isBlackout { r in Self.finish(call, r) }
+    }
+
+    @objc func captureViewHierarchy(_ call: CAPPluginCall) {
+        core.captureViewHierarchy { r in Self.finish(call, r) }
     }
 
     @objc func logException(_ call: CAPPluginCall) {
@@ -328,11 +333,17 @@ final class BridgeRuntime {
     let core: BridgeCore
     private let sampler: WebViewSampler
 
+    /// The production state. A41: the web view is placed from a fresh main-thread sample of `source` (a request from another thread is
+    /// answered nil). A separate function so a test can build it over a fake source.
+    static func makeState(registrar: WrapperRegistrar, source: SurfaceGeometrySource) -> BridgeState {
+        BridgeState(registrar: registrar, rectangleSource: source, dataRequests: DataRequestBroker.placed(by: source))
+    }
+
     private init() {
         let box = webViewBox
         var stateRef: BridgeState?
         let sampler = WebViewSampler(webView: { box.resolve() }, onPageStart: { stateRef?.pageStarted() })
-        let st = BridgeState(registrar: RealRegistrar(), rectangleSource: sampler)
+        let st = Self.makeState(registrar: RealRegistrar(), source: sampler)
         stateRef = st
         state = st
         self.sampler = sampler
@@ -340,7 +351,7 @@ final class BridgeRuntime {
     }
 
     func attach(webView: @escaping () -> WKWebView?, lifecycle: @escaping (String, String?) -> Bool,
-                dataRequest: @escaping (String, String) -> Void, hasDataRequestListener: @escaping () -> Bool,
+                dataRequest: @escaping (DataRequestEvent) -> Void, hasDataRequestListener: @escaping () -> Bool,
                 pageChanged: @escaping (Int) -> Void) {
         webViewBox.set(webView)
         state.lifecycle.setEmitter(lifecycle)

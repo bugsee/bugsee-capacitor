@@ -33,10 +33,10 @@ final class MutationSurvivorsTests: XCTestCase {
     }
 
     func testReplyReportsWhetherItAnsweredARequest() {
-        let broker = DataRequestBroker(deadline: 5)
+        let broker = DataRequestBroker(deadline: 5, placement: { Rig.placed })
         let got = expectation(description: "emitted")
         var id: String?
-        broker.setEmitter({ i, _ in id = i; got.fulfill() }, hasListener: { true })
+        broker.setEmitter({ e in id = e.id; got.fulfill() }, hasListener: { true })
         broker.request(type: "vh", callback: FakeCallback())
         wait(for: [got], timeout: 2)
         XCTAssertFalse(broker.reply(id: "unknown", payload: nil))

@@ -87,7 +87,7 @@ export function createRuntime(options: RuntimeOptions = {}): Runtime {
   const hub = new LifecycleHub(bridge, sink);
   const filters = new JsFilters();
   const channel = new WrapperChannel(bridge, hub, filters, safety);
-  const dataRequests = new DataRequests(bridge, safety);
+  const dataRequests = new DataRequests(bridge, safety, sink ? { sink } : {});
   const registry = new SecureRegionRegistry(bridge, hub, {
     ...options.registry,
     // An explicit `scheduler: undefined` must not remove the retry timer (the registry's re-sends depend on it): the default stays.

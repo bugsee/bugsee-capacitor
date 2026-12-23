@@ -191,6 +191,11 @@ public class BugseeWrapperBridge extends Plugin {
                                                                                             final Map<String, Object> attributes) {
                     return attributes == null ? Bugsee.startTransaction(name, operation) : Bugsee.startTransaction(name, operation, attributes);
                 }
+
+                @Override
+                public void captureViewHierarchy() {
+                    Bugsee.captureViewHierarchy();
+                }
             }),
             new BridgeGlue.Host() {
                 @Override
@@ -318,6 +323,12 @@ public class BugseeWrapperBridge extends Plugin {
     public void isBlackout(final PluginCall call) {
         ensurePageListener();
         glue.isBlackout(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void captureViewHierarchy(final PluginCall call) {
+        ensurePageListener();
+        glue.captureViewHierarchy(new CallAdapter(call));
     }
 
     @PluginMethod

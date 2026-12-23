@@ -80,8 +80,9 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | R10 | Send a notification (no report) | No report appears; the messaging integration gets "Playground notification" with the body, severity 2 and the rows `screen` and `build` |
 | R11 | Send a title-only notification | The integration gets a message with only the title (with the next batch) |
 | R12 | Send a notification with a blank title | The row shows `bugsee.notify.invalid`; nothing is sent |
+| R13 | Capture the view hierarchy now, then file a report | The report's view hierarchy shows this page's elements (tags, boxes, no text); with the sample box secured first (Privacy tab), it is one `BugseeSecureView` node with nothing below it |
 
-The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts` (`upload` and the dialog) and `tests/created-report-api.test.ts` (`createReport`) and `tests/notify-api.test.ts` (`notify`); the Reports tab is only enabled while launched.
+The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts` (`upload` and the dialog) and `tests/created-report-api.test.ts` (`createReport`) and `tests/notify-api.test.ts` (`notify`) and `tests/view-hierarchy.test.ts` (R13); the Reports tab is only enabled while launched.
 
 ## Perf tab (needs a launched session; performance monitoring must be on for the app)
 

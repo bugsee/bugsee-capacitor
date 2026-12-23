@@ -251,6 +251,11 @@ public class BridgeGlueTest {
             }
 
             @Override
+            public void captureViewHierarchy() {
+                data("captureViewHierarchy");
+            }
+
+            @Override
             public void logException(final Throwable t) {
                 error("logException:" + t.getMessage());
             }
@@ -313,14 +318,22 @@ public class BridgeGlueTest {
     @Test
     public void emitsOnTheContractEventNamesWithTheContractFields() {
         glue.emitLifecycle("Launched", "{\"a\":1}");
-        glue.emitDataRequest("d1", "vh");
+        glue.emitDataRequest("d1", "vh", 1_760_000_000_123L, new DataRequestBroker.Placement(3, 7, 1.0, 2.75, 0.005, 0));
         assertEquals(java.util.Arrays.asList("lifecycle", "dataRequest"), host.events);
         assertEquals("Launched", host.payloads.get(0).get("name"));
         assertEquals("{\"a\":1}", host.payloads.get(0).get("data"));
         assertEquals(2, host.payloads.get(0).size());
         assertEquals("d1", host.payloads.get(1).get("id"));
         assertEquals("vh", host.payloads.get(1).get("type"));
-        assertEquals(2, host.payloads.get(1).size());
+        // A41: the native wall clock at request time and where the web view sits, as flat numbers.
+        assertEquals(1_760_000_000_123L, host.payloads.get(1).get("emittedAt"));
+        assertEquals(3, host.payloads.get(1).get("originX"));
+        assertEquals(7, host.payloads.get(1).get("originY"));
+        assertEquals(1.0, host.payloads.get(1).get("unit"));
+        assertEquals(2.75, host.payloads.get(1).get("density"));
+        assertEquals(0.005, host.payloads.get(1).get("tolerance"));
+        assertEquals(0, host.payloads.get(1).get("decimals"));
+        assertEquals(9, host.payloads.get(1).size());
     }
 
     @Test
@@ -1025,6 +1038,24 @@ public class BridgeGlueTest {
             assertEquals(names[i], java.util.Collections.singletonList("bugsee." + names[i] + ".failed"), call.rejects);
             assertEquals(names[i], 0, call.resolves + call.resolveWiths);
         }
+    }
+
+    @Test
+    public void captureViewHierarchyCallsTheSdkAndResolvesWithNothing() {
+        final FakeCall call = new FakeCall();
+        glue.captureViewHierarchy(call);
+        assertEquals(1, call.resolves);
+        assertEquals(0, call.resolveWiths);
+        assertEquals(java.util.Collections.singletonList("captureViewHierarchy"), dataCalls);
+    }
+
+    @Test
+    public void captureViewHierarchyRejectsWithTheCodeOnlyWhenTheSdkThrows() {
+        throwOnData = true;
+        final FakeCall call = new FakeCall();
+        glue.captureViewHierarchy(call);
+        assertEquals(java.util.Collections.singletonList("bugsee.captureViewHierarchy.failed"), call.rejects);
+        assertEquals(0, call.resolves + call.resolveWiths);
     }
 
     // ---- error calls (A30) ----

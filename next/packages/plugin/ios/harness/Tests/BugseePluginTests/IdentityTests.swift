@@ -77,7 +77,7 @@ final class IdentityTests: XCTestCase {
 
     func testTheOldChannelStaysInUseUntilTheNewOneIsAnnouncedEvenIfTheAnnouncementIsAsynchronous() {
         let registrar = AsyncRegistrar(); registrar.delay = 0.05
-        let state = BridgeState(registrar: registrar, rectangleSource: nil)
+        let state = BridgeState(registrar: registrar, rectangleSource: nil, dataRequests: DataRequestBroker(placement: { nil }))
         let core = BridgeCore(state: state, driver: FakeDriver(), breadcrumbs: FakeBreadcrumbFactory())
         state.registry.registerEarly(state: state)
         waitUntil("the first channel is announced") { state.channel.current != nil }

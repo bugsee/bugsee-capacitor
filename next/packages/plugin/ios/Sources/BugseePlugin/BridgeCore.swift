@@ -53,7 +53,7 @@ final class BridgeState {
         e?(n)
     }
 
-    init(registrar: WrapperRegistrar, rectangleSource: SurfaceGeometrySource?, dataRequests: DataRequestBroker = DataRequestBroker()) {
+    init(registrar: WrapperRegistrar, rectangleSource: SurfaceGeometrySource?, dataRequests: DataRequestBroker) {
         self.dataRequests = dataRequests
         let generation = PageGeneration()
         self.page = generation
@@ -323,6 +323,15 @@ final class BridgeCore {
     func isBlackout(completion: @escaping (BridgeResult) -> Void) {
         let driver = self.driver
         Self.onMain { completion(.success(["blackout": driver.isBlackout()])) }
+    }
+
+    // MARK: view hierarchy (A41)
+
+    /// The SDK's public `captureViewHierarchy` has no failure to report, so this
+    /// always resolves. It runs on main like the blackout calls, so it is ordered with `launch` and `stop`. `completion` runs inside the hop.
+    func captureViewHierarchy(completion: @escaping (BridgeResult) -> Void) {
+        let driver = self.driver
+        Self.onMain { driver.captureViewHierarchy(); completion(.success([:])) }
     }
 
     // MARK: errors (A30)

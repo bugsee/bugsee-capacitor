@@ -216,7 +216,7 @@ public class WrapperRegistryTest {
             }
 
             @Override
-            public void emitDataRequest(final String id, final String type) {
+            public void emitDataRequest(final String id, final String type, final long emittedAt, final DataRequestBroker.Placement placement) {
             }
 
             @Override
@@ -244,7 +244,7 @@ public class WrapperRegistryTest {
             }
 
             @Override
-            public void emitDataRequest(final String id, final String type) {
+            public void emitDataRequest(final String id, final String type, final long emittedAt, final DataRequestBroker.Placement placement) {
             }
 
             @Override
@@ -315,7 +315,7 @@ public class WrapperRegistryTest {
             }
 
             @Override
-            public void emitDataRequest(final String id, final String type) {
+            public void emitDataRequest(final String id, final String type, final long emittedAt, final DataRequestBroker.Placement placement) {
             }
 
             @Override

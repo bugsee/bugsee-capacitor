@@ -81,12 +81,15 @@ final class BugseeWrapperAdapter: NSObject, BugseeWrapper {
 
     // MARK: report handlers
 
+    // A50: the app's JS handler, when there is one; otherwise the report passes through untouched.
     func onBeforeReportCreated(_ report: BGSReportContract, isTerminating: Bool, completion: @escaping BGSCallback) {
-        completion()
+        state.reportHandlers.dispatch(after: false, report: ContractReport(report), isTerminating: isTerminating,
+                                      awaited: Bugsee.reportHandlerCompletionAwaited, completion: completion)
     }
 
     func onAfterReportCreated(_ report: BGSReportContract, isTerminating: Bool, completion: @escaping BGSCallback) {
-        completion()
+        state.reportHandlers.dispatch(after: true, report: ContractReport(report), isTerminating: isTerminating,
+                                      awaited: Bugsee.reportHandlerCompletionAwaited, completion: completion)
     }
 }
 

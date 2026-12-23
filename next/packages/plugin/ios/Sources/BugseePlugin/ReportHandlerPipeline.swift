@@ -1,0 +1,237 @@
+// The SDK's report-handler callbacks (A50): asks JS to run the app's handler on a live report, completes the SDK's callback EXACTLY ONCE and
+// never blocks it.
+//
+// Whatever the path, a handler that cannot be run to its end (it threw or rejected, missed the deadline, JS could not be reached, the SDK does
+// not wait for the callback, the page that set it is gone) leaves the report uploaded with its video and attachments removed (`strip`): the
+// report is kept and nothing the handler was meant to redact leaks. With no handler for the phase nothing is run and nothing is changed.
+//
+// Every edit JS makes holds the delivery's lock while it checks that the delivery is live and applies the change, and the deadline (or JS, or a
+// page start) flips `done` under the same lock, so an edit that was reported as applied landed before the SDK's completion ran. The lock covers
+// only the report's own setters; the SDK's completion, JS and the scheduler are called outside it.
+import Foundation
+
+/// A report the SDK hands to a report handler, behind the plugin's seam (the SDK's contract in production, a fake in tests).
+protocol HandlerReport: ReportModel {
+    var reportId: String { get }
+    /// `bug`, `crash`, `error` or `unknown`.
+    var kind: String { get }
+    /// Leaves the captured video and every attachment out of the report. false when a step did not hold.
+    func strip() -> Bool
+}
+
+/// Where the phases outlive the process. Calls are cheap.
+protocol ReportHandlerMarker {
+    func load() -> Int
+    func save(_ phases: Int)
+}
+
+struct NoReportHandlerMarker: ReportHandlerMarker {
+    func load() -> Int { 0 }
+    func save(_ phases: Int) {}
+}
+
+/// The app's preferences: one integer under one key, nothing else.
+struct DefaultsReportHandlerMarker: ReportHandlerMarker {
+    static let key = "com.bugsee.capacitor.reporthandler.phases"
+    func load() -> Int { UserDefaults.standard.integer(forKey: Self.key) }
+    func save(_ phases: Int) { UserDefaults.standard.set(phases, forKey: Self.key) }
+}
+
+/// Which phases the app's JS report handler has, and whether the page that set them is still the current one. The phases are also kept through
+/// a marker, so a report made before JS is up (a host that launches the SDK natively) still finds out that a handler existed in the run before
+/// and is stripped instead of passed through. A JS `launch()` that comes after no `setReportHandler` of the current page clears them: JS had its
+/// chance to set the handler, so a handler the app has since removed stops stripping.
+final class ReportHandlerState {
+    static let before = 1
+    static let after = 2
+
+    private let lock = NSLock()
+    private var marker: ReportHandlerMarker
+    private var value: Int
+    /// The page that last called `set`; 0 when none did in this process.
+    private var registeredPage = 0
+
+    init(marker: ReportHandlerMarker = NoReportHandlerMarker()) {
+        self.marker = marker
+        self.value = marker.load() & (Self.before | Self.after)
+    }
+
+    func set(_ mask: Int, page: Int) {
+        lock.lock(); defer { lock.unlock() }
+        value = mask
+        registeredPage = page
+        marker.save(mask)
+    }
+
+    /// A JS `launch`: when this page did not set a handler, none is wanted.
+    func jsLaunch(page: Int) {
+        lock.lock(); defer { lock.unlock() }
+        if registeredPage != page && value != 0 {
+            value = 0
+            marker.save(0)
+        }
+    }
+
+    var phases: Int { lock.lock(); defer { lock.unlock() }; return value }
+
+    /// Whether the handler was set by the page that is current now.
+    func registeredOn(page: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return registeredPage != 0 && registeredPage == page }
+}
+
+final class ReportHandlerPipeline {
+    /// The SDK waits 30 s for each callback; native answers 10 s earlier.
+    static let liveDeadline: TimeInterval = 20
+    static let maxPending = 16
+    /// How many reports whose before phase failed are remembered, so the after phase strips again without asking.
+    static let failedMemory = 64
+    static let handlePrefix = "rh-"
+
+    /// Sends the event to JS; false when nobody listens.
+    typealias Emitter = (_ handle: String, _ phase: String, _ reportId: String, _ type: String, _ deadlineMs: Int) -> Bool
+
+    private final class Handle {
+        let id: String
+        let reportId: String
+        let report: HandlerReport
+        let completion: () -> Void
+        /// Guards `done` and `cancel`; whoever flips `done` runs the completion (after releasing it).
+        let lock = NSLock()
+        var done = false
+        var cancel: (() -> Void)?
+
+        init(id: String, reportId: String, report: HandlerReport, completion: @escaping () -> Void) {
+            self.id = id; self.reportId = reportId; self.report = report; self.completion = completion
+        }
+    }
+
+    let state: ReportHandlerState
+    private let page: () -> Int
+    private let scheduler: CreatedReports.Scheduler
+    private let lock = NSLock()
+    private var emitter: Emitter?
+    private var handles: [String: Handle] = [:]
+    private var counter = 0
+    private var failed: [String] = []
+
+    init(state: ReportHandlerState, page: @escaping () -> Int, scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
+        self.state = state
+        self.page = page
+        self.scheduler = scheduler
+    }
+
+    func setEmitter(_ emitter: Emitter?) { lock.lock(); self.emitter = emitter; lock.unlock() }
+
+    // MARK: what the bridge methods call
+
+    /// `setReportHandler`: the phases of the handler on the current page.
+    func setPhases(before: Bool, after: Bool) {
+        state.set((before ? ReportHandlerState.before : 0) | (after ? ReportHandlerState.after : 0), page: page())
+    }
+
+    /// A JS `launch`.
+    func jsLaunch() { state.jsLaunch(page: page()) }
+
+    /// `completeReportHandler`: JS is done. A handle that is gone (the deadline passed) is ignored.
+    func complete(handle id: String, failed: Bool) {
+        lock.lock(); let handle = handles[id]; lock.unlock()
+        if let handle = handle { finish(handle, failed: failed) }
+    }
+
+    /// A page start or renderer loss: the old page's JS can no longer answer, so every delivery in flight ends as a failed one.
+    func pageStarted() {
+        lock.lock(); let all = Array(handles.values); lock.unlock()
+        for handle in all { finish(handle, failed: true) }
+    }
+
+    static func isHandle(_ id: String) -> Bool { id.hasPrefix(handlePrefix) }
+
+    /// Runs `work` on the live report of `id` under its lock; nil when the handle is not live.
+    func apply<T>(_ id: String, _ work: (ReportModel) -> T) -> T? {
+        lock.lock(); let handle = handles[id]; lock.unlock()
+        guard let live = handle else { return nil }
+        live.lock.lock(); defer { live.lock.unlock() }
+        if live.done { return nil }
+        return work(live.report)
+    }
+
+    func isLive(_ id: String) -> Bool {
+        lock.lock(); let handle = handles[id]; lock.unlock()
+        guard let live = handle else { return false }
+        live.lock.lock(); defer { live.lock.unlock() }
+        return !live.done
+    }
+
+    var pendingCount: Int { lock.lock(); defer { lock.unlock() }; return handles.count }
+
+    // MARK: the SDK's callback
+
+    /// The SDK's entry point: returns promptly and arranges for `completion` to run exactly once.
+    ///
+    /// - Parameter awaited: whether the SDK waits for the completion on this call (`Bugsee.reportHandlerCompletionAwaited`, read inside the
+    ///   callback): a report recovered on the next launch does not, so JS is not asked there.
+    func dispatch(after: Bool, report: HandlerReport, isTerminating: Bool, awaited: Bool, completion: @escaping () -> Void) {
+        let once = Once()
+        let guarded: () -> Void = { if once.claim() { completion() } }
+        let wanted = after ? ReportHandlerState.after : ReportHandlerState.before
+        if state.phases & wanted == 0 { guarded(); return }   // no handler for this phase: pass through
+        let reportId = report.reportId
+        if remembered(reportId) || isTerminating || !awaited || !state.registeredOn(page: page()) {
+            _ = report.strip()
+            guarded()
+            return
+        }
+        lock.lock()
+        let full = handles.count >= Self.maxPending
+        let send = emitter
+        counter += 1
+        let id = Self.handlePrefix + String(counter)
+        lock.unlock()
+        guard !full, let emit = send else {
+            _ = report.strip()
+            guarded()
+            return
+        }
+        let handle = Handle(id: id, reportId: reportId, report: report, completion: guarded)
+        lock.lock(); handles[id] = handle; lock.unlock()
+        let cancel = scheduler(Self.liveDeadline) { [weak self] in self?.finish(handle, failed: true) }
+        handle.lock.lock()
+        let ended = handle.done
+        if !ended { handle.cancel = cancel }
+        handle.lock.unlock()
+        if ended { cancel(); return }   // the deadline (or a page start) already ended it
+        if !emit(id, after ? "after" : "before", reportId, report.kind, Int(Self.liveDeadline * 1000)) {
+            finish(handle, failed: true)
+        }
+    }
+
+    /// Ends a delivery once. `failed` strips the report first, under the lock, so no edit can follow the strip.
+    private func finish(_ handle: Handle, failed isFailure: Bool) {
+        handle.lock.lock()
+        if handle.done { handle.lock.unlock(); return }
+        handle.done = true
+        if isFailure { _ = handle.report.strip() }
+        let cancel = handle.cancel
+        handle.cancel = nil
+        handle.lock.unlock()
+        lock.lock()
+        if handles[handle.id] === handle { handles[handle.id] = nil }
+        lock.unlock()
+        cancel?()
+        if isFailure { remember(handle.reportId) }
+        handle.completion()
+    }
+
+    private func remembered(_ reportId: String) -> Bool {
+        if reportId.isEmpty { return false }
+        lock.lock(); defer { lock.unlock() }
+        return failed.contains(reportId)
+    }
+
+    private func remember(_ reportId: String) {
+        if reportId.isEmpty { return }
+        lock.lock(); defer { lock.unlock() }
+        failed.removeAll { $0 == reportId }
+        failed.append(reportId)
+        if failed.count > Self.failedMemory { failed.removeFirst(failed.count - Self.failedMemory) }
+    }
+}

@@ -18,6 +18,12 @@ enum JSONPayload {
         return CFGetTypeID(n) == CFBooleanGetTypeID()
     }
 
+    /// The Boolean a bridge argument holds; nil for anything else (a number or a text is not a Boolean).
+    static func boolValue(_ value: Any?) -> Bool? {
+        guard let v = value, isBool(v), let n = v as? NSNumber else { return nil }
+        return n.boolValue
+    }
+
     /// nil for a missing key AND for NSNull ("null" in the contract).
     static func value(_ dict: [String: Any], _ key: String) -> Any? {
         guard let v = dict[key], !(v is NSNull) else { return nil }

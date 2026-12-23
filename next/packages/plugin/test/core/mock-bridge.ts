@@ -35,7 +35,7 @@ export class MockBridge {
   holds: Record<string, Promise<void>> = {};
   /** methods that never resolve. */
   hangs = new Set<string>();
-  listeners: Record<string, Array<(e: never) => void>> = { lifecycle: [], dataRequest: [], pageChanged: [] };
+  listeners: Record<string, Array<(e: never) => void>> = { lifecycle: [], dataRequest: [], pageChanged: [], reportHandler: [] };
   removed = 0;
   addListenerError: unknown;
   /** Fails addListener for the named events only (others register normally). */
@@ -134,6 +134,8 @@ export class MockBridge {
       releaseSecureSurface: rec('releaseSecureSurface'),
       wrapperReady: rec('wrapperReady'),
       dataReply: rec('dataReply'),
+      setReportHandler: rec('setReportHandler'),
+      completeReportHandler: rec('completeReportHandler'),
       getStatus: (args: unknown) => {
         this.calls.push({ method: 'getStatus', args });
         if ('getStatus' in this.throws) throw this.throws['getStatus'];
@@ -186,6 +188,10 @@ export class MockBridge {
 
   emitPageChanged(payload: unknown): void {
     for (const l of [...(this.listeners['pageChanged'] ?? [])]) (l as (e: unknown) => void)(payload);
+  }
+
+  emitReportHandler(payload: unknown): void {
+    for (const l of [...(this.listeners['reportHandler'] ?? [])]) (l as (e: unknown) => void)(payload);
   }
 
   emitDataRequest(payload: DataRequestPayload | unknown): void {

@@ -27,6 +27,7 @@ final class EmitterHub {
     static final String STATUS_UNKNOWN = "unknown";
     static final String EVENT_LIFECYCLE = "lifecycle";
     static final String EVENT_DATA_REQUEST = "dataRequest";
+    static final String EVENT_REPORT_HANDLER = "reportHandler";
 
     private final Object lock = new Object();
     private final Deque<String[]> buffered = new ArrayDeque<>();
@@ -173,6 +174,27 @@ final class EmitterHub {
             return true;
         } catch (final Throwable t) {
             Diag.failure("emitDataRequest", t.getClass());
+            return false;
+        }
+    }
+
+    /** A50: @return false when nobody listens or delivery threw; the caller then ends the delivery itself. */
+    boolean reportHandler(final String handle, final String phase, final String reportId, final String type, final long deadlineMs) {
+        final EventEmitter target;
+        synchronized (lock) {
+            target = emitter;
+        }
+        if (target == null) {
+            return false;
+        }
+        try {
+            if (!target.hasListeners(EVENT_REPORT_HANDLER)) {
+                return false;
+            }
+            target.emitReportHandler(handle, phase, reportId, type, deadlineMs);
+            return true;
+        } catch (final Throwable t) {
+            Diag.failure("emitReportHandler", t.getClass());
             return false;
         }
     }

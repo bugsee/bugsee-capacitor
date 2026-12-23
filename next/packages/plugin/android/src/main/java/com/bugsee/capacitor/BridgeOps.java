@@ -172,7 +172,8 @@ final class BridgeOps {
         this.sdk = sdk;
         this.scheduler = scheduler;
         this.uncaught = uncaught;
-        this.reports = new CreatedReportBridge(runtime.createdReports, sdk, scheduler);
+        this.reports = new CreatedReportBridge(runtime.createdReports, sdk, scheduler, runtime.reportHandlers);
+        runtime.reportHandlers.setOptionSeconds(this::handlerTimeoutSeconds);
         this.spans = new SpanBridge(runtime.spans, sdk);
     }
 
@@ -301,6 +302,7 @@ final class BridgeOps {
             done.done(Outcome.fail(Outcome.Reason.FAILED));
             return;
         }
+        runtime.reportHandlers.jsLaunch(); // A50: a handler the page did not set before this launch is not wanted
         // A44: a debuggable host app may carry a development endpoint in its manifest; a bad one refuses the launch.
         try {
             final String endpoint = endpointSource.endpoint(context);
@@ -946,6 +948,46 @@ final class BridgeOps {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
         }
+    }
+
+    // ---- report handler (A50) -----------------------------------------------------------------------
+
+    /** The SDK's option for how long it waits for one report-handler callback, in seconds (the key is the published option name). */
+    static final String HANDLER_TIMEOUT_OPTION = "com.bugsee.option.config.report-handler-callback-timeout";
+
+    /** {@code setReportHandler}: both flags must be real booleans. */
+    Outcome setReportHandler(final Object before, final Object after) {
+        if (!(before instanceof Boolean) || !(after instanceof Boolean)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("setReportHandler", () -> {
+            runtime.reportHandlers.setPhases((Boolean) before, (Boolean) after);
+            return Outcome.ok();
+        });
+    }
+
+    /** {@code completeReportHandler}: a handle that is gone resolves; only a malformed call is invalid. */
+    Outcome completeReportHandler(final Object handle, final Object failed) {
+        if (!(handle instanceof String) || ((String) handle).isEmpty() || !(failed instanceof Boolean)) {
+            return Outcome.fail(Outcome.Reason.INVALID);
+        }
+        return guarded("completeReportHandler", () -> {
+            runtime.reportHandlers.complete((String) handle, (Boolean) failed);
+            return Outcome.ok();
+        });
+    }
+
+    /** What the pipeline reads for its deadline: the option the host or the SDK holds, or null when it cannot be read. */
+    private Integer handlerTimeoutSeconds() {
+        final Map<String, ?> options = sdk.getLaunchOptions();
+        final Object value = options == null ? null : options.get(HANDLER_TIMEOUT_OPTION);
+        final Long whole = value instanceof Number ? PayloadJson.integral(value) : null;
+        return whole == null || whole > Integer.MAX_VALUE || whole < Integer.MIN_VALUE ? null : Integer.valueOf(whole.intValue());
+    }
+
+    /** The shared deadline thread, for the pieces that arm a timer without owning a {@link BridgeOps}. */
+    static Scheduler deadlineScheduler() {
+        return DeadlineThread.INSTANCE;
     }
 
     // ---- data replies -----------------------------------------------------------------------------

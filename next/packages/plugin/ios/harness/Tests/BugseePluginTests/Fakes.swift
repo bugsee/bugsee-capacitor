@@ -201,8 +201,11 @@ struct Rig {
     init(deadline: TimeInterval = WrapperConstants.dataRequestDeadline, stopDeadline: TimeInterval = 10,
          scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler,
          endpointSource: @escaping DebugEndpoint.Source = { nil },
-         fingerprintSource: @escaping BuildTokenFingerprint.Source = { "" }) {
-        state = BridgeState(registrar: registrar, rectangleSource: geometry, dataRequests: DataRequestBroker(deadline: deadline, queue: emitQueue, placement: { Rig.placed }))
+         fingerprintSource: @escaping BuildTokenFingerprint.Source = { "" },
+         reportHandlerMarker: ReportHandlerMarker = NoReportHandlerMarker(),
+         reportHandlerScheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
+        state = BridgeState(registrar: registrar, rectangleSource: geometry, dataRequests: DataRequestBroker(deadline: deadline, queue: emitQueue, placement: { Rig.placed }),
+                            reportHandlerMarker: reportHandlerMarker, reportHandlerScheduler: reportHandlerScheduler)
         core = BridgeCore(state: state, driver: driver, breadcrumbs: crumbs, stopDeadline: stopDeadline, scheduler: scheduler,
                           endpointSource: endpointSource, fingerprintSource: fingerprintSource)
         state.registry.registerEarly(state: state)

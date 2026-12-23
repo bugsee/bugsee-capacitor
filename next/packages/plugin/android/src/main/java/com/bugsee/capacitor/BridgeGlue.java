@@ -133,6 +133,7 @@ final class BridgeGlue implements EventEmitter {
         // A37: the page that held the handle is gone; native drops the report with it.
         ops.reports().release();
         ops.spans().release(); // A40: the page that held the span handles is gone
+        runtime.reportHandlers.pageStarted(); // A50: the page that was asked to run the handler is gone: its deliveries end stripped
         emitPageChanged(runtime.secure.startNewPage());
     }
 
@@ -251,6 +252,17 @@ final class BridgeGlue implements EventEmitter {
         payload.put("tolerance", placement.tolerance);
         payload.put("decimals", placement.decimals);
         host.notifyListeners(EmitterHub.EVENT_DATA_REQUEST, payload);
+    }
+
+    @Override
+    public void emitReportHandler(final String handle, final String phase, final String reportId, final String type, final long deadlineMs) {
+        final Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("handle", handle);
+        payload.put("phase", phase);
+        payload.put("reportId", reportId);
+        payload.put("type", type);
+        payload.put("deadlineMs", deadlineMs);
+        host.notifyListeners(EmitterHub.EVENT_REPORT_HANDLER, payload);
     }
 
     @Override
@@ -495,6 +507,16 @@ final class BridgeGlue implements EventEmitter {
 
     void discardReport(final Call call) {
         respond(call, "discardReport", ops.reports().discard(call.opt("handle")));
+    }
+
+    // ---- report handler (A50) -----------------------------------------------------------------------
+
+    void setReportHandler(final Call call) {
+        respond(call, "setReportHandler", ops.setReportHandler(call.opt("before"), call.opt("after")));
+    }
+
+    void completeReportHandler(final Call call) {
+        respond(call, "completeReportHandler", ops.completeReportHandler(call.opt("handle"), call.opt("failed")));
     }
 
     // ---- performance spans (A40) --------------------------------------------------------------------

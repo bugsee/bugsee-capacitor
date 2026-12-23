@@ -32,6 +32,8 @@ final class BridgeState {
     let createdReports = CreatedReports()
     /// The open spans (A40) this process holds; here for the same reason.
     let spanHandles = SpanHandles()
+    /// The app's JS report handler (A50); here so a re-created plugin cannot lose a delivery in flight.
+    let reportHandlers: ReportHandlerPipeline
     /// Run after every page start (A37: the page that held a handle is gone).
     private var onPageStarted: (() -> Void)?
 
@@ -48,15 +50,20 @@ final class BridgeState {
     /// Page start / renderer loss (A21, A22): bump, drop the old page's lanes, tell JS.
     func pageStarted() {
         let n = rectangles.pageStarted()
+        reportHandlers.pageStarted()   // A50: the old page's JS can no longer answer
         emitLock.lock(); let e = pageEmitter; let hook = onPageStarted; emitLock.unlock()
         hook?()
         e?(n)
     }
 
-    init(registrar: WrapperRegistrar, rectangleSource: SurfaceGeometrySource?, dataRequests: DataRequestBroker) {
+    init(registrar: WrapperRegistrar, rectangleSource: SurfaceGeometrySource?, dataRequests: DataRequestBroker,
+         reportHandlerMarker: ReportHandlerMarker = NoReportHandlerMarker(),
+         reportHandlerScheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
         self.dataRequests = dataRequests
         let generation = PageGeneration()
         self.page = generation
+        self.reportHandlers = ReportHandlerPipeline(state: ReportHandlerState(marker: reportHandlerMarker), page: { generation.current },
+                                                    scheduler: reportHandlerScheduler)
         self.rectangles = SecureRectangleStore(source: rectangleSource, generation: generation)
         self.registry = WrapperRegistry(registrar: registrar)
         let store = self.rectangles
@@ -89,7 +96,7 @@ final class BridgeCore {
         self.driver = driver
         self.breadcrumbs = breadcrumbs
         self.stopDeadline = stopDeadline
-        let reports = CreatedReportOps(registry: state.createdReports, driver: driver, scheduler: scheduler)
+        let reports = CreatedReportOps(registry: state.createdReports, driver: driver, scheduler: scheduler, handlers: state.reportHandlers)
         self.reports = reports
         let spans = SpanOps(table: state.spanHandles, driver: driver)
         self.spans = spans
@@ -159,6 +166,7 @@ final class BridgeCore {
         do {
             if let endpoint = try endpointSource() { options[DebugEndpoint.optionKey] = endpoint }
         } catch { completion(.failure(.invalid(op))); return }
+        state.reportHandlers.jsLaunch()   // A50: a handler the page did not set before this launch is not wanted
         let identity = state.registry.currentIdentity ?? .initial
         // Identify the wrapper in the launch options.
         options[WrapperConstants.launchWrapperInfoKey] = [
@@ -664,6 +672,21 @@ final class BridgeCore {
         guard let crumb = breadcrumbs.make(timestamp: stamp, category: category, level: level, message: message,
                                            type: type, data: data) else { return .failure(.unavailable(op)) }
         channel.addBreadcrumb?(crumb, requiresFiltering: true)
+        return .success([:])
+    }
+
+    // MARK: report handler (A50)
+
+    func setReportHandler(before: Any?, after: Any?) -> BridgeResult {
+        guard let before = JSONPayload.boolValue(before), let after = JSONPayload.boolValue(after) else { return .failure(.invalid("setReportHandler")) }
+        state.reportHandlers.setPhases(before: before, after: after)
+        return .success([:])
+    }
+
+    /// A handle that is gone resolves; only a malformed call is invalid.
+    func completeReportHandler(handle: Any?, failed: Any?) -> BridgeResult {
+        guard let id = handle as? String, !id.isEmpty, let failed = JSONPayload.boolValue(failed) else { return .failure(.invalid("completeReportHandler")) }
+        state.reportHandlers.complete(handle: id, failed: failed)
         return .success([:])
     }
 

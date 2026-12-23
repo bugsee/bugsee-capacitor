@@ -56,6 +56,7 @@ const ROOT_TYPES = [
   'ExceptionOptions',
   'FileAttachmentOptions',
   'FilterDecision',
+  'HandlerReport',
   'IosLaunchOptions',
   'LaunchOptions',
   'LaunchOptionsApi',
@@ -73,6 +74,9 @@ const ROOT_TYPES = [
   'ReportColorName',
   'ReportColors',
   'ReportDialogOptions',
+  'ReportHandler',
+  'ReportHandlerApi',
+  'ReportKind',
   'ReportSnapshot',
   'Scalar',
   'SecureApi',
@@ -123,6 +127,10 @@ describe('public API surface', () => {
     expect(typeof facade.upload).toBe('function');
     expect(typeof facade.showReportDialog).toBe('function');
     expect(typeof facade.notify).toBe('function');
+  });
+  it('the facade instance carries setReportHandler', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.setReportHandler).toBe('function');
   });
   it('the facade instance carries the secure-region methods', () => {
     const facade = testing.createBugsee({ platform: 'web' });

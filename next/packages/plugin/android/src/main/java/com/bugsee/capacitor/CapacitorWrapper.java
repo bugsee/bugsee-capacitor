@@ -73,28 +73,17 @@ final class CapacitorWrapper implements BugseeWrapper {
         return runtime.secure.serve(display);
     }
 
-    // Report handlers: phase 1 is pass-through. The completion callback is ALWAYS called;
-    // no edit to the report is made.
+    // Report handlers (A50): with no JS handler for the phase this completes at once and edits nothing. Otherwise the pipeline asks JS, strips on a
+    // failure, and completes the SDK's callback exactly once without blocking it.
     @Override
     public void onBeforeReportCreated(final Report report, final boolean isTerminating,
                                       final Runnable completionCallback) {
-        complete(completionCallback);
+        runtime.reportHandlers.dispatch(false, report, isTerminating, completionCallback, Thread.currentThread().getName());
     }
 
     @Override
     public void onAfterReportCreated(final Report report, final boolean isTerminating,
                                      final Runnable completionCallback) {
-        complete(completionCallback);
-    }
-
-    private static void complete(final Runnable completionCallback) {
-        if (completionCallback == null) {
-            return;
-        }
-        try {
-            completionCallback.run();
-        } catch (final Throwable t) {
-            Diag.failure("reportHandler.complete", t.getClass());
-        }
+        runtime.reportHandlers.dispatch(true, report, isTerminating, completionCallback, Thread.currentThread().getName());
     }
 }

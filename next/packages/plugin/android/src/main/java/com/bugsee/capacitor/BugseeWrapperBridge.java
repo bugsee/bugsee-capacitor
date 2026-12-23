@@ -504,6 +504,18 @@ public class BugseeWrapperBridge extends Plugin {
     }
 
     @PluginMethod
+    public void setReportHandler(final PluginCall call) {
+        ensurePageListener();
+        glue.setReportHandler(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void completeReportHandler(final PluginCall call) {
+        ensurePageListener();
+        glue.completeReportHandler(new CallAdapter(call));
+    }
+
+    @PluginMethod
     public void startTransaction(final PluginCall call) {
         ensurePageListener();
         glue.startTransaction(new CallAdapter(call));

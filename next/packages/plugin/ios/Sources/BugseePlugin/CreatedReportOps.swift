@@ -23,8 +23,12 @@ final class CreatedReportOps {
     private let driver: SDKDriver
     private let scheduler: CreatedReports.Scheduler
     private let lock = NSLock()
+    /// A50: the live reports of report-handler deliveries (`rh-` handles), which take read, update and add-attachment and nothing else.
+    private let handlers: ReportHandlerPipeline?
 
-    init(registry: CreatedReports, driver: SDKDriver, scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
+    init(registry: CreatedReports, driver: SDKDriver, scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler,
+         handlers: ReportHandlerPipeline? = nil) {
+        self.handlers = handlers
         self.registry = registry
         self.driver = driver
         self.scheduler = scheduler
@@ -33,6 +37,18 @@ final class CreatedReportOps {
     private static func handleArg(_ value: Any?) -> String? {
         guard let s = value as? String, !s.isEmpty else { return nil }
         return s
+    }
+
+    /// Runs `work` on the report a handle names (a created report, or the live report of a handler delivery); nil when it is gone.
+    private func withReport<T>(_ id: String, _ work: (ReportModel) -> T) -> T? {
+        if ReportHandlerPipeline.isHandle(id) { return handlers?.apply(id, work) }
+        guard let report = registry.get(id) else { return nil }
+        return work(report)
+    }
+
+    private func exists(_ id: String) -> Bool {
+        if ReportHandlerPipeline.isHandle(id) { return handlers?.isLive(id) ?? false }
+        return registry.get(id) != nil
     }
 
     // MARK: create
@@ -85,9 +101,9 @@ final class CreatedReportOps {
         let op = "readReport"
         guard let id = Self.handleArg(handle) else { return .failure(.invalid(op)) }
         lock.lock(); defer { lock.unlock() }
-        guard let report = registry.get(id) else { return .failure(.stale(op)) }
-        guard let text = Self.snapshotJSON(report) else { return .failure(.failed(op)) }
-        return .success(["json": text])
+        guard let text = withReport(id, { Self.snapshotJSON($0) }) else { return .failure(.stale(op)) }
+        guard let json = text else { return .failure(.failed(op)) }
+        return .success(["json": json])
     }
 
     /// The JSON text of the report's fields (A37). `severity` is the SDK's integer (0 = unset on iOS).
@@ -176,16 +192,17 @@ final class CreatedReportOps {
         let op = "updateReport"
         guard let id = Self.handleArg(handle), let patch = Self.parsePatch(json) else { return .failure(.invalid(op)) }
         lock.lock(); defer { lock.unlock() }
-        guard let report = registry.get(id) else { return .failure(.stale(op)) }
-        if let summary = patch.summary { report.setSummary(summary) }
-        if let detail = patch.detail { report.setDescription(detail) }
-        if let severity = patch.severity { report.setSeverity(severity) }
-        if let labels = patch.labels { report.setLabels(labels) }
-        if let video = patch.videoIncluded { report.setVideoIncluded(video) }
-        if patch.clearAttributes { report.clearAllAttributes() }
-        if let attribute = patch.attribute { report.setAttribute(attribute.name, value: attribute.value) }
-        if let name = patch.removeAttribute { report.clearAttribute(name) }
-        return .success([:])
+        let applied: Void? = withReport(id) { report in
+            if let summary = patch.summary { report.setSummary(summary) }
+            if let detail = patch.detail { report.setDescription(detail) }
+            if let severity = patch.severity { report.setSeverity(severity) }
+            if let labels = patch.labels { report.setLabels(labels) }
+            if let video = patch.videoIncluded { report.setVideoIncluded(video) }
+            if patch.clearAttributes { report.clearAllAttributes() }
+            if let attribute = patch.attribute { report.setAttribute(attribute.name, value: attribute.value) }
+            if let name = patch.removeAttribute { report.clearAttribute(name) }
+        }
+        return applied == nil ? .failure(.stale(op)) : .success([:])
     }
 
     // MARK: attachments
@@ -211,7 +228,7 @@ final class CreatedReportOps {
         } else if let file = path as? String {
             guard Self.validPath(file) else { return .failure(.invalid(op)) }
         }
-        if registry.get(id) == nil { return .failure(.stale(op)) }
+        if !exists(id) { return .failure(.stale(op)) }
         // The file is read before the lock is taken, so that an expiry, a discard or an upload waiting for running operations never waits behind file I/O. It is opened without blocking and must be a regular file, so a pipe swapped in for it is refused.
         let payload: Data
         if let bytes = bytes {
@@ -224,9 +241,11 @@ final class CreatedReportOps {
             }
         }
         lock.lock(); defer { lock.unlock() }
-        guard let report = registry.get(id) else { return .failure(.stale(op)) }
-        if report.attachmentNames.count >= Self.maxAttachments { return .failure(.invalid(op)) }
-        return report.addAttachment(name: name, data: payload) ? .success([:]) : .failure(.failed(op))
+        let result: BridgeResult? = withReport(id) { report in
+            if report.attachmentNames.count >= Self.maxAttachments { return .failure(.invalid(op)) }
+            return report.addAttachment(name: name, data: payload) ? .success([:]) : .failure(.failed(op))
+        }
+        return result ?? .failure(.stale(op))
     }
 
     private static func validPath(_ path: String) -> Bool {

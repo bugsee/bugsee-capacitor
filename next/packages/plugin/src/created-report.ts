@@ -105,6 +105,8 @@ export interface HandleEnv {
   readonly say: (line: string) => void;
   /** Told, for every upload and discard, of a promise that settles once its native call has been made (not once native answered), so a following `createReport` crosses after it. */
   readonly closing?: (reached: Promise<void>) => void;
+  /** True once the handle's window has closed (the report handler's deadline or completion, A50): every call then rejects `stale` here, without crossing the bridge. */
+  readonly expired?: () => boolean;
 }
 
 const noop = (): void => undefined;
@@ -169,7 +171,7 @@ export function createHandle(env: HandleEnv, handle: string | null): CreatedRepo
     return new BugseeError(`bugsee.${op}.invalid`);
   };
   const open = (op: string): void => {
-    if (closed) {
+    if (closed || env.expired?.() === true) {
       env.say(`${op} stale`);
       throw new BugseeError(`bugsee.${op}.stale`);
     }

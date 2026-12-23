@@ -905,7 +905,14 @@ export default config;
   it('an undo that cannot read the config path says how to undo instead of how to set up', () => {
     const root = moved('capacitor.config.ts', "export default { ios: { path: process.env.X } };\n");
     expect(() => planSetup({ root, undo: true })).toThrow(/To undo, restore the path the setup ran with/);
-    expect(() => planSetup({ root, undo: true, android: true })).not.toThrow(/not a plain string/);
+    // the other platform's undo does not depend on the unreadable one
+    const both = project('capacitor8');
+    writeFileSync(join(both, 'capacitor.config.ts'), "export default { ios: { path: process.env.X } };\n");
+    expect(planSetup({ root: both, undo: true, android: true }).changes).toEqual([]);
+    // a spread next to a plugin option called path, with no ios or android block, is an ordinary config
+    writeFileSync(join(both, 'capacitor.config.ts'), "const base = { appId: 'x' };\nconst config = { ...base, plugins: { Foo: { path: 'a/b' } } };\nexport default config;\n");
+    expect(planSetup({ root: both }).changes.length).toBeGreaterThan(0);
+    expect(planSetup({ root: both, undo: true }).changes).toEqual([]);
   });
 
   it('leaves the defaults for configs that name no path at all, also with a switch, a spread or a call', () => {

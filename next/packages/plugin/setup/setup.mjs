@@ -18,7 +18,7 @@ const rel = (root, path) => relative(root, path).split(sep).join('/');
 
 // ---- Where the native projects are --------------------------------------------------------------------------------------------------
 // In the order the Capacitor CLI looks for them: a source file before the JSON one.
-const CONFIG_FILES = ['capacitor.config.ts', 'capacitor.config.js', 'capacitor.config.mjs', 'capacitor.config.cjs', 'capacitor.config.json'];
+const CONFIG_FILES = ['capacitor.config.ts', 'capacitor.config.js', 'capacitor.config.json'];
 
 /**
  * The text of a source file with every comment blanked and the inside of every string that is not a plain word replaced by `x`, character for
@@ -68,8 +68,16 @@ const depthAt = (text, index) => {
 /** `path` of the `ios` or `android` block of the config object in a TypeScript or JavaScript config: a plain string literal, or a refusal when it is anything else. */
 function sourcePath(file, text, platform) {
   const hid = masked(text);
-  // Every object literal that may be the config (`= {`, `default {`): the first that has the platform's block is it.
-  for (const top of hid.matchAll(/(?:=|\bdefault)\s*\(?\s*\{/g)) {
+  // The config object: the one that is exported (directly, or by the name of a variable), else any object assigned; the first with the platform's block is it.
+  const EXPORT = '(?:\\bexport\\s+default|\\bmodule\\.exports\\s*=)';
+  const direct = new RegExp(`${EXPORT}\\s*(?:[\\w$.]+\\s*\\()?\\s*\\(?\\s*\\{`).exec(hid);
+  const named = new RegExp(`${EXPORT}\\s*([\\w$]+)\\s*;?\\s*$`, 'm').exec(hid);
+  const tops = direct
+    ? [direct]
+    : named
+      ? [...hid.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${named[1].replace(/\$/g, '\\$')}\\b[^=\\n]*=\\s*(?:[\\w$.]+\\s*\\()?\\s*\\(?\\s*\\{`, 'g'))]
+      : [...hid.matchAll(/=\s*\(?\s*\{/g)];
+  for (const top of tops) {
     const found = pathIn(top);
     if (found !== undefined) return found;
   }
@@ -86,7 +94,9 @@ function sourcePath(file, text, platform) {
       }
       return null;
     };
-    const block = keyed(platform, top.index, hid.length, level);
+    let close = top.index + top[0].length;
+    for (let depth = 1; close < hid.length && depth > 0; close++) depth += hid[close] === '{' ? 1 : hid[close] === '}' ? -1 : 0;
+    const block = keyed(platform, top.index, close, level);
     if (block === null) return undefined;
     if (hid[block] !== '{') throw notPlain();
     let end = block + 1;

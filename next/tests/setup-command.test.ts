@@ -876,6 +876,22 @@ export default config;
     expect(() => planSetup({ root: named, android: true })).toThrow(/^native\/android\/build\.gradle was not found; .* holds native\/android\/\./);
   });
 
+  it('reads module.exports and a defineConfig-style call', () => {
+    for (const text of ["module.exports = { ios: { path: 'native/ios' } };\n", "const { defineConfig } = require('x');\nmodule.exports = defineConfig({\n  ios: { path: 'native/ios' },\n});\n"]) {
+      const root = moved('capacitor.config.js', text);
+      expect(planSetup({ root, ios: true }).changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+    }
+  });
+
+  it('does not take an ios block of another object after the config object', () => {
+    const root = project('capacitor8');
+    writeFileSync(join(root, 'capacitor.config.ts'), "const config = { appId: 'x', ios: { contentInset: 'always' } };\nconst other = { ios: { path: 'bad' } };\nexport default config;\n");
+    expect(planSetup({ root, ios: true }).changes.length).toBeGreaterThan(0);
+    // and a .mjs file is not a Capacitor config
+    writeFileSync(join(root, 'capacitor.config.mjs'), "export default { ios: { path: 'bad' } };\n");
+    expect(planSetup({ root, ios: true }).changes.length).toBeGreaterThan(0);
+  });
+
   it('names the custom folder in the refusals and notes about the Android and iOS files', () => {
     const root = moved('capacitor.config.json', JSON_CONFIG);
     writeFileSync(join(root, 'native/droid/build.gradle'), 'buildscript {}\n');

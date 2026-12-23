@@ -845,7 +845,7 @@ describe('Bugsee console capture (facade)', () => {
       bugsee.setConsoleCapture(false);
       expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10']);
       bugsee.setConsoleCapture(true);
-      await vi.advanceTimersByTimeAsync(1000); // the tokens refilled, so a burst of 300 drops 100 again (200 + 100 severe)
+      await vi.advanceTimersByTimeAsync(1000); // one second of tokens refilled: of the next 230 Info lines about 130 are refused
       for (let i = 0; i < 230; i += 1) console.log(`b ${i}`);
       await bugsee.stop();
       expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10', expect.stringMatching(/^bugsee: consoleCapture dropped (?:[1-9]\d*)$/)]);

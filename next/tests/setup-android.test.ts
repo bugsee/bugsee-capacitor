@@ -78,7 +78,7 @@ describe('patchRootGradle', () => {
     for (const line of ["classpath 'org.jetbrains.kotlinx:kover-gradle-plugin:0.8.0'", 'classpath "org.jetbrains.kotlin:kotlin-stdlib:1.9.24"', "classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin-api:1.9.24'", "classpath group: 'org.jetbrains.kotlinx', name: 'kotlinx-serialization-json', version: '1.6.0'"]) {
       expect(patchRootGradle(add(line), '4.1.2', '2.2.20'), line).toContain("classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'");
     }
-    for (const line of ['classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"', 'classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24")', "classpath name: 'kotlin-gradle-plugin', group: 'org.jetbrains.kotlin', version: '1.9.24'"]) {
+    for (const line of ['classpath "org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:1.9.24"', 'classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"', 'classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24")', "classpath name: 'kotlin-gradle-plugin', group: 'org.jetbrains.kotlin', version: '1.9.24'"]) {
       const src = add(line);
       expect(patchRootGradle(src, '4.1.2', '2.2.20'), line).not.toContain('kotlin-gradle-plugin:2.2.20');
     }

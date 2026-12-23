@@ -15,9 +15,9 @@ const APP_MARK_BEGIN_PREFIX = '// >>> bugsee gradle plugin';
 const classpath = (coordinates) => new RegExp(`^([ \\t]*)classpath\\s*(\\(?)\\s*(['"])(${coordinates})\\3[^\\n]*\\n`, 'm');
 const AGP_LINE = classpath('com\\.android\\.tools\\.build:gradle:[^\'"]*');
 // A Kotlin Gradle plugin the project declares in any of its forms: a classpath line for `kotlin-gradle-plugin` (as `org.jetbrains.kotlin:kotlin-gradle-plugin:x`
-// or `classpath group: 'org.jetbrains.kotlin', name: 'kotlin-gradle-plugin'`, in either order), or an `id 'org.jetbrains.kotlin...'` line of a plugins block.
+// or `classpath group: 'org.jetbrains.kotlin', name: 'kotlin-gradle-plugin'`, in either order), a plugin marker coordinate (`org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:x`), or an `id 'org.jetbrains.kotlin...'` line of a plugins block.
 // Other artifacts of the group (`kotlin-stdlib`, `kotlinx-...`, `kotlin-gradle-plugin-api`) are not the plugin: the Bugsee plugin needs the plugin itself.
-const KOTLIN_LINE = /^[ \t]*classpath\b(?=[^\n]*org\.jetbrains\.kotlin(?![\w-]))(?=[^\n]*kotlin-gradle-plugin(?![\w-]))[^\n]*\n|^(?![ \t]*(?:\/\/|\*))[^\n]*?\bid\s*\(?\s*['"]org\.jetbrains\.kotlin[.'"][^\n]*\n/m;
+const KOTLIN_LINE = /^[ \t]*classpath\b(?=[^\n]*org\.jetbrains\.kotlin(?![\w-]))(?=[^\n]*kotlin-gradle-plugin(?![\w-]))[^\n]*\n|^[ \t]*classpath\b[^\n]*org\.jetbrains\.kotlin\.[\w.]*gradle\.plugin(?![\w-])[^\n]*\n|^(?![ \t]*(?:\/\/|\*))[^\n]*?\bid\s*\(?\s*['"]org\.jetbrains\.kotlin[.'"][^\n]*\n/m;
 const BUGSEE_LINE = classpath("com\\.bugsee:bugsee-android-gradle-plugin:[^'\"]*");
 const OWN_LINES = /^[ \t]*classpath[^\n]*?\/\/ added by bugsee-capacitor setup[ \t]*\r?\n/gm;
 const OWN_BUGSEE_LINES = /^[ \t]*classpath[^\n]*bugsee-android-gradle-plugin[^\n]*\/\/ added by bugsee-capacitor setup[ \t]*\r?\n/gm;

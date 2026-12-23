@@ -948,8 +948,11 @@ describe('unifiedDiff', () => {
     const diff = unifiedDiff('big', `${lines.join('\n')}\n`, `${edited.join('\n')}\n`);
     expect(Date.now() - started).toBeLessThan(5000);
     expect(diff.split('\n').filter((l) => /^[-+][^-+]/.test(l))).toEqual(['+added', '-line 199999']);
-    const wide = unifiedDiff('w', `${Array.from({ length: 3000 }, (_, i) => `a${i}`).join('\n')}\n`, `${Array.from({ length: 3000 }, (_, i) => `b${i}`).join('\n')}\n`);
-    expect(wide.split('\n').filter((l) => l.startsWith('-a')).length).toBe(3000);
-    expect(wide.split('\n').filter((l) => l.startsWith('+b')).length).toBe(3000);
+    // 3000 changed lines with a common line between each pair: past the edit limit the common lines are shown as removed and added too
+    const mixed = (tag: string) => `x-${tag}\n${Array.from({ length: 3000 }, (_, i) => `${tag}${i}\nsame${i}`).join('\n')}\ny-${tag}\n`;
+    const wide = unifiedDiff('w', mixed('a'), mixed('b'));
+    expect(wide).not.toMatch(/^ same/m);
+    expect(wide.split('\n').filter((l) => l.startsWith('-same')).length).toBe(3000);
+    expect(wide.split('\n').filter((l) => l.startsWith('+same')).length).toBe(3000);
   });
 });

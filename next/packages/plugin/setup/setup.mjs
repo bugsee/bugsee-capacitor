@@ -144,7 +144,7 @@ function planAndroid(root, opts, dir) {
     const reason = refusalReason(caught);
     const label = rel(root, dir);
     if (reason === null || label === 'android') throw caught;
-    throw refuse(reason.replace(/(?<![\w/.-])android\/(?=(?:app\/)?build\.gradle|\.)/g, `${label}/`));
+    throw refuse(reason.replace(/(?<![\w/.-])android\/(?=(?:app\/)?build\.gradle|\.)/g, () => `${label}/`));
   }
 }
 

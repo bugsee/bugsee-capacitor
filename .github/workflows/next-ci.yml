@@ -60,7 +60,14 @@ jobs:
           BUGSEE_ENDPOINT: http://127.0.0.1:9
         run: |
           set -euo pipefail
-          npx vite build --outDir "$RUNNER_TEMP/pg-dist" --emptyOutDir
+          # The upload carries the version and build of the native app (#102): read them with the helper from a stand-in Android project and
+          # check the upload command the plugin prints (the endpoint refuses the connection, so the command is printed as failed).
+          mkdir -p "$RUNNER_TEMP/native-root/android/app"
+          printf 'android {\n  defaultConfig {\n    versionCode 4207\n    versionName "7.8.9"\n  }\n}\n' > "$RUNNER_TEMP/native-root/android/app/build.gradle"
+          native="$(node scripts/native-version.mjs android --root "$RUNNER_TEMP/native-root")"
+          eval "$native"
+          npx vite build --outDir "$RUNNER_TEMP/pg-dist" --emptyOutDir 2>&1 | tee "$RUNNER_TEMP/pg-build.log"
+          grep -F -- '--type sourcemaps --version 7.8.9 --build 4207' "$RUNNER_TEMP/pg-build.log"
           node scripts/check-sourcemaps.mjs stamped "$RUNNER_TEMP/pg-dist"
       - name: Option tables equal a fresh generation from the committed manifest fixtures
         working-directory: next

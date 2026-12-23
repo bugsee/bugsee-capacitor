@@ -1,0 +1,294 @@
+#!/usr/bin/env node
+// The version and build number the installed native app reports, read from the Capacitor native projects, so a JavaScript source-map
+// upload can carry the same two values (see next/docs/source-maps.md). One file, no dependencies: copy it into your own project.
+//
+//   node native-version.mjs android|ios [--root <dir with android/ and ios/>] [--target <Xcode target>] [--configuration <Debug|Release>]
+//                           [--format shell|args|json]
+//
+//   shell (default)  export BUGSEE_APP_VERSION='1.2.3' and export BUGSEE_APP_BUILD='45' lines:   native="$(node native-version.mjs android)" && eval "$native"
+//   args             --version '1.2.3' --build '45', for `bugsee-cli debug-files upload`
+//   json             {"version":"1.2.3","build":"45"}
+//
+// Android: versionName / versionCode of android/app/build.gradle (or build.gradle.kts), as literals.
+// iOS: the application target of ios/App/App.xcodeproj: Info.plist CFBundleShortVersionString / CFBundleVersion when the plist holds a literal,
+// otherwise the MARKETING_VERSION / CURRENT_PROJECT_VERSION build settings (the ones the plist refers to, or the ones the target uses when the plist
+// is generated), taken from the target and, when it has none, from the project.
+// It never guesses: a value it cannot read as a literal, or one that differs between configurations, is an error that says what to set by hand.
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const fail = (message) => {
+  throw new Error(message);
+};
+const HAND = 'Set BUGSEE_APP_VERSION and BUGSEE_APP_BUILD by hand.';
+
+/** Gradle source without comments, read in one pass so that a comment marker inside a string or inside the other kind of comment is not misread. */
+function stripGradleComments(text) {
+  let out = '';
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+      out += ' ';
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** The name of the innermost block that holds `index` (`defaultConfig`, `free`, ...), or '' at the top level. */
+function enclosingBlock(text, index) {
+  const stack = [];
+  let start = 0;
+  for (let i = 0; i < index; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      i++;
+      while (i < index && text[i] !== c && text[i] !== '\n') i += text[i] === '\\' ? 2 : 1;
+    } else if (c === '{') {
+      stack.push(/([A-Za-z_]\w*)\s*(?:\([^)]*\))?\s*$/.exec(text.slice(start, i))?.[1] ?? '');
+      start = i + 1;
+    } else if (c === '}') {
+      stack.pop();
+      start = i + 1;
+    } else if (c === '\n' || c === ';') start = i + 1;
+  }
+  return stack[stack.length - 1] ?? '';
+}
+
+function distinct(values, what, where) {
+  const set = [...new Set(values)];
+  if (set.length === 0) fail(`${where}: no ${what} found. ${HAND}`);
+  if (set.length > 1) fail(`${where}: ${what} differs (${set.map((v) => JSON.stringify(v)).join(', ')}), so the installed app depends on the variant. ${HAND}`);
+  return set[0];
+}
+
+/** `{ version, build }` from the text of an app module's build.gradle or build.gradle.kts. */
+export function androidVersion(gradleText, where = 'build.gradle') {
+  const text = stripGradleComments(gradleText);
+  // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.
+  if (/\bversion(?:Code|Name)Override\b/.test(text)) fail(`${where}: versionCodeOverride or versionNameOverride is set, so the installed version depends on the variant. ${HAND}`);
+  // The setter form can assign a value anywhere (`release { setVersionName("9.9") }`), and the key scan below does not see it.
+  if (/\bset(?:VersionCode|VersionName)\b/.test(text)) fail(`${where}: setVersionCode or setVersionName is called, so the installed version may depend on the variant. ${HAND}`);
+  // A suffix is appended to the version of a build type or flavor, so the installed version is not the one in defaultConfig.
+  if (/\bversionNameSuffix\b/.test(text)) fail(`${where}: versionNameSuffix is set, so the installed version depends on the variant. ${HAND}`);
+  const read = (key, literal, what) => {
+    // Every assignment of the key: `versionName "1.0"`, `versionName = "1.0"`, `versionCode 7`, `versionCode = 7`.
+    const all = [...text.matchAll(new RegExp(`\\b${key}\\b\\s*(?:=|\\()?\\s*("[^"\\n]*"|'[^'\\n]*'|[^\\s;)}]*)(?=([^\\n]*))`, 'g'))];
+    // Whatever follows the value on its line must be a separator, a closing brace or nothing: `versionCode 3 + 1` is an expression, not 3.
+    const found = all.filter((m) => m[1].trim() !== '');
+    // Only defaultConfig is read: a value in a product flavor or build type applies to some variants, and a flavor without one inherits the default.
+    for (const m of found) {
+      const block = enclosingBlock(text, m.index);
+      if (block !== 'defaultConfig') fail(`${where}: ${what} is set in ${block === '' ? 'the top level' : `"${block}"`}, not in defaultConfig, so the installed value may depend on the variant. ${HAND}`);
+    }
+    const values = found.map((m) => (/^\s*(?:$|[;)}])/.test(m[2]) ? m[1].trim() : `${m[1]}${m[2]}`.trim()));
+    if (values.length === 0) fail(`${where}: no ${what} found. ${HAND}`);
+    const parsed = values.map((v) => {
+      const m = literal.exec(v);
+      if (!m) fail(`${where}: ${what} is not a literal (${JSON.stringify(v)}), so it cannot be read without running Gradle. ${HAND}`);
+      return m[1] ?? m[2];
+    });
+    return distinct(parsed, what, where);
+  };
+  return {
+    version: read('versionName', /^"([^"$]*)"$|^'([^']*)'$/, 'versionName'),
+    build: read('versionCode', /^(0|[1-9]\d*)$/, 'versionCode'),
+  };
+}
+
+// ---- iOS ---------------------------------------------------------------------------------------------------------------------------
+
+/** The text between the braces that open at `from` (the index of a `{`), braces inside quoted strings ignored. */
+function braceBlock(text, from) {
+  let depth = 0;
+  let quote = false;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === '"') quote = false;
+    } else if (c === '"') quote = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return text.slice(from + 1, i);
+  }
+  return fail('project.pbxproj: unbalanced braces');
+}
+
+/** Every object of a pbxproj as `{ id, body }`, by isa. */
+function pbxObjects(text, isa) {
+  const out = [];
+  const head = /^\t\t([0-9A-Za-z]+)(?: \/\*[^*]*\*\/)? = \{/gm;
+  for (let m = head.exec(text); m !== null; m = head.exec(text)) {
+    const body = braceBlock(text, m.index + m[0].length - 1);
+    if (new RegExp(`\\bisa = ${isa};`).test(body)) out.push({ id: m[1], body });
+  }
+  return out;
+}
+
+const xmlUnescape = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+const unquote = (v) => (v.startsWith('"') ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v);
+const field = (body, name) => {
+  const m = new RegExp(`(?:^|[\\n\\t; ])${name} = ("(?:[^"\\\\]|\\\\.)*"|[^;\\s]+)(?: /\\*[^*]*\\*/)?;`).exec(body);
+  return m ? unquote(m[1]) : undefined;
+};
+
+function buildSettings(body) {
+  const at = body.indexOf('buildSettings = {');
+  if (at < 0) return {};
+  const block = braceBlock(body, at + 'buildSettings = '.length);
+  const out = {};
+  for (const m of block.matchAll(/^\s*(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*)) = ("(?:[^"\\]|\\.)*"|[^;]*?);$/gm)) out[m[1] ?? m[2]] = unquote(m[3].trim());
+  return out;
+}
+
+/** Named build configurations of a configuration list: `{ name -> settings }`. */
+function configurations(text, listId) {
+  const list = pbxObjects(text, 'XCConfigurationList').find((o) => o.id === listId);
+  if (!list) fail(`project.pbxproj: configuration list ${listId} not found`);
+  const ids = [...(/buildConfigurations = \(([\s\S]*?)\);/.exec(list.body)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([0-9A-Za-z]{8,})/g)].map((m) => m[1]);
+  const all = pbxObjects(text, 'XCBuildConfiguration');
+  const out = {};
+  for (const id of ids) {
+    const c = all.find((o) => o.id === id);
+    if (c) out[field(c.body, 'name') ?? id] = { settings: buildSettings(c.body), base: /baseConfigurationReference =/.test(c.body) };
+  }
+  return out;
+}
+
+/** Resolve `$(NAME)` / `${NAME}` (the plain forms only) against `settings`; anything else is an error. */
+function resolveSetting(value, settings, what, where, check = () => {}) {
+  let out = value;
+  for (let i = 0; i < 5 && /\$[({]/.test(out); i++) {
+    out = out.replace(/\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]/g, (all, name) => {
+      check(name);
+      const v = settings[name];
+      if (v === undefined) fail(`${where}: ${what} refers to ${all}, which is not a literal build setting in the project file (an .xcconfig is not read). ${HAND}`);
+      return v;
+    });
+  }
+  if (/\$/.test(out)) fail(`${where}: ${what} is not a literal (${JSON.stringify(value)}). ${HAND}`);
+  return out;
+}
+
+/** `{ version, build }` of the application target of a pbxproj; `readPlist(relativePath)` returns the text of an Info.plist or undefined. */
+export function iosVersion(pbxText, readPlist, { target, configuration } = {}) {
+  const where = 'project.pbxproj';
+  const apps = pbxObjects(pbxText, 'PBXNativeTarget').filter((t) => field(t.body, 'productType') === 'com.apple.product-type.application');
+  const named = target === undefined ? apps : apps.filter((t) => field(t.body, 'name') === target);
+  if (named.length === 0) fail(`${where}: ${target === undefined ? 'no application target' : `no application target "${target}"`} found. ${HAND}`);
+  if (named.length > 1) fail(`${where}: several application targets (${named.map((t) => field(t.body, 'name')).join(', ')}): pass --target. ${HAND}`);
+  const t = named[0];
+  const targetName = field(t.body, 'name') ?? 'the application target';
+  const project = pbxObjects(pbxText, 'PBXProject')[0];
+  const own = configurations(pbxText, field(t.body, 'buildConfigurationList'));
+  const inherited = project ? configurations(pbxText, field(project.body, 'buildConfigurationList')) : {};
+  // An SDK- or architecture-conditional setting (`"MARKETING_VERSION[sdk=iphoneos*]" = 2.0;`) is stored under its own key and would be missed.
+  for (const config of [...Object.values(own), ...Object.values(inherited)]) {
+    const conditional = Object.keys(config.settings).find((k) => /^(?:MARKETING_VERSION|CURRENT_PROJECT_VERSION|INFOPLIST_FILE|GENERATE_INFOPLIST_FILE)\[/.test(k));
+    if (conditional !== undefined) fail(`${where}: ${conditional} is a conditional setting, so the installed value depends on the SDK. ${HAND}`);
+  }
+  const names = Object.keys(own).filter((n) => configuration === undefined || n === configuration);
+  if (names.length === 0) fail(`${where}: no configuration${configuration === undefined ? '' : ` "${configuration}"`} on ${targetName}. ${HAND}`);
+
+  const versions = [];
+  const builds = [];
+  for (const name of names) {
+    const where2 = `${where} (${targetName}, ${name})`;
+    const settings = { ...(inherited[name]?.settings ?? {}), ...own[name].settings };
+    // With preprocessing on, the plist is run through the C preprocessor and a bare name in it may be a macro.
+    if (/^(?:YES|TRUE|1)$/i.test(settings.INFOPLIST_PREPROCESS ?? '')) fail(`${where2}: INFOPLIST_PREPROCESS is on, so the plist values are not literals. ${HAND}`);
+    if (own[name].base && own[name].settings.INFOPLIST_FILE === undefined && own[name].settings.GENERATE_INFOPLIST_FILE === undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets neither INFOPLIST_FILE nor GENERATE_INFOPLIST_FILE in the project file. ${HAND}`);
+    const plistPath = settings.INFOPLIST_FILE === undefined ? undefined : resolveSetting(settings.INFOPLIST_FILE, { ...settings, SRCROOT: '.', PROJECT_DIR: '.' }, 'INFOPLIST_FILE', where2).replace(/^\.\//, '');
+    const plist = plistPath === undefined ? undefined : readPlist(plistPath)?.replace(/<!--[\s\S]*?-->/g, '');
+    if (plistPath !== undefined && plist === undefined) fail(`${where2}: ${plistPath} (INFOPLIST_FILE) not found. ${HAND}`);
+    const pick = (plistKey, settingKey, what) => {
+      const fromPlist = plist === undefined ? undefined : new RegExp(`<key>${plistKey}</key>\\s*<string>([^<]*)</string>`).exec(plist)?.[1]?.trim();
+      const raw = fromPlist ?? (settings.GENERATE_INFOPLIST_FILE === 'YES' ? `$(${settingKey})` : undefined);
+      if (raw === undefined) {
+        // An Info.plist without the key, or no Info.plist and none generated (its path may come from an .xcconfig): there is nothing to read.
+        fail(`${where2}: ${plistPath === undefined ? 'no INFOPLIST_FILE, and GENERATE_INFOPLIST_FILE is not YES' : `${plistPath} has no ${plistKey}`}. ${HAND}`);
+      }
+      // The target's .xcconfig outranks the project's settings and is not read: a setting that would come from the project (directly or through another
+      // setting) could be overridden there.
+      const check = (ref) => {
+        if (own[name].base && own[name].settings[ref] === undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets no ${ref} in the project file. ${HAND}`);
+      };
+      const value = resolveSetting(fromPlist === undefined ? raw : xmlUnescape(raw), settings, `${what} (${plistKey})`, where2, check);
+      if (value === '') fail(`${where2}: ${what} is empty. ${HAND}`);
+      return value;
+    };
+    versions.push(pick('CFBundleShortVersionString', 'MARKETING_VERSION', 'the version'));
+    builds.push(pick('CFBundleVersion', 'CURRENT_PROJECT_VERSION', 'the build'));
+  }
+  return { version: distinct(versions, 'version', `${where} (${targetName})`), build: distinct(builds, 'build', `${where} (${targetName})`) };
+}
+
+// ---- Files and command line ---------------------------------------------------------------------------------------------------------
+
+/** Read the native projects under `root` (the folder holding `android/` and `ios/`). */
+export function readNativeVersion(platform, root, options = {}) {
+  if (platform === 'android') {
+    const file = ['build.gradle', 'build.gradle.kts'].map((n) => join(root, 'android/app', n)).find((p) => existsSync(p));
+    if (file === undefined) fail(`${join(root, 'android/app')}: no build.gradle or build.gradle.kts. Run "npx cap add android" first, or ${HAND}`);
+    return androidVersion(readFileSync(file, 'utf8'), file);
+  }
+  if (platform === 'ios') {
+    const dir = join(root, 'ios/App');
+    const projects = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.xcodeproj')) : [];
+    if (projects.length !== 1) fail(`${dir}: expected one .xcodeproj, found ${projects.length}. Run "npx cap add ios" first, or ${HAND}`);
+    const base = join(dir, projects[0]);
+    const readPlist = (rel) => {
+      const p = join(dir, rel);
+      return existsSync(p) ? readFileSync(p, 'utf8') : undefined;
+    };
+    const pbx = join(base, 'project.pbxproj');
+    if (!existsSync(pbx)) fail(`${pbx} not found. ${HAND}`);
+    return iosVersion(readFileSync(pbx, 'utf8'), readPlist, options);
+  }
+  return fail('the platform must be android or ios');
+}
+
+const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** The text printed for `format`. A value with a control character cannot be quoted safely and is refused. */
+export function format({ version, build }, kind = 'shell') {
+  for (const v of [version, build]) if (/[\u0000-\u001f\u007f]/.test(v)) fail('a value holds a control character');
+  if (kind === 'json') return JSON.stringify({ version, build });
+  if (kind === 'args') return `--version ${q(version)} --build ${q(build)}`;
+  if (kind === 'shell') return `export BUGSEE_APP_VERSION=${q(version)}\nexport BUGSEE_APP_BUILD=${q(build)}`;
+  return fail('--format must be shell, args or json');
+}
+
+function main(argv) {
+  const [platform, ...rest] = argv;
+  const opts = { root: process.cwd(), format: 'shell' };
+  const flags = { '--root': 'root', '--target': 'target', '--configuration': 'configuration', '--format': 'format' };
+  for (let i = 0; i < rest.length; i += 2) {
+    const key = flags[rest[i]];
+    if (key === undefined || rest[i + 1] === undefined) fail(`unknown or incomplete option ${rest[i]}`);
+    opts[key] = rest[i + 1];
+  }
+  const { root, format: kind, ...options } = opts;
+  process.stdout.write(`${format(readNativeVersion(platform, resolve(root), options), kind)}\n`);
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  try {
+    main(process.argv.slice(2));
+  } catch (e) {
+    process.stderr.write(`native-version: ${e.message}\n`);
+    process.exit(1);
+  }
+}

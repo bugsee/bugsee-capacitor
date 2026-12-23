@@ -16,8 +16,8 @@
 // Rules (each one is what the committed tables already follow):
 //  - hidden options (internal `$$` keys) are not emitted;
 //  - an option entry is {key, type, default, deprecated?, enum?}, sorted by key; enum values sorted by name;
-//  - an Android entry of a module in allowListExcludesModules carries `nativeUnsupported: true` (the registry validates it, but the
-//    plugin's native allow-list does not list it, so the wrapper never forwards it);
+//  - an Android entry of a module in allowListExcludesModules (none today: the leak-detection options are forwarded) carries
+//    `nativeUnsupported: true` (the registry validates it, but the plugin's native allow-list does not list it, so the wrapper never forwards it);
 //  - Swift allow-list: the emitted iOS keys (names only);
 //  - Java allow-list: the emitted keys except those of the modules in allowListExcludesModules, as {key, type, enum names joined by '|'};
 //  - launch-options.ts (the typed launch options): a camelCase name per option, derived from the key suffix (`capture.crash-signals` ->
@@ -38,7 +38,7 @@ export const NEXT = resolve(HERE, '../..');
 export const FIXTURES = join(HERE, 'fixtures');
 const PLATFORMS = ['android', 'ios'];
 const TYPES = new Set(['boolean', 'int', 'float', 'string', 'enum', 'map', 'list']);
-const COMMENT = 'Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.';
+const COMMENT = 'Generated from the option manifests the pinned SDKs publish; do not edit by hand.';
 
 export const OUTPUTS = {
   options: join(NEXT, 'packages/plugin/src/privacy/generated/options.json'),
@@ -61,17 +61,25 @@ export function readPins() {
   return { android: pins.android.sdk, ios: pins.ios.sdk };
 }
 
-export function loadManifest(platform, version) {
+/** The manifest of `platform` at `version`: the committed fixture (checked against its SHA-256), or `bytes` when given (a download not yet committed). */
+export function loadManifest(platform, version, bytes) {
   const rel = `${platform}/${version}.json`;
-  let bytes;
-  try {
-    bytes = readFileSync(join(FIXTURES, rel));
-  } catch {
-    fail(`no committed manifest fixture ${rel} for the pinned version (run tools/options/refresh-fixtures.mjs)`);
+  if (bytes === undefined) {
+    try {
+      bytes = readFileSync(join(FIXTURES, rel));
+    } catch {
+      fail(`no committed manifest fixture ${rel} for the pinned version (run tools/options/refresh-fixtures.mjs)`);
+    }
+    const sums = JSON.parse(readFileSync(join(FIXTURES, 'checksums.json'), 'utf8'));
+    if (sums[rel] !== sha256(bytes)) fail(`fixture ${rel} does not match its recorded SHA-256`);
   }
-  const sums = JSON.parse(readFileSync(join(FIXTURES, 'checksums.json'), 'utf8'));
-  if (sums[rel] !== sha256(bytes)) fail(`fixture ${rel} does not match its recorded SHA-256`);
-  const m = JSON.parse(bytes.toString('utf8'));
+  let m;
+  try {
+    m = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    fail(`${rel}: not valid JSON`);
+  }
+  if (typeof m !== 'object' || m === null) fail(`${rel}: not a JSON object`);
   if (m.manifestVersion !== 1) fail(`${rel}: unsupported manifestVersion ${String(m.manifestVersion)}`);
   if (m.sdk !== platform || m.sdkVersion !== version) fail(`${rel}: manifest says ${String(m.sdk)} ${String(m.sdkVersion)}`);
   if (!Array.isArray(m.options)) fail(`${rel}: no options array`);
@@ -103,18 +111,22 @@ function convertOption(rel, o, nativeUnsupported = false) {
   return e;
 }
 
-export function generate() {
+/** Regenerates every table. `manifests` ({android, ios}: bytes) replaces the committed fixtures, so a download is checked by the full rules before it is committed; `constants` replaces the parsed enum-constants.json (for tests). */
+export function generate(manifests = {}, constants = undefined) {
   const pins = readPins();
-  const cfg = JSON.parse(readFileSync(join(HERE, 'enum-constants.json'), 'utf8'));
+  const cfg = constants ?? JSON.parse(readFileSync(join(HERE, 'enum-constants.json'), 'utf8'));
+  if (typeof cfg !== 'object' || cfg === null) fail('enum-constants.json: not an object');
   const allowed = { android: ['allowListExcludesModules', 'omitEnums', 'extraEnumTables'], ios: ['constantPrefix', 'omitEnums', 'extraEnumValues', 'extraEnumTables'] };
   for (const k of Object.keys(cfg)) if (k !== '$comment' && !PLATFORMS.includes(k)) fail(`enum-constants.json: unknown section ${k}`);
+  for (const p of PLATFORMS) if (typeof cfg[p] !== 'object' || cfg[p] === null || Array.isArray(cfg[p])) fail(`enum-constants.json: missing or malformed section ${p}`);
+  for (const [p, keys] of Object.entries(allowed)) for (const k of keys) if (cfg[p][k] === undefined) fail(`enum-constants.json: ${p}.${k} is missing`);
   for (const p of PLATFORMS) for (const k of Object.keys(cfg[p])) if (!allowed[p].includes(k)) fail(`enum-constants.json: unknown key ${p}.${k}`);
   const options = { $comment: COMMENT, sdkVersions: pins };
   const enums = { $comment: COMMENT, sdkVersions: pins };
   const javaRows = [];
   for (const platform of PLATFORMS) {
     const rel = `${platform}/${pins[platform]}.json`;
-    const manifest = loadManifest(platform, pins[platform]);
+    const manifest = loadManifest(platform, pins[platform], manifests[platform]);
     const seen = new Set();
     const list = [];
     const tables = {};
@@ -218,9 +230,6 @@ export const enumsData: EnumsData = ${indent(enums)};
 const KEY_PREFIX = 'com.bugsee.option.';
 /** Constant names that mean the same value on the two platforms (the SDKs name the lowest severity differently). Declared, never guessed from equal numbers. */
 const ENUM_ALIASES = [{ android: 'VeryLow', ios: 'Low' }];
-/** Options the plugin requires at launch (no default is chosen for them; the SDK's own default is not shown). */
-const REQUIRED_AT_LAUNCH = ['com.bugsee.option.capture.crash-signals'];
-
 /** `capture.crash-signals` -> `captureCrashSignals`; `detect.exit.bg_low_memory_as_error` -> `detectExitBgLowMemoryAsError`. */
 function camelName(key) {
   if (!key.startsWith(KEY_PREFIX)) fail(`key ${key} is outside ${KEY_PREFIX}`);
@@ -298,8 +307,7 @@ export function renderLaunch(options) {
     }
     if (group === 'shared' ? a.default === null && i.default === null : e.default === null) ts += ' | null';
     const notes = [`Option \`${key}\`.`];
-    if (REQUIRED_AT_LAUNCH.includes(key)) notes.push('Required at launch: the plugin has no default value for it yet.');
-    else if (group === 'shared' && showDefault(a) !== showDefault(i)) notes.push(`Default: Android ${showDefault(a)}, iOS ${showDefault(i)}.`);
+    if (group === 'shared' && showDefault(a) !== showDefault(i)) notes.push(`Default: Android ${showDefault(a)}, iOS ${showDefault(i)}.`);
     else notes.push(`Default: ${showDefault(e)}.`);
     if (enumNames[key]) {
       for (const [p, label] of [['android', 'Android'], ['ios', 'iOS']]) {
@@ -317,7 +325,6 @@ export function renderLaunch(options) {
     const lines = [...head, `  ${name}?: ${ts};`];
     groups[group].push({ name, key, lines });
   }
-  for (const k of REQUIRED_AT_LAUNCH) if (!seenNames.has(camelName(k))) fail(`REQUIRED_AT_LAUNCH names ${k}, which no option has`);
   for (const x of ENUM_ALIASES) if (!usedAliases.has(x)) fail(`ENUM_ALIASES names ${x.android}/${x.ios}, which no shared enum option has`);
   const iface = (title, doc, g) =>
     `/** ${doc} */\nexport interface ${title} {\n${g.flatMap((o) => o.lines).join('\n')}\n}\n`;
@@ -348,7 +355,7 @@ function renderJava(rows) {
   return `package com.bugsee.capacitor;
 
 /**
- * Allow-list of the public option keys of the pinned SDK; generated from the public option constants; do not edit by hand.
+ * Allow-list of the public option keys of the pinned SDK; generated from the option manifest the SDK publishes; do not edit by hand.
  * Columns: key, type (boolean|int|float|string|enum), enum constant names joined by '|'.
  */
 final class GeneratedOptions {

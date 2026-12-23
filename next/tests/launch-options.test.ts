@@ -275,13 +275,28 @@ describe('typed options at launch', () => {
     expect(target.listeners).toEqual([]);
   });
 
-  it('the web platform does nothing for typed options too (one diagnostic, as for raw options)', async () => {
+  it('the web platform does nothing for typed options too (one diagnostic, as for raw options), after checking them', async () => {
     const mock = new MockBridge();
     const lines: string[] = [];
     const web = createBugsee({ bridge: mock.bridge, platform: 'web', sink: (l) => lines.push(l) });
-    await web.launch(TOKEN, { captureCrashSignals: 0, captureLogz: 1 } as never);
+    await web.launch(TOKEN, { captureCrashSignals: 0, captureLogs: false, ios: { captureAvplayer: true }, android: { detectThreadLeaks: true } } as never);
     expect(mock.calls).toHaveLength(0);
     expect(lines).toEqual(['bugsee: launch unsupported on web']);
+  });
+
+  it('the web platform refuses options neither platform accepts, naming the key and never calling native', async () => {
+    const mock = new MockBridge();
+    const lines: string[] = [];
+    const web = createBugsee({ bridge: mock.bridge, platform: 'web', sink: (l) => lines.push(l) });
+    for (const bad of [{ captureLogz: 1 }, { 'com.bugsee.option.capture.logz': true }, { captureLogs: 'secret-value' }, { 'com.bugsee.option.$$internal-example': 1 }]) {
+      await expect(web.launch(TOKEN, bad as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    }
+    expect(mock.calls).toHaveLength(0);
+    expect(lines.filter((l) => l.includes('launch.options rejected'))).toHaveLength(4);
+    expect(lines.join('\n')).not.toContain('secret-value');
+    // right for one platform only: accepted
+    await expect(web.launch(TOKEN, { 'com.bugsee.option.capture.video.frame-rate': 'Raw' })).resolves.toBeUndefined();
+    await expect(web.launch(TOKEN)).resolves.toBeUndefined();
   });
 });
 
@@ -468,8 +483,7 @@ describe('the generator refuses what it cannot type', () => {
       renderLaunch(tables([crash, entry('com.bugsee.option.x.s', 'enum', { enum: e({ VeryLow: 1 }), default: 'VeryLow' })], [entry('com.bugsee.option.x.s', 'enum', { enum: e({ Low: 2 }), default: 'Low' })])),
     ).toThrow(/alias VeryLow\/Low has different values/);
   });
-  it('a missing required option, and an alias no option uses', () => {
-    expect(() => renderLaunch(tables([entry('com.bugsee.option.x.y')], []))).toThrow(/REQUIRED_AT_LAUNCH/);
+  it('an alias no option uses', () => {
     expect(() => renderLaunch(tables([crash], []))).toThrow(/ENUM_ALIASES/);
   });
 });

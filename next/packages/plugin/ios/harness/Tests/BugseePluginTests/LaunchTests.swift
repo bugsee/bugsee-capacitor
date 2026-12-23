@@ -12,13 +12,24 @@ final class LaunchTests: XCTestCase {
         return result
     }
 
-    func testRejectsWhenCrashSignalsAreMissingAndInventsNoDefault() {
+    func testALaunchWithoutACrashMaskSendsNoMaskSoTheSdkDefaultApplies() throws {
         let rig = Rig()
-        XCTAssertFailure(launch(rig, options: [:]), "bugsee.launch.invalid")
-        XCTAssertFailure(launch(rig, options: ["com.bugsee.option.config.duration": 30]), "bugsee.launch.invalid")
-        XCTAssertFailure(launch(rig, options: [sig: NSNull()]), "bugsee.launch.invalid")
+        XCTAssertSuccess(launch(rig, options: [:]))
+        XCTAssertSuccess(launch(rig, options: ["com.bugsee.option.config.duration": 30]))
+        XCTAssertSuccess(launch(rig, options: [sig: NSNull()]))
+        XCTAssertEqual(rig.driver.launches.count, 3)
+        for call in rig.driver.launches { XCTAssertNil(call.options[sig], "no mask is invented") }
+        // The real SDK options object built from such a launch carries the SDK's own default mask (128 at the pinned version).
+        let built = try XCTUnwrap(RealDriver.makeOptions(try XCTUnwrap(rig.driver.launches.first?.options)))
+        XCTAssertEqual(built.crashSignals.rawValue, 128)
+        XCTAssertNil(try XCTUnwrap(built.userOptions())[sig])
+    }
+
+    func testACrashMaskThatIsGivenMustStillBeANumber() {
+        let rig = Rig()
         XCTAssertFailure(launch(rig, options: [sig: "63"]), "bugsee.launch.invalid")
         XCTAssertFailure(launch(rig, options: [sig: true]), "bugsee.launch.invalid")
+        XCTAssertFailure(launch(rig, options: [sig: [63]]), "bugsee.launch.invalid")
         XCTAssertTrue(rig.driver.launches.isEmpty)
     }
 

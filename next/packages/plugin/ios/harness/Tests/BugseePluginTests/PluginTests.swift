@@ -45,7 +45,7 @@ final class PluginTests: XCTestCase {
         let plugin = BugseeWrapperBridge()
         let cases: [(String, [String: Any], String)] = [
             ("setWrapperInfo", ["json": "{"], "bugsee.setWrapperInfo.invalid"),
-            ("launch", ["token": "placeholder", "optionsJson": "{}"], "bugsee.launch.invalid"),   // no crash-signals: rejected before the driver
+            ("launch", ["token": "placeholder", "optionsJson": "[1]"], "bugsee.launch.invalid"),   // not an object: rejected before the driver
             ("channelLog", ["message": "m", "level": 99], "bugsee.channelLog.invalid"),
             ("channelNetworkEvent", ["json": "[]"], "bugsee.channelNetworkEvent.invalid"),
             ("channelBreadcrumb", ["json": "{}"], "bugsee.channelBreadcrumb.invalid"),

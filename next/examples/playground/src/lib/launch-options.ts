@@ -1,6 +1,6 @@
 // The launch options the sample's owner picks in Setup, typed with the plugin's `LaunchOptions` (readable names, no raw
-// `com.bugsee.option.*` strings). The plugin has no default crash-signal mask (that is an open owner decision), so the sample never
-// invents one: launch stays blocked until a mask is chosen here, and the choice is stored with the other options.
+// `com.bugsee.option.*` strings). The crash-signals mask is optional: left unchosen, nothing is sent and each native SDK applies its own
+// default. A choice made here is stored with the other options.
 import type { LaunchOptions, SharedLaunchOptions } from 'bugsee-capacitor';
 
 export type { LaunchOptions };
@@ -57,6 +57,5 @@ export type LaunchPlan = { readonly ok: true; readonly options: LaunchOptions } 
 /** Whether to call `Bugsee.launch` with these options, or the message to show instead. */
 export function planLaunch(options: LaunchOptions, nativePlatform: boolean): LaunchPlan {
   if (!nativePlatform) return { ok: false, message: 'Bugsee needs Android or iOS; nothing was launched in the browser.' };
-  if (chosenSignals(options) === undefined) return { ok: false, message: 'Choose the crash signals in Setup before launching (the SDK has no default yet).' };
   return { ok: true, options };
 }

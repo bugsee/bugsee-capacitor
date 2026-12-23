@@ -9,10 +9,10 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | 3 | Setup | Scan the dashboard QR | "Token saved on this device."; last four characters shown |
 | 4 | Setup | Scan a QR of anything else | "Not a Bugsee app token" |
 | 5 | Setup | Deny the camera permission | Falls back to paste with "Camera not available. Paste the token instead." |
-| 5a | Setup | Fresh install: Launch Bugsee without choosing crash signals | Nothing launches; "Choose the crash signals in Setup before launching" |
+| 5a | Setup | Fresh install: Launch Bugsee without choosing crash signals ("SDK default (none sent)") | Status becomes "launched" (the SDK applies its own mask) |
 | 5b | Setup | Choose crash signals ("Use all six signals"), restart the app | The choice is still selected |
 | 5c | Setup | Pick a Log level, restart the app | The choice is still selected; "SDK default" clears it |
-| 6 | Setup | Launch Bugsee (crash signals chosen) | Status becomes "launched"; the session appears in the dashboard |
+| 6 | Setup | Launch Bugsee | Status becomes "launched"; the session appears in the dashboard |
 | 6a | Setup | While launched | Save, Scan and Launch are disabled ("Stop Bugsee to change the token") |
 | 7 | Setup | Stop | Status "not launched" |
 | 8 | Setup | Launch automatically, restart the app | Launches without a tap |

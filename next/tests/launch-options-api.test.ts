@@ -1,6 +1,7 @@
 // Launch options (contract A42): relaunch, getLaunchOptions and getHostLaunchOptions on the facade.
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
+import { optionEntry } from '../packages/plugin/src/privacy/options-registry';
 import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 
 const TOKEN = '00000000-0000-4000-8000-000000000000';
@@ -263,17 +264,18 @@ describe('relaunch bookkeeping and interleaving', () => {
     await bugsee.relaunch();
     expect(order(mock)).toEqual(['launch', 'stop', 'stop', 'launch']);
   });
-  it('relaunch takes typed names and sections like launch, and checks the crash-signals mask on the expanded set', async () => {
+  it('relaunch takes typed names and sections like launch; a set without a crash-signals mask is fine (the SDK default applies)', async () => {
     const { mock, bugsee } = setup();
     await bugsee.launch(TOKEN, { [MASK]: 128 });
     await bugsee.relaunch({ captureCrashSignals: 63, captureLogs: false, ios: { captureBluetoothStatus: true } });
     expect(launchOptions(mock, 1)).toEqual({ [MASK]: 63, [`${K}capture.logs`]: false });
     const before = mock.calls.length;
-    await expect(bugsee.relaunch({ captureLogs: false })).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
     await expect(bugsee.relaunch({ captureLogs: 'no' } as never)).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
     expect(mock.calls).toHaveLength(before);
     await bugsee.relaunch();
     expect(launchOptions(mock, 2)).toEqual({ [MASK]: 63, [`${K}capture.logs`]: false });
+    await bugsee.relaunch({ captureLogs: false });
+    expect(launchOptions(mock, 3)).toEqual({ [`${K}capture.logs`]: false }); // no mask sent: native applies the SDK default
   });
   it('a relaunch asks again for a blackout the app made, before the new native launch', async () => {
     const { mock, bugsee } = setup();
@@ -385,14 +387,21 @@ describe('relaunch bookkeeping and interleaving', () => {
 
 describe('relaunch diagnostics', () => {
   it('names both kinds of unforwarded key in one line, and nothing for a relaunch that is refused', async () => {
-    const { bugsee, lines } = setup('android');
-    await bugsee.launch(TOKEN, { [MASK]: 128 });
-    lines.length = 0;
-    await bugsee.relaunch({ [MASK]: 128, [`${K}capture.avplayer`]: true, [`${K}detect.memory_leaks`]: true });
-    expect(lines.filter((l) => l.includes('dropped'))).toEqual([`bugsee: relaunch.options dropped ${K}capture.avplayer,${K}detect.memory_leaks`]);
-    lines.length = 0;
-    await expect(bugsee.relaunch({ [`${K}capture.avplayer`]: true })).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
-    expect(lines.filter((l) => l.includes('dropped'))).toEqual([]);
+    // No option is flagged nativeUnsupported today (the leak options are forwarded): flag one entry for this test.
+    const flagged = optionEntry('android', `${K}detect.thread_leaks`) as { nativeUnsupported?: true };
+    flagged.nativeUnsupported = true;
+    try {
+      const { bugsee, lines } = setup('android');
+      await bugsee.launch(TOKEN, { [MASK]: 128 });
+      lines.length = 0;
+      await bugsee.relaunch({ [MASK]: 128, [`${K}capture.avplayer`]: true, [`${K}detect.thread_leaks`]: true });
+      expect(lines.filter((l) => l.includes('dropped'))).toEqual([`bugsee: relaunch.options dropped ${K}capture.avplayer,${K}detect.thread_leaks`]);
+      lines.length = 0;
+      await expect(bugsee.relaunch({ [`${K}capture.avplayer`]: true, [`${K}capture.logz`]: true })).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
+      expect(lines.filter((l) => l.includes('dropped'))).toEqual([]);
+    } finally {
+      delete flagged.nativeUnsupported;
+    }
   });
 });
 
@@ -425,14 +434,15 @@ describe('relaunch queued behind a launch that has not settled, or with no launc
     expect(mock.named('launch')).toHaveLength(2);
     expect(launchOptions(mock, 1)).toEqual({ [MASK]: 2 });
   });
-  it('a launch the SDK refused is settled: a later bare relaunch is judged before stopping', async () => {
+  it('a launch the SDK refused still counts as the launch to repeat: a later bare relaunch replays its token and (empty) options', async () => {
     const { mock, bugsee } = setup();
     mock.rejects['launch'] = { code: 'bugsee.launch.failed' };
     await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
     delete mock.rejects['launch'];
-    const calls = mock.calls.length;
-    await expect(bugsee.relaunch()).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
-    expect(mock.calls).toHaveLength(calls);
+    await bugsee.relaunch();
+    expect(mock.named('launch')).toHaveLength(2);
+    expect(mock.named('launch')[1]!.args).toMatchObject({ token: TOKEN });
+    expect(launchOptions(mock, 1)).toEqual({});
   });
 });
 
@@ -500,7 +510,6 @@ describe('relaunch', () => {
 
   it('invalid options before any launch reject invalid, not unavailable', async () => {
     const { mock, bugsee } = setup();
-    await expect(bugsee.relaunch({})).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
     await expect(bugsee.relaunch({ [`${K}no-such-key`]: 1 })).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
     expect(mock.calls).toHaveLength(0);
   });
@@ -524,39 +533,39 @@ describe('relaunch', () => {
     expect(lines.join('\n')).not.toContain('secret');
   });
 
-  it('rejects a set without crash-signals before stopping anything, and keeps what a bare relaunch replays', async () => {
+  it('a set without a crash-signals mask is accepted: it replaces the whole set and sends no mask (the SDK default)', async () => {
     const { mock, bugsee } = setup();
     await bugsee.launch(TOKEN, { [MASK]: 128, [`${K}capture.logs`]: false });
-    for (const bad of [{}, { [`${K}capture.logs`]: true }, { [MASK]: null }]) {
-      await expect(bugsee.relaunch(bad as never), JSON.stringify(bad)).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
-    }
-    expect(mock.named('stop')).toHaveLength(0);
+    await bugsee.relaunch({});
+    expect(launchOptions(mock, 1)).toEqual({});
+    await bugsee.relaunch({ [`${K}capture.logs`]: true });
+    expect(launchOptions(mock, 2)).toEqual({ [`${K}capture.logs`]: true });
     await bugsee.relaunch();
-    expect(launchOptions(mock, 1)).toEqual({ [MASK]: 128, [`${K}capture.logs`]: false });
+    expect(launchOptions(mock, 3)).toEqual({ [`${K}capture.logs`]: true });
   });
 
-  it('a bare relaunch whose remembered set has no crash-signals mask rejects invalid without stopping', async () => {
-    const { mock, bugsee, lines } = setup();
+  it('a bare relaunch after launch(token) with no options replays that: no mask is sent', async () => {
+    const { mock, bugsee } = setup();
     await bugsee.launch(TOKEN);
-    await expect(bugsee.relaunch()).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
-    expect(mock.named('stop')).toHaveLength(0);
-    expect(lines).toContain(`bugsee: relaunch.options rejected ${MASK}`);
+    expect(launchOptions(mock, 0)).toEqual({});
+    await bugsee.relaunch();
+    expect(order(mock)).toEqual(['launch', 'stop', 'launch']);
+    expect(launchOptions(mock, 1)).toEqual({});
   });
 
-  it('while a launch without a mask is still unsettled a bare relaunch queues behind it; afterwards the check applies again', async () => {
+  it('a bare relaunch queues behind a launch that has not settled and replays the options it set', async () => {
     const { mock, bugsee } = setup();
     const gate = deferred<unknown>();
     const real = mock.bridge.launch;
     mock.bridge.launch = ((a: never) => gate.promise.then(() => real(a))) as never;
-    const first = bugsee.launch(TOKEN);
+    const first = bugsee.launch(TOKEN, { [`${K}capture.logs`]: false });
     await flushMicrotasks();
-    const re = bugsee.relaunch(); // not judged yet: that launch may still set what is replayed
+    const re = bugsee.relaunch();
     gate.resolve({});
     await first;
-    await re; // the mock accepts a set without a mask: the relaunch was queued, not refused
+    await re;
     expect(order(mock)).toEqual(['launch', 'stop', 'launch']);
-    mock.bridge.launch = real;
-    await expect(bugsee.relaunch()).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' }); // settled: judged before stopping
+    expect(launchOptions(mock, 1)).toEqual({ [`${K}capture.logs`]: false });
   });
 
   it('a launch() that only shares a running launch is not what a bare relaunch replays', async () => {

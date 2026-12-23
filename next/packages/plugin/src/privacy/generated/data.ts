@@ -1,4 +1,4 @@
-// Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.
+// Generated from the option manifests the pinned SDKs publish; do not edit by hand.
 // Mirror of options.json and enums.json (the JSON files are canonical; this module exists so the package needs no JSON-module support).
 export type OptionType = 'boolean' | 'int' | 'float' | 'string' | 'enum' | 'map' | 'list';
 export interface OptionEntry {
@@ -23,7 +23,7 @@ export interface EnumsData {
   readonly ios: Readonly<Record<string, Readonly<Record<string, number | string>>>>;
 }
 export const optionsData: OptionsData = {
-  "$comment": "Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.",
+  "$comment": "Generated from the option manifests the pinned SDKs publish; do not edit by hand.",
   "sdkVersions": {
     "android": "7.7.0",
     "ios": "7.2.0"
@@ -401,20 +401,17 @@ export const optionsData: OptionsData = {
       {
         "key": "com.bugsee.option.detect.memory_leaks",
         "type": "boolean",
-        "default": true,
-        "nativeUnsupported": true
+        "default": true
       },
       {
         "key": "com.bugsee.option.detect.memory_leaks.deep_sample_rate",
         "type": "float",
-        "default": 1,
-        "nativeUnsupported": true
+        "default": 1
       },
       {
         "key": "com.bugsee.option.detect.memory_leaks.mode",
         "type": "enum",
         "default": "FAST",
-        "nativeUnsupported": true,
         "enum": {
           "name": "MemoryLeakMode",
           "values": {
@@ -427,8 +424,7 @@ export const optionsData: OptionsData = {
       {
         "key": "com.bugsee.option.detect.thread_leaks",
         "type": "boolean",
-        "default": false,
-        "nativeUnsupported": true
+        "default": false
       },
       {
         "key": "com.bugsee.option.performance.adaptive-sampling",
@@ -989,7 +985,7 @@ export const optionsData: OptionsData = {
   }
 };
 export const enumsData: EnumsData = {
-  "$comment": "Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.",
+  "$comment": "Generated from the option manifests the pinned SDKs publish; do not edit by hand.",
   "sdkVersions": {
     "android": "7.7.0",
     "ios": "7.2.0"

@@ -1,7 +1,7 @@
 package com.bugsee.capacitor;
 
 /**
- * Allow-list of the public option keys of the pinned SDK; generated from the public option constants; do not edit by hand.
+ * Allow-list of the public option keys of the pinned SDK; generated from the option manifest the SDK publishes; do not edit by hand.
  * Columns: key, type (boolean|int|float|string|enum), enum constant names joined by '|'.
  */
 final class GeneratedOptions {
@@ -71,6 +71,10 @@ final class GeneratedOptions {
         {"com.bugsee.option.detect.hang.sampling", "boolean", ""},
         {"com.bugsee.option.detect.http-errors", "boolean", ""},
         {"com.bugsee.option.detect.main_thread_misuse", "boolean", ""},
+        {"com.bugsee.option.detect.memory_leaks", "boolean", ""},
+        {"com.bugsee.option.detect.memory_leaks.deep_sample_rate", "float", ""},
+        {"com.bugsee.option.detect.memory_leaks.mode", "enum", "DEEP_DEBUG_ONLY|DEEP_EVERYWHERE|FAST"},
+        {"com.bugsee.option.detect.thread_leaks", "boolean", ""},
         {"com.bugsee.option.performance.adaptive-sampling", "boolean", ""},
         {"com.bugsee.option.performance.enabled", "boolean", ""},
         {"com.bugsee.option.performance.sample-rate", "float", ""},

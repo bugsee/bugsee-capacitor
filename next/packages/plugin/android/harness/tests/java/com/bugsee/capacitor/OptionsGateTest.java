@@ -24,12 +24,16 @@ public class OptionsGateTest {
     private static final String CRASH = NdkOptions.CrashSignals;
     private static final java.util.Set<String> TYPES =
             new HashSet<>(Arrays.asList("boolean", "int", "float", "string", "enum"));
+    /** The Android leak-detection options of the published manifest (forwarded; not constants of the AARs the plugin declares). */
+    private static final java.util.List<String> LEAK_OPTIONS = Arrays.asList(
+            "com.bugsee.option.detect.memory_leaks", "com.bugsee.option.detect.memory_leaks.deep_sample_rate",
+            "com.bugsee.option.detect.memory_leaks.mode", "com.bugsee.option.detect.thread_leaks");
     /** A synthetic internal key: the gate must reject the marker generically, whatever the name. */
     private static final String SYNTHETIC_HIDDEN = "com.bugsee.option.$$internal-example";
 
     @Test
     public void theAllowListHasTheExpectedShape() {
-        assertEquals("entry count is pinned: a change must be a deliberate regeneration", 82, GeneratedOptions.ENTRIES.length);
+        assertEquals("entry count is pinned: a change must be a deliberate regeneration", 86, GeneratedOptions.ENTRIES.length);
         final Set<String> seen = new HashSet<>();
         String previous = "";
         for (final String[] e : GeneratedOptions.ENTRIES) {
@@ -56,7 +60,8 @@ public class OptionsGateTest {
             }
         }
         for (final String[] e : GeneratedOptions.ENTRIES) {
-            assertTrue(e[0] + " is not an SDK constant in the pinned AAR", sdkKeys.contains(e[0]));
+            // The leak-detection options belong to a module the plugin does not declare: they are in the published manifest, not in these AARs.
+            assertTrue(e[0] + " is not an SDK constant in the pinned AAR", sdkKeys.contains(e[0]) || LEAK_OPTIONS.contains(e[0]));
         }
     }
 
@@ -95,7 +100,9 @@ public class OptionsGateTest {
         assertFalse(LaunchOptions.isAllowed("com.bugsee.option.x$$y"));
         assertFalse(LaunchOptions.isAllowed(null));
         assertFalse(LaunchOptions.isAllowed("not.a.bugsee.key"));
-        assertFalse(LaunchOptions.isAllowed("com.bugsee.option.detect.memory_leaks"));
+        for (final String leak : LEAK_OPTIONS) {
+            assertTrue(leak, LaunchOptions.isAllowed(leak));
+        }
         assertTrue(LaunchOptions.isAllowed(CRASH));
         assertTrue(LaunchOptions.isAllowed("com.bugsee.option.detect.crash-ndk"));
     }
@@ -122,7 +129,7 @@ public class OptionsGateTest {
     @Test
     public void aLaunchPayloadCarryingAnInternalOrUnlistedKeyIsRejectedWhole() {
         for (final String key : new String[] {SYNTHETIC_HIDDEN, "com.bugsee.option.not.a.key", "not-a-prefix-key", "wrapper_info",
-                "com.bugsee.option.detect.memory_leaks", "com.bugsee.option.capture.avplayer"}) {
+                "com.bugsee.option.capture.avplayer"}) {
             assertNull(key, LaunchOptions.parse("{\"" + CRASH + "\":128,\"" + key + "\":\"x\"}"));
         }
         assertNull(LaunchOptions.parse("{\"" + CRASH + "\":128,\"com.bugsee.option.capture.logs\":true,\"com.bugsee.option.not.a.key\":null}"));
@@ -170,7 +177,32 @@ public class OptionsGateTest {
     public void crashSignalsMustBeAnInteger() {
         assertNull(LaunchOptions.parse("{\"" + CRASH + "\":\"all\"}"));
         assertNull(LaunchOptions.parse("{\"" + CRASH + "\":1.5}"));
-        assertNull(LaunchOptions.parse("{}"));
         assertNull(LaunchOptions.parse(null));
+        assertNull("not a JSON object", LaunchOptions.parse("[]"));
+    }
+
+    @Test
+    public void theCrashSignalsOptionIsOptionalAndNothingIsInventedForIt() {
+        for (final String text : new String[] {"{}", "{\"" + CRASH + "\":null}", "{\"com.bugsee.option.capture.logs\":true}"}) {
+            final Map<String, Serializable> options = LaunchOptions.parse(text);
+            assertNotNull(text, options);
+            assertFalse(text, options.containsKey(CRASH));
+        }
+    }
+
+    @Test
+    public void theLeakDetectionOptionsAreForwardedWithTheirTypesChecked() {
+        final Map<String, Serializable> options = LaunchOptions.parse("{\"com.bugsee.option.detect.memory_leaks\":false,"
+                + "\"com.bugsee.option.detect.memory_leaks.deep_sample_rate\":0.5,\"com.bugsee.option.detect.memory_leaks.mode\":\"DEEP_EVERYWHERE\","
+                + "\"com.bugsee.option.detect.thread_leaks\":true}");
+        assertNotNull(options);
+        assertEquals(Boolean.FALSE, options.get("com.bugsee.option.detect.memory_leaks"));
+        assertEquals(Float.valueOf(0.5f), options.get("com.bugsee.option.detect.memory_leaks.deep_sample_rate"));
+        assertEquals("DEEP_EVERYWHERE", options.get("com.bugsee.option.detect.memory_leaks.mode"));
+        assertEquals(Boolean.TRUE, options.get("com.bugsee.option.detect.thread_leaks"));
+        assertNull(parse("\"com.bugsee.option.detect.thread_leaks\":\"yes\""));
+        assertNull(parse("\"com.bugsee.option.detect.memory_leaks.deep_sample_rate\":\"x\""));
+        assertNull(parse("\"com.bugsee.option.detect.memory_leaks.mode\":\"Turbo\""));
+        assertNull(parse("\"com.bugsee.option.detect.memory_leaks.mode\":\"fast\""));
     }
 }

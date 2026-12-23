@@ -1,5 +1,5 @@
 // Wrapper identity constants. ONE place for the wrapper type on iOS.
-// PROVISIONAL value; identifies this wrapper in the launch options.
+// The final value (owner decision); identifies this wrapper in the launch options.
 // The version is a constant guarded by a harness test against package.json.
 import Foundation
 

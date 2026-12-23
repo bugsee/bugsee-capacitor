@@ -32,11 +32,11 @@ const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 describe('the committed option tables (committed data; this pins their shape)', () => {
   it('are byte-for-byte the tables this suite was written against (a hand edit fails here)', () => {
-    expect(sha(read('options.json'))).toBe('997d2145c3d600b791ae2d8703f8971269b62ced4610e56aa8c067fd2b3cc007');
-    expect(sha(read('enums.json'))).toBe('879adb8a7364c8aeaba4130c7d688e4ddd2a13a903d843d8fc29180b208ce1e0');
+    expect(sha(read('options.json'))).toBe('a6d716058b3a6d0a0f232394edd757fd6be41ac7dc02505e2146dfe4ebf63386');
+    expect(sha(read('enums.json'))).toBe('cfbc459378318cfd153b91feb30767a65eae837cd176cfbf8bb7c63203c1c112');
   });
   it('carry only the generic generated-by comment (no tool path, repo name or source tree)', () => {
-    const header = 'Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.';
+    const header = 'Generated from the option manifests the pinned SDKs publish; do not edit by hand.';
     expect((JSON.parse(read('options.json').toString()) as { $comment: string }).$comment).toBe(header);
     expect((JSON.parse(read('enums.json').toString()) as { $comment: string }).$comment).toBe(header);
     expect(readFileSync(join(TABLES, 'data.ts'), 'utf8').split('\n')[0]).toBe(`// ${header}`);
@@ -398,13 +398,30 @@ describe('A16: option VALUE types (validateOptionValues)', () => {
     const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`bad${i}`, 1]));
     expect(gate('ios', many).rejectedKeys).toHaveLength(20);
   });
-  it('A32: an Android key the native allow-list lacks is value-checked, reported and not forwarded', () => {
-    const leak = K('detect.memory_leaks');
-    expect(optionEntry('android', leak)?.nativeUnsupported).toBe(true);
-    expect(validateOptionValues('android', { [leak]: true }).unsupportedKeys).toEqual([leak]);
-    expect(() => validateOptionValues('android', { [leak]: 'yes' })).toThrow(OptionValueError);
-    expect(toNativeOptions('android', { [leak]: true, [K('capture.logs')]: false })).toEqual({ [K('capture.logs')]: false });
-    expect(validateOptionValues('ios', { [leak]: true }).unsupportedKeys).toEqual([]);
+  it('A32: the four Android leak-detection options are registered and forwarded (not flagged nativeUnsupported)', () => {
+    const keys = ['detect.memory_leaks', 'detect.memory_leaks.deep_sample_rate', 'detect.memory_leaks.mode', 'detect.thread_leaks'].map(K);
+    for (const k of keys) expect(optionEntry('android', k)?.nativeUnsupported, k).toBeUndefined();
+    const given = { [K('detect.memory_leaks')]: true, [K('detect.memory_leaks.deep_sample_rate')]: 0.5, [K('detect.memory_leaks.mode')]: 'DEEP_EVERYWHERE', [K('detect.thread_leaks')]: true };
+    expect(validateOptionValues('android', given).unsupportedKeys).toEqual([]);
+    expect(toNativeOptions('android', given)).toEqual(given);
+    expect(() => validateOptionValues('android', { [K('detect.thread_leaks')]: 'yes' })).toThrow(OptionValueError);
+    // iOS has none of them: dropped there, as every Android-only key is.
+    expect(validateOptionValues('ios', given).unsupportedKeys).toEqual([]);
+    expect(toNativeOptions('ios', given)).toEqual({});
+  });
+  it('A32: a registered Android key the native allow-list lacks is value-checked, reported and not forwarded (no option is flagged today: the entry is flagged for the test)', () => {
+    const key = K('detect.thread_leaks');
+    const entry = optionEntry('android', key) as { nativeUnsupported?: true } | undefined;
+    expect(entry).toBeDefined();
+    entry!.nativeUnsupported = true;
+    try {
+      expect(validateOptionValues('android', { [key]: true }).unsupportedKeys).toEqual([key]);
+      expect(() => validateOptionValues('android', { [key]: 'yes' })).toThrow(OptionValueError);
+      expect(toNativeOptions('android', { [key]: true, [K('capture.logs')]: false })).toEqual({ [K('capture.logs')]: false });
+      expect(validateOptionValues('ios', { [key]: true }).unsupportedKeys).toEqual([]);
+    } finally {
+      delete entry!.nativeUnsupported;
+    }
   });
   it.each([
     ['boolean given a string', 'capture.video', 'true'],

@@ -1,8 +1,10 @@
 // The committed option tables (options.json, enums.json, data.ts, launch-options.ts, GeneratedOptions.java, GeneratedOptions.swift) are exactly what the generator produces from the
 // committed copies of the published option manifests, and those copies are the versions versions.json pins. Offline: nothing is fetched.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { optionsData } from '../packages/plugin/src/privacy/generated/data';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 // @ts-expect-error plain ES module without declarations
@@ -13,14 +15,20 @@ const pins = JSON.parse(readFileSync(join(resolve(__dirname, '..'), 'versions.js
   ios: { sdk: string };
 };
 
+const real = (p: 'android' | 'ios'): Record<string, unknown> => JSON.parse(readFileSync(join(FIXTURES as string, p, `${pins[p].sdk}.json`), 'utf8')) as Record<string, unknown>;
+
 describe('option tables are generated from the published manifests', () => {
-  const fresh = generate() as Record<string, string>;
+  // Generated in a hook, not in the describe body: a bad fixture then fails these tests, not the collection of the whole file.
+  let fresh: Record<string, string> = {};
+  beforeAll(() => {
+    fresh = generate() as Record<string, string>;
+  });
   it('generates the six tables', () => expect(Object.keys(fresh)).toHaveLength(6));
-  for (const [path, text] of Object.entries(fresh)) {
-    it(`${relative(NEXT as string, path)} equals a fresh generation (run node tools/options/generate.mjs)`, () => {
-      expect(readFileSync(path, 'utf8') === text).toBe(true);
-    });
-  }
+  it('each committed table equals a fresh generation (run node tools/options/generate.mjs)', () => {
+    for (const [path, text] of Object.entries(fresh)) {
+      expect(readFileSync(path, 'utf8') === text, relative(NEXT as string, path)).toBe(true);
+    }
+  });
 });
 
 describe('manifest fixtures', () => {
@@ -51,6 +59,81 @@ describe('the generator refuses what it cannot vouch for', () => {
   it('a manifest that is not committed for the version fails', () => {
     expect(() => loadManifest('android', '0.0.0')).toThrow(/no committed manifest fixture/);
   });
+  const constants = JSON.parse(readFileSync(join(NEXT as string, 'tools/options/enum-constants.json'), 'utf8')) as Record<string, unknown>;
+  it('a missing or malformed section of enum-constants.json is an `option tables:` error, not a TypeError', () => {
+    for (const bad of [{}, { ios: constants.ios }, { android: constants.android }, { ...constants, android: null }, { ...constants, ios: [] }, [], { ...constants, android: {} }]) {
+      let thrown: unknown;
+      try {
+        generate({}, bad);
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown, JSON.stringify(bad)).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(TypeError);
+      expect((thrown as Error).message).toMatch(/^option tables: /);
+    }
+  });
+  it('a downloaded manifest is checked by the full rules without being committed', () => {
+    const ok = { android: Buffer.from(JSON.stringify(real('android'))), ios: Buffer.from(JSON.stringify(real('ios'))) };
+    expect(Object.keys(generate(ok) as object)).toHaveLength(6);
+    const android = real('android') as { options: Array<Record<string, unknown>> };
+    const dup = { ...ok, android: Buffer.from(JSON.stringify({ ...android, options: [...android.options, android.options[0]] })) };
+    expect(() => generate(dup)).toThrow(/duplicate key/);
+    const typo = { ...ok, android: Buffer.from(JSON.stringify({ ...android, options: [{ ...android.options[0], tyep: 1 }, ...android.options.slice(1)] })) };
+    expect(() => generate(typo)).toThrow(/unrecognised field/);
+    expect(() => generate({ ...ok, ios: Buffer.from('not json') })).toThrow(/not valid JSON/);
+    expect(() => generate({ ...ok, ios: Buffer.from('null') })).toThrow(/not a JSON object/);
+  });
+});
+
+describe('refresh-fixtures.mjs', () => {
+  const run = (base: string): Promise<{ code: number | null; ms: number; out: string }> =>
+    new Promise((done) => {
+      const t0 = Date.now();
+      execFile(process.execPath, [join(NEXT as string, 'tools/options/refresh-fixtures.mjs')], { env: { ...process.env, BUGSEE_OPTIONS_MANIFEST_BASE: base } }, (err, stdout, stderr) =>
+        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, ms: Date.now() - t0, out: `${stdout}${stderr}` }),
+      );
+    });
+  const serve = async (answer: (url: string) => { status: number; body: string }): Promise<{ base: string; close: () => void }> => {
+    const server = createServer((req, res) => {
+      const a = answer(req.url ?? '');
+      res.statusCode = a.status;
+      res.end(a.body);
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const { port } = server.address() as { port: number };
+    return { base: `http://127.0.0.1:${port}`, close: () => server.close() };
+  };
+  const snapshot = (): string => [...readdirSync(join(FIXTURES as string, 'android')), ...readdirSync(join(FIXTURES as string, 'ios'))].join() + readFileSync(join(FIXTURES as string, 'checksums.json'), 'utf8');
+  const bytesOf = (): string => [`android/${pins.android.sdk}.json`, `ios/${pins.ios.sdk}.json`].map((r) => readFileSync(join(FIXTURES as string, r), 'utf8')).join('\u0000');
+
+  it('leaves the committed fixtures alone when a download breaks the generator rules', async () => {
+    const before = [snapshot(), bytesOf()];
+    const bad = JSON.stringify({ ...real('ios'), options: [{ key: 'com.bugsee.option.x.y', type: 'bogus', default: 1, module: 'm', hidden: false }] });
+    const s = await serve((u) => ({ status: 200, body: u.startsWith('/ios/') ? bad : JSON.stringify(real('android')) }));
+    try {
+      const r = await run(s.base);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toMatch(/option tables: .*bad option/);
+    } finally {
+      s.close();
+    }
+    expect([snapshot(), bytesOf()]).toEqual(before);
+  }, 30_000);
+
+  it('gives up at once on a 404 (no waiting) and leaves the fixtures alone', async () => {
+    const before = [snapshot(), bytesOf()];
+    const s = await serve(() => ({ status: 404, body: '' }));
+    try {
+      const r = await run(s.base);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toMatch(/HTTP 404/);
+      expect(r.ms).toBeLessThan(1900);
+    } finally {
+      s.close();
+    }
+    expect([snapshot(), bytesOf()]).toEqual(before);
+  }, 30_000);
 });
 
 describe('enum option names are unambiguous (A42 reads a number back to its first constant)', () => {

@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DSYM_PHASE_INPUTS, DSYM_PHASE_NAME, DSYM_PHASE_SCRIPT, checkDebugEndpoint, patchAndroidDebugEndpoint, patchAndroidManifest, patchAppGradle, patchInfoPlist, patchIosDebugEndpoint, patchIosDsymUpload, patchRootGradle } from './native-patch.mjs';
+import { DSYM_PHASE_INPUTS, POST_ACTION_SCRIPT, POST_ACTION_TITLE, SKIP_DSYM_PHASE_SETTING, DSYM_PHASE_NAME, DSYM_PHASE_SCRIPT, checkDebugEndpoint, patchAndroidDebugEndpoint, patchAndroidManifest, patchAppGradle, patchInfoPlist, patchIosDebugEndpoint, patchIosDsymUpload, patchIosPostActionSettings, iosSchemeWithPostAction, patchRootGradle } from './native-patch.mjs';
 
 const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
@@ -215,6 +217,7 @@ const PBX = `// !$*UTF8*$!
 \t\t\t\t504EC3021FED79650016851F /* Resources */,
 \t\t\t);
 \t\t\tname = App;
+\t\t\tproductReference = 504EC3041FED79650016851F /* App.app */;
 \t\t\tproductType = "com.apple.product-type.application";
 \t\t};
 /* End PBXNativeTarget section */
@@ -384,5 +387,72 @@ describe('patchIosDsymUpload', () => {
     expect(doc).toContain(indented);
     expect(doc).toContain(DSYM_PHASE_NAME);
     for (const input of DSYM_PHASE_INPUTS) expect(doc).toContain(input);
+  });
+});
+
+describe('iOS Archive post-action (#100)', () => {
+  const block = (text: string, id: string) => new RegExp(`${id}[^\\n]*= \\{[\\s\\S]*?\\n\\t\\t\\};`).exec(text)![0];
+
+  it('sets the skip setting on the Release configuration only, once', () => {
+    const out = patchIosPostActionSettings(PBX);
+    expect(out.match(new RegExp(`${SKIP_DSYM_PHASE_SETTING} = YES;`, 'g'))).toHaveLength(1);
+    expect(block(out, '504EC3181FED79650016851F')).toContain(`${SKIP_DSYM_PHASE_SETTING} = YES;`);
+    expect(block(out, '504EC3171FED79650016851F')).not.toContain(SKIP_DSYM_PHASE_SETTING);
+    expect(patchIosPostActionSettings(out)).toBe(out);
+    // The project-level Release configuration is not the app target's.
+    expect(out.match(/BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE/g)).toHaveLength(1);
+  });
+
+  it('throws on a project it does not understand', () => {
+    expect(() => patchIosPostActionSettings('hello')).toThrow();
+    expect(() => patchIosPostActionSettings(PBX.replace('com.apple.product-type.application', 'com.apple.product-type.framework'))).toThrow();
+  });
+
+  it('writes a shared scheme that runs the post-action on the Archive action, for the app target', () => {
+    const xml = iosSchemeWithPostAction(PBX);
+    const archive = /<ArchiveAction[\s\S]*?<\/ArchiveAction>/.exec(xml)![0];
+    expect(archive).toContain('buildConfiguration = "Release"');
+    expect(archive).toContain('<PostActions>');
+    expect(archive).toContain('ExecutionActionType.ShellScriptAction');
+    expect(archive).toContain(`title = "${POST_ACTION_TITLE}"`);
+    expect(archive).toContain('shellToInvoke = "/bin/sh"');
+    // "Provide build settings from" is the app target, so the script sees SRCROOT and ARCHIVE_PATH.
+    expect(/<EnvironmentBuildable>[\s\S]*?<\/EnvironmentBuildable>/.exec(archive)![0]).toContain('BlueprintIdentifier = "504EC3031FED79650016851F"');
+    expect(xml).toContain('BuildableName = "App.app"');
+    expect(xml).toContain('BlueprintName = "App"');
+    expect(xml.match(/BlueprintIdentifier = "504EC3031FED79650016851F"/g)!.length).toBeGreaterThanOrEqual(4);
+    expect(xml).not.toMatch(/BUGSEE_APP_TOKEN\s*=/);
+  });
+
+  it('writes a script that decodes to POST_ACTION_SCRIPT', () => {
+    const xml = iosSchemeWithPostAction(PBX);
+    const raw = /scriptText = "([^"]*)"/.exec(xml)![1];
+    const decoded = raw.replace(/&#10;/g, '\n').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    expect(decoded).toBe(POST_ACTION_SCRIPT);
+  });
+
+  it('the scheme script writes its not-found warning to the log file, since xcodebuild prints nothing of a post-action, and succeeds', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scheme-script-'));
+    try {
+      const r = spawnSync('/bin/sh', ['-c', POST_ACTION_SCRIPT], { env: { PATH: '/usr/bin:/bin', SRCROOT: join(dir, 'nowhere', 'a'), PROJECT_TEMP_DIR: dir }, encoding: 'utf8' });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain('warning: Bugsee:');
+      expect(r.stdout).toContain('bugsee-post-action.sh was not found');
+      expect(readFileSync(join(dir, 'bugsee-post-action.log'), 'utf8')).toBe(r.stdout);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('throws when there is no application target', () => {
+    expect(() => iosSchemeWithPostAction('hello')).toThrow();
+    expect(() => iosSchemeWithPostAction(PBX.replace('com.apple.product-type.application', 'com.apple.product-type.framework'))).toThrow();
+  });
+
+  it('keeps the doc and the post-action in step', () => {
+    const doc = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../docs/ios-build-registration.md'), 'utf8');
+    const indented = POST_ACTION_SCRIPT.trimEnd().split('\n').map((l) => `   ${l}`).join('\n');
+    expect(doc).toContain(indented);
+    expect(doc).toContain(SKIP_DSYM_PHASE_SETTING);
   });
 });

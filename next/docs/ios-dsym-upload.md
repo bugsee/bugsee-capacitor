@@ -72,11 +72,11 @@ The CLI is looked up in this order, searching `node_modules` from `ios/App` upwa
 
 ## Build registration is separate
 
-This phase uploads dSYMs only. It does not register the build with Bugsee. For that, use the CLI's `xcode post-action` command from the scheme's Archive post-action (`bugsee-cli xcode post-action --help`), which registers the build and uploads its dSYMs in one step; build registration for Capacitor is tracked in issue #100. Use one or the other for dSYMs, not both.
+This phase uploads dSYMs only. It does not register the build with Bugsee (commit, branch, Xcode version, dependency graph). For that, add the scheme's Archive post-action, which registers the build and uploads its dSYMs in one step: see [`ios-build-registration.md`](ios-build-registration.md), which also says which of the two to use (the post-action is recommended for archives). Use one or the other for the dSYMs of an archive, not both: with both, set the build setting `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE` to `YES` and the phase leaves archives to the post-action (it prints a note and does nothing when Xcode is archiving (`ACTION` is `install` and `INSTALL_ROOT` is Xcode's archive staging folder, under `ArchiveIntermediates`), and still uploads in other builds).
 
 ## The Playground
 
-`node scripts/prepare-native.mjs ios` in `next/examples/playground` adds this phase to the generated project, sets `ENABLE_USER_SCRIPT_SANDBOXING = NO` on both configurations of the app target and `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` on its Release configuration, and the Playground lists `@bugsee/cli` as a development dependency. It writes no token anywhere: archive with `BUGSEE_APP_TOKEN` in the environment to upload.
+`node scripts/prepare-native.mjs ios` in `next/examples/playground` adds this phase to the generated project, sets `ENABLE_USER_SCRIPT_SANDBOXING = NO` on both configurations of the app target and `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` on its Release configuration, and the Playground lists `@bugsee/cli` as a development dependency. It also adds the Archive post-action and sets `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES` for Release, so an archive uploads its dSYMs from the post-action rather than from this phase (see the page above; other builds that produce dSYMs still use the phase). It writes no token anywhere: archive with `BUGSEE_APP_TOKEN` in the environment to upload.
 
 ```sh
 cd next/examples/playground

@@ -50,9 +50,9 @@ BUGSEE_APP_TOKEN=<your token> ./gradlew assembleRelease   # in android/; or put 
 
 Without a token the plugin uploads nothing and the build passes. The plugin stays applied in an already generated `android/` project; to remove it, delete `android/` and run `prepare-native.mjs` again on the checkout you want. The Playground release is not minified, so no mapping is uploaded. The setup, the options and the Capacitor 6 path are in `next/docs/android-gradle-plugin.md`.
 
-## Symbols for iOS (Release archives)
+## Symbols and build registration for iOS (Release archives)
 
-`prepare-native.mjs ios` adds a Run Script phase, "Bugsee: Upload dSYMs", to the generated app target and turns user script sandboxing off for it (the setup and the reasons are in [`docs/ios-dsym-upload.md`](../../docs/ios-dsym-upload.md)). `@bugsee/cli` is a development dependency of the Playground. Nothing is written about your token. To upload the dSYMs of an archive, give it a token:
+`prepare-native.mjs ios` adds a Run Script phase, "Bugsee: Upload dSYMs", to the generated app target and turns user script sandboxing off for it (the setup and the reasons are in [`docs/ios-dsym-upload.md`](../../docs/ios-dsym-upload.md)). `@bugsee/cli` is a development dependency of the Playground. It also writes a shared `App` scheme whose Archive action runs `bugsee-cli xcode post-action` (through the helper shipped in the package; see [`docs/ios-build-registration.md`](../../docs/ios-build-registration.md)), which registers the build with its dependencies and uploads the archive's dSYMs, so the phase leaves archives to it (`BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES` for Release; the phase still serves other builds that produce dSYMs). Nothing is written about your token. To register and upload an archive, give it a token:
 
 ```sh
 cd ios/App
@@ -60,7 +60,7 @@ BUGSEE_APP_TOKEN=<your token> xcodebuild archive -project App.xcodeproj -scheme 
   -destination 'generic/platform=iOS' -archivePath build/App.xcarchive CODE_SIGNING_ALLOWED=NO
 ```
 
-`CODE_SIGNING_ALLOWED=NO` is there because the generated project has no signing team; the dSYM upload does not need a signed archive. Without a token the phase prints a note and the build passes; an upload failure is a warning, never a failed build. The phase stays in an already generated `ios/` project; to remove it, delete `ios/` and run the script again on the checkout you want.
+`CODE_SIGNING_ALLOWED=NO` is there because the generated project has no signing team; the dSYM upload does not need a signed archive. Without a token the phase and the post-action print a note and the build passes; a failure is a warning, never a failed build. The post-action's result is in `bugsee-post-action.log` in the archive's `IntermediateBuildFilesPath/App.build/` folder inside DerivedData (`xcodebuild` does not print it). Set `BUGSEE_BUILD_INFO_ENABLED=0` to switch the post-action off, and add `BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE=NO` to the `xcodebuild` command so that the dSYM phase uploads in that archive (otherwise it uploads nothing). The scheme is rewritten on every run of the script (the project is generated). The phase stays in an already generated `ios/` project; to remove it, delete `ios/` and run the script again on the checkout you want.
 
 ## Source maps for the JS bundle
 

@@ -151,29 +151,60 @@ function signatureOf(root: ExceptionNode, handled: boolean, skip = 0): string {
 
 // ---- debug ids ----------------------------------------------------------------------------------------------
 
+/** The file of a registration's stack text (its top frame), by stack text; parsing each text once serves every later error. Bounded. */
+const registrationFiles = new Map<string, string | null>();
+
+function registrationFile(stack: string): string | null {
+  const known = registrationFiles.get(stack);
+  if (known !== undefined) return known;
+  const file = parseStack(stack)[0]?.file ?? null;
+  if (registrationFiles.size >= MAX_DEBUG_ID_ENTRIES) registrationFiles.clear();
+  registrationFiles.set(stack, file);
+  return file;
+}
+
+/** Debug ids of the frame files, found by `ids.get(file)`: the registration of that exact file (query included) first, else the first one for the same file without query and fragment. */
+interface DebugIds {
+  readonly size: number;
+  get(file: string): string | undefined;
+}
+
 /**
- * Debug ids of `wanted` (files, query and fragment removed), from `globalThis._bugseeDebugIds` (stack text to id). A registration's
- * file is the top frame of its stack text. Empty when absent; when unreadable partway, the ids read so far are kept. Never throws.
+ * Debug ids of `wanted` (files as written in the frames), from `globalThis._bugseeDebugIds` (stack text to id). A registration's file is
+ * the top frame of its stack text. A frame takes the id registered for its exact file (query and fragment included, so two builds of one
+ * path told apart by a query keep their own ids); a file with no such registration takes the first one for the same path. Empty when
+ * absent; when unreadable partway, the ids read so far are kept. Never throws.
  */
-function readDebugIds(wanted: ReadonlySet<string>): Map<string, string> {
-  const out = new Map<string, string>();
-  if (wanted.size === 0) return out;
+function readDebugIds(wanted: ReadonlySet<string>): DebugIds {
+  const exact = new Map<string, string>();
+  const byPath = new Map<string, string>();
+  const reader: DebugIds = {
+    get size() {
+      return exact.size + byPath.size;
+    },
+    get: (file) => exact.get(file) ?? byPath.get(withoutQuery(file)),
+  };
+  if (wanted.size === 0) return reader;
+  const paths = new Set<string>();
+  for (const file of wanted) paths.add(withoutQuery(file));
   try {
     const registration = (globalThis as { _bugseeDebugIds?: unknown })._bugseeDebugIds;
-    if (registration === null || typeof registration !== 'object') return out;
+    if (registration === null || typeof registration !== 'object') return reader;
     const stacks = Object.keys(registration);
-    for (let i = 0; i < stacks.length && i < MAX_DEBUG_ID_ENTRIES && out.size < wanted.size; i++) {
+    for (let i = 0; i < stacks.length && i < MAX_DEBUG_ID_ENTRIES && exact.size < wanted.size; i++) {
       const stack = stacks[i] as string;
       const id = (registration as Record<string, unknown>)[stack];
       if (typeof id !== 'string' || id === '' || id.length > MAX_DEBUG_ID) continue;
-      const top = parseStack(stack)[0];
-      const file = top ? withoutQuery(top.file) : undefined;
-      if (file !== undefined && wanted.has(file) && !out.has(file)) out.set(file, id);
+      const file = registrationFile(stack);
+      if (file === null) continue;
+      if (wanted.has(file) && !exact.has(file)) exact.set(file, id);
+      const path = withoutQuery(file);
+      if (paths.has(path) && !byPath.has(path)) byPath.set(path, id);
     }
   } catch {
     // an unreadable registration means no debug ids
   }
-  return out;
+  return reader;
 }
 
 function withoutQuery(file: string): string {
@@ -205,9 +236,9 @@ function nodeOf(subject: unknown, budget: { frames: number }, seen: Set<unknown>
   return { ...node, cause: nodeOf(cause, budget, seen, depth + 1) };
 }
 
-function withDebugIds(node: ExceptionNode, ids: ReadonlyMap<string, string>, used: Record<string, string>): ExceptionNode {
+function withDebugIds(node: ExceptionNode, ids: DebugIds, used: Record<string, string>): ExceptionNode {
   const frames = node.frames.map((f): Frame => {
-    const id = ids.get(withoutQuery(f.file));
+    const id = ids.get(f.file);
     if (id === undefined) return f;
     used[f.file] = id;
     return { ...f, debug_id: id };
@@ -216,7 +247,7 @@ function withDebugIds(node: ExceptionNode, ids: ReadonlyMap<string, string>, use
 }
 
 function frameFiles(node: ExceptionNode | undefined, into: Set<string>): Set<string> {
-  for (let n = node; n; n = n.cause) for (const f of n.frames) into.add(withoutQuery(f.file));
+  for (let n = node; n; n = n.cause) for (const f of n.frames) into.add(f.file);
   return into;
 }
 

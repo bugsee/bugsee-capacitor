@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkNoMaps } from './check-sourcemaps.mjs';
 import { checkDebugEndpoint, patchAndroidDebugEndpoint, patchAndroidManifest, patchAppGradle, patchRootGradle, patchInfoPlist, patchIosDebugEndpoint, patchIosDsymUpload } from './native-patch.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,9 +22,17 @@ const patch = (file, fn) => writeFileSync(file, fn(readFileSync(file, 'utf8')));
 const endpoint = checkDebugEndpoint(process.env.BUGSEE_DEBUG_ENDPOINT);
 
 run('npx', ['vite', 'build']);
+// No source map may ship in the app: the upload (the Vite plugin, with BUGSEE_APP_TOKEN) deletes them. A map left in dist (an upload that failed)
+// stops the script before anything is copied into a native project.
+const left = checkNoMaps(join(root, 'dist'));
+if (left.length > 0) throw new Error(`${left.join('\n')}\nThe upload did not remove them: fix it (see the output above) or build without BUGSEE_APP_TOKEN, then run this script again.`);
 for (const platform of platforms) {
   if (!existsSync(join(root, platform))) run('npx', ['cap', 'add', platform]);
   run('npx', ['cap', 'sync', platform]);
+  // Backstop: what the sync copied (a native project's web assets) holds no map either.
+  const webAssets = join(root, platform === 'android' ? 'android/app/src/main/assets/public' : 'ios/App/App/public');
+  const shipped = checkNoMaps(webAssets);
+  if (shipped.length > 0) throw new Error(shipped.join('\n'));
   if (platform === 'android') {
     patch(join(root, 'android/build.gradle'), (t) => patchRootGradle(t, pins.android.gradlePlugin, KOTLIN_VERSION));
     patch(join(root, 'android/app/build.gradle'), patchAppGradle);

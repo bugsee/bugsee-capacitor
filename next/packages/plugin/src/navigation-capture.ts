@@ -106,10 +106,10 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
       let fwd: ((record: NavigationRecord) => void) | undefined = forward;
       let adm: (() => boolean) | undefined = admit;
       let last = describeLocation(location, options);
-      const note = (method: NavigationMethod): void => {
+      const note = (method: NavigationMethod, at?: string): void => {
         try {
           if (!live) return;
-          const to = describeLocation(location, options);
+          const to = at ?? describeLocation(location, options);
           if (to === undefined || to === last) return;
           const from = last ?? to;
           last = to;
@@ -123,7 +123,17 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
       // `history`): only the outermost one reports, under its own method name, after everything ran. An inner navigation is held in `deferred`
       // and reported only if the outer call throws (it did happen).
       let depth = 0;
-      let deferred: NavigationMethod | undefined;
+      let deferred: { readonly method: NavigationMethod; readonly to: string } | undefined;
+      // A nested navigation is remembered with the address it produced, and only when it changed the address (a nested call that leaves it as it was
+      // does not take the attribution over).
+      const defer = (method: NavigationMethod): void => {
+        try {
+          const to = describeLocation(location, options);
+          if (to !== undefined && to !== (deferred?.to ?? last)) deferred = { method, to };
+        } catch {
+          // observe only
+        }
+      };
       const restores: Array<() => void> = [];
       if (history) {
         for (const method of ['pushState', 'replaceState'] as const) {
@@ -166,11 +176,11 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
               if (!ok && depth === 0) {
                 const inner = deferred;
                 deferred = undefined;
-                if (inner) note(inner);
+                if (inner) note(inner.method, inner.to);
               }
             }
             if (depth > 0) {
-              deferred = method;
+              defer(method);
               return result;
             }
             deferred = undefined;
@@ -198,7 +208,7 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
         for (const type of ['popstate', 'hashchange'] as const) {
           // A router can dispatch `popstate` synchronously from inside its own `pushState`: that is part of the outer call, which reports it.
           const listener = (): void => {
-            if (depth > 0) deferred = type;
+            if (depth > 0) defer(type);
             else note(type);
           };
           try {

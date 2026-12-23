@@ -313,6 +313,31 @@ describe('navigation capture (nested history calls)', () => {
     host.history.pushState(null, '', '/p');
     expect(records.map((r) => r.method)).toEqual(['replaceState', 'pushState']);
   });
+  it('an outer call that throws keeps the nested navigation\'s own address, even if it then moves on through an unpatched call', () => {
+    const host = fakeHost();
+    const nativePush = host.history.pushState;
+    host.history.pushState = function (this: unknown, ...args: unknown[]) {
+      host.history.replaceState(null, '', '/inner');
+      nativePush.call(this, null, '', '/outer'); // a saved reference to the original: not seen
+      throw new Error('after');
+    };
+    const { records } = capture(host);
+    expect(() => host.history.pushState(null, '', '/a')).toThrow('after');
+    expect(records).toEqual([{ from: '/home', to: '/inner', method: 'replaceState' }]);
+  });
+  it('a later nested call that leaves the address as it was does not take the attribution over', () => {
+    const host = fakeHost();
+    const nativePush = host.history.pushState;
+    host.history.pushState = function (this: unknown, ...args: unknown[]) {
+      nativePush.apply(this, args);
+      host.history.replaceState(null, '', '/y');
+      host.fire('popstate'); // no change: the replaceState stays the attribution
+      throw new Error('after');
+    };
+    const { records } = capture(host);
+    expect(() => host.history.pushState(null, '', '/a')).toThrow('after');
+    expect(records).toEqual([{ from: '/home', to: '/y', method: 'replaceState' }]);
+  });
   it('a popstate dispatched from inside a router\'s own pushState is reported as the pushState', () => {
     const host = fakeHost();
     const nativePush = host.history.pushState;

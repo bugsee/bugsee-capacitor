@@ -463,7 +463,7 @@ describe('the root box on a page that overflows horizontally (#160)', () => {
     const handler = createViewHierarchyHandler({ root: () => root, window: () => ({ devicePixelRatio: 1, ...win }) as never, isSecure: () => false, secureBoxes: () => null });
     return JSON.parse(handler(request)!) as ViewTreeNode;
   };
-  const wideWindow = { visualViewport: { scale: 1, width: 360, height: 743 }, innerWidth: 1171, innerHeight: 2415 };
+  const wideWindow = { visualViewport: { scale: 1, width: 360, height: 743 }, innerWidth: 1171, innerHeight: 743 };
 
   it('clips the root box to the visual viewport, not the layout viewport', () => {
     const tree = run(rootOf('CSS1Compat'), wideWindow);
@@ -488,12 +488,27 @@ describe('the root box on a page that overflows horizontally (#160)', () => {
 
   it('keeps what is on screen when the visual viewport has been panned (the cull reaches the screen\'s far edge, never starts at the offset)', () => {
     const root = rootOf('CSS1Compat').add(new FakeElement('aside', box(700, 10, 900, 60)), new FakeElement('footer', box(1000, 10, 1100, 60)));
-    const panned = { visualViewport: { scale: 1, width: 360, height: 743, offsetLeft: 600, offsetTop: 0 }, innerWidth: 1171, innerHeight: 2415 };
+    const panned = { visualViewport: { scale: 1, width: 360, height: 743, offsetLeft: 600, offsetTop: 0 }, innerWidth: 1171, innerHeight: 743 };
     const names = all(run(root, panned)).map((n) => n.class_name);
     expect(names).toContain('aside'); // x 700 to 900 is on screen once panned by 600
     expect(names).toContain('main'); // not dropped: nothing is moved by the pan
     expect(names).not.toContain('footer'); // beyond the screen's far edge (960)
     expect(run(root, panned).bounds).toEqual([0, 0, 360, 743]);
+  });
+
+  it('keeps what is on screen when the visual viewport has been panned down (offsetTop widens the cull to the far bottom edge)', () => {
+    const root = rootOf('CSS1Compat').add(new FakeElement('aside', box(10, 900, 100, 1000)), new FakeElement('footer', box(10, 1600, 100, 1700)));
+    const panned = { visualViewport: { scale: 1, width: 360, height: 743, offsetLeft: 0, offsetTop: 500 }, innerWidth: 360, innerHeight: 743 };
+    const names = all(run(root, panned)).map((n) => n.class_name);
+    expect(names).toContain('aside'); // top 900 is below 743 but on screen once panned by 500
+    expect(names).not.toContain('footer'); // beyond 500 + 743
+  });
+
+  it('does not take the height from the visual viewport (an open keyboard shrinks it, the page area does not change)', () => {
+    const win = { visualViewport: { scale: 1, width: 400, height: 460 }, innerWidth: 400, innerHeight: 800 };
+    const root = rootOf('CSS1Compat').add(new FakeElement('nav', box(0, 600, 100, 700)));
+    expect(run(root, win).bounds).toEqual([0, 0, 400, 800]);
+    expect(all(run(root, win)).map((n) => n.class_name)).toContain('nav');
   });
 
   it('keeps a page that fits as it was (all sources agree)', () => {

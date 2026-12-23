@@ -1,7 +1,7 @@
 // `npx bugsee-capacitor setup`, end to end on copies of the native files that the Capacitor CLI generates (tests/fixtures/capacitor-projects):
 // Capacitor 6 (CocoaPods, AGP 8.2.1) and Capacitor 8 (Swift Package Manager, AGP 8.13). Idempotence, undo byte for byte, dry run, refusals.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -684,6 +684,176 @@ describe('the shipped package', () => {
   });
 });
 
+describe('schemes in the workspace and under xcuserdata, and schemes that only mention the app', () => {
+  const APP_ID = '504EC3031FED79650016851F';
+  const SHARED = join(here, 'fixtures/capacitor-projects/shared-scheme.xcscheme');
+  const sharedText = () => readFileSync(SHARED, 'utf8');
+  const put = (root: string, path: string, text: string) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  const TESTABLE = `<Testables>\n         <TestableReference\n            skipped = "NO">\n            <BuildableReference\n               BuildableIdentifier = "primary"\n               BlueprintIdentifier = "${APP_ID}"\n               BuildableName = "App.app"\n               BlueprintName = "App"\n               ReferencedContainer = "container:App.xcodeproj">\n            </BuildableReference>\n         </TestableReference>\n      </Testables>`;
+  const PROJECT_SCHEMES = 'ios/App/App.xcodeproj/xcshareddata/xcschemes';
+  const WORKSPACE_SCHEMES = 'ios/App/App.xcworkspace/xcshareddata/xcschemes';
+
+  it('a scheme that lists the app only under Testables, or builds it for testing only, does not get the post-action', () => {
+    const entryForTests = sharedText().replace('buildForArchiving = "YES"', 'buildForArchiving = "NO"').replace('<Testables>\n      </Testables>', TESTABLE);
+    const otherEntry = sharedText().replace(/(<BuildActionEntry\b[\s\S]*?<\/BuildActionEntry>)/, (m) => m.replace(APP_ID, 'BBBBBBBBBBBBBBBBBBBBBBBB')).replace('<Testables>\n      </Testables>', TESTABLE);
+    for (const text of [entryForTests, otherEntry]) {
+      expect(text).toContain('<TestableReference');
+      const root = project('capacitor8');
+      put(root, `${PROJECT_SCHEMES}/AppTests.xcscheme`, text);
+      const original = tree(root);
+      setup(root, { ios: true });
+      expect(readFileSync(join(root, PROJECT_SCHEMES, 'AppTests.xcscheme'), 'utf8')).toBe(text);
+      expect(existsSync(join(root, PROJECT_SCHEMES, 'App.xcscheme'))).toBe(true);
+      setup(root, { ios: true, undo: true });
+      expect(tree(root)).toEqual(original);
+    }
+  });
+
+  it('a shared scheme of App.xcworkspace gets the post-action, so no scheme of the setup\'s own is written beside it', () => {
+    const root = project('capacitor6');
+    put(root, `${WORKSPACE_SCHEMES}/Production.xcscheme`, sharedText());
+    const original = tree(root);
+    setup(root, { ios: true, iosMode: 'both' });
+    const after = tree(root);
+    expect(after[`${WORKSPACE_SCHEMES}/Production.xcscheme`]).toContain('Bugsee: Register the build');
+    expect(Object.keys(after).filter((k) => k.endsWith('.xcscheme'))).toEqual([`${WORKSPACE_SCHEMES}/Production.xcscheme`]);
+    expect(planSetup({ root, ios: true, iosMode: 'both' }).changes).toEqual([]);
+    // another mode takes it out again, and the file stays (it was not ours)
+    setup(root, { ios: true, iosMode: 'dsym-phase' });
+    expect(readFileSync(join(root, WORKSPACE_SCHEMES, 'Production.xcscheme'), 'utf8')).not.toContain('Bugsee: Register the build');
+    setup(root, { ios: true });
+    setup(root, { ios: true, undo: true });
+    expect(tree(root)).toEqual(original);
+  });
+
+  it('a scheme of the project and one of the workspace with the same name are both edited, and only the project\'s may be one the setup created', () => {
+    const root = project('capacitor6');
+    setup(root, { ios: true });
+    put(root, `${WORKSPACE_SCHEMES}/App.xcscheme`, sharedText());
+    const plan = planSetup({ root, ios: true });
+    expect(plan.changes.map((c: { path: string }) => relative(root, c.path))).toEqual([`${WORKSPACE_SCHEMES}/App.xcscheme`]);
+    applyChanges(plan);
+    setup(root, { ios: true, undo: true });
+    expect(existsSync(join(root, PROJECT_SCHEMES, 'App.xcscheme'))).toBe(false);
+    expect(readFileSync(join(root, WORKSPACE_SCHEMES, 'App.xcscheme'), 'utf8')).toBe(sharedText());
+  });
+
+  it('a scheme under xcuserdata is not edited and is named in a note; the shared scheme is still written', () => {
+    const root = project('capacitor6');
+    const personal = sharedText().replace(/      <PostActions>[\s\S]*?<\/PostActions>\n/, '');
+    put(root, 'ios/App/App.xcodeproj/xcuserdata/dev.xcuserdatad/xcschemes/Mine.xcscheme', personal);
+    put(root, 'ios/App/App.xcworkspace/xcuserdata/dev.xcuserdatad/xcschemes/Other.xcscheme', personal);
+    put(root, 'ios/App/App.xcodeproj/xcuserdata/dev.xcuserdatad/xcschemes/NotApp.xcscheme', personal.replace(/BlueprintIdentifier = "[0-9A-F]{24}"/g, 'BlueprintIdentifier = "BBBBBBBBBBBBBBBBBBBBBBBB"'));
+    const original = tree(root);
+    const plan = setup(root, { ios: true });
+    const notes = plan.notes.join('\n');
+    expect(notes).toContain('Mine.xcscheme, Other.xcscheme (under xcuserdata) build the app but are not shared');
+    expect(notes).not.toContain('NotApp');
+    const after = tree(root);
+    for (const k of Object.keys(original).filter((x) => x.includes('xcuserdata'))) expect(after[k]).toBe(original[k]);
+    expect(existsSync(join(root, PROJECT_SCHEMES, 'App.xcscheme'))).toBe(true);
+    // undo says nothing about them
+    expect(setup(root, { ios: true, undo: true }).notes.join('\n')).not.toContain('xcuserdata');
+    expect(tree(root)).toEqual(original);
+  });
+});
+
+describe('a scheme the setup created and Xcode has rewritten since', () => {
+  const rewrite = (root: string) => {
+    const file = join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('LastUpgradeVersion = "1130"', 'LastUpgradeVersion = "1600"'));
+    return file;
+  };
+  it('undo takes the post-action out, keeps the file, forgets it as created, and says so', () => {
+    const root = project('capacitor8');
+    setup(root, { ios: true });
+    const file = rewrite(root);
+    const plan = setup(root, { ios: true, undo: true });
+    expect(plan.notes.join('\n')).toContain('the scheme App.xcscheme was created by an earlier run, but it has changed since');
+    expect(readFileSync(file, 'utf8')).not.toContain('Bugsee: Register the build');
+    expect(readFileSync(file, 'utf8')).toContain('LastUpgradeVersion = "1600"');
+    expect(existsSync(join(root, 'ios/App/.bugsee-capacitor-setup.json'))).toBe(false);
+    expect(planSetup({ root, undo: true }).changes).toEqual([]);
+  });
+  it('a change of mode says the same, and the command prints the note for an undo', () => {
+    const root = project('capacitor8');
+    setup(root, { ios: true });
+    rewrite(root);
+    expect(planSetup({ root, ios: true, iosMode: 'dsym-phase' }).notes.join('\n')).toContain('was created by an earlier run, but it has changed since');
+    const r = spawnSync('node', [BIN, 'setup', '--undo', '--ios', '--root', root], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('only the post-action was removed and the file is kept');
+  });
+  it('an untouched one is still deleted, without a note', () => {
+    const root = project('capacitor8');
+    setup(root, { ios: true });
+    const plan = setup(root, { ios: true, undo: true });
+    expect(plan.notes.join('\n')).not.toContain('created by an earlier run');
+    expect(existsSync(join(root, 'ios/App/App.xcodeproj/xcshareddata'))).toBe(false);
+  });
+});
+
+describe('ios.path and android.path of the Capacitor config', () => {
+  /** A project whose native folders were moved to native/ios and native/droid, described by the config text. */
+  const moved = (file: string, config: string) => {
+    const root = project('capacitor8');
+    mkdirSync(join(root, 'native'));
+    renameSync(join(root, 'ios'), join(root, 'native/ios'));
+    renameSync(join(root, 'android'), join(root, 'native/droid'));
+    writeFileSync(join(root, file), config);
+    return root;
+  };
+  const JSON_CONFIG = JSON.stringify({ appId: 'x', ios: { path: 'native/ios' }, android: { path: 'native/droid' } });
+  const TS_CONFIG = `import type { CapacitorConfig } from '@capacitor/cli';
+const config: CapacitorConfig = {
+  appId: 'x', // path: 'nope'
+  server: { url: 'http://localhost:3000' },
+  /* ios: { path: "old/ios" }, */
+  ios: {
+    // path: 'older/ios',
+    path: 'native/ios',
+  },
+  android: { "path": "native/droid", scheme: 'x' },
+};
+export default config;
+`;
+
+  for (const [file, config] of [['capacitor.config.json', JSON_CONFIG], ['capacitor.config.ts', TS_CONFIG], ['capacitor.config.js', TS_CONFIG.replace(/^import.*\n/, '').replace(': CapacitorConfig', '')]] as const) {
+    it(`${file}: the setup works in the folders it names, twice, and undo restores the project byte for byte`, () => {
+      const root = moved(file, config);
+      const original = tree(root);
+      const first = setup(root, { iosMode: 'both' });
+      expect(first.changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/droid/app/build.gradle');
+      expect(first.changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/project.pbxproj');
+      expect(readFileSync(join(root, 'native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8')).toContain('${SRCROOT}/../../../node_modules/bugsee-capacitor');
+      expect(planSetup({ root, iosMode: 'both' }).changes).toEqual([]);
+      setup(root, { undo: true });
+      expect(tree(root)).toEqual(original);
+    });
+  }
+
+  it('a path in a comment or a string is not read, and the defaults apply without one', () => {
+    const root = project('capacitor8');
+    writeFileSync(join(root, 'capacitor.config.ts'), "const config = {\n  // ios: { path: 'elsewhere' },\n  server: { url: 'ios: { path: \"x\" }' },\n};\nexport default config;\n");
+    expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+  });
+
+  it('names the folder when it is missing, and refuses a path that is not a plain string', () => {
+    const root = moved('capacitor.config.json', JSON.stringify({ ios: { path: 'native/elsewhere' } }));
+    expect(() => planSetup({ root, ios: true })).toThrow(/no native\/elsewhere\/App project found/);
+    writeFileSync(join(root, 'capacitor.config.json'), JSON.stringify({ ios: { path: 3 } }));
+    expect(() => planSetup({ root, ios: true })).toThrow(/ios\.path in capacitor\.config\.json is not a folder name/);
+    const computed = moved('capacitor.config.ts', "export default { ios: { path: process.env.IOS_DIR }, android: { path: 'native/droid' } };\n");
+    expect(() => planSetup({ root: computed })).toThrow(/ios\.path in capacitor\.config\.ts is not a plain string/);
+    expect(() => planSetup({ root: computed, ios: true })).toThrow(/is not a plain string/);
+    // the platform that is not asked for is not read
+    expect(planSetup({ root: computed, android: true }).changes.length).toBeGreaterThan(0);
+  });
+});
+
 describe('unifiedDiff', () => {
   it('shows a change with its context, and a new or removed file as against /dev/null', () => {
     const before = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', ''].join('\n');
@@ -692,5 +862,23 @@ describe('unifiedDiff', () => {
     expect(unifiedDiff('x.txt', null, 'one\n')).toBe('--- /dev/null\n+++ b/x.txt\n@@ -0,0 +1,1 @@\n+one\n');
     expect(unifiedDiff('x.txt', 'one\n', null)).toBe('--- a/x.txt\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-one\n');
     expect(unifiedDiff('x.txt', 'same\n', 'same\n')).toBe('');
+  });
+  it('marks a last line without a newline, and a change of nothing but the final newline', () => {
+    expect(unifiedDiff('x', 'a\nb', 'a\nb\nc\n')).toBe('--- a/x\n+++ b/x\n@@ -1,2 +1,3 @@\n a\n-b\n\\ No newline at end of file\n+b\n+c\n');
+    expect(unifiedDiff('x', 'a\nb\n', 'a\nb')).toBe('--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+b\n\\ No newline at end of file\n');
+    expect(unifiedDiff('x', null, 'one')).toBe('--- /dev/null\n+++ b/x\n@@ -0,0 +1,1 @@\n+one\n\\ No newline at end of file\n');
+  });
+  it('stays fast and exact on a large file with edits far apart, and falls back to a whole replacement past the edit limit', () => {
+    const lines = Array.from({ length: 60000 }, (_, i) => `line ${i}`);
+    const edited = [...lines];
+    edited.splice(100, 0, 'added');
+    edited.splice(50000, 1);
+    const started = Date.now();
+    const diff = unifiedDiff('big', `${lines.join('\n')}\n`, `${edited.join('\n')}\n`);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(diff.split('\n').filter((l) => /^[-+][^-+]/.test(l))).toEqual(['+added', '-line 49999']);
+    const wide = unifiedDiff('w', `${Array.from({ length: 3000 }, (_, i) => `a${i}`).join('\n')}\n`, `${Array.from({ length: 3000 }, (_, i) => `b${i}`).join('\n')}\n`);
+    expect(wide.split('\n').filter((l) => l.startsWith('-a')).length).toBe(3000);
+    expect(wide.split('\n').filter((l) => l.startsWith('+b')).length).toBe(3000);
   });
 });

@@ -47,7 +47,6 @@ const pbxQuote = (s) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').repl
 const xmlAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '&#10;');
 const xmlUnattr = (s) => s.replace(/&#10;/g, '\n').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const OBJECT_HEAD = '\\t\\t[0-9A-F]{24} /\\* [^\\n]*? \\*/ = \\{\\n';
 
 // ---- The project file -------------------------------------------------------------------------------------------------------------
 /** The application targets of an Xcode project: object id, name, product (`App.app`) and the id of the build configuration list. */
@@ -252,9 +251,19 @@ export function patchProject(text, { target, configs, release, wanted, recorded 
   const foreign = hasForeignDsymPhase(out);
   const phase = wanted.phase && !foreign;
   if (wanted.phase && foreign) notes.push('the project already runs bugsee-upload-dsyms.sh from a Run Script phase of its own; that phase is left as it is.');
+  if (wanted.post && !wanted.phase) {
+    notes.push(
+      foreign
+        ? `the project runs bugsee-upload-dsyms.sh from a Run Script phase of its own, next to the post-action, so an archive uploads its dSYMs from both. To leave archives to the post-action set ${SKIP_DSYM_PHASE_SETTING} = YES on the app target's Release configuration, or remove the phase (docs/ios-build-registration.md).`
+        : 'the post-action records nothing in the app, so the launch-time warning for a build token that differs from the launch token stays silent on iOS; it needs the dSYM Run Script phase (--ios-mode dsym-phase or both, docs/build-token-check.md).',
+    );
+  }
   // Without the phase wanted for this target, take back the one that an earlier run put on it; one on another target is that target's own.
   const holder = phaseHolder(out);
   out = phase ? addDsymPhase(out, target, packagePath) : !target || holder === null || holder === target.id ? removeDsymPhase(out) : out;
+  if (holder !== null && !out.includes(DSYM_PHASE_ID)) {
+    notes.push('the "Bugsee: Upload dSYMs" phase was removed; a build folder that already holds an app built with it keeps BugseeBuildTokenFingerprint in its Info.plist until the app is rebuilt from clean (Product > Clean Build Folder), and the launch-time token check reads that old value meanwhile.');
+  }
   const mine = target ? new Set(configs.map((c) => c.id)) : null;
   const nextRecorded = [];
 

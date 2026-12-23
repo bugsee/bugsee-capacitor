@@ -16,9 +16,73 @@ const SIDECAR = '.bugsee-capacitor-setup.json';
 const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 const rel = (root, path) => relative(root, path).split(sep).join('/');
 
+// ---- Where the native projects are --------------------------------------------------------------------------------------------------
+const CONFIG_FILES = ['capacitor.config.json', 'capacitor.config.ts', 'capacitor.config.js', 'capacitor.config.mjs', 'capacitor.config.cjs'];
+
+/** The text of a source file without its comments, string literals left as they are (good enough to read a literal out of a Capacitor config). */
+function withoutComments(text) {
+  let out = '';
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** `path` of the `ios` or `android` block of a TypeScript or JavaScript config: a plain string literal, or a refusal when it is anything else. */
+function sourcePath(file, text, platform) {
+  const open = new RegExp(`(?:^|[\\s{,])['"]?${platform}['"]?\\s*:\\s*\\{`).exec(text);
+  if (!open) return undefined;
+  let depth = 1;
+  let at = open.index + open[0].length;
+  const from = at;
+  for (; at < text.length && depth > 0; at++) depth += text[at] === '{' ? 1 : text[at] === '}' ? -1 : 0;
+  const key = /(?:^|[\s{,])['"]?path['"]?\s*:\s*([^\n]*)/.exec(text.slice(from, at));
+  if (!key) return undefined;
+  const literal = /^(['"`])([^'"`\\$\n]+)\1\s*(?:,|\}|$)/.exec(key[1].trim());
+  if (!literal) throw refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
+  return literal[2];
+}
+
+/** The native project folders: `ios.path` and `android.path` of the Capacitor config (a JSON file, or a literal in a TS/JS file), else `ios` and `android`. */
+function nativeDirs(root, wanted) {
+  const found = { android: 'android', ios: 'ios' };
+  const file = CONFIG_FILES.find((f) => existsSync(join(root, f)));
+  if (!file) return found;
+  const text = readFileSync(join(root, file), 'utf8');
+  let config = null;
+  if (file.endsWith('.json')) {
+    try {
+      config = JSON.parse(text);
+    } catch {
+      return found;
+    }
+  }
+  const source = config === null ? withoutComments(text) : null;
+  for (const platform of wanted) {
+    const value = config === null ? sourcePath(file, source, platform) : config?.[platform]?.path;
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || value.trim() === '') throw refuse(`${platform}.path in ${file} is not a folder name.`);
+    found[platform] = value;
+  }
+  return found;
+}
+
 // ---- Android ------------------------------------------------------------------------------------------------------------------------
-function planAndroid(root, opts) {
-  const dir = join(root, 'android');
+function planAndroid(root, opts, dir) {
   const rootFile = join(dir, 'build.gradle');
   const appFile = join(dir, 'app', 'build.gradle');
   for (const [file, what] of [[rootFile, 'android/build.gradle'], [appFile, 'android/app/build.gradle']]) {
@@ -40,7 +104,7 @@ function planAndroid(root, opts) {
     rootAfter = patchRootGradle(rootText, opts.gradlePluginVersion ?? GRADLE_PLUGIN_VERSION, opts.kotlinVersion ?? KOTLIN_VERSION);
     appAfter = patchAppGradle(appText);
     if (rootAfter !== rootText || appAfter !== appText) checkToolVersions(rootText, read(join(dir, 'gradle', 'wrapper', 'gradle-wrapper.properties')));
-    notes.push('android: give the release build your app token, which the setup never writes: put `app_token=<token>` in android/bugsee.properties (add that file to .gitignore) or set BUGSEE_APP_TOKEN in the environment of the build. Without one the plugin uploads nothing and the build passes. See docs/android-gradle-plugin.md.');
+    notes.push('android: give the release build your app token, which the setup never writes: put `app_token=<token>` in android/bugsee.properties (add that file to .gitignore) or set BUGSEE_APP_TOKEN in the environment of the build. Without one the plugin uploads nothing and the build passes. The launch-time warning for a build token that differs from the launch token sees only the file, not the variable (docs/build-token-check.md). See docs/android-gradle-plugin.md.');
   }
   return {
     changes: [
@@ -101,8 +165,21 @@ const sidecarText = (project, settings, created) =>
         2,
       ) + '\n';
 
-function planIos(root, opts) {
-  const iosDir = join(root, 'ios', 'App');
+/** The schemes under xcuserdata, in the project and in the workspaces: personal files, never edited. */
+function userSchemes(iosDir) {
+  const found = [];
+  for (const holder of readdirSync(iosDir).filter((n) => /\.(xcodeproj|xcworkspace)$/.test(n) && n !== 'Pods.xcodeproj').sort()) {
+    const users = join(iosDir, holder, 'xcuserdata');
+    if (!existsSync(users)) continue;
+    for (const user of readdirSync(users).sort()) {
+      const dir = join(users, user, 'xcschemes');
+      if (existsSync(dir)) for (const name of readdirSync(dir).sort()) if (name.endsWith('.xcscheme')) found.push({ name, path: join(dir, name) });
+    }
+  }
+  return found;
+}
+
+function planIos(root, opts, iosDir) {
   const projects = readdirSync(iosDir).filter((n) => n.endsWith('.xcodeproj') && n !== 'Pods.xcodeproj');
   if (projects.length !== 1) throw refuse(projects.length === 0 ? 'no .xcodeproj found in ios/App.' : `ios/App has ${projects.length} Xcode projects (${projects.join(', ')}); the setup expects the single App.xcodeproj of a Capacitor app.`);
   const project = projects[0];
@@ -113,7 +190,16 @@ function planIos(root, opts) {
   const sidecarPath = join(iosDir, SIDECAR);
   const { settings: recorded, created } = readSidecar(sidecarPath);
   const schemesDir = join(iosDir, project, 'xcshareddata', 'xcschemes');
-  const schemes = existsSync(schemesDir) ? readdirSync(schemesDir).filter((n) => n.endsWith('.xcscheme')).sort() : [];
+  const listSchemes = (dir) => (existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.xcscheme')).sort() : []);
+  const projectSchemes = listSchemes(schemesDir);
+  // Shared schemes also live in the workspace (a CocoaPods app is archived from App.xcworkspace); `own` marks the folder that this setup writes its scheme into.
+  const schemes = [
+    ...projectSchemes.map((name) => ({ name, path: join(schemesDir, name), own: true })),
+    ...readdirSync(iosDir)
+      .filter((n) => n.endsWith('.xcworkspace'))
+      .sort()
+      .flatMap((w) => listSchemes(join(iosDir, w, 'xcshareddata', 'xcschemes')).map((name) => ({ name, path: join(iosDir, w, 'xcshareddata', 'xcschemes', name), own: false }))),
+  ];
 
   const mode = opts.undo ? null : opts.iosMode;
   const wanted = { phase: mode === 'dsym-phase' || mode === 'both', skip: mode === 'both', post: mode === 'post-action' || mode === 'both' };
@@ -140,10 +226,10 @@ function planIos(root, opts) {
   let handled = 0;
   const info = target ? schemeInfo(target, project) : null;
   // A scheme created for another target (an earlier run with --ios-target) stays recorded while its file is there.
-  if (wanted.post) for (const name of created) if (schemes.includes(name)) createdNext.add(name);
-  for (const name of schemes) {
-    const path = join(schemesDir, name);
+  if (wanted.post) for (const name of created) if (projectSchemes.includes(name)) createdNext.add(name);
+  for (const { name, path, own } of schemes) {
     const text = read(path);
+    const mine = own && created.includes(name);
     if (wanted.post) {
       if (!schemeBuildsTarget(text, target) || !schemeHasArchiveAction(text)) continue;
       handled++;
@@ -157,12 +243,22 @@ function planIos(root, opts) {
     } else if (hasOwnPostAction(text)) {
       // Without the post-action wanted for this target, take it back from the schemes of this target; another target's scheme is its own.
       if (target && !schemeBuildsTarget(text, target)) {
-        if (created.includes(name)) createdNext.add(name);
+        if (mine) createdNext.add(name);
         continue;
       }
       const stripped = removePostAction(text);
-      schemeChanges.push({ path, before: text, after: created.includes(name) && isSetupScheme(stripped) ? null : stripped });
+      const setupScheme = mine && isSetupScheme(stripped);
+      if (mine && !setupScheme) notes.push(`ios: the scheme ${name} was created by an earlier run, but it has changed since (Xcode rewrites a scheme it saves), so only the post-action was removed and the file is kept; delete it by hand if you do not use it.`);
+      schemeChanges.push({ path, before: text, after: setupScheme ? null : stripped });
     }
+  }
+  if (wanted.post) {
+    // A scheme of the current user (xcuserdata) is not committed: it is left alone, but its archives are not registered.
+    const personal = userSchemes(iosDir).filter((f) => {
+      const text = read(f.path);
+      return schemeBuildsTarget(text, target) && schemeHasArchiveAction(text) && !hasOwnPostAction(text);
+    });
+    if (personal.length > 0) notes.push(`ios: ${personal.map((f) => f.name).join(', ')} (under xcuserdata) build${personal.length === 1 ? 's' : ''} the app but ${personal.length === 1 ? 'is' : 'are'} not shared, so ${personal.length === 1 ? 'it was' : 'they were'} not edited; archive from a shared scheme, or share ${personal.length === 1 ? 'it' : 'them'} (Product > Scheme > Manage Schemes) and run the setup again.`);
   }
   if (wanted.post && handled === 0) {
     if (/[\\/]/.test(target.name)) throw refuse(`the target name "${target.name}" cannot be used as a scheme file name; add the post-action to a scheme by hand (docs/ios-build-registration.md).`);
@@ -217,19 +313,21 @@ export function planSetup(options) {
   const explicit = Boolean(opts.android || opts.ios);
   const platforms = [];
   const notes = [];
-  const have = { android: existsSync(join(root, 'android')), ios: existsSync(join(root, 'ios', 'App')) };
+  const dirs = nativeDirs(root, ['android', 'ios'].filter((p) => !explicit || opts[p]));
+  const where = { android: resolve(root, dirs.android), ios: resolve(root, dirs.ios, 'App') };
+  const shown = { android: `${dirs.android}/`, ios: `${dirs.ios}/App` };
   for (const p of ['android', 'ios']) {
     if (explicit && !opts[p]) continue;
-    if (have[p]) platforms.push(p);
-    else if (explicit) throw refuse(`no ${p === 'android' ? 'android/' : 'ios/App'} project found in ${root}; run \`npx cap add ${p}\` first, or pass --root for the folder that holds it.`);
-    else notes.push(`${p}: no ${p === 'android' ? 'android/' : 'ios/App'} project here; skipped.`);
+    if (existsSync(where[p])) platforms.push(p);
+    else if (explicit) throw refuse(`no ${shown[p]} project found in ${root}; run \`npx cap add ${p}\` first, or pass --root for the folder that holds it.`);
+    else notes.push(`${p}: no ${shown[p]} project here; skipped.`);
   }
-  if (platforms.length === 0) throw refuse(`no android/ or ios/App project found in ${root}; run this from the root of the Capacitor app, or pass --root.`);
+  if (platforms.length === 0) throw refuse(`no ${shown.android} or ${shown.ios} project found in ${root}; run this from the root of the Capacitor app, or pass --root.`);
   const changes = [];
   for (const p of platforms) {
     let plan;
     try {
-      plan = p === 'android' ? planAndroid(root, opts) : planIos(root, opts);
+      plan = p === 'android' ? planAndroid(root, opts, where.android) : planIos(root, opts, where.ios);
     } catch (caught) {
       const reason = refusalReason(caught);
       if (reason === null || explicit || platforms.length < 2) throw caught;

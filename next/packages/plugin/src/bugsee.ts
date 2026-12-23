@@ -111,9 +111,9 @@ export interface CaptureApi {
   addNetworkEvent(event: NetworkEventData): Promise<void>;
   /**
    * Runs for every line sent through the wrapper (your own `log` calls and the captured console lines) and may drop or rewrite it. Pass null to clear. Survives relaunch.
-   * It does NOT see lines the native SDK records itself. In particular Capacitor copies every console line to the device log (Android logcat tag `Capacitor/Console`;
-   * on iOS its stdout, expected), and the SDK's log capture records that copy unfiltered. To keep a console line out of the session set Capacitor's
-   * `loggingBehavior` to `none` in `capacitor.config`, or launch with `captureLogs: false` (contract A39, issue #158).
+   * It does NOT see lines the native SDK records itself. In particular while Capacitor's logging is on (its `loggingBehavior`: by default debuggable builds only) Capacitor copies every console line to the device log (Android logcat tag `Capacitor/Console`;
+   * on iOS its stdout, expected), and the SDK's log capture records that copy unfiltered. To remove that copy set Capacitor's
+   * `loggingBehavior` to `none` in `capacitor.config` (the wrapper's own filtered `console` line stays), or launch with `captureLogs: false`, which also turns the console capture off (contract A39, issue #158).
    */
   setLogFilter(filter: LogFilter | null): void;
   setNetworkFilter(filter: NetworkFilter | null): void;

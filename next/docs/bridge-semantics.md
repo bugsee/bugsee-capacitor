@@ -218,8 +218,9 @@ inline when already on main): a synchronous hop from the bridge queue could dead
 
 Basis for the split (public facts only). The SDK's published headers say little about threads: the completion of `deleteCollectedData` and
 of `uploadReport` is delivered on main, a created report's own completion is not, a video export completes on main, and the active span of
-`startTransaction` is kept per thread. They state no main-thread requirement for the data calls. The plugin hops the calls that start or
-stop the SDK, show or change what is on screen, hand a live report back to the SDK, or keep per-thread state. It does not hop the data,
+`startTransaction` is kept per thread. They state no main-thread requirement for the data calls. The plugin hops the calls listed in the first row below (those that start or
+stop the SDK, show or change what is on screen, file or send a report or a notification, delete collected data, hand a live report back to
+the SDK, or keep per-thread state). That is a description of the current set, not a rule taken from a public requirement. It does not hop the data,
 launch-option, event, trace and error calls, nor the reads and edits of a held created report: the React Native wrapper runs those on main as
 well (it runs nearly every SDK entry point on main, log lines excepted; Flutter's platform channel is already on main), but no public
 document says they need it, so the plugin leaves them where they arrive. No call is known to require main beyond the first row, and none is known
@@ -244,11 +245,13 @@ A hopped call can also make direct SDK calls of its own, on main: `upload` and `
 severity when it builds a call with a severity the app did not give (labels named, or, for `upload`, a report sent without its video).
 
 Ordering consequence. Because only the first row hops, a hopped call and a direct call that JS issued one after the other can
-reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. Whether an app can
-see this depends on the JS facade, which orders `launch`, `stop` and `relaunch` among themselves, does not hold data calls behind them,
-and sends `launch` to native only after some awaits of its own; an app that awaits `launch()` and `stop()` is not affected. How the SDK treats an
-app data call that arrives before its launch is not covered here. Hopped calls keep their order among themselves (main is serial), which is
-what the blackout-before-launch rule relies on. The "native order = issue order" measurements above hold for the calls that do not hop.
+reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. For example, a
+`Bugsee.upload()` that is not awaited, followed by `Bugsee.setAttribute()`, can reach the SDK as `setAttribute` first. Whether an app can
+see this depends on the JS facade, which orders `launch`, `stop` and `relaunch` among themselves but does not hold other calls behind a
+hopped one (and sends `launch` to native only after some awaits of its own). An app that awaits each hopped call before the call that depends on
+it is not affected. How the SDK treats an app data call that arrives before its launch is not covered here. Hopped calls keep their order
+among themselves (main is serial), which is what the blackout-before-launch rule relies on. The "native order = issue order" measurements above
+hold for the calls that do not hop.
 
 Main Thread Checker. A host-less test process does not load it by default (checked: no `libMainThreadChecker` image). The iOS job loads it
 with `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"` and sets `TEST_RUNNER_MTC_CRASH_ON_REPORT=1`, so

@@ -31,7 +31,7 @@ import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
 import { createBlackoutApi } from './blackout.js';
 import { createSecure } from './secure.js';
-import type { SecureApi, SecureDom } from './secure.js';
+import type { SecureApi, SecureDom, SecureElement, SecureQueryable } from './secure.js';
 import type { BlackoutApi } from './blackout.js';
 import type { DataApi } from './data.js';
 import { createApmApi } from './apm.js';
@@ -40,6 +40,8 @@ import { createReportApi } from './reports.js';
 import type { ReportApi } from './reports.js';
 import { createLaunchOptionsApi } from './launch-options.js';
 import type { LaunchOptionsApi } from './launch-options.js';
+import { createViewHierarchyApi, createViewHierarchyHandler, globalWindow, rootElementOf } from './view-hierarchy.js';
+import type { ViewHierarchyApi } from './view-hierarchy.js';
 import { createLifecycleApi } from './lifecycle-api.js';
 import type { LifecycleApi } from './lifecycle-api.js';
 import { createRuntime } from './runtime.js';
@@ -160,7 +162,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi, LaunchOptionsApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi, LaunchOptionsApi, ViewHierarchyApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it resolves and does nothing.
    *
@@ -251,16 +253,20 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // in flight counts); `blackoutNative` is what native last confirmed. The SDK ends a blackout when it stops, so launch() re-asserts a
   // wanted blackout that native does not hold, whether a facade stop ended it (retry, clean-up or the stop inside `relaunch()`, which the app never asked for) or the
   // app's own call is still unconfirmed.
-  // `blackoutCalls` numbers the calls: an app stop() uses it to tell whether a blackout call was made after it, a confirmation no longer
-  // says what native holds when a stop completed after its call was made (it still records what the app chose, see `blackoutAsked`),
+  // `blackoutCalls` numbers the calls: an app stop() uses it to tell whether a blackout call was made after it, a confirmation of a start or end call no
+  // longer says what native holds when a stop completed after its call was made (it still records what the app chose, see `blackoutAsked`; a read is
+  // judged by `blackoutStopEpoch` instead),
   // and an older call answering after a newer one is ignored.
   let blackoutWanted = false;
   let blackoutNative = false;
   // What native last confirmed for the app, kept across the facade's own stops (only the app's stop clears it): the fallback when a call fails.
   let blackoutAsked = false;
   let blackoutCalls = 0;
-  // Calls numbered up to this were made before a stop that completed: that stop ended them, so their confirmations no longer say what native holds.
+  // Calls numbered up to this were made before a stop that completed: that stop ended them, so their confirmations no longer say what native holds (start and end calls only: a read is judged by `blackoutStopEpoch`).
   let blackoutEndedUpTo = 0;
+  // How many native stops of a running SDK succeeded (the facade's own or the app's; a stop that failed, or one of an SDK that was not running, does not count). A read sent to native in an earlier epoch is stale; one sent after the last stop is not,
+  // even when no call was numbered in between (the call numbers cannot tell the two apart).
+  let blackoutStopEpoch = 0;
   // The same for the app's own stops only: a call confirmed after a facade stop still records what the app chose, but not after the app's stop.
   let blackoutAppEndedUpTo = 0;
   // The newest call (or read) number confirmed so far: an older answer arriving late (out of order) does not overwrite what native holds.
@@ -381,6 +387,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
     runtime = rt;
+    // The SDK's `vh` request is answered from this page's DOM for as long as this runtime lives (A41).
+    rt.dataRequests.setHandler('vh', viewHierarchyHandler);
     let launchCalled = false;
     rt.filters.set('log', guardLogFilter(filterChoice.log));
     rt.filters.set('network', filterChoice.network);
@@ -453,6 +461,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
             nativeActive = false;
             lifecycle.ended();
             blackoutNative = false; // the SDK ended it; a wanted blackout is asked for again at the next launch
+            blackoutStopEpoch += 1;
             blackoutEndedUpTo = Math.max(blackoutEndedUpTo, callsAtCleanup); // calls sent before this stop that confirm later do not undo that
           },
           () => undefined,
@@ -486,7 +495,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       blackoutFailedLast = id;
     },
     stamp: (): number => blackoutCalls,
-    confirmed: (on: boolean, id: number, read?: boolean): void => {
+    epoch: (): number => blackoutStopEpoch,
+    confirmed: (on: boolean, id: number, read?: boolean, epoch?: number): void => {
       // What the app chose: only start and end calls, newest first.
       if (!read && id >= blackoutAskedUpTo) {
         blackoutAskedUpTo = id;
@@ -495,7 +505,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       // What native holds: any answer, newest first, and not for calls a completed stop already ended.
       if (id >= blackoutConfirmedUpTo) {
         blackoutConfirmedUpTo = id;
-        if (id > blackoutEndedUpTo) blackoutNative = on;
+        // A call is ended by a stop that completed after it was made (its number is at or below the stop's); a read, by a stop that completed after it was sent to native.
+        if (read && epoch !== undefined ? epoch === blackoutStopEpoch : id > blackoutEndedUpTo) blackoutNative = on;
       }
       if (blackoutFailedLast === blackoutCalls) blackoutWanted = blackoutAsked;
     },
@@ -523,6 +534,20 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     bridge: () => deps.bridge ?? nativeBridge(),
     supported: platform === 'android' || platform === 'ios',
     active: () => nativeActive,
+    ...(sink ? { sink } : {}),
+  });
+  const viewHierarchy = createViewHierarchyApi({
+    bridge: () => deps.bridge ?? nativeBridge(),
+    supported: platform === 'android' || platform === 'ios',
+    active: () => nativeActive,
+    ...(sink ? { sink } : {}),
+  });
+  const viewHierarchyHandler = createViewHierarchyHandler({
+    root: () => rootElementOf(deps.dom ? deps.dom.document : (globalThis as { document?: unknown }).document),
+    window: () => deps.window ?? globalWindow(),
+    isSecure: (el) => secure.isSecure(el as SecureElement & SecureQueryable),
+    secureBoxes: (el) => secure.secureBoxes(el as SecureElement),
+    isBlackout: () => blackoutWanted || blackoutNative,
     ...(sink ? { sink } : {}),
   });
 
@@ -562,6 +587,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         nativeStopped = true;
         // The SDK ended the blackout with the stop (contract A34).
         blackoutNative = false;
+        blackoutStopEpoch += 1;
         blackoutEndedUpTo = Math.max(blackoutEndedUpTo, callsAtStop);
         // The facade's own retry stop (internal) is not the app ending its session: the wanted blackout stays and launch asks for it again.
         // The app's own stop ends what the app had; a blackout call made after stop() was called is not undone by it.
@@ -629,6 +655,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     isLaunched: lifecycle.isLaunched,
     ...blackout,
     ...secure.api,
+    ...viewHierarchy,
     async log(message, level = LOG_LEVEL.Info) {
       if (typeof message !== 'string' || !LOG_LEVEL_VALUES.has(level)) throw invalid('log');
       await runtime?.channel.log({ message, level });

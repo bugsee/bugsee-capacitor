@@ -15,7 +15,7 @@ final class PluginTests: XCTestCase {
                                                 "startBlackout", "endBlackout", "isBlackout",
                                                 "createReport", "readReport", "updateReport", "addAttachment", "uploadReport", "discardReport",
                                                 "startTransaction", "startChildSpan", "updateSpan", "finishSpan",
-                                                "getLaunchOptions", "getHostLaunchOptions"]
+                                                "getLaunchOptions", "getHostLaunchOptions", "captureViewHierarchy"]
 
     func testPluginNameAndMethodsMatchTheBridgeContract() {
         let plugin = BugseeWrapperBridge()
@@ -135,7 +135,7 @@ final class PluginTests: XCTestCase {
 
     func testRealSdkDeliversTheChannelSynchronouslyInsideSetWrapperBeforeAnyLaunch() throws {
         defer { Bugsee.setWrapper(nil) }
-        let state = BridgeState(registrar: RealRegistrar(), rectangleSource: nil)
+        let state = BridgeState(registrar: RealRegistrar(), rectangleSource: nil, dataRequests: DataRequestBroker(placement: { nil }))
         let core = BridgeCore(state: state, driver: FakeDriver(), breadcrumbs: RealBreadcrumbFactory())
         XCTAssertNil(state.channel.current)
         state.registry.registerEarly(state: state)

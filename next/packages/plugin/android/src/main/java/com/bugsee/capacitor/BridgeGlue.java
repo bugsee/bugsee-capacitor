@@ -234,10 +234,17 @@ final class BridgeGlue implements EventEmitter {
     }
 
     @Override
-    public void emitDataRequest(final String id, final String type) {
+    public void emitDataRequest(final String id, final String type, final long emittedAt, final DataRequestBroker.Placement placement) {
         final Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("id", id);
         payload.put("type", type);
+        payload.put("emittedAt", emittedAt);
+        payload.put("originX", placement.originX);
+        payload.put("originY", placement.originY);
+        payload.put("unit", placement.unit);
+        payload.put("density", placement.density);
+        payload.put("tolerance", placement.tolerance);
+        payload.put("decimals", placement.decimals);
         host.notifyListeners(EmitterHub.EVENT_DATA_REQUEST, payload);
     }
 
@@ -335,6 +342,12 @@ final class BridgeGlue implements EventEmitter {
 
     void isBlackout(final Call call) {
         respond(call, "isBlackout", ops.isBlackout());
+    }
+
+    // ---- view hierarchy (A41) -----------------------------------------------------------------------
+
+    void captureViewHierarchy(final Call call) {
+        respond(call, "captureViewHierarchy", ops.captureViewHierarchy());
     }
 
     // ---- error calls (A30) --------------------------------------------------------------------------

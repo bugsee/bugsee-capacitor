@@ -7,6 +7,7 @@ import { errorActions } from './actions/errors';
 import { captureActions } from './actions/capture';
 import { perfActions } from './actions/perf';
 import { reportActions } from './actions/reports';
+import { viewHierarchyActions } from './actions/view-hierarchy';
 import { lifecycleActions } from './actions/lifecycle';
 import { SECURE_RECT_SAMPLE_ID, SECURE_SAMPLE_ID, privacyActions } from './actions/privacy';
 import { Scanner } from './Scanner';
@@ -119,6 +120,7 @@ export function App() {
       {tab === 'data' && <ActionList actions={dataActions} api={Bugsee} ready={launch === 'launched'} />}
       {tab === 'reports' && <ActionList actions={reportActions} api={Bugsee} ready={launch === 'launched'} />}
       {tab === 'perf' && <ActionList actions={perfActions} api={Bugsee} ready={launch === 'launched'} />}
+      {tab === 'reports' && <ActionList actions={viewHierarchyActions} api={Bugsee} ready={launch === 'launched'} />}
       {tab === 'lifecycle' && <ActionList actions={lifecycleActions} api={Bugsee} ready={true} />}
       {tab === 'capture' && (
         <ActionList

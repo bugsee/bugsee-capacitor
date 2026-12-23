@@ -1049,7 +1049,7 @@ final class RectangleTests: XCTestCase {
         let (_, wv) = makeWebView()
         var state: BridgeState!
         let s = WebViewSampler(webView: { wv }, mapper: mapper(offset: .zero, screen: screen), onPageStart: { state.pageStarted() })
-        state = BridgeState(registrar: FakeRegistrar(), rectangleSource: s)
+        state = BridgeState(registrar: FakeRegistrar(), rectangleSource: s, dataRequests: DataRequestBroker(placement: { nil }))
         let core = BridgeCore(state: state, driver: FakeDriver(), breadcrumbs: FakeBreadcrumbFactory())
         var pages: [Int] = []; state.setPageEmitter { pages.append($0) }
         s.sample()

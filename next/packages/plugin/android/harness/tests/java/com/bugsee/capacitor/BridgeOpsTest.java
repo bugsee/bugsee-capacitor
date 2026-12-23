@@ -157,6 +157,11 @@ public class BridgeOpsTest {
             return blackout;
         }
 
+        @Override
+        public void captureViewHierarchy() {
+            data("captureViewHierarchy");
+        }
+
         // error calls (A30)
         final List<String> errorCalls = new ArrayList<>();
         final List<Throwable> thrown = new ArrayList<>();
@@ -1320,6 +1325,25 @@ public class BridgeOpsTest {
             assertNull(outs[i].result);
             assertEquals("bugsee." + names[i] + ".failed", Outcome.code(names[i], outs[i].reason));
         }
+    }
+
+    // ---- view hierarchy (A41) ----
+
+    @Test
+    public void captureViewHierarchyAsksTheSdkOnceAndResolvesNothing() {
+        final Outcome o = ops.captureViewHierarchy();
+        assertTrue(o.isOk());
+        assertNull(o.result);
+        assertEquals(java.util.Collections.singletonList("captureViewHierarchy"), lifecycle.dataCalls);
+    }
+
+    @Test
+    public void captureViewHierarchyFailsCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome o = ops.captureViewHierarchy();
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        assertEquals("bugsee.captureViewHierarchy.failed", Outcome.code("captureViewHierarchy", o.reason));
     }
 
     // ---- events (A29) ----

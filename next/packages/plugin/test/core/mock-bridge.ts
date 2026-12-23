@@ -87,6 +87,7 @@ export class MockBridge {
       launch: rec('launch'),
       stop: rec('stop'),
       deleteCollectedDataOnDevice: rec('deleteCollectedDataOnDevice'),
+      captureViewHierarchy: rec('captureViewHierarchy'),
       setUserIdentifier: rec('setUserIdentifier'),
       clearUserIdentifier: rec('clearUserIdentifier'),
       setAttribute: rec('setAttribute'),

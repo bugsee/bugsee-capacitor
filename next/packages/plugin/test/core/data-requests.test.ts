@@ -17,7 +17,7 @@ async function setup(lines: string[] = []) {
 }
 
 describe('data requests', () => {
-  it('phase 1: with no handler registered every request is answered "no payload"', async () => {
+  it('with no handler registered every request is answered "no payload"', async () => {
     const { m } = await setup();
     m.emitDataRequest({ id: 'r1', type: 'vh' });
     expect(replies(m)).toEqual([{ id: 'r1', hasPayload: false, payload: '' }]);
@@ -57,6 +57,19 @@ describe('data requests', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(replies(m)).toHaveLength(1);
     expect(dr.inFlight).toBe(0);
+  });
+
+  it('an async handler that settles after the timer already answered is ignored without a late diagnostic', async () => {
+    const lines: string[] = [];
+    const { m, dr } = await setup(lines);
+    const d = deferred<string>();
+    dr.setHandler('vh', () => d.promise);
+    m.emitDataRequest({ id: 'r1', type: 'vh' });
+    await vi.advanceTimersByTimeAsync(400);
+    d.resolve('late');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(replies(m)).toEqual([{ id: 'r1', hasPayload: false, payload: '' }]);
+    expect(lines).toEqual([]);
   });
 
   it('the timer is cleared when the handler answers in time (exactly once, no second reply at 400 ms)', async () => {
@@ -219,5 +232,238 @@ describe('data requests', () => {
     m.emitDataRequest({ id: 'r1', type: 'vh' });
     await flushMicrotasks();
     expect(replies(m)).toEqual([{ id: 'r1', hasPayload: false, payload: '' }]);
+  });
+
+  describe('the deadline runs from native emission (A41)', () => {
+    async function clocked(now: { t: number }) {
+      const m = new MockBridge();
+      const dr = new DataRequests(m.bridge, fakeSafety(), { wallClock: () => now.t, monotonic: () => now.t });
+      await dr.start();
+      return { m, dr };
+    }
+
+    it('an event whose emittedAt cannot be read is still answered, counted from now', async () => {
+      const { m, dr } = await clocked({ t: 10_000 });
+      const seen: number[] = [];
+      dr.setHandler('vh', (r) => {
+        seen.push(r.remainingMs);
+        return new Promise<string>(() => undefined);
+      });
+      const event = { id: 'r9', type: 'vh' };
+      Object.defineProperty(event, 'emittedAt', { get() { throw new Error('x'); } });
+      m.emitDataRequest(event as never);
+      expect(seen).toEqual([400]);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(replies(m)).toEqual([{ id: 'r9', hasPayload: false, payload: '' }]);
+    });
+
+    it('a handler that returns after the 400 ms are spent is answered with no payload', async () => {
+      const now = { t: 10_000 };
+      const lines: string[] = [];
+      const m = new MockBridge();
+      const dr = new DataRequests(m.bridge, fakeSafety(), { wallClock: () => now.t, monotonic: () => now.t, sink: (l) => lines.push(l) });
+      await dr.start();
+      dr.setHandler('vh', () => {
+        now.t += 80; // a slow synchronous walk
+        return '{"late":true}';
+      });
+      m.emitDataRequest({ id: 'r1', type: 'vh', emittedAt: 9_670 }); // 330 ms ago: 70 ms left, the handler takes 80
+      await flushMicrotasks();
+      expect(replies(m)).toEqual([{ id: 'r1', hasPayload: false, payload: '' }]);
+      expect(lines).toEqual(['bugsee: dataRequest.late']);
+      dr.setHandler('vh', () => {
+        now.t += 20; // fast enough
+        return '{"ok":true}';
+      });
+      m.emitDataRequest({ id: 'r3', type: 'vh', emittedAt: now.t - 330 });
+      await flushMicrotasks();
+      expect(replies(m).find((r) => r.id === 'r3')).toEqual({ id: 'r3', hasPayload: true, payload: '{"ok":true}' });
+      expect(lines).toEqual(['bugsee: dataRequest.late']); // an on-time answer said nothing more
+    });
+
+    it('a monotonic clock that moves back or cannot be read never calls an answer late', async () => {
+      const m = new MockBridge();
+      const lines: string[] = [];
+      const mono = { t: 500, mode: 'ok' as 'ok' | 'throw' | 'nan' };
+      const dr = new DataRequests(m.bridge, fakeSafety(), {
+        wallClock: () => 10_000,
+        monotonic: () => {
+          if (mono.mode === 'throw') throw new Error('clock');
+          return mono.mode === 'nan' ? Number.NaN : mono.t;
+        },
+        sink: (l) => lines.push(l),
+      });
+      await dr.start();
+      const run = async (id: string, change: () => void) => {
+        dr.setHandler('vh', () => {
+          change();
+          return `{"id":"${id}"}`;
+        });
+        m.emitDataRequest({ id, type: 'vh', emittedAt: 10_000 });
+        await flushMicrotasks();
+        return replies(m).find((r) => r.id === id);
+      };
+      // a clock that steps back while the handler runs (the answer is on time, whatever the sign of the difference)
+      expect(await run('back', () => void (mono.t -= 10_000))).toMatchObject({ hasPayload: true });
+      mono.t = 500;
+      expect(await run('throws', () => void (mono.mode = 'throw'))).toMatchObject({ hasPayload: true });
+      mono.mode = 'ok';
+      expect(await run('nan', () => void (mono.mode = 'nan'))).toMatchObject({ hasPayload: true });
+      expect(lines).toEqual([]);
+    });
+
+    it('a handler that returns late is answered with no payload also when emittedAt is missing (counted from receipt)', async () => {
+      const now = { t: 10_000 };
+      const { m, dr } = await clocked(now);
+      dr.setHandler('vh', () => {
+        now.t += 450; // a very slow synchronous walk
+        return '{"late":true}';
+      });
+      m.emitDataRequest({ id: 'r1', type: 'vh' });
+      await flushMicrotasks();
+      expect(replies(m)).toEqual([{ id: 'r1', hasPayload: false, payload: '' }]);
+      dr.setHandler('vh', () => {
+        now.t += 50;
+        return '{"ok":true}';
+      });
+      m.emitDataRequest({ id: 'r2', type: 'vh' });
+      await flushMicrotasks();
+      expect(replies(m).find((r) => r.id === 'r2')).toEqual({ id: 'r2', hasPayload: true, payload: '{"ok":true}' });
+    });
+
+    it('a system clock that steps forward or back, or stops being readable, while the handler runs does not drop an answer that was on time', async () => {
+      const m = new MockBridge();
+      const wall = { t: 10_000, broken: false };
+      const mono = { t: 500 };
+      const dr = new DataRequests(m.bridge, fakeSafety(), {
+        wallClock: () => {
+          if (wall.broken) throw new Error('clock');
+          return wall.t;
+        },
+        monotonic: () => mono.t,
+      });
+      await dr.start();
+      const run = async (id: string, change: () => void) => {
+        dr.setHandler('vh', () => {
+          mono.t += 20; // on time on the monotonic clock
+          change();
+          return `{"id":"${id}"}`;
+        });
+        m.emitDataRequest({ id, type: 'vh', emittedAt: wall.t - 100 });
+        await flushMicrotasks();
+        return replies(m).find((r) => r.id === id);
+      };
+      expect(await run('fwd', () => void (wall.t += 60_000))).toMatchObject({ hasPayload: true });
+      expect(await run('back', () => void (wall.t -= 120_000))).toMatchObject({ hasPayload: true });
+      expect(await run('broken', () => void (wall.broken = true))).toMatchObject({ hasPayload: true });
+      expect(m.named('dataReply').every((c) => (c.args as { hasPayload: boolean }).hasPayload)).toBe(true);
+    });
+
+    it('hands the handler what is left of the 400 ms and times out at that moment', async () => {
+      const now = { t: 10_000 };
+      const { m, dr } = await clocked(now);
+      const seen: number[] = [];
+      dr.setHandler('vh', (r) => {
+        seen.push(r.remainingMs);
+        return new Promise<string>(() => undefined);
+      });
+      m.emitDataRequest({ id: 'r1', type: 'vh', emittedAt: 9_850 }); // 150 ms ago
+      expect(seen).toEqual([250]);
+      await vi.advanceTimersByTimeAsync(249);
+      expect(replies(m)).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(replies(m)).toEqual([{ id: 'r1', hasPayload: false, payload: '' }]);
+    });
+
+    it('answers "no payload" at once, without calling the handler, when the budget is spent', async () => {
+      const now = { t: 10_000 };
+      const { m, dr } = await clocked(now);
+      const handler = vi.fn(() => 'late');
+      dr.setHandler('vh', handler);
+      m.emitDataRequest({ id: 'r1', type: 'vh', emittedAt: 9_600 }); // exactly 400 ms ago
+      m.emitDataRequest({ id: 'r2', type: 'vh', emittedAt: 1 }); // long ago
+      expect(handler).not.toHaveBeenCalled();
+      expect(replies(m).map((r) => [r.id, r.hasPayload])).toEqual([['r1', false], ['r2', false]]);
+      expect(dr.inFlight).toBe(0);
+    });
+
+    it('counts from receipt when emittedAt is missing or unusable, and a clock that moved back costs nothing', async () => {
+      const now = { t: 10_000 };
+      const { m, dr } = await clocked(now);
+      const seen: number[] = [];
+      dr.setHandler('vh', (r) => {
+        seen.push(r.remainingMs);
+        return 'x';
+      });
+      for (const [i, emittedAt] of [undefined, 'soon', Number.NaN, Infinity, 10_500].entries()) m.emitDataRequest({ id: `r${i}`, type: 'vh', emittedAt });
+      expect(seen).toEqual([400, 400, 400, 400, 400]);
+    });
+
+    it('a throwing or non-numeric wall clock counts from receipt', async () => {
+      const m = new MockBridge();
+      let mode: 'throw' | 'nan' = 'throw';
+      const dr = new DataRequests(m.bridge, fakeSafety(), {
+        wallClock: () => {
+          if (mode === 'throw') throw new Error('clock');
+          return Number.NaN;
+        },
+      });
+      await dr.start();
+      const seen: number[] = [];
+      dr.setHandler('vh', (r) => {
+        seen.push(r.remainingMs);
+        return 'x';
+      });
+      m.emitDataRequest({ id: 'a', type: 'vh', emittedAt: 5 });
+      mode = 'nan';
+      m.emitDataRequest({ id: 'b', type: 'vh', emittedAt: 5 });
+      expect(seen).toEqual([400, 400]);
+    });
+
+    it('uses Date.now by default', async () => {
+      vi.setSystemTime(50_000);
+      const { m, dr } = await setup();
+      const seen: number[] = [];
+      dr.setHandler('vh', (r) => {
+        seen.push(r.remainingMs);
+        return 'x';
+      });
+      m.emitDataRequest({ id: 'r1', type: 'vh', emittedAt: 49_900 });
+      expect(seen).toEqual([300]);
+    });
+  });
+
+  describe('the placement of the web view (A41)', () => {
+    const placement = { originX: 10, originY: 20, unit: 1, density: 2.75, tolerance: 0.005, decimals: 0 };
+    async function seenBy(event: Record<string, unknown>) {
+      const { m, dr } = await setup();
+      const seen: unknown[] = [];
+      dr.setHandler('vh', (r) => {
+        seen.push(r);
+        return 'x';
+      });
+      m.emitDataRequest({ id: 'r1', type: 'vh', ...event });
+      return seen[0] as { id: string; type: string; remainingMs: number; placement?: unknown };
+    }
+
+    it('is passed on when every field is usable', async () => {
+      expect((await seenBy(placement)).placement).toEqual(placement);
+    });
+
+    it.each([
+      ['a missing field', { ...placement, originX: undefined }],
+      ['a non-number', { ...placement, originY: '20' }],
+      ['a non-finite number', { ...placement, density: Number.POSITIVE_INFINITY }],
+      ['a zero unit', { ...placement, unit: 0 }],
+      ['a negative density', { ...placement, density: -1 }],
+      ['a negative tolerance', { ...placement, tolerance: -0.1 }],
+      ['a tolerance of 1', { ...placement, tolerance: 1 }],
+      ['fractional decimals', { ...placement, decimals: 1.5 }],
+      ['too many decimals', { ...placement, decimals: 5 }],
+    ])('is left out for %s', async (_name, event) => {
+      const request = await seenBy(event);
+      expect(request.placement).toBeUndefined();
+      expect(request).toMatchObject({ id: 'r1', type: 'vh' });
+    });
   });
 });

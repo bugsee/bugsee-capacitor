@@ -49,11 +49,17 @@ final class TestSupport {
         }
     }
 
+    /** A placement source that always knows where the web view sits. */
+    static final DataRequestBroker.PlacementSource PLACED = () -> new DataRequestBroker.Placement(3, 7, 1.0, 2.0, 0.005, 0);
+
     /** Emitter with a switchable listener set. */
     static class FakeEmitter implements EventEmitter {
         final List<String> lifecycleNames = new ArrayList<>();
         final List<String> lifecycleData = new ArrayList<>();
         final List<String[]> requests = new ArrayList<>();
+        /** One per request: {@code emittedAt} and the placement the event carried. */
+        final List<Long> emittedAt = new ArrayList<>();
+        final List<DataRequestBroker.Placement> placements = new ArrayList<>();
         boolean listening = true;
         boolean throwOnRequest;
 
@@ -64,11 +70,13 @@ final class TestSupport {
         }
 
         @Override
-        public void emitDataRequest(final String id, final String type) {
+        public void emitDataRequest(final String id, final String type, final long at, final DataRequestBroker.Placement placement) {
             if (throwOnRequest) {
                 throw new IllegalStateException("x");
             }
             requests.add(new String[] {id, type});
+            emittedAt.add(at);
+            placements.add(placement);
         }
 
         @Override

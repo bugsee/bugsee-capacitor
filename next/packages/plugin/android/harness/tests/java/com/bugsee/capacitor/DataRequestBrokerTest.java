@@ -32,7 +32,7 @@ public class DataRequestBrokerTest {
         final EmitterHub hub = new EmitterHub();
         final Recording emitter = new Recording();
         hub.setEmitter(emitter);
-        final DataRequestBroker broker = new DataRequestBroker(hub);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED);
         final List<String> answers = new ArrayList<>();
         broker.request("something-else", answers::add);
         broker.request(null, answers::add);
@@ -47,7 +47,7 @@ public class DataRequestBrokerTest {
         final EmitterHub hub = new EmitterHub();
         final Recording emitter = new Recording();
         hub.setEmitter(emitter);
-        final DataRequestBroker broker = new DataRequestBroker(hub, 5_000);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000);
         final List<String> answers = new ArrayList<>();
         broker.request(DataRequestTypes.VIEW_HIERARCHY, answers::add);
         assertEquals(1, emitter.requests.size());
@@ -64,7 +64,7 @@ public class DataRequestBrokerTest {
         final EmitterHub hub = new EmitterHub();
         final Recording emitter = new Recording();
         hub.setEmitter(emitter);
-        final DataRequestBroker broker = new DataRequestBroker(hub, 5_000);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000);
         final List<String> answers = new ArrayList<>();
         broker.request("vh", answers::add);
         broker.reply(emitter.requests.get(0)[0], false, "ignored payload");
@@ -78,7 +78,7 @@ public class DataRequestBrokerTest {
         final Recording emitter = new Recording();
         emitter.listening = false;
         hub.setEmitter(emitter);
-        final DataRequestBroker broker = new DataRequestBroker(hub, 5_000);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000);
         final List<String> answers = new ArrayList<>();
         broker.request("vh", answers::add);
         assertEquals(1, answers.size());
@@ -89,7 +89,7 @@ public class DataRequestBrokerTest {
 
     @Test
     public void noJsMeansNullRightAway() {
-        final DataRequestBroker broker = new DataRequestBroker(new EmitterHub(), 5_000);
+        final DataRequestBroker broker = new DataRequestBroker(new EmitterHub(), TestSupport.PLACED, 5_000);
         final List<String> answers = new ArrayList<>();
         broker.request("vh", answers::add);
         assertEquals(1, answers.size());
@@ -103,7 +103,7 @@ public class DataRequestBrokerTest {
         final Recording emitter = new Recording();
         emitter.throwOnRequest = true;
         hub.setEmitter(emitter);
-        final DataRequestBroker broker = new DataRequestBroker(hub, 5_000);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000);
         final List<String> answers = new ArrayList<>();
         broker.request("vh", answers::add);
         assertEquals(1, answers.size());
@@ -115,7 +115,7 @@ public class DataRequestBrokerTest {
         final EmitterHub hub = new EmitterHub();
         final Recording emitter = new Recording();
         hub.setEmitter(emitter);
-        final DataRequestBroker broker = new DataRequestBroker(hub, 40);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 40);
         final CountDownLatch latch = new CountDownLatch(1);
         final AtomicInteger calls = new AtomicInteger();
         final AtomicReference<String> value = new AtomicReference<>("sentinel");
@@ -138,7 +138,7 @@ public class DataRequestBrokerTest {
     @Test
     public void aThrowingCallbackNeverEscapes() {
         final EmitterHub hub = new EmitterHub();
-        final DataRequestBroker broker = new DataRequestBroker(hub, 5_000);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000);
         broker.request("nope", answer -> {
             throw new IllegalStateException("x");
         });
@@ -151,7 +151,7 @@ public class DataRequestBrokerTest {
     public void pendingRequestsAreBounded() {
         final EmitterHub hub = new EmitterHub();
         hub.setEmitter(new Recording());
-        final DataRequestBroker broker = new DataRequestBroker(hub, 60_000);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 60_000);
         final List<String> answers = new ArrayList<>();
         for (int i = 0; i < DataRequestBroker.MAX_PENDING; i++) {
             broker.request("vh", answers::add);
@@ -160,5 +160,198 @@ public class DataRequestBrokerTest {
         broker.request("vh", answers::add);
         assertEquals(1, answers.size());
         assertNull(answers.get(0));
+    }
+
+    @Test
+    public void concurrentRequestsCannotOvershootTheCapAndEveryOneIsAnsweredOnceOrWaits() throws Exception {
+        final EmitterHub hub = new EmitterHub();
+        final AtomicInteger emitted = new AtomicInteger();
+        // Thread-safe on purpose: up to 32 threads emit at once (the shared recording emitter keeps plain lists).
+        hub.setEmitter(new TestSupport.FakeEmitter() {
+            @Override
+            public void emitDataRequest(final String id, final String type, final long at, final DataRequestBroker.Placement placement) {
+                emitted.incrementAndGet();
+            }
+        });
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 60_000);
+        final int threads = 64;
+        final CountDownLatch go = new CountDownLatch(1);
+        final CountDownLatch done = new CountDownLatch(threads);
+        final AtomicInteger answeredNull = new AtomicInteger();
+        final AtomicInteger answeredWithData = new AtomicInteger();
+        for (int i = 0; i < threads; i++) {
+            new Thread(() -> {
+                try {
+                    go.await();
+                    broker.request("vh", answer -> (answer == null ? answeredNull : answeredWithData).incrementAndGet());
+                } catch (final InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    done.countDown();
+                }
+            }).start();
+        }
+        go.countDown();
+        assertTrue(done.await(20, TimeUnit.SECONDS));
+        assertEquals(DataRequestBroker.MAX_PENDING, broker.pendingCount());
+        assertEquals(threads - DataRequestBroker.MAX_PENDING, answeredNull.get());
+        assertEquals(DataRequestBroker.MAX_PENDING, emitted.get());
+        assertEquals("the over-cap answer is always null", 0, answeredWithData.get());
+    }
+
+    // ---- A41: emission time and placement ----
+
+    @Test
+    public void theEventCarriesTheWallClockAtRequestTimeAndThePlacement() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, () -> 1_760_000_000_000L);
+        broker.request("vh", answer -> { });
+        assertEquals(1, emitter.requests.size());
+        assertEquals(java.util.Collections.singletonList(1_760_000_000_000L), emitter.emittedAt);
+        final DataRequestBroker.Placement p = emitter.placements.get(0);
+        assertEquals(3, p.originX);
+        assertEquals(7, p.originY);
+        assertEquals(1.0, p.unit, 0.0);
+        assertEquals(2.0, p.density, 0.0);
+        assertEquals(0.005, p.tolerance, 0.0);
+        assertEquals(0, p.decimals);
+    }
+
+    @Test
+    public void theClockIsReadBeforeThePlacementIsLookedUp() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1_000L);
+        // Taking the sample is the slow part: it moves the clock on.
+        final DataRequestBroker broker = new DataRequestBroker(hub, () -> {
+            now.set(9_999L);
+            return TestSupport.PLACED.current();
+        }, 5_000, now::get);
+        broker.request("vh", answer -> { });
+        assertEquals(java.util.Collections.singletonList(1_000L), emitter.emittedAt);
+    }
+
+    @Test
+    public void withNoPlacementTheSdkIsAnsweredNullAtOnceAndNothingIsEmittedOrKept() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final DataRequestBroker broker = new DataRequestBroker(hub, () -> null, 5_000);
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+        assertTrue(emitter.requests.isEmpty());
+        assertEquals(0, broker.pendingCount());
+    }
+
+    @Test
+    public void aPlacementSourceThatThrowsGivesNull() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final DataRequestBroker broker = new DataRequestBroker(hub, () -> {
+            throw new IllegalStateException("x");
+        }, 5_000);
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+        assertTrue(emitter.requests.isEmpty());
+    }
+
+    @Test
+    public void anUnknownTypeNeverAsksForThePlacement() {
+        final int[] asked = {0};
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording(); // listening, so only the type check can stop the request
+        hub.setEmitter(emitter);
+        final DataRequestBroker broker = new DataRequestBroker(hub, () -> {
+            asked[0]++;
+            return null;
+        }, 5_000);
+        final List<String> answers = new ArrayList<>();
+        broker.request("other", answers::add);
+        assertEquals(0, asked[0]);
+        assertEquals(Collections.singletonList(null), answers);
+        assertTrue(emitter.requests.isEmpty());
+    }
+
+    @Test
+    public void theMainSurfacesLatestSampleIsThePlacementInPhysicalPixels() {
+        final TestSupport.FakeEnv env = new TestSupport.FakeEnv();
+        env.origin(12, 34);
+        env.density(2.75);
+        final DataRequestBroker.Placement p = DataRequestBroker.mainSurface(env).current();
+        assertEquals(12, p.originX);
+        assertEquals(34, p.originY);
+        assertEquals("physical pixels: one unit per device pixel", 1.0, p.unit, 0.0);
+        assertEquals(2.75, p.density, 0.0);
+        assertEquals("the same tolerance as the secure rectangles", SecureRectangleStore.DENSITY_TOLERANCE, p.tolerance, 0.0);
+        assertEquals(0, p.decimals);
+        assertTrue("every placement asks for a fresh sample", env.resampleRequests > 0);
+    }
+
+    @Test
+    public void thePlacementIsOnlyTheMainSurfacesAndNullWhenItIsUnknownOrUnreadable() {
+        final TestSupport.FakeEnv env = new TestSupport.FakeEnv();
+        env.perSurface.put("main", null);
+        env.perSurface.put("other", new DisplayEnvironment.SurfaceSample(1, 1, 0, 10, 10, 2.0));
+        assertNull("main unbound or never sampled", DataRequestBroker.mainSurface(env).current());
+        env.perSurface.put("main", new DisplayEnvironment.SurfaceSample(5, 6, 0, 10, 10, 2.0));
+        assertEquals(5, DataRequestBroker.mainSurface(env).current().originX);
+        for (final double bad : new double[] {0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY}) {
+            env.perSurface.put("main", new DisplayEnvironment.SurfaceSample(5, 6, 0, 10, 10, bad));
+            assertNull("density " + bad, DataRequestBroker.mainSurface(env).current());
+        }
+        // The secure rectangles' usability test: a display with no size is no placement either.
+        env.perSurface.put("main", new DisplayEnvironment.SurfaceSample(5, 6, 0, 0, 10, 2.0));
+        assertNull("zero display width", DataRequestBroker.mainSurface(env).current());
+        env.perSurface.put("main", new DisplayEnvironment.SurfaceSample(5, 6, 0, 10, -1, 2.0));
+        assertNull("negative height", DataRequestBroker.mainSurface(env).current());
+        env.perSurface.remove("main");
+        env.throwOnSample = true;
+        assertNull(DataRequestBroker.mainSurface(env).current());
+    }
+
+    @Test
+    public void withNoListenerNothingIsSampledAndTheSdkIsAnsweredAtOnce() {
+        final TestSupport.FakeEnv env = new TestSupport.FakeEnv();
+        env.origin(1, 2);
+        env.density(2.0);
+        final WrapperRuntime runtime = new WrapperRuntime(env, wrapper -> { });
+        final Recording emitter = new Recording();
+        emitter.listening = false;
+        runtime.hub.setEmitter(emitter);
+        final int before = env.resampleRequests;
+        final List<String> answers = new ArrayList<>();
+        runtime.data.request("vh", answers::add);
+        assertEquals(java.util.Collections.singletonList(null), answers);
+        assertEquals("no resample for a request nobody can answer", before, env.resampleRequests);
+        assertTrue(emitter.requests.isEmpty());
+    }
+
+    @Test
+    public void theRuntimeIsPlacedByItsEnvironmentsMainSurface() {
+        final TestSupport.FakeEnv env = new TestSupport.FakeEnv();
+        env.origin(12, 34);
+        env.density(2.75);
+        final WrapperRuntime runtime = new WrapperRuntime(env, wrapper -> { });
+        final Recording emitter = new Recording();
+        runtime.hub.setEmitter(emitter);
+        runtime.data.request("vh", answer -> { });
+        assertEquals(1, emitter.requests.size());
+        final DataRequestBroker.Placement p = emitter.placements.get(0);
+        assertEquals(12, p.originX);
+        assertEquals(34, p.originY);
+        assertEquals(2.75, p.density, 0.0);
+        env.perSurface.put("main", null);
+        final List<String> answers = new ArrayList<>();
+        runtime.data.request("vh", answers::add);
+        assertEquals("no sample for main: answered null at once", java.util.Collections.singletonList(null), answers);
+        assertEquals(1, emitter.requests.size());
     }
 }

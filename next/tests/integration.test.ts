@@ -37,6 +37,16 @@ describe('createRuntime wiring', () => {
     await rt.stop();
   });
 
+  it('the app diagnostic sink reaches the data-request layer (a malformed request is reported)', async () => {
+    const mock = new MockBridge();
+    const lines: string[] = [];
+    const rt = createRuntime({ bridge: mock.bridge, window: win, sink: (line: string) => void lines.push(line) });
+    await rt.start({ context: { framework: 'capacitor' } });
+    mock.emitDataRequest({ type: 'vh' }); // no id: cannot be answered, said once
+    expect(lines.some((l) => l.includes('dataRequest.receive'))).toBe(true);
+    await rt.stop();
+  });
+
   it('a log produced before the SDK accepts data is held, then submitted when Launching arrives', async () => {
     const { mock, rt } = setup();
     await rt.start();

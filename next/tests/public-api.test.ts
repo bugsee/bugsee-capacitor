@@ -85,6 +85,7 @@ const ROOT_TYPES = [
   'Subscription',
   'Transaction',
   'UploadOptions',
+  'ViewHierarchyApi',
 ];
 const TESTING_VALUES = ['createBugsee'];
 const TESTING_TYPES = ['BugseeDeps', 'BugseeWrapperBridge', 'DiagnosticSink', 'SecureDom'];
@@ -135,5 +136,9 @@ describe('public API surface', () => {
   it('the facade instance carries the launch-option methods', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     for (const name of ['relaunch', 'getLaunchOptions', 'getHostLaunchOptions'] as const) expect(typeof facade[name], name).toBe('function');
+  });
+
+  it('the facade instance carries captureViewHierarchy', () => {
+    expect(typeof testing.createBugsee({ platform: 'web' }).captureViewHierarchy).toBe('function');
   });
 });

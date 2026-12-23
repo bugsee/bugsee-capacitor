@@ -143,8 +143,21 @@ final class EmitterHub {
         deliverLifecycle(target, name, dataJson);
     }
 
+    /** True when a data request would reach JS: an emitter is attached and listens. Never throws. */
+    boolean hasDataRequestListener() {
+        final EventEmitter target;
+        synchronized (lock) {
+            target = emitter;
+        }
+        try {
+            return target != null && target.hasListeners(EVENT_DATA_REQUEST);
+        } catch (final Throwable t) {
+            return false;
+        }
+    }
+
     /** @return false when nobody listens or delivery threw; the caller then answers null itself. */
-    boolean dataRequest(final String id, final String type) {
+    boolean dataRequest(final String id, final String type, final long emittedAt, final DataRequestBroker.Placement placement) {
         final EventEmitter target;
         synchronized (lock) {
             target = emitter;
@@ -156,7 +169,7 @@ final class EmitterHub {
             if (!target.hasListeners(EVENT_DATA_REQUEST)) {
                 return false;
             }
-            target.emitDataRequest(id, type);
+            target.emitDataRequest(id, type, emittedAt, placement);
             return true;
         } catch (final Throwable t) {
             Diag.failure("emitDataRequest", t.getClass());

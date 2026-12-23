@@ -1185,6 +1185,9 @@ export function browserScheduler(win: BrowserLike): TrackerScheduler {
 export interface ViewportWindowLike {
   readonly devicePixelRatio?: number;
   readonly visualViewport?: { readonly scale?: number } | null;
+  /** The layout viewport in CSS pixels; only the view-hierarchy walk reads them (to leave out what is off screen). */
+  readonly innerWidth?: number;
+  readonly innerHeight?: number;
 }
 
 /**

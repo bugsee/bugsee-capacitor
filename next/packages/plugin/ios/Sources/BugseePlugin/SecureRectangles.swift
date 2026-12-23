@@ -286,7 +286,7 @@ final class SecureRectangleStore {
         return IntRect(l: 0, t: 0, r: Self.clampInt(ceil(Double(size.width))), b: Self.clampInt(ceil(Double(size.height))))
     }
 
-    private static func isUsable(_ g: SurfaceGeometry) -> Bool {
+    static func isUsable(_ g: SurfaceGeometry) -> Bool {
         g.origin.x.isFinite && g.origin.y.isFinite && g.screenScale.isFinite && g.screenScale > 0
             && g.screenSize.width.isFinite && g.screenSize.height.isFinite
             && g.screenSize.width > 0 && g.screenSize.height > 0

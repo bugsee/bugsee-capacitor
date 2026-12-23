@@ -21,7 +21,7 @@ final class WrapperRuntime {
     WrapperRuntime(final DisplayEnvironment environment, final WrapperRegistry.Sink sink) {
         this.environment = environment;
         this.hub = new EmitterHub();
-        this.data = new DataRequestBroker(hub);
+        this.data = new DataRequestBroker(hub, DataRequestBroker.mainSurface(environment));
         this.secure = new SecureRectangleStore(environment);
         this.registry = new WrapperRegistry(sink, identity -> new CapacitorWrapper(identity, this));
     }

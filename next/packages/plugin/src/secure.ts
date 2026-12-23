@@ -119,6 +119,13 @@ export interface SecureController {
   attach(registry: SecureRegionRegistry): SecureAttachment;
   /** Measures every tracked element now (the facade calls it once the page has settled, just before the Android hold is lifted). */
   remeasure(): void;
+  /**
+   * Whether the element is secure right now: it carries the attribute (the attribute decides, also inside a shadow root, which is stricter than
+   * the region tracker) or `secure()` was called for it and not released. Used by the view-hierarchy walk. An unreadable attribute counts as secure.
+   */
+  isSecure(element: SecureElement & SecureQueryable): boolean;
+  /** The CSS-pixel boxes the element's secure region covers (the measurement the tracker uses, but bounded: past 2000 elements inside a boxless element it gives up), or null when it cannot be measured now. Never throws. */
+  secureBoxes(element: SecureElement): readonly Rect[] | null;
 }
 
 function defaultDom(): SecureDom {
@@ -199,6 +206,8 @@ export function createSecure(deps: SecureDeps): SecureController {
   const invalid = (op: string): BugseeError => new BugseeError(`bugsee.${op}.invalid`);
 
   const entries = new Set<Entry>();
+  // How many live `secure()` handles each element has, so the view-hierarchy walk asks per element in constant time.
+  const handlesOf = new Map<SecureElement, number>();
   let manual: Rect[] = [];
   const MANUAL_OWNER = {};
   interface Live {
@@ -213,6 +222,8 @@ export function createSecure(deps: SecureDeps): SecureController {
   // children that have their own, descending through nested `display: contents` children and open shadow roots. A closed shadow root cannot
   // be seen from here (documented).
   const MAX_CONTENTS_DEPTH = 32;
+  /** The most elements (children, those of boxless descendants and of open shadow roots) a view-hierarchy request looks at inside one secure element before it gives up (the node comes out without a box). The tracker is not bounded this way. */
+  const HIERARCHY_MEASURE_VISITS = 2000;
   let sharedRange: RangeLike | undefined;
   const displayOf = (el: SecureElement): string | undefined => dom.document?.defaultView?.getComputedStyle?.(el)?.display;
   const boxOf = (el: SecureElement): Rect | undefined => {
@@ -220,7 +231,9 @@ export function createSecure(deps: SecureDeps): SecureController {
     return r && r[2] > r[0] && r[3] > r[1] ? r : undefined;
   };
   type RangeLike = NonNullable<ReturnType<NonNullable<SecureDocument['createRange']>>>;
-  const contentsRects = (el: SecureElement, depth: number, out: Rect[], range: RangeLike): void => {
+  /** A spent budget ends a bounded measurement (the hierarchy walk's): thrown, so the caller answers null and nothing partial is used. */
+  class OverBudget extends Error {}
+  const contentsRects = (el: SecureElement, depth: number, out: Rect[], range: RangeLike, budget?: { left: number }): void => {
     const tree = el as SecureElement & { children?: ArrayLike<SecureElement>; shadowRoot?: (SecureElement & { children?: ArrayLike<SecureElement> }) | null };
     // A Range over the element covers its text and the boxes of the elements directly inside. Engines differ on whether text nested inside a
     // selected child element is counted, so every boxless element visited gets its own Range (over-measuring, never under-measuring). An open
@@ -239,6 +252,7 @@ export function createSecure(deps: SecureDeps): SecureController {
       if (!list) continue;
       for (let i = 0; i < list.length; i++) {
         const child = list[i]!;
+        if (budget && --budget.left < 0) throw new OverBudget();
         // A child of a shadow host that no slot receives is not rendered at all.
         if (list === tree.children && tree.shadowRoot && (child as { assignedSlot?: unknown }).assignedSlot === null) continue;
         const box = boxOf(child);
@@ -254,7 +268,7 @@ export function createSecure(deps: SecureDeps): SecureController {
           diag('depth', 'secure measurement nesting too deep');
           throw new CodeOnlyError('bugsee.secureRegions.invalid');
         }
-        contentsRects(child, depth + 1, out, range);
+        contentsRects(child, depth + 1, out, range, budget);
       }
     }
   };
@@ -271,7 +285,7 @@ export function createSecure(deps: SecureDeps): SecureController {
     }
     return true;
   };
-  const measure = (el: SecureElement): readonly Rect[] | null => {
+  const measure = (el: SecureElement, budget?: { left: number }): readonly Rect[] | null => {
     // An element adopted into another document would be measured in that document's coordinates: not measurable here, keep the last rectangle.
     const home = dom.document;
     if (home && el.ownerDocument !== undefined && el.ownerDocument !== home) throw new CodeOnlyError('bugsee.secureRegions.invalid');
@@ -293,7 +307,7 @@ export function createSecure(deps: SecureDeps): SecureController {
     if (!range) return null;
     const out: Rect[] = [];
     try {
-      contentsRects(el, 0, out, range);
+      contentsRects(el, 0, out, range, budget);
     } finally {
       // Point the Range back at the document: its boundary would otherwise keep a removed subtree (a shadow root's host) alive.
       try {
@@ -407,9 +421,17 @@ export function createSecure(deps: SecureDeps): SecureController {
       }
       const entry: Entry = { el: element, tracked: undefined };
       entries.add(entry);
+      handlesOf.set(element, (handlesOf.get(element) ?? 0) + 1);
       if (live) attachEntry(live, entry);
+      let released = false;
       return {
         release() {
+          if (!released) {
+            released = true;
+            const left = (handlesOf.get(element) ?? 1) - 1;
+            if (left > 0) handlesOf.set(element, left);
+            else handlesOf.delete(element);
+          }
           entries.delete(entry);
           const t = entry.tracked;
           entry.tracked = undefined;
@@ -459,6 +481,16 @@ export function createSecure(deps: SecureDeps): SecureController {
 
   return {
     api,
+    isSecure(element) {
+      return handlesOf.has(element) || wantsSecure(element);
+    },
+    secureBoxes(element) {
+      try {
+        return measure(element, { left: HIERARCHY_MEASURE_VISITS });
+      } catch {
+        return null;
+      }
+    },
     remeasure() {
       try {
         live?.tracker?.measureAll();

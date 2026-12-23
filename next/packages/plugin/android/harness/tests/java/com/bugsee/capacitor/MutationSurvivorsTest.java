@@ -83,7 +83,7 @@ public class MutationSurvivorsTest {
         final EmitterHub hub = new EmitterHub();
         final TestSupport.FakeEmitter emitter = new TestSupport.FakeEmitter();
         hub.setEmitter(emitter);
-        final DataRequestBroker broker = new DataRequestBroker(hub, 40);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 40);
         final CountDownLatch latch = new CountDownLatch(1);
         broker.request("vh", answer -> latch.countDown());
         assertTrue("answered well within a second of a 40 ms deadline", latch.await(1, TimeUnit.SECONDS));
@@ -219,6 +219,9 @@ public class MutationSurvivorsTest {
 
             @Override
             public void trace(final String name, final Object value) {}
+
+            @Override
+            public void captureViewHierarchy() {}
 
             @Override
             public void startBlackout() {}
@@ -357,9 +360,9 @@ public class MutationSurvivorsTest {
         final Host host = new Host();
         final BridgeGlue glue = new BridgeGlue(runtime, new BridgeOps(runtime, null, null), host);
         glue.onLoad();
-        assertTrue(runtime.hub.dataRequest("d1", "vh"));
+        assertTrue(runtime.hub.dataRequest("d1", "vh", 1L, new DataRequestBroker.Placement(0, 0, 1.0, 1.0, 0.005, 0)));
         glue.onDestroy();
-        assertFalse(runtime.hub.dataRequest("d2", "vh"));
+        assertFalse(runtime.hub.dataRequest("d2", "vh", 1L, new DataRequestBroker.Placement(0, 0, 1.0, 1.0, 0.005, 0)));
         assertEquals(1, host.notified);
     }
 

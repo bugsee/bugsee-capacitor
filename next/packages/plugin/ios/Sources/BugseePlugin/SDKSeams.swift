@@ -39,6 +39,9 @@ protocol SDKDriver {
     func endBlackout()
     func isBlackout() -> Bool
 
+    /// The SDK's public view-hierarchy trigger (A41). Called on the main thread; does nothing while the SDK is not running (by its documentation; not verified on a device).
+    func captureViewHierarchy()
+
     // Error calls (A30). The SDK files the report asynchronously; none of these is main-bound.
     func logException(name: String, reason: String, options: [String: Any]?)
     func logUnhandledException(name: String, reason: String)
@@ -115,6 +118,7 @@ struct RealDriver: SDKDriver {
     func startBlackout() { Bugsee.startBlackout() }
     func endBlackout() { Bugsee.endBlackout() }
     func isBlackout() -> Bool { Bugsee.isBlackout() }
+    func captureViewHierarchy() { Bugsee.captureViewHierarchy() }
     func logException(name: String, reason: String, options: [String: Any]?) {
         Bugsee.logException(name: name, reason: reason, options: options, completion: nil)
     }

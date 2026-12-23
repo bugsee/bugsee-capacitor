@@ -39,7 +39,7 @@ next/
     ios/**, Package.swift, BugseeCapacitor.podspec   WP-ios
   docs/                    orchestrator
 ```
-Later phases: DOM view-hierarchy walker, customer-facing API, symbol upload and build integrations (Android: the Gradle plugin in the host app, `android-gradle-plugin.md`; iOS and the JS bundle: open).
+Later phases: customer-facing API, symbol upload and build integrations (Android: the Gradle plugin in the host app, `android-gradle-plugin.md`; iOS and the JS bundle: open).
 
 ## Public API surface
 - `src/index.ts` is the whole public API: one explicit list of names, never `export *`. Values: `Bugsee`, `LogLevel`, `BugseeError`, and the constant `LIFECYCLE_EVENT_NAMES` (the known lifecycle event names a customer matches on). Types: every type that appears in a facade method signature (`BugseeApi` and its parts, option and event shapes: `LaunchOptions` with `SharedLaunchOptions`, `IosLaunchOptions`, `AndroidLaunchOptions`, generated from the option tables).

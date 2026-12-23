@@ -34,9 +34,16 @@ export interface BlackoutDeps {
    * A start or end answer older than the newest start or end answer does not change the app's choice, and an answer (or read) older than the
    * newest one confirmed does not change what native holds (a read shares the number of the latest call). `stamp` is the current call number (a read is stamped when it starts);
    * `confirmed(on, id)` does not update what native holds for a call numbered at or below the last stop that completed (that stop ended
-   * its effect); a start or end call still records the app's choice unless the app's own stop came after it, a read never does.
+   * its effect; a read that is given an epoch (the facade always gives one) is judged by it instead); a start or end call still records the app's choice unless the app's own stop came after it, a read never does.
    */
-  readonly wanted?: { begin(on: boolean): number; stamp(): number; failed(id: number): void; confirmed(on: boolean, id: number, read?: boolean): void };
+  readonly wanted?: {
+    begin(on: boolean): number;
+    stamp(): number;
+    /** How many stops have completed: a read sent in an earlier epoch was sent before a stop and no longer says what native holds; one sent in the current epoch does (the newest-answer-first check still applies to it). */
+    epoch?(): number;
+    failed(id: number): void;
+    confirmed(on: boolean, id: number, read?: boolean, epoch?: number): void;
+  };
   readonly sink?: DiagnosticSink;
 }
 
@@ -109,13 +116,18 @@ export function createBlackoutApi(deps: BlackoutDeps): BlackoutApi {
         return false;
       }
       const stamp = deps.wanted?.stamp() ?? 0;
-      const answer = await run('isBlackout', (b) => b.isBlackout({}));
+      // The epoch is read when the call is SENT: a read that waited for a running stop reaches native after it, so it says what native holds now.
+      let epoch: number | undefined;
+      const answer = await run('isBlackout', (b) => {
+        epoch = deps.wanted?.epoch?.();
+        return b.isBlackout({});
+      });
       // Anything but a boolean is a broken answer: false would claim capture is on when the state is unknown.
       if (typeof answer?.blackout !== 'boolean') {
         diag('isBlackout bugsee.isBlackout.failed');
         throw new BugseeError('bugsee.isBlackout.failed');
       }
-      deps.wanted?.confirmed(answer.blackout, stamp, true);
+      deps.wanted?.confirmed(answer.blackout, stamp, true, epoch);
       return answer.blackout;
     },
   };

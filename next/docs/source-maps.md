@@ -180,9 +180,52 @@ that passes `-PversionCode=...` or `CURRENT_PROJECT_VERSION=...` on the command 
 The files hold the values before signing. If you export the archive with Xcode's "Manage Version and Build Number" (on by default in the Organizer's App Store
 export), Xcode may raise the build number after the web upload; turn that option off, or upload after the export with the final number.
 
-**One web build, two native versions.** Android and iOS often carry different versions and builds, and are separate Bugsee applications with their own token
-([#101](https://github.com/bugsee/bugsee-capacitor/issues/101)). The plugins upload during the build, with the version and build of that build, so run the web
-build once per platform, with that platform's values and token (the Playground's `prepare-native.mjs` builds once per platform when a token is set).
+**Two native versions, per-platform builds.** Android and iOS often carry different versions and builds. With a token, the Playground's `prepare-native.mjs` builds the
+web app once per platform, each with its own `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD`. A debug id is computed from the content of the build, and the version
+and build are only labels on the upload: the two builds are normally byte-identical, so they get the same ids. That is fine for symbolication (the id is the link,
+not the label). See [Android and iOS: two Bugsee applications](#android-and-ios-two-bugsee-applications) for what it means for the labels and for the tokens.
+
+## Android and iOS: two Bugsee applications
+
+The Android and the iOS app are usually two Bugsee applications, each with its own app token. Symbols are looked up by debug id **across the applications of
+one organization**, not per application: a map uploaded with the token of one application resolves a JavaScript error reported by another application of the
+same organization. A second upload of a debug id the organization already holds is not stored again. Symbols are never shared between organizations.
+
+**Both applications are in the same organization (the usual case).** One upload per build is enough, with the token of either application. Nothing else to
+set up: use the Vite or webpack plugin, or the command line, exactly as above, with one token. Builds with the same content have the same debug ids and are stored once, so
+two per-platform builds of the same source are stored once as well, and the dashboard labels that upload with the application, version and build of the first
+one (the one uploaded first), whichever app reports the error. Symbolication does not depend on the label. Only builds whose content differs per platform
+(for example code that reads the version at build time) have ids of their own.
+
+**The applications are in different organizations.** Upload each stamped build under the token of each organization it ships to (a build used by one platform only needs that platform's token; the loop below is for a build shipped in both apps), then delete the maps. Stamp once, and delete the maps
+only after the last upload:
+
+```sh
+#!/usr/bin/env bash
+# save as a script and run it with `bash upload-maps.sh` (`pipefail` needs bash; `set -e` would close an interactive shell on a failure)
+set -euo pipefail                                          # a failed upload must stop the run: the delete below must not follow it
+npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>          # stamp once: the same debug ids for every upload
+for app in a b; do                                         # one pass per organization, with that organization's app token, version and build
+  case "$app" in
+    a) token="$BUGSEE_APP_TOKEN_ORG_A"; version="<app version in org A>"; build="<build number in org A>" ;;
+    b) token="$BUGSEE_APP_TOKEN_ORG_B"; version="<app version in org B>"; build="<build number in org B>" ;;
+  esac
+  BUGSEE_APP_TOKEN="$token" npx @bugsee/cli@0.10.0 debug-files upload --type sourcemaps \
+    --version "$version" --build "$build" <webDir>
+done
+find <webDir> -name '*.map' -delete
+test -z "$(find <webDir> -name '*.map')"
+npx cap sync
+```
+
+With a plugin, set `deleteMaps: false` (Vite and webpack) so that the first upload does not delete the maps the second one needs, run the second upload with the
+command line as above, and delete the maps yourself afterwards (the chained `test -z` gate fails until you do). `--version` and `--build` are per upload, so each organization's copy carries its own application's values. (Within one organization the map is stored once, so a build shared
+by two applications there carries the label of the first upload.)
+
+Whichever way, the rule above does not change: no map may be left in `<webDir>` when `cap sync` runs (the Playground's `prepare-native.mjs` and the checks
+in [Check the result](#check-the-result) detect it).
+
+Note: a symbolication of a real error across two applications was not verified end to end for this page.
 
 ## Where the ids go at runtime
 
@@ -208,10 +251,10 @@ Nothing here changes what your app sends when no bundle is stamped: no `debug_id
   web assets). CI stamps a build with the plugin against an unreachable endpoint, so nothing is uploaded, and checks that the upload command the plugin prints
   carries the version and build that `native-version.mjs` read from a stand-in Android project.
 - With a token, `prepare-native.mjs` reads the version and build from each generated native project (`scripts/native-version.mjs`), prints them, and builds the web
-  app once per platform with `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` set to them, so the upload matches the app you install.
+  app once per platform with `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD` set to them, so the upload carries the native version and build (see [Android and iOS](#android-and-ios-two-bugsee-applications) for what is stored when the two builds are identical). It uses one token for both
+  platforms, which is right when the Android and the iOS application are in the same organization; for different organizations, run it once per platform with that
+  platform's token.
 
 ## Related
 
-- [#101](https://github.com/bugsee/bugsee-capacitor/issues/101): one web build, two app tokens (the Android and iOS apps are two Bugsee applications; the
-  plugins take one token).
 - [#103](https://github.com/bugsee/bugsee-capacitor/issues/103): verifying on a device that the stamp survives `cap sync` and the WebView origins.

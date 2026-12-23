@@ -106,13 +106,26 @@ export interface ErrorApi {
   logUnhandledException(error: unknown): Promise<void>;
   /** Crashes the app through the SDK, to check crash reporting. */
   testNativeCrash(): Promise<void>;
+  /**
+   * Throws an uncaught `Error` from a fresh task (a zero-delay timer), to check the JavaScript crash path end to end. It returns at once;
+   * the error is thrown after the caller has returned, so it cannot be caught by the caller's own `try` / `catch`.
+   * After `launch()` the global capture reports it once, as an unhandled exception, unless the `com.bugsee.option.detect.crash` launch
+   * option is `false`. Before launch, after `stop()` and on the web nothing is capturing, so the error only reaches the page's own handlers
+   * (it is still thrown, so the app's handlers are tested too).
+   */
+  testJsCrash(): void;
 }
 
 export interface ErrorDeps {
   readonly bridge: () => BugseeWrapperBridge;
   readonly supported: boolean;
   readonly sink?: DiagnosticSink;
+  /** Runs a callback in a fresh task. Default: `setTimeout(fn, 0)`. Tests pass their own. */
+  readonly schedule?: (task: () => void) => void;
 }
+
+/** The message of the error `testJsCrash` throws. */
+export const TEST_JS_CRASH_MESSAGE = 'Bugsee test JS crash';
 
 export function createErrorApi(deps: ErrorDeps): ErrorApi {
   const send = async (op: 'logException' | 'logUnhandledException', thrown: unknown, options?: ExceptionOptions): Promise<void> => {
@@ -141,6 +154,12 @@ export function createErrorApi(deps: ErrorDeps): ErrorApi {
         const code = codeOf(caught, 'testNativeCrash');
         throw new BugseeError(code);
       }
+    },
+    testJsCrash() {
+      const schedule = deps.schedule ?? ((task) => void setTimeout(task, 0));
+      schedule(() => {
+        throw new Error(TEST_JS_CRASH_MESSAGE);
+      });
     },
   };
 }

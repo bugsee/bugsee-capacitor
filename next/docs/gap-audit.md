@@ -33,7 +33,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Capture | console capture (`setConsoleCapture`, launch option `captureLogs`) | J | done (contract A39): patch after launch through `channelLog`; native echo duplicates documented, not removable (no wrapper-owned native filter slot) |
 | Errors | window `error` and `unhandledrejection` capture | J | needs `logUnhandledException` (N) to report |
 | Errors | `logException`, `logUnhandledException` | N | |
-| Errors | `testJsCrash` | J | |
+| Errors | `testJsCrash` | J | done: throws an uncaught `Error` from a zero-delay timer; global capture reports it once (contract A30) |
 | Errors | `testNativeCrash` | N | |
 | Data | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier` | N | |
 | Data | attributes (set, get, getAll, clear, clearAll) | N | |

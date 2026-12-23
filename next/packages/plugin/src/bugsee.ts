@@ -133,6 +133,8 @@ export interface BugseeDeps {
   readonly ready?: () => Promise<void>;
   /** What the secure-region API reads from the page (document, MutationObserver, timers). Default: `globalThis`. Tests inject fakes. */
   readonly dom?: SecureDom;
+  /** Runs a callback in a fresh task, for `testJsCrash`. Default: `setTimeout(fn, 0)`. Tests inject it to observe the throw. */
+  readonly schedule?: (task: () => void) => void;
 }
 
 function domSettled(): Promise<void> {
@@ -471,7 +473,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     }
   };
 
-  const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}) });
+  const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}), ...(deps.schedule ? { schedule: deps.schedule } : {}) });
   const blackoutBookkeeping = {
     begin: (on: boolean): number => {
       blackoutWanted = on;

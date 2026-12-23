@@ -143,6 +143,105 @@ describe('Bugsee.testNativeCrash', () => {
   });
 });
 
+describe('Bugsee.testJsCrash', () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  /** Runs the scheduled task the way the page does: an uncaught throw becomes one window `error` event. */
+  function rig(opts: { eventTarget?: boolean } = {}) {
+    const mock = new MockBridge();
+    const win = new FakeWindow();
+    const tasks: Array<() => void> = [];
+    const bugsee = createBugsee({
+      bridge: mock.bridge, platform: 'android', window: win, ...(opts.eventTarget === false ? {} : { eventTarget: win }), ready: () => Promise.resolve(),
+      schedule: (task) => void tasks.push(task),
+    });
+    const runTasks = (): unknown[] => {
+      const thrown: unknown[] = [];
+      for (const task of tasks.splice(0)) {
+        try {
+          task();
+        } catch (error) {
+          thrown.push(error);
+          win.fire('error', { error, message: String((error as Error).message) });
+        }
+      }
+      return thrown;
+    };
+    return { mock, win, bugsee, tasks, runTasks };
+  }
+
+  it('returns at once and throws nothing to the caller; the error is thrown from a separate task', () => {
+    const { bugsee, tasks, runTasks } = rig();
+    expect(bugsee.testJsCrash()).toBeUndefined();
+    expect(tasks).toHaveLength(1);
+    const thrown = runTasks();
+    expect(thrown).toHaveLength(1);
+    expect(thrown[0]).toBeInstanceOf(Error);
+    expect((thrown[0] as Error).message).toBe('Bugsee test JS crash');
+  });
+  it('after launch the global capture reports it exactly once, as an unhandled exception with frames', async () => {
+    const { mock, bugsee, runTasks } = rig();
+    await bugsee.launch(TOKEN);
+    bugsee.testJsCrash();
+    runTasks();
+    await flush();
+    const sent = mock.named('logUnhandledException').map((c) => JSON.parse((c.args as { json: string }).json) as { name: string; message: string; frames: unknown[] });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ name: 'Error', message: 'Bugsee test JS crash' });
+    expect(sent[0]!.frames.length).toBeGreaterThan(0);
+    expect(mock.named('logException')).toHaveLength(0);
+  });
+  it('two calls within the duplicate window are reported once', async () => {
+    const { mock, bugsee, runTasks } = rig();
+    await bugsee.launch(TOKEN);
+    bugsee.testJsCrash();
+    bugsee.testJsCrash();
+    expect(runTasks()).toHaveLength(2);
+    await flush();
+    expect(mock.named('logUnhandledException')).toHaveLength(1);
+  });
+  it('is thrown but not reported before launch, after stop, and when crash detection is off', async () => {
+    const early = rig();
+    early.bugsee.testJsCrash();
+    expect(early.runTasks()).toHaveLength(1);
+    await flush();
+    expect(early.mock.named('logUnhandledException')).toHaveLength(0);
+
+    const off = rig();
+    await off.bugsee.launch(TOKEN, { 'com.bugsee.option.detect.crash': false });
+    off.bugsee.testJsCrash();
+    expect(off.runTasks()).toHaveLength(1);
+    await flush();
+    expect(off.mock.named('logUnhandledException')).toHaveLength(0);
+
+    const stopped = rig();
+    await stopped.bugsee.launch(TOKEN);
+    await stopped.bugsee.stop();
+    stopped.bugsee.testJsCrash();
+    expect(stopped.runTasks()).toHaveLength(1);
+    await flush();
+    expect(stopped.mock.named('logUnhandledException')).toHaveLength(0);
+  });
+  it('on a platform without a native SDK it still throws and never touches the bridge', () => {
+    const mock = new MockBridge();
+    const tasks: Array<() => void> = [];
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'web', schedule: (t) => void tasks.push(t) });
+    bugsee.testJsCrash();
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toThrow('Bugsee test JS crash');
+    expect(mock.calls).toHaveLength(0);
+  });
+  it('by default the throw happens in a timer task, not synchronously', async () => {
+    vi.useFakeTimers();
+    try {
+      const bugsee = createBugsee({ bridge: new MockBridge().bridge, platform: 'web' });
+      expect(() => bugsee.testJsCrash()).not.toThrow();
+      expect(() => vi.runAllTimers()).toThrow('Bugsee test JS crash');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 class FakeWindow {
   handlers: Record<string, Array<(e: unknown) => void>> = {};
   devicePixelRatio = 1;

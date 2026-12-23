@@ -40,6 +40,13 @@ export const errorActions: ReadonlyArray<Action<ErrorsApi>> = [
     run: async (api) => (api.throwLater(), 'thrown'),
   },
   {
+    id: 'js-test-crash',
+    title: 'Test the JavaScript crash path',
+    call: 'Bugsee.testJsCrash()  // throws an uncaught error from a fresh task',
+    expect: 'The app keeps running; one report appears for "Bugsee test JS crash" (not when crash detection is off or before launch).',
+    run: async (api) => (api.testJsCrash(), 'thrown'),
+  },
+  {
     id: 'js-rejection',
     title: 'Reject a promise nobody handles',
     call: "Promise.reject(new Error('Unhandled rejection demo'))  // reported by the global handler",

@@ -8,6 +8,7 @@ function fake() {
     logException: (...a) => (calls.push(['logException', ...a]), Promise.resolve()),
     logUnhandledException: (...a) => (calls.push(['logUnhandledException', ...a]), Promise.resolve()),
     testNativeCrash: () => (calls.push(['testNativeCrash']), Promise.resolve()),
+    testJsCrash: () => void calls.push(['testJsCrash']),
     throwLater: () => void calls.push(['throwLater']),
     rejectLater: () => void calls.push(['rejectLater']),
   };

@@ -909,6 +909,15 @@ export default config;
     const both = project('capacitor8');
     writeFileSync(join(both, 'capacitor.config.ts'), "export default { ios: { path: process.env.X } };\n");
     expect(planSetup({ root: both, undo: true, android: true }).changes).toEqual([]);
+    // a plugin option called path is not the platform's path, with a spread or an env switch
+    for (const text of [
+      "let config: CapacitorConfig;\nconst baseConfig = { appId: 'x', plugins: { P: { path: 'data/db' } } };\nswitch (process.env.NODE_ENV) {\n  case 'qa': config = { ...baseConfig, ios: { scheme: 'App QA' } }; break;\n  default: config = { ...baseConfig, ios: { scheme: 'App' } }; break;\n}\nexport default config;\n",
+      "const config = { appId: 'x', ios: { scheme: 'App' }, plugins: { X: { path: 'a' } }, ...(process.env.X ? { server: { url: 'u' } } : {}) };\nexport default config;\n",
+    ]) {
+      writeFileSync(join(both, 'capacitor.config.ts'), text);
+      expect(planSetup({ root: both, ios: true }).changes.length).toBeGreaterThan(0);
+      expect(planSetup({ root: both, ios: true, undo: true }).changes).toEqual([]);
+    }
     // a spread next to a plugin option called path, with no ios or android block, is an ordinary config
     writeFileSync(join(both, 'capacitor.config.ts'), "const base = { appId: 'x' };\nconst config = { ...base, plugins: { Foo: { path: 'a/b' } } };\nexport default config;\n");
     expect(planSetup({ root: both }).changes.length).toBeGreaterThan(0);

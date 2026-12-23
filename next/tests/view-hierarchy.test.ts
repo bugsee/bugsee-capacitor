@@ -486,6 +486,15 @@ describe('the root box on a page that overflows horizontally (#160)', () => {
     expect(all(run(root, { innerWidth: 1171, innerHeight: 2415 })).map((n) => n.class_name)).toContain('aside');
   });
 
+  it('culls against the visual viewport where it has been panned to (its offset), not against the top left', () => {
+    const root = rootOf('CSS1Compat').add(new FakeElement('aside', box(700, 10, 900, 60)));
+    const panned = { visualViewport: { scale: 1, width: 360, height: 743, offsetLeft: 600, offsetTop: 0 }, innerWidth: 1171, innerHeight: 2415 };
+    const names = all(run(root, panned)).map((n) => n.class_name);
+    expect(names).toContain('aside');
+    expect(names).not.toContain('main'); // x 0 to 360 is left of the panned view
+    expect(run(root, panned).bounds).toEqual([0, 0, 360, 743]);
+  });
+
   it('keeps a page that fits as it was (all sources agree)', () => {
     expect(run(rootOf('CSS1Compat', [400, 800]), { visualViewport: { scale: 1, width: 400, height: 800 }, innerWidth: 400, innerHeight: 800 }).bounds).toEqual([0, 0, 400, 800]);
   });

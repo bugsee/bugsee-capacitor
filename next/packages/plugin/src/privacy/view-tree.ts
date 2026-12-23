@@ -21,7 +21,7 @@
 // Bounds are in the SDK's own coordinate space (see `placeBounds`): the element's border box, scaled and moved to where the web view sits
 // on the screen, rounded outward. Boxes are NOT clipped to the viewport (an element partly on
 // screen keeps its whole box). A node without a box (no layout, no area, a box that cannot be read) is not emitted; what it holds is
-// promoted to its nearest emitted ancestor, except under `display: none`, which is not entered at all. A box wholly outside the viewport is not emitted either.
+// promoted to its nearest emitted ancestor, except under `display: none`, which is not entered at all. A box wholly outside the viewport (the area the screen shows) is not emitted either.
 //
 // The walk is iterative (an explicit stack of child lists, never recursion), bounded in emitted nodes, depth and visited elements, and
 // stops at a time budget. Whatever a cap or the budget cut is marked `truncated` on the nodes that lost children.
@@ -48,8 +48,12 @@ export interface TreePlacement {
 
 export interface ViewTreeEnv {
   readonly placement: TreePlacement;
-  /** The layout viewport in CSS pixels; boxes wholly outside it are not emitted. Absent: nothing is culled. */
-  readonly viewport?: { readonly width: number; readonly height: number };
+  /**
+   * The viewport the screen shows, in CSS pixels; boxes wholly outside it are not emitted. Absent: nothing is culled. The root box is
+   * `[0, 0, width, height]`; `left` and `top` (default 0) are where that area starts in the page's layout coordinates (the visual viewport's
+   * offset when it has been panned), and only move the culling.
+   */
+  readonly viewport?: { readonly width: number; readonly height: number; readonly left?: number; readonly top?: number };
   /** True when the element is secure. A throw counts as true. */
   isSecure(element: TreeElement): boolean;
   /** The CSS-pixel boxes a secure element covers (the same measurement the secure regions use); null when it cannot be measured. */
@@ -278,8 +282,11 @@ export function buildViewTree(root: TreeElement, env: ViewTreeEnv): ViewTreeResu
   const first: ArrayLike<TreeElement> = [root];
   stack.push({ list: first, length: 1, i: 0, owner: top, depth: 1 });
 
+  const viewLeft = viewport?.left ?? 0;
+  const viewTop = viewport?.top ?? 0;
   const visible = (box: Rect): boolean =>
-    !viewport || (box[2] > 0 && box[3] > 0 && box[0] < viewport.width && box[1] < viewport.height);
+    !viewport ||
+    (box[2] > viewLeft && box[3] > viewTop && box[0] < viewLeft + viewport.width && box[1] < viewTop + viewport.height);
 
   while (stack.length > 0) {
     const frame = stack[stack.length - 1]!;

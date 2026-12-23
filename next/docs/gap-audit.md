@@ -7,7 +7,7 @@ and later steps have shipped more than the notes record (see `status.md`).
 ## Bridged today (phase 1)
 
 <!-- bridged:start -->
-`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `getLaunchOptions` `getHostLaunchOptions` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startTransaction` `startChildSpan` `updateSpan` `finishSpan` `captureViewHierarchy` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
+`setWrapperInfo` `launch` `stop` `deleteCollectedDataOnDevice` `getStatus` `setUserIdentifier` `getUserIdentifier` `clearUserIdentifier` `setAttribute` `getAttribute` `getAllAttributes` `getLaunchOptions` `getHostLaunchOptions` `getBuildTokenFingerprint` `clearAttribute` `clearAllAttributes` `event` `trace` `logException` `logUnhandledException` `testNativeCrash` `upload` `showReportDialog` `notify` `createReport` `readReport` `updateReport` `addAttachment` `uploadReport` `discardReport` `startTransaction` `startChildSpan` `updateSpan` `finishSpan` `captureViewHierarchy` `startBlackout` `endBlackout` `isBlackout` `channelLog` `channelNetworkEvent` `channelBreadcrumb` `channelNow`
 `publishSecureRectangles` `releaseSecureSurface` `wrapperReady` `dataReply` `addListener`
 <!-- bridged:end -->
 
@@ -24,6 +24,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Lifecycle | `relaunch` | J | done (#49): an internal stop then `launch` composed in the facade, no native method (contract A42) |
 | Lifecycle | `onStatusChange`, `onLifecycleEvent`, `isLaunched` | B | done (#48): TS facade over the `lifecycle` event, no new native method; listeners kept by the facade across stop and relaunch; no replay (see `bridge-contract.md`, A33) |
 | Lifecycle | `getLaunchOptions`, `getHostLaunchOptions` | B | added (#49): native reads of the SDK's options, internal keys hidden, values normalised (contract A42) |
+| Lifecycle | `getBuildTokenFingerprint` | N | added (#106): native reads of the fingerprint the build recorded of its app token, compared with the launch token in JS (contract A48) |
 | Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A28) |
 | Privacy | `setSecureRectangles`, secure DOM elements | B | done (contract A36): `Bugsee.secure(element)`, the `data-bugsee-secure` attribute and `setSecureRectangles(rects)`; TS only, no new native method |
 | Privacy | `startBlackout`, `endBlackout`, `isBlackout` | B | added (contract A34); allowed before launch, SDK ends it on stop |

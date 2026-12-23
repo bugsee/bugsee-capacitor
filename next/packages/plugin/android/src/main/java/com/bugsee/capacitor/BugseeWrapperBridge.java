@@ -380,6 +380,12 @@ public class BugseeWrapperBridge extends Plugin {
     }
 
     @PluginMethod
+    public void getBuildTokenFingerprint(final PluginCall call) {
+        ensurePageListener();
+        glue.getBuildTokenFingerprint(getContext() == null ? null : getContext().getApplicationContext(), new CallAdapter(call));
+    }
+
+    @PluginMethod
     public void clearAttribute(final PluginCall call) {
         ensurePageListener();
         glue.clearAttribute(new CallAdapter(call));

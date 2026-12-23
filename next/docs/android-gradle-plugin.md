@@ -97,6 +97,8 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
    A value set in the `bugsee { }` block wins over `bugsee.properties`. **With no token the plugin does nothing at upload time and the build passes**
    (the log says it skipped the upload). Debug builds are not uploaded.
 
+   **Token check.** This package records a fingerprint (never the token) of the token in `bugsee.properties` (`app_token`) in release builds, and `launch()` warns in your diagnostic sink when it is given another token. See [`build-token-check.md`](build-token-check.md) for what it can and cannot see.
+
 4. Build a release: `cd android && ./gradlew assembleRelease` (or `bundleRelease`). A failed upload only warns; set
    `failOnUploadError = true` in the `bugsee { }` block to make it fail the build.
 

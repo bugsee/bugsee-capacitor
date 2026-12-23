@@ -1,8 +1,14 @@
 #!/bin/sh
 # Bugsee: upload the dSYMs of an Xcode build. Run it from a Run Script build phase of the app target (documented in next/docs/ios-dsym-upload.md of the bugsee-capacitor repository).
 #
-#   BUGSEE_APP_TOKEN   the app token. Unset or empty: the phase does nothing and the build is unaffected.
-#   BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE   a build setting; YES makes the phase do nothing in an archive (the scheme's post-action uploads there).
+#   BUGSEE_APP_TOKEN   the app token. Unset or empty: nothing is uploaded and the build is unaffected (the phase only removes a token fingerprint an earlier build left in the app's Info.plist).
+#   BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE   a build setting; YES makes the phase upload nothing in an archive (the scheme's post-action uploads there); the fingerprint is still recorded.
+#   BUGSEE_NO_TOKEN_CHECK   any value: do not record the token fingerprint (below).
+#
+# Before anything else it keeps one entry of the built app's Info.plist in step with the token: `BugseeBuildTokenFingerprint`, the first 16
+# hex characters of the SHA-256 of the token, written when the build has a token and produces dSYMs, removed otherwise (a stale entry would
+# survive an incremental build). The app compares it with the token it launches with and warns on a difference. The token itself is never
+# written. A failure here is a warning and never fails the build.
 #
 # It calls `bugsee-cli xcode upload-dsyms` (the public @bugsee/cli package), found as bugsee-find-cli.sh describes.
 #
@@ -14,6 +20,41 @@ warn() { echo "warning: Bugsee: $*"; }
 
 # Trim the token (a stray newline in a copied value is a common cause of a rejected token); nothing left means "no token".
 token=$(printf '%s' "${BUGSEE_APP_TOKEN:-}" | tr -d '[:space:]')
+
+# A48: keep the Info.plist entry in step with the token. `fp` is empty when nothing is to be recorded.
+fp=""
+if [ -n "$token" ] && [ "${DEBUG_INFORMATION_FORMAT:-}" = "dwarf-with-dsym" ] && [ -z "${BUGSEE_NO_TOKEN_CHECK+x}" ]; then
+  fp=$(printf '%s' "$token" | shasum -a 256 2>/dev/null | cut -c1-16)
+  case "$fp" in
+    *[!0-9a-f]* | "") fp=$(printf '%s' "$token" | openssl dgst -sha256 2>/dev/null | awk '{print $NF}' | cut -c1-16) ;;
+  esac
+  case "$fp" in
+    *[!0-9a-f]* | "") fp="" ;;
+  esac
+  if [ "${#fp}" -ne 16 ]; then fp=""; fi
+fi
+plist="${TARGET_BUILD_DIR:-}/${INFOPLIST_PATH:-}"
+# BUGSEE_PLISTBUDDY exists for the package tests only (a stand-in for PlistBuddy); builds use the system tool.
+plistbuddy="${BUGSEE_PLISTBUDDY:-/usr/libexec/PlistBuddy}"
+if [ -n "${TARGET_BUILD_DIR:-}" ] && [ -n "${INFOPLIST_PATH:-}" ] && [ -f "$plist" ]; then
+  if [ ! -x "$plistbuddy" ]; then
+    if [ -n "$fp" ]; then warn "PlistBuddy was not found, so the token fingerprint was not recorded in the app."; fi
+  elif [ -n "$fp" ]; then
+    if "$plistbuddy" -c "Set :BugseeBuildTokenFingerprint $fp" "$plist" >/dev/null 2>&1 ||
+      "$plistbuddy" -c "Add :BugseeBuildTokenFingerprint string $fp" "$plist" >/dev/null 2>&1; then
+      note "recorded a fingerprint of BUGSEE_APP_TOKEN in the app's Info.plist, so the app can warn when it is launched with another token."
+    else
+      warn "could not record the token fingerprint in $plist."
+    fi
+  else
+    # No entry to write: remove one an earlier build left. A key that is still there afterwards means the removal failed.
+    if "$plistbuddy" -c "Print :BugseeBuildTokenFingerprint" "$plist" >/dev/null 2>&1 &&
+      ! "$plistbuddy" -c "Delete :BugseeBuildTokenFingerprint" "$plist" >/dev/null 2>&1; then
+      warn "could not remove the token fingerprint left in $plist by an earlier build; the app may warn about a token it no longer has. Clean the build folder."
+    fi
+  fi
+fi
+
 if [ -z "$token" ]; then
   note "BUGSEE_APP_TOKEN is not set; skipping the dSYM upload."
   exit 0

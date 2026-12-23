@@ -959,6 +959,22 @@ public class BridgeGlueTest {
     }
 
     @Test
+    public void theBuildTokenFingerprintAnswersOneFieldAndRejectsOnlyWhenTheReadFails() {
+        glueOps.fingerprintSource = c -> "0123456789abcdef";
+        final FakeCall call = new FakeCall();
+        glue.getBuildTokenFingerprint(mock(android.content.Context.class), call);
+        assertEquals("0123456789abcdef", call.resolved.get("fingerprint"));
+        assertEquals(1, call.resolveWiths);
+        glueOps.fingerprintSource = c -> {
+            throw new IllegalStateException();
+        };
+        final FakeCall bad = new FakeCall();
+        glue.getBuildTokenFingerprint(null, bad);
+        assertEquals(java.util.Collections.singletonList("bugsee.getBuildTokenFingerprint.failed"), bad.rejects);
+        assertEquals(0, bad.resolves + bad.resolveWiths);
+    }
+
+    @Test
     public void eventAndTraceReadTheirFields() {
         final FakeCall event = new FakeCall().with("name", "tap").with("paramsJson", "{\"n\":1}");
         glue.event(event);

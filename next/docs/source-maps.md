@@ -201,7 +201,8 @@ one (the one uploaded first), whichever app reports the error. Symbolication doe
 only after the last upload:
 
 ```sh
-# save as a script and run it: `set -e` would close an interactive shell on a failure
+#!/usr/bin/env bash
+# save as a script and run it with `bash upload-maps.sh` (`pipefail` needs bash; `set -e` would close an interactive shell on a failure)
 set -euo pipefail                                          # a failed upload must stop the run: the delete below must not follow it
 npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>          # stamp once: the same debug ids for every upload
 for app in a b; do                                         # one pass per organization, with that organization's app token, version and build

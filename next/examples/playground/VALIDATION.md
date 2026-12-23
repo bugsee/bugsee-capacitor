@@ -68,7 +68,7 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 
 | # | Action | Expected |
 |---|---|---|
-| C1 | Print with console.log | The session log has "Playground console line {cart: {items: 2}}" at Info, tag `console`. Note whether the native console mirror adds a second copy (Android logcat reader, iOS stdout/WebView capture): the duplicate behaviour is unverified on a device. In a debug build an uncaught error is also printed by Capacitor with `console.error`, so it can appear once as an exception report and once as a console Error line. In a debug build also check whether Capacitor's per-call logging (its `console.dir` lines for the two plugin calls per forwarded line) reaches logcat and the session |
+| C1 | Print with console.log | The session log has "Playground console line {cart: {items: 2}}" at Info, tag `console`. Note whether the native console mirror adds a second copy (Android logcat reader, iOS stdout/WebView capture): the duplicate behaviour: seen on Android (tag `Capacitor/Console`, see "Android device run"), unverified on iOS. In a debug build an uncaught error is also printed by Capacitor with `console.error`, so it can appear once as an exception report and once as a console Error line. In a debug build also check whether Capacitor's per-call logging (its `console.dir` lines for the two plugin calls per forwarded line) reaches logcat and the session |
 | C2 | Print an Error with console.error | "Playground console error Error: boom" plus up to 8 stack lines at Error |
 | C3 | Turn console capture off, print with console.log | No wrapper line (the browser console still shows it); Turn on restores it |
 | C4 | Redact "secret", then print `console.log('card secret')` from a debugger | The captured line arrives redacted |
@@ -131,7 +131,7 @@ The not-launched and web no-ops (resolve, nothing native, one diagnostic) are co
 | L4 | Launch again | The same listeners still hear the new session (no second Start listening needed) |
 | L5 | While launched: Relaunch with the same options, Show what was heard | `status stopped` (`status stopping` usually precedes it), `status launching`, `status launched`; the Setup options are unchanged |
 | L6 | Relaunch with only crash signals and logs off, then Show the host options and Show the options in effect | Host options contain the crash-signals key (63) and `capture.logs = false` and no option you did not pass; `capture.logs = false` in effect; no `$$` key; enum options in effect show names |
-| L7 | Stop, then Show the options in effect and Show the host options | In effect: `null (not launched)`; host options: iOS still lists them (per the SDK header); on Android record what is seen (unverified) |
+| L7 | Stop, then Show the options in effect and Show the host options | In effect: `null (not launched)`; host options: iOS still lists them (per the SDK header); Android: still listed (seen on a device, see "Android device run") |
 | L8 | Press Relaunch with the same options before any Launch (fresh start, auto-launch off) | The row shows `bugsee.relaunch.unavailable`; nothing started |
 | L9 | Privacy tab: Start blackout while launched; Lifecycle tab: Relaunch with the same options; Read blackout | `on`; the first frames of the new session are black (the facade asks for the blackout again before the new launch) |
 
@@ -200,7 +200,7 @@ Result key: pass (seen as expected), partial (said what differs), not run, needs
 | 24 | pass | With crash detection off: no new report for 22, 23 and 23a. |
 | 25 | pass | The confirm dialog appeared; the app closed; after the next start a report for `java.lang.RuntimeException: Test crash` (12 frames, not handled) appeared. |
 | 26, 27, 28 | pass | Four log lines at levels 1 to 4; the breadcrumb "Opened the cart" in category `ui`; the network event with its URL. |
-| 29 | partial | A real `fetch` is captured when the SDK was launched at the start of the process or the page was reloaded; it is not captured after a `stop()` and `launch()` (or a `relaunch()`) in the same page: #156. |
+| 29 | partial | A real `fetch` is captured when the SDK was launched at the start of the process or the page was reloaded; it is not captured after a `stop()` and `launch()` (or a `relaunch()`) in the same page: #156; with `CapacitorHttp` enabled every request is recorded twice: #157. |
 | 30 | pass | The wrapper's line arrived as `card 4111 ******`, and unchanged after the filter was removed. |
 | C1 | pass | A line with tag `console` at Info, "Playground console line {cart: {items: 2}}". The native copy exists too: a second line with tag `Capacitor/Console` (`... Msg: Playground console line [object Object]`), so each call is in the session twice. Capacitor's per-call logging in a debug build (`To native (Capacitor plugin): ...` and `callback: ...` lines at Verbose) reaches logcat and the session; the `channelLog` payload lines carry the logged text again. |
 | C2 | pass | The Error line with its stack lines (tag `console`, level Error), plus the native copy. |
@@ -231,7 +231,7 @@ Result key: pass (seen as expected), partial (said what differs), not run, needs
 
 ### Row 10 (physical device)
 
-An auto-launch cold start: the report's internal log has `wrapper ready; startup hold released`, the screenshot is not black, and the video frames after the first are not black (mean luma about 105 of 255). The first video frame is black, as on the emulator. A manual launch after the 15 s warning (auto-launch off, release build, Launch pressed about 47 s after the process start): the warning "The wrapper startup hold ... has not been released" was logged once, about 15 s after the start, and no second warning followed; the page was usable the whole time. As on the emulator, the warning is printed whether or not JS is about to launch.
+An auto-launch cold start (debug build): the report's internal log has `wrapper ready; startup hold released`, the screenshot is not black, and the video frames after the first are not black (mean luma about 105 of 255). The first video frame is black, as on the emulator. A manual launch after the 15 s warning (auto-launch off, release build, Launch pressed about 47 s after the process start): the warning "The wrapper startup hold ... has not been released" was logged once, about 15 s after the start, and no second warning followed; the page was usable the whole time. As on the emulator, the warning is printed whether or not JS is about to launch.
 
 ### Secure boxes (rows 35 to 40, accuracy)
 
@@ -262,14 +262,14 @@ The page's own resource loads (`https://localhost/assets/...`, the favicon) are 
 ### Reports, files and the device
 
 - With the endpoint unreachable the number of pending bundle files never went above 30 (the option `config.max-pending-reports` defaults to 30) and fell when new reports came in: older bundles are removed, so pull them from the device soon.
-- A report's log carries the SDK's own audit lines of the device (SELinux `avc: denied` for a read of `/proc/version` on this device) at Warning level.
-- Attributes (#123): `getAttribute` returns a written `Double` as a `Double` (1.5, -0.25, 1e20, 3.4e38 all kept; 4e38 rejected `failed` as documented), so no valid double write is rejected by the read-back. The report and `getAllAttributes` hold doubles at single precision: #159.
+- A report's log carries the device's SELinux audit lines (`avc: denied` for a read of `/proc/version`), picked up by the SDK's log capture, at Warning level.
+- Attributes (#123): `getAttribute` returns a written `Double` as a `Double` (1.5, -0.25, 1e20, 3.4e38 all kept; 4e38 rejected `failed` as documented), so no double below the 32-bit float limit is rejected by the read-back. The report and `getAllAttributes` hold doubles at single precision: #159.
 - Early registration: in logcat at page load the wrapper's calls come in the order `setWrapperInfo`, `addListener` for `lifecycle`, `pageChanged` and `dataRequest`, `getStatus`, and only then `launch`; after the system finished the Activity (Back key) and recreated it while the process lived on, the new page's first calls were the same and the SDK was still launched. Nothing else about early registration was checked.
 - Many attributes on one transaction (#96): 2000 attributes set on one open transaction were all kept in the report, the app kept running.
-- Concurrency (#141): 120 handled and 30 unhandled exception calls fired from the page at once with 240 attribute writes and reads: no crash, all attribute calls resolved, the number of reports stayed at the SDK's pending limit. The queue limits were not measured, and the lane behaviour of a stop in the middle of calls was not run.
+- Concurrency (#141): 120 handled and 30 unhandled exception calls fired from the page at once with 240 attribute writes and reads: no crash, all attribute calls resolved (the answers of the exception calls were not tallied), the number of reports stayed at the SDK's pending limit. The queue limits were not measured, and the lane behaviour of a stop in the middle of calls was not run.
 - Process behaviour of the device (MagicOS 8): the app process was still alive after 170 s in the background and the report after returning had the `background`, `started` and `foreground` lifecycle crumbs. No battery-management kill was seen in these runs.
 
-### Native crash (Android section, rows A1 to A3, A5, A6, on the device)
+### Native crash (Android section, rows A1 to A6, on the device)
 
 | Row | Result | Notes |
 |---|---|---|
@@ -288,4 +288,4 @@ The release build (not minified, signed with the debug key, Gradle plugin applie
 ### Not run, or needs a real token
 
 - Needs token: the session in the dashboard (row 6) and the user in it (row 11), notifications (R10, R11), a symbolicated native crash and the mapping and native-symbol upload (#117), the Capacitor JS exception document processed by the worker, source-map symbolication on a device (#103).
-- Not run: scanning a QR (rows 3 and 4), Capacitor 7, and Capacitor 8 versions other than the Playground's, a build without the Gradle plugin (A4), a native fault raised inside native code, the `stop()` race of the exception lanes (#141), the long-lived transaction cancelled by a stop (P6, the cancelled status), other devices and API levels.
+- Not run: scanning a QR (rows 3 and 4), Capacitor 7, and Capacitor 8 versions other than the Playground's, a build without the Gradle plugin (A4), a native fault raised inside native code, the `stop()` race of the exception lanes (#141), the long-lived transaction cancelled by a stop (P6, the cancelled status), anything on the release build beyond its launch (its bundles cannot be read), other devices and API levels.

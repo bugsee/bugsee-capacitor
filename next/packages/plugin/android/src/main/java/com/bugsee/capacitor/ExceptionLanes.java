@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
  * therefore each get their own single thread and a bounded queue: a backlog of handled reports never delays an unhandled one, and
  * each lane keeps its own call order. A full queue refuses the call (the caller answers {@code failed}) instead of growing
  * without bound. A {@code stop} of the SDK ends the run the queued reports belong to: those not yet started are answered {@code stale}
- * and not filed (see {@code BridgeOps}). Destroying the plugin closes the lanes (see {@link #close}).
+ * and not filed (see {@code BridgeOps}). Destroying a plugin instance stops that instance sending to them; the reports it already queued are still filed.
  */
 final class ExceptionLanes {
     /** Handled reports queued behind the one being filed; the JS layer does not throttle them. */
@@ -21,29 +21,15 @@ final class ExceptionLanes {
     /** Unhandled reports; global capture is throttled in JS to 10 per second, but the customer's own calls are not, so it is a bound, not a promise. */
     static final int UNHANDLED_CAPACITY = 32;
 
-    private ExceptionLanes() {}
-
-    /** The lane for handled reports; one per plugin instance, closed with it (see {@link #close}). */
-    static Executor handled() {
-        return lane("bugsee-capacitor-exceptions", HANDLED_CAPACITY);
-    }
-
-    /** The lane for unhandled reports; one per plugin instance, closed with it (see {@link #close}). */
-    static Executor unhandled() {
-        return lane("bugsee-capacitor-fatal", UNHANDLED_CAPACITY);
-    }
-
     /**
-     * Plugin destroy: the lane takes no new call (a later one is refused, so its caller answers {@code failed}) and its thread ends once
-     * the reports already accepted are filed. Those are not dropped: the SDK outlives the plugin (a recreated activity builds a new plugin
-     * and new lanes), the report is still true, and its answer goes to a page that is gone, which does nothing. Safe to call twice;
-     * a lane that is not one of ours (the harness runs inline) is left alone.
+     * Process-wide, like the SDK they feed: a plugin destroyed and rebuilt (activity recreation) keeps one thread per lane, so the
+     * reports of the old instance still run, in order, ahead of the new instance's. A plugin instance that is destroyed stops
+     * sending to them (see {@code BridgeOps.closeErrorLanes}); the daemon thread is started on first use and lives with the process.
      */
-    static void close(final Executor lane) {
-        if (lane instanceof ThreadPoolExecutor) {
-            ((ThreadPoolExecutor) lane).shutdown();
-        }
-    }
+    static final Executor HANDLED = lane("bugsee-capacitor-exceptions", HANDLED_CAPACITY);
+    static final Executor UNHANDLED = lane("bugsee-capacitor-fatal", UNHANDLED_CAPACITY);
+
+    private ExceptionLanes() {}
 
     /** One daemon thread (started on first use, never keeps the process alive); a full queue throws RejectedExecutionException. */
     static Executor lane(final String name, final int capacity) {

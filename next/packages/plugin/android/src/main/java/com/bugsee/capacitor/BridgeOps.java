@@ -133,8 +133,10 @@ final class BridgeOps {
     private final Executor uncaught;
     private final Scheduler scheduler;
     /** Where handled and unhandled error reports run (see {@link ExceptionLanes}); a seam for the harness. */
-    private volatile Executor handledLane = ExceptionLanes.handled();
-    private volatile Executor unhandledLane = ExceptionLanes.unhandled();
+    private volatile Executor handledLane = ExceptionLanes.HANDLED;
+    private volatile Executor unhandledLane = ExceptionLanes.UNHANDLED;
+    /** Set by the plugin's destroy: this instance's later error calls are refused (answered {@code failed}). */
+    private final java.util.concurrent.atomic.AtomicBoolean errorLanesClosed = new java.util.concurrent.atomic.AtomicBoolean();
     private final CreatedReportBridge reports;
     private final SpanBridge spans;
     /** Where the development endpoint comes from (A44); a seam for the harness. */
@@ -174,28 +176,38 @@ final class BridgeOps {
         this.spans = new SpanBridge(runtime.spans, sdk);
     }
 
-    /** The lane for {@code logException}. */
+    /** The lane for {@code logException}, as this instance may use it. */
     Executor handledLane() {
-        return handledLane;
+        return gate(handledLane);
     }
 
-    /** The lane for {@code logUnhandledException}. */
+    /** The lane for {@code logUnhandledException}, as this instance may use it. */
     Executor unhandledLane() {
-        return unhandledLane;
+        return gate(unhandledLane);
+    }
+
+    private Executor gate(final Executor lane) {
+        return task -> {
+            if (errorLanesClosed.get()) {
+                throw new java.util.concurrent.RejectedExecutionException();
+            }
+            lane.execute(task);
+        };
     }
 
     /** Replaces both error lanes (the harness runs them inline or on its own threads). */
     void useErrorLanes(final Executor handled, final Executor unhandled) {
-        ExceptionLanes.close(this.handledLane);
-        ExceptionLanes.close(this.unhandledLane);
         this.handledLane = handled;
         this.unhandledLane = unhandled;
     }
 
-    /** Plugin destroy: the error lanes take no new call and end after the reports already accepted (see {@link ExceptionLanes#close}). */
+    /**
+     * Plugin destroy: this instance sends no more calls to the process-wide error lanes (a later one is refused and its caller answers
+     * {@code failed}). Reports it already queued are still filed and answered: the SDK outlives the plugin and the report is still true.
+     * Safe to call twice.
+     */
     void closeErrorLanes() {
-        ExceptionLanes.close(handledLane);
-        ExceptionLanes.close(unhandledLane);
+        errorLanesClosed.set(true);
     }
 
     /** The span operations (A40). */

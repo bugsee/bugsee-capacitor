@@ -210,8 +210,8 @@ still runs first). What this means for ordering:
   may arrive after answers of later calls. iOS is unchanged: both calls run on the serial `bridge` queue.
 - A `stop` through the wrapper (whether or not it succeeds) ends the run the queued reports belong to: reports accepted before it that have not started
   reject `stale` and are not filed (one already inside the SDK call finishes). Reports accepted after the stop call belong to the next run, but one sent before the stop has answered reaches an SDK that is still stopping: await `stop()` first.
-- Destroying the plugin closes the lanes: later calls reject `failed`, accepted reports are still filed and answered, then the lane
-  thread ends. An SDK call that throws is answered `failed`; an answer that fails to be delivered is retried once as `failed`, then given up.
+- The lanes are process-wide. Destroying the plugin stops that instance sending to them: later calls reject `failed`, accepted reports
+  are still filed and answered, in order, ahead of a recreated plugin's reports. An SDK call that throws is answered `failed`; an answer that fails to be delivered is retried once as `failed`, then given up.
 This path is covered by the JVM harness only (fake SDK, real lane executors), not by a device run.
 
 ## iOS: which thread each SDK call runs on

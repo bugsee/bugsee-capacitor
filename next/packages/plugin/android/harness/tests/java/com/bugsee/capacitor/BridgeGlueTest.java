@@ -1324,14 +1324,28 @@ public class BridgeGlueTest {
     }
 
     @Test
-    public void productionOpsGetTheirOwnTwoDistinctLanes() {
-        final BridgeOps fresh = new BridgeOps(runtime, null, null);
-        final BridgeOps other = new BridgeOps(runtime, null, null);
-        assertFalse(fresh.handledLane() == fresh.unhandledLane());
-        assertFalse(fresh.handledLane() == other.handledLane());
-        assertFalse(fresh.unhandledLane() == other.unhandledLane());
-        fresh.closeErrorLanes();
-        other.closeErrorLanes();
+    public void productionOpsShareTheTwoProcessWideLanesAndClosingOneInstanceLeavesTheOther() throws Exception {
+        final BridgeOps first = new BridgeOps(runtime, null, null);
+        final BridgeOps second = new BridgeOps(runtime, null, null);
+        final String[] names = new String[2];
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(2);
+        first.handledLane().execute(() -> {
+            names[0] = Thread.currentThread().getName();
+            done.countDown();
+        });
+        first.closeErrorLanes();
+        second.handledLane().execute(() -> { // still open for the other instance, and the same thread
+            names[1] = Thread.currentThread().getName();
+            done.countDown();
+        });
+        assertTrue(done.await(5, SEC));
+        assertEquals(names[0], names[1]);
+        try {
+            first.handledLane().execute(() -> { });
+            org.junit.Assert.fail("a closed instance sends nothing");
+        } catch (final java.util.concurrent.RejectedExecutionException expected) {
+            // refused: its caller answers failed
+        }
     }
 
     @Test
@@ -1354,7 +1368,6 @@ public class BridgeGlueTest {
         assertEquals("bugsee-capacitor-exceptions", names[0]);
         assertEquals("bugsee-capacitor-fatal", names[1]);
         assertTrue(daemon[0] && daemon[1]);
-        fresh.closeErrorLanes();
     }
 
     @Test
@@ -1459,14 +1472,11 @@ public class BridgeGlueTest {
         holdHandled.countDown();
         assertTrue(queued.answered.await(5, SEC));
         assertEquals(java.util.Arrays.asList("bugsee.logException.stale"), queued.rejects);
-        second.closeErrorLanes();
     }
 
     @Test
-    public void destroyingThePluginFilesTheAcceptedReportsThenEndsTheLanes() throws Exception {
-        final java.util.concurrent.ThreadPoolExecutor handled = (java.util.concurrent.ThreadPoolExecutor) ExceptionLanes.lane("t-handled", 8);
-        final java.util.concurrent.ThreadPoolExecutor fatal = (java.util.concurrent.ThreadPoolExecutor) ExceptionLanes.lane("t-fatal", 8);
-        glueOps.useErrorLanes(handled, fatal);
+    public void destroyingThePluginFilesTheAcceptedReportsAndRefusesLaterCalls() throws Exception {
+        glueOps.useErrorLanes(ExceptionLanes.lane("t-handled", 8), ExceptionLanes.lane("t-fatal", 8));
         holdHandled = new java.util.concurrent.CountDownLatch(1);
         final FakeCall first = new FakeCall().with("json", ERR_JSON);
         final FakeCall second = new FakeCall().with("json", ERR_JSON);
@@ -1474,11 +1484,9 @@ public class BridgeGlueTest {
         glue.logException(second);
         assertTrue(handledEntered.await(5, SEC));
         glue.onDestroy();
-        assertTrue(handled.isShutdown());
-        assertTrue(fatal.isShutdown());
         final FakeCall late = new FakeCall().with("json", ERR_JSON);
         glue.logException(late);
-        assertEquals("a lane that is closed refuses at once", java.util.Arrays.asList("bugsee.logException.failed"), late.rejects);
+        assertEquals("a closed instance refuses at once", java.util.Arrays.asList("bugsee.logException.failed"), late.rejects);
         final FakeCall lateFatal = new FakeCall().with("json", ERR_JSON);
         glue.logUnhandledException(lateFatal);
         assertEquals(java.util.Arrays.asList("bugsee.logUnhandledException.failed"), lateFatal.rejects);
@@ -1487,7 +1495,6 @@ public class BridgeGlueTest {
         assertTrue(second.answered.await(5, SEC));
         assertEquals(1, first.resolves);
         assertEquals(1, second.resolves);
-        assertTrue("the lane thread ends once the queue is empty", handled.awaitTermination(5, SEC));
         glue.onDestroy(); // twice is harmless
     }
 

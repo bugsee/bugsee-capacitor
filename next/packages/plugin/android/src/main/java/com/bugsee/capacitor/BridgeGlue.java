@@ -55,7 +55,7 @@ final class BridgeGlue implements EventEmitter {
     }
 
     void onDestroy() {
-        // A30: the error lanes end after the reports they already hold; a report is not lost because its page is.
+        // A30: this instance sends no more to the process-wide error lanes; the reports it already queued are still filed.
         ops.closeErrorLanes();
         runtime.hub.clearEmitter(this);
         // A37: the page that held a handle goes with its WebView; native drops the report this instance handed out (not another

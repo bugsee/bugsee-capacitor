@@ -276,8 +276,8 @@ The page's own resource loads (`https://localhost/assets/...`, the favicon) are 
 | A1 | pass | `kill -SEGV` from `adb shell run-as` (debuggable build, no root): `Fatal signal 11 (SIGSEGV), code 0 (SI_USER ...)` in logcat; a minidump, its `.meta` and `.jtd` files in `files/bugsee_data/ndk/<process>/<id>/pending/`. |
 | A2, A3 | pass | After the next start one bundle with `ndkCrash` true, `exception_type` native, signal SIGSEGV with code SI_USER, a crashed thread with three frames (`libc.so`, `libutils.so`, `libandroid_runtime.so`), `tombstone.json` in the bundle, and `crash.json`'s `uuid` equal to the merged manifest's `com.bugsee.android.BUILD_UUID`. |
 | A4 | not run | The build without the Gradle plugin was not run on the device. |
-| A5 | pass | A fresh install with auto-launch off, 40 s: no `bugsee_data` and nothing in `no_backup` that belongs to the SDK. |
-| A6 | pass | `android: { detectCrashNdk: false }` in the launch options: the SDK started, a SIGSEGV left no `ndk/` folder and, after a restart, no bundle. |
+| A5 | pass, plugin build only | A fresh install with auto-launch off, 40 s: no `bugsee_data` and nothing in `no_backup` that belongs to the SDK. The build without the plugin was not run (A4). |
+| A6 | pass, plugin build only | The build without the plugin was not run (A4). `android: { detectCrashNdk: false }` in the launch options: the SDK started, a SIGSEGV left no `ndk/` folder and, after a restart, no bundle. |
 
 A SIGSEGV sent from outside is not a fault raised inside native code; that is still not covered.
 

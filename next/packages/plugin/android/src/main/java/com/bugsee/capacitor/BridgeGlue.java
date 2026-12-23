@@ -469,7 +469,9 @@ final class BridgeGlue implements EventEmitter {
             }
             respond(call, "createReport", outcome);
         });
-        ownedStamp = stamp;
+        if (stamp > 0) {
+            ownedStamp = stamp; // a refused call (busy, rate limited, invalid) made no reservation: it must not forget the one still waiting
+        }
         if (destroyed) {
             ops.reports().releaseReservation(stamp); // destroyed between the reservation and here
         }

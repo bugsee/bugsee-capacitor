@@ -583,6 +583,27 @@ public class CreatedReportBridgeTest {
     }
 
     @Test
+    public void aRefusedSecondCreateDoesNotMakeThePluginForgetItsCreateThatIsStillWaiting() {
+        answerCreate = false;
+        final BridgeGlue first = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));
+        first.onLoad();
+        final RecordingCall waiting = new RecordingCall();
+        waiting.data.put("timeToLiveMs", 600000L);
+        first.createReport(waiting);
+        final RecordingCall refused = new RecordingCall(); // busy: the slot is taken by the first
+        refused.data.put("timeToLiveMs", 600000L);
+        first.createReport(refused);
+        assertEquals(java.util.Collections.singletonList("bugsee.createReport.unavailable"), refused.rejected);
+        final RecordingCall invalid = new RecordingCall();
+        invalid.data.put("timeToLiveMs", 5L);
+        first.createReport(invalid);
+        assertEquals(java.util.Collections.singletonList("bugsee.createReport.invalid"), invalid.rejected);
+        first.onDestroy();
+        assertEquals(java.util.Collections.singletonList("bugsee.createReport.failed"), waiting.rejected);
+        assertFalse(scheduler.has(CreatedReportBridge.CREATE_TIMEOUT_MS));
+    }
+
+    @Test
     public void aDestroyedPluginLeavesAnotherInstancesCreateWaiting() {
         answerCreate = false;
         final BridgeGlue first = new BridgeGlue(runtime, ops, mock(BridgeGlue.Host.class));

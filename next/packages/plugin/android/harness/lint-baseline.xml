@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 8.2.1" type="baseline" client="gradle" dependencies="false" name="AGP (8.2.1)" variant="all" version="8.2.1">
+
+    <issue
+        id="NewApi"
+        message="Call requires API level 24 (current min is 22): `new java.lang.Exception`"
+        errorLine1="            super(null, null, false, false);"
+        errorLine2="            ~~~~~">
+        <location
+            file="src/main/java/com/bugsee/capacitor/DebugEndpoint.java"
+            line="27"
+            column="13"/>
+    </issue>
+
+</issues>

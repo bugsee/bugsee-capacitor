@@ -385,7 +385,7 @@ final class BridgeGlue implements EventEmitter {
     }
 
     private static void onLane(final java.util.concurrent.Executor lane, final Call call, final String operation,
-            final java.util.function.Supplier<Outcome> work) {
+            final BridgeOps.LaneWork work) {
         if (work == null) {
             // Not the documented shape: answered here, before and regardless of the lane's queue.
             respond(call, operation, Outcome.fail(Outcome.Reason.INVALID));
@@ -403,10 +403,10 @@ final class BridgeGlue implements EventEmitter {
      * Runs on a lane thread. Every accepted call is answered, and nothing may escape the thread (it would reach the uncaught handler
      * and take the app down): a task that throws, or an answer that throws, is retried once as {@code failed}.
      */
-    private static void answerFromLane(final Call call, final String operation, final java.util.function.Supplier<Outcome> work) {
+    private static void answerFromLane(final Call call, final String operation, final BridgeOps.LaneWork work) {
         Outcome outcome;
         try {
-            outcome = work.get();
+            outcome = work.run();
         } catch (final Throwable t) {
             Diag.failure(operation, t.getClass());
             outcome = Outcome.fail(Outcome.Reason.FAILED);

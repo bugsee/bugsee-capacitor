@@ -1,6 +1,6 @@
 // Automatic navigation breadcrumbs (contract A47). After launch, and only when the app turned it on (`setNavigationCapture`), the facade
 // wraps `history.pushState` and `history.replaceState` and listens for `popstate` and `hashchange`. Each wrapper runs the original method
-// FIRST (a call that throws changes nothing and records nothing), then reads the new address from `location` and hands one navigation to
+// FIRST (a call that throws changes nothing and records nothing, apart from a navigation nested inside it that already happened), then reads the new address from `location` and hands one navigation to
 // `forward`. Restoring puts the originals back.
 //
 // Rules (this runs inside the application's own navigation calls):

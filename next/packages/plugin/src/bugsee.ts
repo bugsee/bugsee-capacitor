@@ -131,7 +131,7 @@ export interface CaptureApi {
   /**
    * Turns the automatic navigation breadcrumbs off or on (contract A47). Off by default. While on, after a successful launch, calls to
    * `history.pushState` and `history.replaceState` (the original runs first and its result and errors are untouched) and the `popstate` and
-   * `hashchange` events add one breadcrumb each (category and type `navigation`, level `info`, message the new address, data `from`, `to` and
+   * `hashchange` events add one breadcrumb each (a router's own `pushState` that calls `replaceState`, or dispatches `popstate`, inside it counts as one navigation, reported under the outer method) (category and type `navigation`, level `info`, message the new address, data `from`, `to` and
    * `method`) through the same channel as `addBreadcrumb`, so your breadcrumb filter sees it and may drop or rewrite it.
    * Only the PATH is recorded (`location.pathname`): the query and the fragment are left out unless `options.includeQuery` or
    * `options.includeFragment` is true, and the origin never appears. A path can still carry an identifier an app puts in it (`/reset/<token>`): redact it with

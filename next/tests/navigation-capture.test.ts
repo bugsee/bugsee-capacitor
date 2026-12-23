@@ -573,6 +573,21 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       vi.useRealTimers();
     }
   });
+  it('names the dropped navigations when a call replaces the options', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const lines: string[] = [];
+      const { mock, bugsee } = make(host, { sink: (l) => lines.push(l) });
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 60; i++) host.history.pushState(null, '', `/a${i}`);
+      bugsee.setNavigationCapture(true, { includeQuery: true });
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 10']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('a second call to the switch starts with a full token bucket', async () => {
     fakeTimers();
     try {

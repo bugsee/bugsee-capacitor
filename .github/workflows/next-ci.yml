@@ -243,6 +243,7 @@ jobs:
           unzip -l android/app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/apk.lst"
           grep -q 'assets/bugsee_build_id.properties' "$RUNNER_TEMP/apk.lst"
           # The NDK module's provider is removed by the plugin, but the native Bugsee libraries (the core SDK's and the NDK module's) must still be packaged.
+          # The names are those of the pinned SDK artefacts (next/versions.json): update the list when a pin change renames or merges one of them.
           # Only that each library is in the APK for at least one ABI is checked, not the set per ABI.
           for lib in libbugsee-native libbugsee-crashcp libbugsee-crashpad-handler libbugsee-crashpad-trampoline; do
             grep -Eq "lib/[^/]+/$lib\.so$" "$RUNNER_TEMP/apk.lst" || { echo "$lib.so is not in the release APK"; exit 1; }

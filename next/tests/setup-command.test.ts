@@ -893,6 +893,19 @@ export default config;
     expect(() => planSetup({ root: unresolved, ios: true })).toThrow(/not a plain string/);
   });
 
+  it('does not refuse a config with no path because a plugin has its own ios or android option', () => {
+    const cfg = "let config: CapacitorConfig;\nconst base: CapacitorConfig = { appId: 'x', plugins: { Foo: { android: false, ios: { path: 'db' } } } };\nswitch (process.env.ENV) { case 'qa': config = { ...base, appName: 'QA' }; break; default: config = { ...base }; }\nexport default config;\n";
+    const root = project('capacitor8');
+    writeFileSync(join(root, 'capacitor.config.ts'), cfg);
+    expect(() => planSetup({ root, android: true })).not.toThrow();
+    expect(() => planSetup({ root, undo: true })).not.toThrow();
+  });
+
+  it('does not suggest a platform flag when capacitor.config.json is not valid JSON', () => {
+    const root = moved('capacitor.config.json', '{ not json');
+    expect(() => planSetup({ root })).toThrow(/not valid JSON(?![\s\S]*--android)/);
+  });
+
   it('reads `export { config as default }` and `export =`, and refuses an unresolvable one', () => {
     for (const text of ["const config = { ios: { path: 'native/ios' } };\nexport { config as default };\n", "const config = { ios: { path: 'native/ios' } };\nexport = config;\n"]) {
       const root = moved('capacitor.config.ts', text);

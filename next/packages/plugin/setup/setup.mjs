@@ -67,8 +67,11 @@ const depthAt = (text, index) => {
 
 /** Does some `ios`/`android` block of the file hold a `path` property of its own (not a nested one), or does the platform have a value that is not an object? */
 function platformNamesPath(hid, platform) {
-  if (new RegExp(`[{,]\\s*['"]?${platform}['"]?\\s*:\\s*[^{\\s]`).test(hid)) return true;
+  // Only the platform keys of a top-level object count (depth 1); a plugin's own `ios`/`android` option nests deeper.
+  const top = (index) => depthAt(hid, index) === 1;
+  for (const m of hid.matchAll(new RegExp(`[{,]\\s*['"]?${platform}['"]?\\s*:\\s*[^{\\s]`, 'g'))) if (top(m.index + 1)) return true;
   for (const open of hid.matchAll(new RegExp(`[{,]\\s*['"]?${platform}['"]?\\s*:\\s*\\{`, 'g'))) {
+    if (!top(open.index + 1)) continue;
     const inside = open.index + open[0].length;
     const level = depthAt(hid, inside);
     let end = inside;
@@ -416,7 +419,7 @@ export function planSetup(options) {
     const reason = refusalReason(caught);
     if (reason !== null && opts.undo) throw refuse(`${reason} To undo, restore the path the setup ran with in the config, or take the Bugsee lines out of the native files by hand.`);
     if (reason === null || explicit) throw caught;
-    throw refuse(`${reason} Nothing was changed; once the other platform's folder is readable run again, or run with --android or --ios to set up only the one whose config can be read.`);
+    throw refuse(`${reason} Nothing was changed; once the other platform's folder is readable run again${/not valid JSON/.test(reason) ? '.' : ', or run with --android or --ios to set up only the one whose config can be read.'}`);
   }
   const where = { android: resolve(root, dirs.android), ios: resolve(root, dirs.ios, 'App') };
   const shown = { android: `${dirs.android}/`, ios: `${dirs.ios}/App` };

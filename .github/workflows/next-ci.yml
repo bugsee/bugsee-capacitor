@@ -192,13 +192,18 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
           (cd android && ./gradlew assembleDebug --console=plain)
       # The generated project applies the Bugsee Gradle plugin. No token is set here, so it must be a no-op: the release build passes, nothing is
-      # uploaded, and the plugin still rewrites the merged manifest, which must keep the wrapper's early-registration provider.
+      # uploaded, and the plugin still rewrites the merged manifest, which must keep the wrapper's early-registration provider. The build is not
+      # minified and has no token, so no mapping or symbol is actually uploaded: only that the upload tasks exist for the release variant is checked.
       - name: Release build with the Bugsee Gradle plugin (no token), merged manifest and SDK version convergence
         working-directory: next/examples/playground
         run: |
           set -euo pipefail
           cd android
           ./gradlew assembleRelease --console=plain
+          ./gradlew :app:tasks --all --console=plain -q > "$RUNNER_TEMP/tasks.txt"
+          for t in uploadBugseeReleaseMapping uploadBugseeReleaseNative uploadBugseeReleaseApk resolveBugseeReleaseBuildId; do
+            grep -q "^$t " "$RUNNER_TEMP/tasks.txt" || { echo "task $t is missing: the Bugsee Gradle plugin did not wire the release variant"; exit 1; }
+          done
           ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain -q > "$RUNNER_TEMP/deps.txt"
           cd ..
           SDK="$(node -p "require('../../versions.json').android.sdk")"

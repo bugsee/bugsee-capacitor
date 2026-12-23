@@ -57,6 +57,8 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
    }
    ```
 
+   > **Not verified on a device:** with the plugin applied it removes the NDK module's provider (`BugseeNdkInitProvider`) from the merged manifest, and this repository has not shown by a real native crash that native crash capture still starts afterwards. `ndk { enabled = true }` only controls the symbol upload, not the capture, so you can leave it out and the app's runtime behaviour is the same, but the plugin's manifest change applies either way. Trigger a native crash in a release build of your own app (`Bugsee.testNativeCrash()`) once before you ship.
+
 3. Give the build your app token (the one you pass to `launch`). Do not commit it.
 
    - **`android/bugsee.properties`** (next to the root `build.gradle`; add it to `.gitignore`): `app_token=<your token>`. Per build variant:

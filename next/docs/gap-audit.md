@@ -30,9 +30,9 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Privacy | `startBlackout`, `endBlackout`, `isBlackout` | B | added (contract A34); allowed before launch, SDK ends it on stop |
 | Privacy | `addSecureActivity` family (Android) | N | Android only; iOS resolves a no-op |
 | Capture | `log`, `addNetworkEvent`, `addBreadcrumb` | B | channel exists |
-| Capture | `setLogFilter`, `setNetworkFilter`, `setBreadcrumbFilter` | J | filters run in JS (phase 1 filters) |
+| Capture | `setLogFilter`, `setNetworkFilter`, `setBreadcrumbFilter` | J | filters run in JS (phase 1 filters); the log filter does not reach a copy the native SDK records itself (Android `Capacitor/Console` logcat line, #158; A39) |
 | Capture | navigation breadcrumbs (`setNavigationCapture`) | J | done (contract A47): opt-in wrapper of `history.pushState` / `replaceState` plus `popstate` and `hashchange`, path only by default, through `channelBreadcrumb`; no peer wrapper has it |
-| Capture | console capture (`setConsoleCapture`, launch option `captureLogs`) | J | done (contract A39): patch after launch through `channelLog`; native echo duplicates documented, not removable (no wrapper-owned native filter slot) |
+| Capture | console capture (`setConsoleCapture`, launch option `captureLogs`) | J | done (contract A39): patch after launch through `channelLog`; native echo duplicates documented, not removable (no wrapper-owned native filter slot); the native copy bypasses `setLogFilter` (#158, needs an owner decision) |
 | Errors | window `error` and `unhandledrejection` capture | J | needs `logUnhandledException` (N) to report |
 | Errors | `logException`, `logUnhandledException` | N | done (contract A43): one JS-built document (name, message, frames with column, causes, stable signature, debug ids) forwarded verbatim under the `CapacitorWebException` marker on both platforms |
 | Errors | `testJsCrash` | J | done: throws an uncaught `Error` from a zero-delay timer; global capture reports it once (contract A30) |

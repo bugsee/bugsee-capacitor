@@ -109,7 +109,12 @@ export interface CaptureApi {
   log(message: string, level?: LogLevelValue): Promise<void>;
   addBreadcrumb(breadcrumb: BreadcrumbInput): Promise<void>;
   addNetworkEvent(event: NetworkEventData): Promise<void>;
-  /** Runs for every line sent through the wrapper (your own `log` calls and the captured console lines) and may drop or rewrite it. Pass null to clear. Survives relaunch. */
+  /**
+   * Runs for every line sent through the wrapper (your own `log` calls and the captured console lines) and may drop or rewrite it. Pass null to clear. Survives relaunch.
+   * It does NOT see lines the native SDK records itself. In particular Capacitor copies every console line to the device log (Android logcat tag `Capacitor/Console`;
+   * on iOS its stdout, expected), and the SDK's log capture records that copy unfiltered. To keep a console line out of the session set Capacitor's
+   * `loggingBehavior` to `none` in `capacitor.config`, or launch with `captureLogs: false` (contract A39, issue #158).
+   */
   setLogFilter(filter: LogFilter | null): void;
   setNetworkFilter(filter: NetworkFilter | null): void;
   setBreadcrumbFilter(filter: BreadcrumbFilter | null): void;
@@ -120,7 +125,7 @@ export interface CaptureApi {
    * as `log`. Your log filter sees it (tag `console`); the levels are Error, Warning, Info, Info and Debug, and lines below the launch
    * option `captureLogsLevel` are not added. Lines printed before launch, or through a reference to `console.log` taken before launch,
    * are not recorded. Object arguments are printed with their property VALUES (up to 3 levels, 20 entries each), so what an application
-   * logs is sent: redact with `setLogFilter`, or turn this off (a copy the native SDK records itself is not seen by `setLogFilter`: use `captureLogs: false`). Stop restores the console (a failed launch never patches it).
+   * logs is sent: redact with `setLogFilter`, or turn this off (a copy the native SDK records itself is not seen by `setLogFilter`, and `setConsoleCapture(false)` does not remove it: set Capacitor's `loggingBehavior` to `none`, or use `captureLogs: false`). Stop restores the console (a failed launch never patches it).
    * The launch option `captureLogs: false` turns it off for that launch; this switch is remembered across relaunch (default true) and
    * cannot turn the capture on for a launch made with `captureLogs: false`. It takes effect at once. The WebView's console lines can ALSO be recorded by the native
    * SDK itself, so a line may appear twice: see A39 in the repository's bridge-contract.md for how to avoid that.

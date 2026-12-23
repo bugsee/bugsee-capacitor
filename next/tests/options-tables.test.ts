@@ -147,6 +147,21 @@ describe('refresh-fixtures.mjs', () => {
     }
     expect([snapshot(), bytesOf()]).toEqual(before);
   }, 30_000);
+
+  it('retries a server error with growing waits but does not wait after the last attempt (2 + 4 + 6 s, not 20 s)', async () => {
+    const before = [snapshot(), bytesOf()];
+    const s = await serve(() => ({ status: 500, body: '' }));
+    try {
+      const r = await run(s.base);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toMatch(/HTTP 500/);
+      expect(r.ms).toBeGreaterThan(11_000);
+      expect(r.ms).toBeLessThan(17_000);
+    } finally {
+      s.close();
+    }
+    expect([snapshot(), bytesOf()]).toEqual(before);
+  }, 40_000);
 });
 
 describe('enum option names are unambiguous (A42 reads a number back to its first constant)', () => {

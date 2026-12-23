@@ -228,14 +228,15 @@ to be safe on any thread either. Tests pin the calls that go through the plugin'
 | Thread | SDK calls |
 |---|---|
 | Main (hopped, async) | `launch`, `stop`, `deleteCollectedData`, `startBlackout`, `endBlackout`, `isBlackout`, `captureViewHierarchy`, `upload`, `showReportDialog`, `notify`, `createReport`, `uploadReport`, `startTransaction` and every call on a held span (child, name, description, attribute, status, finish) |
-| Bridge queue (no hop) | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier`, `setAttribute`, `getAttribute`, `clearAttribute`, `clearAllAttributes`, `getAllAttributes`, `getLaunchOptions`, `getHostLaunchOptions`, `event`, `trace`, `logException`, `logUnhandledException`, `testNativeCrash`, every call on a held created report except upload (summary, description, severity, labels, video, attributes, attachments), the wrapper-channel calls (`channelLog`, `channelNetworkEvent`, `channelBreadcrumb`, `channelNow`) |
+| Bridge queue (no hop) | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier`, `setAttribute`, `getAttribute`, `clearAttribute`, `clearAllAttributes`, `getAllAttributes`, `getLaunchOptions`, `getHostLaunchOptions`, `event`, `trace`, `logException`, `logUnhandledException`, `testNativeCrash`, every call on a held created report except upload (summary, description, severity, labels, video, attributes, attachments), the wrapper-channel calls (`channelLog`, `channelNetworkEvent`, `channelBreadcrumb`, `channelNow`), and the SDK's exchange factory that `channelBreadcrumb` builds its crumb with |
 | Utility queue | dropping the attachments of a created report that is discarded, expired or released (under the same lock the report operations take) |
 | Whoever answers (the SDK's data-request result callback) | `dataReply` answers the SDK's pending request on the bridge queue; a request nobody can answer is answered nil at once on the thread the SDK asked from; the 450 ms deadline answers nil from the plugin's own `datarequest.deadline` queue. Each request is answered once. Report-handler completions are called inline on the thread the SDK called the handler on |
 | Calling thread, under the plugin's registration lock | `setWrapper`: the early registration runs on the thread Capacitor calls the plugin's `load()` on, a changed identity (`setWrapperInfo`) on the bridge queue; registrations never overlap |
 
 `ios/harness/Tests/BugseePluginTests/ThreadingTests.swift` drives the bridge operations that reach the SDK through the plugin's SDK seam (the
 driver, a created report and a span) from a stand-in bridge queue against a probe, and fails when one of those calls arrives on a different
-thread from this table. It does not see the wrapper-channel calls (they go through the SDK's channel object, and the code never hops them),
+thread from this table. It does not see the wrapper-channel calls (they go through the SDK's channel object, and the code never hops them) or the
+exchange factory behind `channelBreadcrumb` (a separate seam the harness replaces),
 the registration calls, or the operations that make no SDK call. A new seam method must be added to the probe to compile, but the test
 only notices it if some operation it drives calls it.
 
@@ -253,7 +254,7 @@ Main Thread Checker. A host-less test process does not load it by default (check
 with `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"` and sets `TEST_RUNNER_MTC_CRASH_ON_REPORT=1`, so
 a UIKit call off main ends the test process, and `TEST_RUNNER_BUGSEE_REQUIRE_MTC=1`, so a run without the checker fails (without it the check skips). A
 throwaway test that called UIKit from a background queue crashed under this setup, so it does detect. `MainThreadCheckerTests` then makes the
-plugin's direct data, launch-option, event, trace and error calls into the real SDK from a background queue, and the hopped blackout and
+plugin's direct data, launch-option, event, trace, `logException` and `logUnhandledException` calls into the real SDK from a background queue (`testNativeCrash` ends the process and is not run), and the hopped blackout and
 view-hierarchy calls on main. The created-report calls and the wrapper channel need a launched SDK, so they are not under the checker. The real SDK is
 never launched in the harness, so a clean run covers the plugin's own code and the SDK's entry points before a launch, and nothing the SDK
 does on its own threads after one.

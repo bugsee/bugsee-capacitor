@@ -38,6 +38,9 @@ export const SPAN_STATUS_CODES: Readonly<Record<SpanStatus, number>> = {
  * `finish()` rejects `bugsee.<op>.stale`; `finish()` of a span that is already gone resolves. Finishing a parent finishes (cancels) the
  * children still open under it, so a later call on such a child is stale.
  *
+ * On iOS, `setDescription` and `setStatus` reject `bugsee.updateSpan.unavailable` when the SDK build lacks that setter: nothing was set for that
+ * field and the span stays open and usable.
+ *
  * Where there is no native SDK (the browser, before a native launch succeeded, after a native stop succeeded) or the SDK gives no span
  * (performance monitoring is off), the span is inert: it validates, does nothing (one diagnostic when it was made) and its ids are `''`.
  */

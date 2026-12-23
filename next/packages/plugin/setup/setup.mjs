@@ -41,6 +41,16 @@ function masked(text) {
       const stop = end < 0 ? text.length : end + 2;
       out += text.slice(i, stop).replace(/[^\n]/g, ' ');
       i = stop;
+    } else if (c === '/' && /(?:^|[(,=:[!&|?{};])\s*$/.test(out)) {
+      // A regular expression literal (a slash where a value may start): blanked like a string, so that a quote in it opens nothing.
+      let j = i + 1;
+      for (let cls = false; j < text.length && text[j] !== '\n' && (cls || text[j] !== '/'); j++) {
+        if (text[j] === '\\') j++;
+        else if (text[j] === '[') cls = true;
+        else if (text[j] === ']') cls = false;
+      }
+      out += '/' + 'x'.repeat(Math.max(0, j - i - 1)) + (text[j] === '/' ? '/' : '');
+      i = j + 1;
     } else {
       out += c;
       i++;
@@ -58,32 +68,38 @@ const depthAt = (text, index) => {
 /** `path` of the `ios` or `android` block of the config object in a TypeScript or JavaScript config: a plain string literal, or a refusal when it is anything else. */
 function sourcePath(file, text, platform) {
   const hid = masked(text);
-  const top = /(?:=|\bdefault)\s*\(?\s*\{/.exec(hid);
-  if (!top) return undefined;
-  const level = depthAt(hid, top.index + top[0].length - 1) + 1;
-  const notPlain = () => refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
-  // A property of the object at depth `at` (preceded by `{` or `,`, so not the branch of a conditional): the position of its value.
-  const keyed = (name, from, to, at) => {
-    const re = new RegExp(`['"]?${name}['"]?\\s*:\\s*`, 'g');
-    re.lastIndex = from;
-    for (let m = re.exec(hid); m !== null && m.index < to; m = re.exec(hid)) {
-      if (depthAt(hid, m.index) === at && /[{,]\s*$/.test(hid.slice(0, m.index))) return m.index + m[0].length;
-    }
-    return null;
-  };
-  const block = keyed(platform, top.index, hid.length, level);
-  if (block === null) return undefined;
-  if (hid[block] !== '{') throw notPlain();
-  let end = block + 1;
-  for (let depth = 1; end < hid.length && depth > 0; end++) depth += hid[end] === '{' ? 1 : hid[end] === '}' ? -1 : 0;
-  const key = keyed('path', block + 1, end, level + 1);
-  if (key === null) return undefined;
-  const rest = text.slice(key, end);
-  const lead = rest.length - rest.trimStart().length;
-  const literal = /^(['"`])([^'"`\\$\n]+)\1/.exec(rest.slice(lead));
-  // What follows the literal (comments are blank in `hid`) must end the property.
-  if (!literal || !/^\s*[,}]/.test(hid.slice(key + lead + literal[0].length, end))) throw notPlain();
-  return literal[2];
+  // Every object literal that may be the config (`= {`, `default {`): the first that has the platform's block is it.
+  for (const top of hid.matchAll(/(?:=|\bdefault)\s*\(?\s*\{/g)) {
+    const found = pathIn(top);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+  function pathIn(top) {
+    const level = depthAt(hid, top.index + top[0].length - 1) + 1;
+    const notPlain = () => refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
+    // A property of the object at depth `at` (preceded by `{` or `,`, so not the branch of a conditional): the position of its value.
+    const keyed = (name, from, to, at) => {
+      const re = new RegExp(`['"]?${name}['"]?\\s*:\\s*`, 'g');
+      re.lastIndex = from;
+      for (let m = re.exec(hid); m !== null && m.index < to; m = re.exec(hid)) {
+        if (depthAt(hid, m.index) === at && /[{,]\s*$/.test(hid.slice(0, m.index))) return m.index + m[0].length;
+      }
+      return null;
+    };
+    const block = keyed(platform, top.index, hid.length, level);
+    if (block === null) return undefined;
+    if (hid[block] !== '{') throw notPlain();
+    let end = block + 1;
+    for (let depth = 1; end < hid.length && depth > 0; end++) depth += hid[end] === '{' ? 1 : hid[end] === '}' ? -1 : 0;
+    const key = keyed('path', block + 1, end, level + 1);
+    if (key === null) return undefined;
+    const rest = text.slice(key, end);
+    const lead = rest.length - rest.trimStart().length;
+    const literal = /^(['"`])([^'"`\\$\n]+)\1/.exec(rest.slice(lead));
+    // What follows the literal (comments are blank in `hid`) must end the property.
+    if (!literal || !/^\s*[,}]/.test(hid.slice(key + lead + literal[0].length, end))) throw notPlain();
+    return literal[2];
+  }
 }
 
 /** The native project folders: `ios.path` and `android.path` of the Capacitor config (a JSON file, or a literal in a TS/JS file), else `ios` and `android`. */
@@ -118,7 +134,7 @@ function planAndroid(root, opts, dir) {
     const reason = refusalReason(caught);
     const label = rel(root, dir);
     if (reason === null || label === 'android') throw caught;
-    throw refuse(reason.replaceAll('android/build.gradle', `${label}/build.gradle`).replaceAll('android/app/build.gradle', `${label}/app/build.gradle`));
+    throw refuse(reason.replace(/(?<![\w/.-])android\/(?=(?:app\/)?build\.gradle|\.)/g, `${label}/`));
   }
 }
 
@@ -126,9 +142,9 @@ function planAndroidIn(root, opts, dir) {
   const rootFile = join(dir, 'build.gradle');
   const appFile = join(dir, 'app', 'build.gradle');
   const label = rel(root, dir);
-  for (const [file, what] of [[rootFile, `${label}/build.gradle`], [appFile, `${label}/app/build.gradle`]]) {
+  for (const [file, what] of [[rootFile, 'android/build.gradle'], [appFile, 'android/app/build.gradle']]) {
     if (!existsSync(file) && existsSync(`${file}.kts`)) throw refuse(`${what}.kts is a Kotlin build file, which the setup does not edit; add the Bugsee Gradle plugin by hand, see docs/android-gradle-plugin.md.`);
-    if (!existsSync(file)) throw refuse(`${what} was not found; run \`npx cap add android\` first, or pass --root for the folder that holds ${label}/.`);
+    if (!existsSync(file)) throw refuse(`${what} was not found; run \`npx cap add android\` first, or pass --root for the folder that holds android/.`);
   }
   const rootText = read(rootFile);
   const appText = read(appFile);

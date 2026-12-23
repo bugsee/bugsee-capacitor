@@ -867,6 +867,15 @@ export default config;
     expect(() => planSetup({ root: joined, ios: true })).toThrow(/not a plain string/);
   });
 
+  it('reads the config past an earlier object literal and a regular expression with a quote, and does not double a folder name ending in android', () => {
+    const root = moved('capacitor.config.ts', "function f() { const o = { a: 1 }; return o; }\nconst q = 'a'.replace(/'/g, '');\nconst config = { ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\nexport default config;\n");
+    expect(planSetup({ root }).changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+    const named = moved('capacitor.config.json', JSON.stringify({ android: { path: 'native/android' } }));
+    renameSync(join(named, 'native/droid'), join(named, 'native/android'));
+    rmSync(join(named, 'native/android/build.gradle'));
+    expect(() => planSetup({ root: named, android: true })).toThrow(/^native\/android\/build\.gradle was not found; .* holds native\/android\/\./);
+  });
+
   it('names the custom folder in the refusals and notes about the Android and iOS files', () => {
     const root = moved('capacitor.config.json', JSON_CONFIG);
     writeFileSync(join(root, 'native/droid/build.gradle'), 'buildscript {}\n');

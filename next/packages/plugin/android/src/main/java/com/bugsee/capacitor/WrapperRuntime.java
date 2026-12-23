@@ -17,6 +17,11 @@ final class WrapperRuntime {
     final CreatedReports createdReports = new CreatedReports();
     /** The open spans (A40) this process holds; outside the plugin instance for the same reason. */
     final SpanHandles spans = new SpanHandles();
+    /**
+     * The SDK run the queued error reports belong to (A30): a {@code stop} through any plugin instance bumps it. Process-wide because the lanes are
+     * process-wide and a destroyed instance's queued reports are still filed, into the same SDK that a later instance stops.
+     */
+    final java.util.concurrent.atomic.AtomicInteger errorRun = new java.util.concurrent.atomic.AtomicInteger();
 
     WrapperRuntime(final DisplayEnvironment environment, final WrapperRegistry.Sink sink) {
         this.environment = environment;

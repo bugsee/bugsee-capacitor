@@ -55,6 +55,8 @@ final class BridgeGlue implements EventEmitter {
     }
 
     void onDestroy() {
+        // A30: this instance sends no more to the process-wide error lanes; the reports it already queued are still filed.
+        ops.closeErrorLanes();
         runtime.hub.clearEmitter(this);
         // A37: the page that held a handle goes with its WebView; native drops the report this instance handed out (not another
         // instance's) instead of keeping its bytes until the time to live. A stale handle is answered stale and does nothing.
@@ -369,7 +371,7 @@ final class BridgeGlue implements EventEmitter {
     /**
      * A30: both calls leave the plugin thread at once and answer from their own lane, so a slow handled report cannot hold a
      * later fatal one (see {@link ExceptionLanes}). The answer comes after the SDK call returns, as before; a payload that is not the documented shape
-     * answers {@code invalid} at once on the plugin thread, and a valid call the lane refuses (queue full) answers {@code failed}.
+     * answers {@code invalid} at once on the plugin thread, and a valid call the lane refuses (queue full, or closed by a plugin destroy) answers {@code failed}.
      */
     void logException(final Call call) {
         onLane(ops.handledLane(), call, "logException", ops.prepareLogException(call.opt("json")));
@@ -387,17 +389,34 @@ final class BridgeGlue implements EventEmitter {
             return;
         }
         try {
-            lane.execute(() -> {
-                try {
-                    respond(call, operation, work.get());
-                } catch (final Throwable t) {
-                    // Nothing may escape a lane thread: it would reach the uncaught handler and take the app down.
-                    Diag.failure(operation, t.getClass());
-                }
-            });
+            lane.execute(() -> answerFromLane(call, operation, work));
         } catch (final Throwable t) {
             Diag.failure(operation, t.getClass());
             respond(call, operation, Outcome.fail(Outcome.Reason.FAILED));
+        }
+    }
+
+    /**
+     * Runs on a lane thread. Every accepted call is answered, and nothing may escape the thread (it would reach the uncaught handler
+     * and take the app down): a task that throws, or an answer that throws, is retried once as {@code failed}.
+     */
+    private static void answerFromLane(final Call call, final String operation, final java.util.function.Supplier<Outcome> work) {
+        Outcome outcome;
+        try {
+            outcome = work.get();
+        } catch (final Throwable t) {
+            Diag.failure(operation, t.getClass());
+            outcome = Outcome.fail(Outcome.Reason.FAILED);
+        }
+        try {
+            respond(call, operation, outcome);
+        } catch (final Throwable t) {
+            Diag.failure(operation, t.getClass());
+            try {
+                respond(call, operation, Outcome.fail(Outcome.Reason.FAILED));
+            } catch (final Throwable again) {
+                Diag.failure(operation, again.getClass());
+            }
         }
     }
 

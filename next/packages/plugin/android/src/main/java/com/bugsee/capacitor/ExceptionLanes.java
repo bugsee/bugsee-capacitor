@@ -12,7 +12,8 @@ import java.util.concurrent.TimeUnit;
  * one serial thread, so on that thread a report that takes a while would hold every later call, a fatal one included. Handled and unhandled reports
  * therefore each get their own single thread and a bounded queue: a backlog of handled reports never delays an unhandled one, and
  * each lane keeps its own call order. A full queue refuses the call (the caller answers {@code failed}) instead of growing
- * without bound.
+ * without bound. A {@code stop} of the SDK ends the run the queued reports belong to: those not yet started are answered {@code stale}
+ * and not filed (see {@code BridgeOps}). Destroying a plugin instance stops that instance sending to them; the reports it already queued are still filed.
  */
 final class ExceptionLanes {
     /** Handled reports queued behind the one being filed; the JS layer does not throttle them. */
@@ -20,6 +21,11 @@ final class ExceptionLanes {
     /** Unhandled reports; global capture is throttled in JS to 10 per second, but the customer's own calls are not, so it is a bound, not a promise. */
     static final int UNHANDLED_CAPACITY = 32;
 
+    /**
+     * Process-wide, like the SDK they feed: a plugin destroyed and rebuilt (activity recreation) keeps one thread per lane, so the
+     * reports of the old instance still run, in order, ahead of the new instance's. A plugin instance that is destroyed stops
+     * sending to them (see {@code BridgeOps.closeErrorLanes}); the daemon thread is started on first use and lives with the process.
+     */
     static final Executor HANDLED = lane("bugsee-capacitor-exceptions", HANDLED_CAPACITY);
     static final Executor UNHANDLED = lane("bugsee-capacitor-fatal", UNHANDLED_CAPACITY);
 

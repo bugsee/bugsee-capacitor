@@ -18,7 +18,8 @@ export class BugseeError extends Error {
 
 /**
  * The closed reason set of the bridge contract (docs/bridge-contract.md, "Rules for every method"). `stale` exists for
- * `publishSecureRectangles` (A21, re-read the page token) the created-report calls (A37) and the span calls (A40): the handle is gone; it is a SIGNAL, never to be collapsed into `failed`.
+ * `publishSecureRectangles` (A21, re-read the page token) the created-report calls (A37), the span calls (A40) and, on Android, the two error calls (A30: the report was still queued when the wrapper stopped the SDK and was not filed);
+ * for the created-report and span calls the handle is gone; it is a SIGNAL, never to be collapsed into `failed`.
  */
 export type Reason = 'invalid' | 'unavailable' | 'failed' | 'stale';
 

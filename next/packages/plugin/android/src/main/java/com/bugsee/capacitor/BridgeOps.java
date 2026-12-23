@@ -135,6 +135,8 @@ final class BridgeOps {
     /** Where handled and unhandled error reports run (see {@link ExceptionLanes}); a seam for the harness. */
     private volatile Executor handledLane = ExceptionLanes.HANDLED;
     private volatile Executor unhandledLane = ExceptionLanes.UNHANDLED;
+    /** Set by the plugin's destroy: this instance's later error calls are refused (answered {@code failed}). */
+    private final java.util.concurrent.atomic.AtomicBoolean errorLanesClosed = new java.util.concurrent.atomic.AtomicBoolean();
     private final CreatedReportBridge reports;
     private final SpanBridge spans;
     /** Where the development endpoint comes from (A44); a seam for the harness. */
@@ -174,20 +176,38 @@ final class BridgeOps {
         this.spans = new SpanBridge(runtime.spans, sdk);
     }
 
-    /** The lane for {@code logException}. */
+    /** The lane for {@code logException}, as this instance may use it. */
     Executor handledLane() {
-        return handledLane;
+        return gate(handledLane);
     }
 
-    /** The lane for {@code logUnhandledException}. */
+    /** The lane for {@code logUnhandledException}, as this instance may use it. */
     Executor unhandledLane() {
-        return unhandledLane;
+        return gate(unhandledLane);
+    }
+
+    private Executor gate(final Executor lane) {
+        return task -> {
+            if (errorLanesClosed.get()) {
+                throw new java.util.concurrent.RejectedExecutionException();
+            }
+            lane.execute(task);
+        };
     }
 
     /** Replaces both error lanes (the harness runs them inline or on its own threads). */
     void useErrorLanes(final Executor handled, final Executor unhandled) {
         this.handledLane = handled;
         this.unhandledLane = unhandled;
+    }
+
+    /**
+     * Plugin destroy: this instance sends no more calls to the process-wide error lanes (a later one is refused and its caller answers
+     * {@code failed}). Reports it already queued are still filed and answered: the SDK outlives the plugin and the report is still true.
+     * Safe to call twice.
+     */
+    void closeErrorLanes() {
+        errorLanesClosed.set(true);
     }
 
     /** The span operations (A40). */
@@ -319,6 +339,7 @@ final class BridgeOps {
         // A report created while the stop is still running (JS sends calls until the stop answers) is released when it answers.
         // A37: a created report does not outlive the SDK run it came from, whether or not the stop succeeds. A later run's report is left alone.
         // A40: open spans are cancelled the same way, with the same stop numbering.
+        runtime.errorRun.incrementAndGet(); // reports still queued on the error lanes belong to the run that is ending
         final int stopSeq = reports.beginStop();
         final int spanStop = spans.beginStop();
         final Done done = outcome -> {
@@ -751,7 +772,8 @@ final class BridgeOps {
         if (report == null) {
             return null;
         }
-        return () -> guarded("logException", () -> {
+        final int run = runtime.errorRun.get();
+        return () -> run != runtime.errorRun.get() ? Outcome.fail(Outcome.Reason.STALE) : guarded("logException", () -> {
             if (report.domain == null && report.skipFrames == null) {
                 sdk.logException(report.throwable);
             } else {
@@ -767,7 +789,8 @@ final class BridgeOps {
         if (report == null) {
             return null;
         }
-        return () -> guarded("logUnhandledException", () -> {
+        final int run = runtime.errorRun.get();
+        return () -> run != runtime.errorRun.get() ? Outcome.fail(Outcome.Reason.STALE) : guarded("logUnhandledException", () -> {
             sdk.logUnhandledException(report.throwable);
             return Outcome.ok();
         });

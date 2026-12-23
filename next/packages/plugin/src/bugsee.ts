@@ -12,7 +12,7 @@ import type {
   NetworkEventData,
   SdkStatus,
 } from './core/index.js';
-import { OptionValueError, expandLaunchOptions, hasLoneSurrogate, isKnownKey, toNativeOptions, validateOptionValues } from './privacy/index.js';
+import { OptionValueError, expandLaunchOptions, hasLoneSurrogate, toNativeOptions, validateOptionValues } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
 import type { AndroidLaunchOptions, IosLaunchOptions, SharedLaunchOptions } from './privacy/generated/launch-options.js';
 import {
@@ -207,8 +207,8 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * left out nothing is sent for it and each native SDK applies its own default.
    *
    * On a platform without a native SDK (web) the options are still checked, against both platforms' tables: an object neither platform accepts
-   * (a typo, a value wrong for both platforms) rejects `bugsee.launch.invalid`, and so does a wrong value for a key only one platform has,
-   * so a mistake shows up in a browser build too.
+   * (a typo, a value wrong for both platforms) rejects `bugsee.launch.invalid`, so most mistakes show up in a browser build too. A wrong value for a key only one platform
+   * has is not caught there (the other platform drops that key unchecked); a launch on a device rejects it.
    *
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
    * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
@@ -282,25 +282,20 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // same stop, so a launch() called during a later stop() starts again after it instead of returning the result that stop ends.
   let launchingAfter: Promise<void> | undefined;
   let warnedUnsupported = false;
-  // Web has no native SDK and so no platform to check against. The options are refused when neither platform's tables accept them (a typo, a
-  // value wrong for both, an internal key), and when a platform refuses the value of a key only that platform registers (the other platform
-  // would just drop the key): an object that is right for one platform passes. Names the key (never the value) in a diagnostic.
+  // Web has no native SDK and so no platform to check against: the options are refused only when NEITHER platform's tables accept them (a typo,
+  // a value wrong for a key both platforms have, an internal key), so an object that is right for one platform passes. That also means a wrong value
+  // for a key only one platform has passes here (the other platform drops that key unchecked); a device launch catches it. Names the key (never the value) in a diagnostic.
   const optionsAcceptedOnWeb = (options: unknown): boolean => {
-    const refused: Partial<Record<'android' | 'ios', string>> = {};
+    let rejected: string | undefined;
     for (const p of ['android', 'ios'] as const) {
       try {
         validateOptionValues(p, expandLaunchOptions(p, options));
+        return true;
       } catch (caught) {
-        refused[p] = caught instanceof OptionValueError ? caught.key : '';
+        if (rejected === undefined && caught instanceof OptionValueError) rejected = caught.key;
       }
     }
-    const { android, ios } = refused;
-    let rejected: string | undefined;
-    if (android !== undefined && ios !== undefined) rejected = android || ios;
-    else if (android !== undefined && isKnownKey('android', android) && !isKnownKey('ios', android)) rejected = android;
-    else if (ios !== undefined && isKnownKey('ios', ios) && !isKnownKey('android', ios)) rejected = ios;
-    if (rejected === undefined) return android === undefined || ios === undefined;
-    if (rejected !== '') diag(sink, `launch.options rejected ${rejected}`);
+    if (rejected !== undefined) diag(sink, `launch.options rejected ${rejected}`);
     return false;
   };
   // Blackout bookkeeping (contract A34). `blackoutWanted` is what the app asked for (set when a start or end call is MADE, so a call still

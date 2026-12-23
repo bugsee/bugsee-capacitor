@@ -15,6 +15,7 @@ final class ThreadingTests: XCTestCase {
         "launch", "stop", "deleteCollectedData",
         "startBlackout", "endBlackout", "isBlackout",
         "captureViewHierarchy",
+        "setReportColor", "reportColor",
         "upload", "showReportDialog", "notify",
         "createReport", "uploadReport",
         "startTransaction", "span.read", "span.startChild", "span.setName", "span.setDescription", "span.setAttribute", "span.setStatus", "span.finish",
@@ -68,12 +69,14 @@ final class ThreadingTests: XCTestCase {
         let error = json(["document": document])
 
         // Launch hops, so the answer comes on main; the other hopped calls answer from inside their hop too.
-        onBridgeQueue(completions: 12) { done in
+        onBridgeQueue(completions: 14) { done in
             core.launch(token: "t", optionsJson: opts) { _ in done() }
             core.startBlackout { _ in done() }
             core.isBlackout { _ in done() }
             core.endBlackout { _ in done() }
             core.captureViewHierarchy { _ in done() }
+            core.setAppearance(json: json(["textColor": "#010203ff"])) { _ in done() }
+            core.getAppearance { _ in done() }
             core.upload(summary: "s", description: "d", severity: nil, labelsJson: nil, videoIncluded: true) { _ in done() }
             core.upload(summary: "s", description: "d", severity: nil, labelsJson: nil, videoIncluded: false) { _ in done() }
             core.showReportDialog(summary: nil, description: nil, severity: nil, labelsJson: nil) { _ in done() }
@@ -276,6 +279,8 @@ final class ThreadProbeDriver: SDKDriver {
     func endBlackout() { note("endBlackout") }
     func isBlackout() -> Bool { note("isBlackout"); return false }
     func captureViewHierarchy() { note("captureViewHierarchy") }
+    func setReportColor(_ name: ReportColorName, _ color: ReportColor) { note("setReportColor") }
+    func reportColor(_ name: ReportColorName) -> ReportColor? { note("reportColor"); return nil }
     func logException(name: String, reason: String, options: [String: Any]?) { note("logException") }
     func logUnhandledException(name: String, reason: String) { note("logUnhandledException") }
     func testCrash() { note("testCrash") }

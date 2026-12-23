@@ -166,6 +166,21 @@ public class BridgeOpsTest {
             data("captureViewHierarchy");
         }
 
+        // report colors (A49)
+        final Map<String, Integer> reportColors = new java.util.LinkedHashMap<>();
+
+        @Override
+        public void setReportColor(final String key, final int argb) {
+            data("setReportColor:" + key);
+            reportColors.put(key, Integer.valueOf(argb));
+        }
+
+        @Override
+        public Integer getReportColor(final String key) {
+            data("getReportColor:" + key);
+            return reportColors.get(key);
+        }
+
         // error calls (A30)
         final List<String> errorCalls = new ArrayList<>();
         final List<Throwable> thrown = new ArrayList<>();
@@ -1411,6 +1426,141 @@ public class BridgeOpsTest {
         assertEquals(Outcome.Reason.FAILED, o.reason);
         assertNull(o.result);
         assertEquals("bugsee.captureViewHierarchy.failed", Outcome.code("captureViewHierarchy", o.reason));
+    }
+
+    // ---- report colors (A49) ----
+
+    @Test
+    public void setAppearanceSetsEachColorUnderItsSdkKeyAsPackedArgbAndSkipsNothing() {
+        final Outcome o = ops.setAppearance("{\"backgroundColor\":\"#11223344\",\"textColor\":\"#aabbccff\",\"actionBarTextColor\":\"#00000000\"}");
+        assertTrue(o.isOk());
+        assertEquals("[]", o.result.get("json"));
+        assertEquals(Integer.valueOf(0x44112233), lifecycle.reportColors.get(com.bugsee.library.contracts.appearance.ReportAppearance.BackgroundColor));
+        assertEquals(Integer.valueOf(0xffaabbcc), lifecycle.reportColors.get(com.bugsee.library.contracts.appearance.ReportAppearance.TextColor));
+        assertEquals(Integer.valueOf(0), lifecycle.reportColors.get(com.bugsee.library.contracts.appearance.ReportAppearance.ActionBarTextColor));
+        assertEquals(3, lifecycle.reportColors.size());
+    }
+
+    @Test
+    public void everyNameMapsToItsOwnSdkKey() {
+        final String[][] expected = {
+                {"actionBarColor", "Report::ActionBarColor"},
+                {"editTextBackgroundColor", "Report::EditTextBackgroundColor"},
+                {"versionColor", "Report::VersionColor"},
+                {"textColor", "Report::TextColor"},
+                {"hintColor", "Report::HintColor"},
+                {"backgroundColor", "Report::BackgroundColor"},
+                {"actionBarTextColor", "Report::ActionBarTextColor"},
+                {"actionBarButtonBackgroundClickedColor", "Report::ActionBarButtonBackgroundClickedColor"},
+                {"severityLabelActiveColor", "Report::SeverityLabelActiveColor"},
+        };
+        assertEquals(expected.length, ReportColors.NAMES.length);
+        for (int i = 0; i < expected.length; i++) {
+            // One name at a time, each with its own alpha: a swapped pair would land on the other key.
+            lifecycle.reportColors.clear();
+            assertTrue(expected[i][0], ops.setAppearance("{\"" + expected[i][0] + "\":\"#0102030" + i + "\"}").isOk());
+            assertEquals(expected[i][0], java.util.Collections.singleton(expected[i][1]), lifecycle.reportColors.keySet());
+            assertEquals(expected[i][0], Integer.valueOf((i << 24) | 0x010203), lifecycle.reportColors.get(expected[i][1]));
+            assertEquals(expected[i][0], ReportColors.NAMES[i]);
+        }
+    }
+
+    @Test
+    public void setAppearanceOfAnEmptyObjectResolvesAndSetsNothing() {
+        final Outcome o = ops.setAppearance("{}");
+        assertTrue(o.isOk());
+        assertEquals("[]", o.result.get("json"));
+        assertTrue(lifecycle.dataCalls.isEmpty());
+    }
+
+    @Test
+    public void setAppearanceChecksEverythingBeforeSettingAnything() {
+        final Object[] bad = {
+                null, 5, org.json.JSONObject.NULL, "", "[]", "\"x\"", "{", "{\"textColor\":\"#000000ff\"} x",
+                "{\"nope\":\"#000000ff\"}",
+                "{\"textColor\":\"#000000ff\",\"nope\":\"#000000ff\"}",
+                "{\"textColor\":\"#000000ff\",\"hintColor\":\"red\"}",
+                "{\"textColor\":\"#000\"}",
+                "{\"textColor\":\"#000000FF\"}",
+                "{\"textColor\":\"000000ff\"}",
+                "{\"textColor\":\"#00000fff0\"}",
+                "{\"textColor\":\"#0000\u0663fff\"}",
+                "{\"textColor\":\"#00000g00\"}",
+                "{\"textColor\":-1}",
+                "{\"textColor\":null}",
+                "{\"textColor\":true}",
+                "{\"textColor\":{\"a\":1}}",
+        };
+        for (final Object json : bad) {
+            final Outcome o = ops.setAppearance(json);
+            assertEquals(String.valueOf(json), Outcome.Reason.INVALID, o.reason);
+            assertNull(o.result);
+            assertEquals("bugsee.setAppearance.invalid", Outcome.code("setAppearance", o.reason));
+        }
+        assertTrue(lifecycle.dataCalls.isEmpty());
+        assertTrue(lifecycle.reportColors.isEmpty());
+    }
+
+    @Test
+    public void setAppearanceNeedsNoLaunch() {
+        assertTrue(ops.setAppearance("{\"textColor\":\"#000000ff\"}").isOk());
+        assertEquals(0, lifecycle.launches);
+    }
+
+    @Test
+    public void setAppearanceFailsCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome o = ops.setAppearance("{\"textColor\":\"#000000ff\"}");
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        assertEquals("bugsee.setAppearance.failed", Outcome.code("setAppearance", o.reason));
+    }
+
+    @Test
+    public void getAppearanceAnswersOnlyTheColorsTheSdkHoldsAsRrggbbaa() {
+        final Outcome none = ops.getAppearance();
+        assertTrue(none.isOk());
+        assertEquals("{}", none.result.get("json"));
+        lifecycle.reportColors.put("Report::BackgroundColor", Integer.valueOf(0x44112233));
+        lifecycle.reportColors.put("Report::HintColor", Integer.valueOf(0xffffffff));
+        lifecycle.reportColors.put("Report::VersionColor", Integer.valueOf(0));
+        final org.json.JSONObject held;
+        try {
+            held = new org.json.JSONObject((String) ops.getAppearance().result.get("json"));
+        } catch (final org.json.JSONException e) {
+            throw new AssertionError(e);
+        }
+        assertEquals(3, held.length());
+        assertEquals("#11223344", held.optString("backgroundColor"));
+        assertEquals("#ffffffff", held.optString("hintColor"));
+        assertEquals("#00000000", held.optString("versionColor"));
+    }
+
+    @Test
+    public void aColorSetCanBeReadBack() {
+        ops.setAppearance("{\"actionBarColor\":\"#80ff0001\"}");
+        assertEquals("{\"actionBarColor\":\"#80ff0001\"}", ops.getAppearance().result.get("json"));
+    }
+
+    @Test
+    public void getAppearanceFailsCodeOnlyWhenTheSdkThrows() {
+        lifecycle.throwOnData = true;
+        final Outcome o = ops.getAppearance();
+        assertEquals(Outcome.Reason.FAILED, o.reason);
+        assertNull(o.result);
+        assertEquals("bugsee.getAppearance.failed", Outcome.code("getAppearance", o.reason));
+    }
+
+    @Test
+    public void reportColorsParseAndFormatRoundTripAtTheEdges() {
+        assertEquals(Integer.valueOf(0x80ff0001), ReportColors.parse("#ff000180"));
+        assertEquals(Integer.valueOf(0), ReportColors.parse("#00000000"));
+        assertEquals(Integer.valueOf(-1), ReportColors.parse("#ffffffff"));
+        assertEquals("#ff000180", ReportColors.format(0x80ff0001));
+        assertEquals("#ffffffff", ReportColors.format(-1));
+        assertEquals("#00000000", ReportColors.format(0));
+        assertNull(ReportColors.parse(null));
+        assertNull(ReportColors.parse(Integer.valueOf(1)));
     }
 
     // ---- events (A29) ----

@@ -196,6 +196,16 @@ public class BugseeWrapperBridge extends Plugin {
                 public void captureViewHierarchy() {
                     Bugsee.captureViewHierarchy();
                 }
+
+                @Override
+                public void setReportColor(final String key, final int argb) {
+                    Bugsee.getAppearance().setColor(key, Integer.valueOf(argb));
+                }
+
+                @Override
+                public Integer getReportColor(final String key) {
+                    return Bugsee.getAppearance().getColor(key);
+                }
             }),
             new BridgeGlue.Host() {
                 @Override
@@ -329,6 +339,18 @@ public class BugseeWrapperBridge extends Plugin {
     public void captureViewHierarchy(final PluginCall call) {
         ensurePageListener();
         glue.captureViewHierarchy(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void setAppearance(final PluginCall call) {
+        ensurePageListener();
+        glue.setAppearance(new CallAdapter(call));
+    }
+
+    @PluginMethod
+    public void getAppearance(final PluginCall call) {
+        ensurePageListener();
+        glue.getAppearance(new CallAdapter(call));
     }
 
     @PluginMethod

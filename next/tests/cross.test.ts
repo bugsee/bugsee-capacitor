@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DEFAULT_MAX_PENDING_REQUESTS } from '../packages/plugin/src/core/index';
 import { BODY_ABSENCE_REASONS, LOG_LEVEL, LOG_SOURCE, NETWORK_EVENT_FIELDS, WRAPPER_TYPE, WRAPPER_VERSION } from '../packages/plugin/src/core/index';
+import { REPORT_COLOR_NAMES } from '../packages/plugin/src/appearance';
 import { SPAN_STATUS_CODES, SPAN_TEXT_MAX_UNITS } from '../packages/plugin/src/apm';
 import { CREATED_REPORT_TTL_MAX_MS, CREATED_REPORT_TTL_MIN_MS } from '../packages/plugin/src/created-report';
 import { ATTACHMENT_NAME_MAX_UNITS, ATTACHMENT_PATH_MAX_UNITS, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, SEVERITY_MAX, SEVERITY_MIN } from '../packages/plugin/src/privacy/report-values';
@@ -189,12 +190,13 @@ describe('the span limits and fields (A40) are the same on TypeScript, Android a
     expect(android).toEqual(ios);
     expect([...ts].sort()).toEqual(android);
   });
-  it('the iOS plugin and the Android glue read the contract field names of the span methods', () => {
+  it('the iOS plugin and the Android glue read the contract field names of the span and appearance methods', () => {
     const fields: Record<string, string[]> = {
       startTransaction: ['name', 'operation', 'attributesJson'],
       startChildSpan: ['handle', 'operation', 'description'],
       updateSpan: ['handle', 'json'],
       finishSpan: ['handle', 'status'],
+      setAppearance: ['json'],
     };
     const plugin = read(`${swiftDir}/BugseeWrapperBridge.swift`);
     const glue = read(`${javaDir}/BridgeGlue.java`);
@@ -554,5 +556,58 @@ describe('the JavaScript exception document (A43) is the same on TypeScript, And
     expect(java()).toMatch(/MAX_DOCUMENT = 256 \* 1024;/);
     expect(swift()).toMatch(/maxDocument = 256 \* 1024/);
     expect(MAX_DOCUMENT).toBeLessThanOrEqual(256 * 1024);
+  });
+});
+
+describe('the report color names agree on all three sides (A49)', () => {
+  const ts = [...REPORT_COLOR_NAMES];
+  it('Android lists the same names in the same order, one SDK key each', () => {
+    const java = read(`${javaDir}/ReportColors.java`);
+    const names = [...one(java, /NAMES\s*=\s*\{([\s\S]*?)\};/, 'android names').matchAll(/"([^"]+)"/g)].map((m) => m[1] as string);
+    expect(names).toEqual(ts);
+    const keys = [...one(java, /KEYS\s*=\s*\{([\s\S]*?)\};/, 'android keys').matchAll(/ReportAppearance\.(\w+)/g)].map((m) => m[1] as string);
+    expect(keys).toHaveLength(ts.length);
+    expect(new Set(keys).size).toBe(ts.length);
+    // The wrapper name is the SDK constant with a lower-case first letter.
+    expect(keys.map((k) => k.charAt(0).toLowerCase() + k.slice(1))).toEqual(ts);
+  });
+  it('iOS lists the same names in the same order', () => {
+    const swift = read(`${swiftDir}/ReportColors.swift`);
+    const cases = [...one(swift, /enum ReportColorName[^{]*\{([\s\S]*?)var isAndroidOnly/, 'ios names').matchAll(/case (\w+)/g)].map((m) => m[1] as string);
+    expect(cases).toEqual(ts);
+  });
+  it('iOS maps exactly the names that are not Android-only onto BugseeTheme properties', () => {
+    const swift = read(`${swiftDir}/ReportColors.swift`);
+    const androidOnly = [...one(swift, /var isAndroidOnly[\s\S]*?case ([^:]*): return true/, 'android only').matchAll(/\.(\w+)/g)].map((m) => m[1] as string);
+    const seams = read(`${swiftDir}/SDKSeams.swift`);
+    const table = one(seams, /static func themeKey[\s\S]*?switch name \{([\s\S]*?)\n        \}/, 'theme keys');
+    const mapped = [...table.matchAll(/case \.(\w+): return \\\.(\w+)/g)].map((m) => m[1] as string);
+    expect([...mapped, ...androidOnly].sort()).toEqual([...ts].sort());
+    // Each name goes to its own BugseeTheme property (the pairing of A49's contract table), and no two share one.
+    const pairs = Object.fromEntries([...table.matchAll(/case \.(\w+): return \\\.(\w+)/g)].map((m) => [m[1], m[2]]));
+    expect(pairs).toEqual({
+      actionBarColor: 'reportNavigationBarColor',
+      editTextBackgroundColor: 'reportCellBackgroundColor',
+      versionColor: 'reportVersionColor',
+      textColor: 'reportTextColor',
+      hintColor: 'reportPlaceholderColor',
+      backgroundColor: 'reportBackgroundColor',
+    });
+    expect(androidOnly.sort()).toEqual(['actionBarButtonBackgroundClickedColor', 'actionBarTextColor', 'severityLabelActiveColor']);
+  });
+  it('the contract table lists every name', () => {
+    const rows: Record<string, [string, string]> = {
+      actionBarColor: ['Report::ActionBarColor', 'reportNavigationBarColor'],
+      editTextBackgroundColor: ['Report::EditTextBackgroundColor', 'reportCellBackgroundColor'],
+      versionColor: ['Report::VersionColor', 'reportVersionColor'],
+      textColor: ['Report::TextColor', 'reportTextColor'],
+      hintColor: ['Report::HintColor', 'reportPlaceholderColor'],
+      backgroundColor: ['Report::BackgroundColor', 'reportBackgroundColor'],
+      actionBarTextColor: ['Report::ActionBarTextColor', 'none'],
+      actionBarButtonBackgroundClickedColor: ['Report::ActionBarButtonBackgroundClickedColor', 'none'],
+      severityLabelActiveColor: ['Report::SeverityLabelActiveColor', 'none'],
+    };
+    expect(Object.keys(rows)).toEqual(ts);
+    for (const name of ts) expect(contract, name).toContain(`| \`${name}\` | \`${rows[name]![0]}\` | ${rows[name]![1] === 'none' ? 'none' : `\`${rows[name]![1]}\``} |`);
   });
 });

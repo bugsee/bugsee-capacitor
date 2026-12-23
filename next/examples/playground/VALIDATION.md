@@ -73,7 +73,7 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | N2 | Turn them off, then Change the page address to another path (`/playground/orders`) | No new breadcrumb |
 | N3 | After N2, turn them on again, then press Go back in the page history (`history.back()`, in a real WebView) | A breadcrumb with method `popstate`, from `/playground/orders`, to `/playground/cart` (a different path than the current one is needed: the same path is skipped) |
 
-## Reports tab (needs a launched session)
+## Reports tab (needs a launched session, except R14 to R17)
 
 | # | Action | Expected |
 |---|---|---|
@@ -90,8 +90,13 @@ Run on a real device or emulator with a real token entered at run time. Record t
 | R11 | Send a title-only notification | The integration gets a message with only the title (with the next batch) |
 | R12 | Send a notification with a blank title | The row shows `bugsee.notify.invalid`; nothing is sent |
 | R13 | Capture the view hierarchy now, then file a report | The report's view hierarchy shows this page's elements (tags, boxes, no text); with the sample box secured first (Privacy tab), it is one `BugseeSecureView` node with nothing below it |
+| R14 | Set report dialog colors before Launch (on Android this is what checks that it works before Launch), then Launch and Open the report dialog | The dialog shows a dark blue background, gold text, grey-blue hints, a pink version label and a raspberry action bar (iOS: navigation bar) |
+| R15 | Set Android-only report colors | Android: white action bar text and a light blue active severity label. iOS: nothing changes and the row says `done` (the skipped-colors diagnostic needs a sink, which the Playground does not set, so nothing is printed) |
+| R16 | Read the report colors | The colors the SDK holds, as `#rrggbbaa`; no Android-only name on iOS |
+| R17 | Set a bad report color | The row shows `bugsee.setAppearance.invalid`; no color changes, not even the valid one in the same call |
+| R18 | Set report dialog colors, Stop and Launch from Setup, then Open the report dialog | Records whether the colors survive a stop and a launch (the dialog still shows them), or are back to the defaults (then set them again after a relaunch) |
 
-The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts` (`upload` and the dialog) and `tests/created-report-api.test.ts` (`createReport`) and `tests/notify-api.test.ts` (`notify`) and `tests/view-hierarchy.test.ts` (R13); the Reports tab is only enabled while launched.
+The not-launched and web no-ops (resolve, nothing native, one diagnostic) are covered by `tests/reports-api.test.ts` (`upload` and the dialog) and `tests/created-report-api.test.ts` (`createReport`) and `tests/notify-api.test.ts` (`notify`) and `tests/view-hierarchy.test.ts` (R13) and `tests/appearance-api.test.ts` (R14 to R17 on web and the checks the facade makes; the appearance controls call native before launch, so there is no not-launched no-op for them); the report controls on the Reports tab are only enabled while launched, the appearance controls (R14 to R17) always.
 
 ## Perf tab (needs a launched session; performance monitoring must be on for the app)
 

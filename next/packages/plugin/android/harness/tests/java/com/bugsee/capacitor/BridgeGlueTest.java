@@ -256,6 +256,17 @@ public class BridgeGlueTest {
             }
 
             @Override
+            public void setReportColor(final String key, final int argb) {
+                data("setReportColor:" + key + "=" + argb);
+            }
+
+            @Override
+            public Integer getReportColor(final String key) {
+                data("getReportColor:" + key);
+                return key.equals("Report::TextColor") ? Integer.valueOf(0xff112233) : null;
+            }
+
+            @Override
             public void logException(final Throwable t) {
                 error("logException:" + t.getMessage());
             }
@@ -1073,6 +1084,44 @@ public class BridgeGlueTest {
         glue.captureViewHierarchy(call);
         assertEquals(java.util.Collections.singletonList("bugsee.captureViewHierarchy.failed"), call.rejects);
         assertEquals(0, call.resolves + call.resolveWiths);
+    }
+
+    // ---- report colors (A49) ----
+
+    @Test
+    public void setAppearanceResolvesWithTheSkippedNamesAndGetAppearanceWithTheColors() {
+        final FakeCall set = new FakeCall().with("json", "{\"textColor\":\"#112233ff\"}");
+        glue.setAppearance(set);
+        assertEquals(1, set.resolveWiths);
+        assertEquals("[]", set.resolved.get("json"));
+        final FakeCall get = new FakeCall();
+        glue.getAppearance(get);
+        assertEquals(1, get.resolveWiths);
+        assertEquals("{\"textColor\":\"#112233ff\"}", get.resolved.get("json"));
+        assertEquals(java.util.Arrays.asList("setReportColor:Report::TextColor=" + 0xff112233,
+                "getReportColor:Report::ActionBarColor", "getReportColor:Report::EditTextBackgroundColor",
+                "getReportColor:Report::VersionColor", "getReportColor:Report::TextColor", "getReportColor:Report::HintColor",
+                "getReportColor:Report::BackgroundColor", "getReportColor:Report::ActionBarTextColor",
+                "getReportColor:Report::ActionBarButtonBackgroundClickedColor", "getReportColor:Report::SeverityLabelActiveColor"), dataCalls);
+    }
+
+    @Test
+    public void setAppearanceRejectsInvalidAndFailedWithTheCodeOnly() {
+        final FakeCall bad = new FakeCall().with("json", "{\"nope\":\"#112233ff\"}");
+        glue.setAppearance(bad);
+        assertEquals(java.util.Collections.singletonList("bugsee.setAppearance.invalid"), bad.rejects);
+        assertEquals(0, bad.resolves + bad.resolveWiths);
+        final FakeCall missing = new FakeCall();
+        glue.setAppearance(missing);
+        assertEquals(java.util.Collections.singletonList("bugsee.setAppearance.invalid"), missing.rejects);
+        throwOnData = true;
+        final FakeCall set = new FakeCall().with("json", "{\"textColor\":\"#112233ff\"}");
+        glue.setAppearance(set);
+        assertEquals(java.util.Collections.singletonList("bugsee.setAppearance.failed"), set.rejects);
+        final FakeCall get = new FakeCall();
+        glue.getAppearance(get);
+        assertEquals(java.util.Collections.singletonList("bugsee.getAppearance.failed"), get.rejects);
+        assertEquals(0, set.resolves + set.resolveWiths + get.resolves + get.resolveWiths);
     }
 
     // ---- error calls (A30) ----

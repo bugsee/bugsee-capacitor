@@ -37,6 +37,7 @@ const ROOT_VALUES = ['Bugsee', 'BugseeError', 'LIFECYCLE_EVENT_NAMES', 'LogLevel
 const ROOT_TYPES = [
   'AndroidLaunchOptions',
   'ApmApi',
+  'AppearanceApi',
   'BlackoutApi',
   'BreadcrumbEventData',
   'BreadcrumbFilter',
@@ -69,6 +70,8 @@ const ROOT_TYPES = [
   'NetworkFilter',
   'NotifyOptions',
   'ReportApi',
+  'ReportColorName',
+  'ReportColors',
   'ReportDialogOptions',
   'ReportSnapshot',
   'Scalar',
@@ -129,6 +132,11 @@ describe('public API surface', () => {
   it('the facade instance carries startTransaction', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     expect(typeof facade.startTransaction).toBe('function');
+  });
+  it('the facade instance carries the appearance methods', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.setAppearance).toBe('function');
+    expect(typeof facade.getAppearance).toBe('function');
   });
   it('the facade instance carries setConsoleCapture', () => {
     const facade = testing.createBugsee({ platform: 'web' });

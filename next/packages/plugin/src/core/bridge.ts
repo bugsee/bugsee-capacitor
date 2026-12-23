@@ -146,6 +146,14 @@ export interface BugseeWrapperBridge {
   getBuildTokenFingerprint(options: Record<string, never>): Promise<{ fingerprint: string }>;
 
   /**
+   * A49: report dialog colors. `setAppearance` takes `json`, an object text of camelCase color names to `#rrggbbaa`; native validates it all
+   * first (`bugsee.setAppearance.invalid`, nothing set), sets the names this platform has a key for and answers `json`, an array text of the
+   * names it skipped. `getAppearance` answers `json`, an object text of the names the SDK holds a color for, as `#rrggbbaa`. Both reject `.failed` when the SDK call throws (Android only; iOS has no failure path after the check).
+   */
+  setAppearance(options: { json: string }): Promise<{ json: string }>;
+  getAppearance(options: Record<string, never>): Promise<{ json: string }>;
+
+  /**
    * A41: asks the SDK for a view-hierarchy pass now (the public `captureViewHierarchy`); the SDK then asks for the page's tree through
    * the `vh` data request. Resolves once the SDK took the call. By the SDK's documentation it does nothing while the SDK is not launched or the
    * option `capture.view-hierarchy` is off (not verified on a device). Rejects `bugsee.captureViewHierarchy.failed` when the SDK call throws (Android only; iOS always resolves).

@@ -365,6 +365,44 @@ final class BridgeCore {
         Self.onMain { driver.captureViewHierarchy(); completion(.success([:])) }
     }
 
+    // MARK: report colors (A49)
+
+    /// `json` is an object text of camelCase names to `#rrggbbaa`. All of it is checked first (an unknown name, another color form, a non-string or any
+    /// other text is `invalid` and sets nothing). The names with a `BugseeTheme` property are then set on main, the Android-only ones are skipped, and the answer is the skipped
+    /// names as an array text. The theme cannot refuse a set, so there is no failure after the check. `completion` runs inside the main hop.
+    func setAppearance(json: Any?, completion: @escaping (BridgeResult) -> Void) {
+        let op = "setAppearance"
+        guard let object = try? JSONPayload.object(json as? String) else { return completion(.failure(.invalid(op))) }
+        var colors: [(ReportColorName, ReportColor)] = []
+        var skipped: [String] = []
+        for name in ReportColorName.allCases {
+            guard let raw = object[name.rawValue] else { continue }
+            guard let color = ReportColor.parse(raw) else { return completion(.failure(.invalid(op))) }
+            if name.isAndroidOnly { skipped.append(name.rawValue) } else { colors.append((name, color)) }
+        }
+        let known = Set(ReportColorName.allCases.map { $0.rawValue })
+        if object.keys.contains(where: { !known.contains($0) }) { return completion(.failure(.invalid(op))) }
+        let driver = self.driver
+        let skippedText = "[" + skipped.map { "\"\($0)\"" }.joined(separator: ",") + "]"
+        if colors.isEmpty { return completion(.success(["json": skippedText])) }
+        Self.onMain {
+            for (name, color) in colors { driver.setReportColor(name, color) }
+            completion(.success(["json": skippedText]))
+        }
+    }
+
+    /// An object text of the names the theme holds a color for. Read on main; `completion` runs inside the hop.
+    func getAppearance(completion: @escaping (BridgeResult) -> Void) {
+        let driver = self.driver
+        Self.onMain {
+            var members: [String] = []
+            for name in ReportColorName.allCases where !name.isAndroidOnly {
+                if let color = driver.reportColor(name) { members.append("\"\(name.rawValue)\":\"\(color.text)\"") }
+            }
+            completion(.success(["json": "{" + members.joined(separator: ",") + "}"]))
+        }
+    }
+
     // MARK: errors (A30, A43)
 
     /// The marker the backend will route JavaScript exceptions on. Never change it.

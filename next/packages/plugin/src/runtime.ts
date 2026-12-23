@@ -48,7 +48,7 @@ export interface Runtime {
   /**
    * Android startup hold (A-contract "wrapperReady"): resolves after the main surface's current secure set was ACCEPTED by native,
    * then tells native the initial set is published. Until this is called Android records nothing readable (fail closed), so the
-   * customer-facing layer must call it once the page's secure components have registered. Idempotent; iOS has no hold.
+   * facade's launch() calls it once the page's secure components have registered. Idempotent; iOS has no hold.
    * Rejects `bugsee.runtime.invalid` and NEVER calls `wrapperReady` if the runtime is stopped before or while it waits.
    */
   releaseStartupHold(): Promise<void>;

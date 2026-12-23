@@ -180,7 +180,7 @@ that passes `-PversionCode=...` or `CURRENT_PROJECT_VERSION=...` on the command 
 The files hold the values before signing. If you export the archive with Xcode's "Manage Version and Build Number" (on by default in the Organizer's App Store
 export), Xcode may raise the build number after the web upload; turn that option off, or upload after the export with the final number.
 
-**One web build, two native versions.** Android and iOS often carry different versions and builds. With a token, the Playground's `prepare-native.mjs` builds the
+**Two native versions, per-platform builds.** Android and iOS often carry different versions and builds. With a token, the Playground's `prepare-native.mjs` builds the
 web app once per platform, each with its own `BUGSEE_APP_VERSION` and `BUGSEE_APP_BUILD`. A debug id is computed from the content of the build, and the version
 and build are only labels on the upload: the two builds are normally byte-identical, so they get the same ids. That is fine for symbolication (the id is the link,
 not the label). See [Android and iOS: two Bugsee applications](#android-and-ios-two-bugsee-applications) for what it means for the labels and for the tokens.
@@ -203,7 +203,7 @@ only after the last upload:
 ```sh
 # save as a script and run it: `set -e` would close an interactive shell on a failure
 set -euo pipefail                                          # a failed upload must stop the run: the delete below must not follow it
-npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>            # stamp once: the same debug ids for every upload
+npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>          # stamp once: the same debug ids for every upload
 for app in a b; do                                         # one pass per organization, with that organization's app token, version and build
   case "$app" in
     a) token="$BUGSEE_APP_TOKEN_ORG_A"; version="<app version in org A>"; build="<build number in org A>" ;;

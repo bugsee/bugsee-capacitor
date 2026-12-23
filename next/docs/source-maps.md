@@ -204,9 +204,13 @@ only after the last upload:
 # save as a script and run it: `set -e` would close an interactive shell on a failure
 set -euo pipefail                                          # a failed upload must stop the run: the delete below must not follow it
 npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>            # stamp once: the same debug ids for every upload
-for token in "$BUGSEE_APP_TOKEN_ORG_A" "$BUGSEE_APP_TOKEN_ORG_B"; do
+for app in a b; do                                         # one pass per organization, with that organization's app token, version and build
+  case "$app" in
+    a) token="$BUGSEE_APP_TOKEN_ORG_A"; version="<app version in org A>"; build="<build number in org A>" ;;
+    b) token="$BUGSEE_APP_TOKEN_ORG_B"; version="<app version in org B>"; build="<build number in org B>" ;;
+  esac
   BUGSEE_APP_TOKEN="$token" npx @bugsee/cli@0.10.0 debug-files upload --type sourcemaps \
-    --version "<app version>" --build "<build number>" <webDir>
+    --version "$version" --build "$build" <webDir>
 done
 find <webDir> -name '*.map' -delete
 test -z "$(find <webDir> -name '*.map')"
@@ -214,11 +218,11 @@ npx cap sync
 ```
 
 With a plugin, set `deleteMaps: false` (Vite and webpack) so that the first upload does not delete the maps the second one needs, run the second upload with the
-command line as above, and delete the maps yourself afterwards (the chained `test -z` gate fails until you do). `--version` and `--build` are per upload, so a build shared by both apps carries one
-version label for both.
+command line as above, and delete the maps yourself afterwards (the chained `test -z` gate fails until you do). `--version` and `--build` are per upload, so each organization's copy carries its own application's values. (Within one organization the map is stored once, so a build shared
+by two applications there carries the label of the first upload.)
 
 Whichever way, the rule above does not change: no map may be left in `<webDir>` when `cap sync` runs (the Playground's `prepare-native.mjs` and the checks
-in [Check the result](#check-the-result) enforce it).
+in [Check the result](#check-the-result) detect it).
 
 Note: a symbolication of a real error across two applications was not verified end to end for this page.
 

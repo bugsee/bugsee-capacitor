@@ -75,7 +75,7 @@ describe('patchRootGradle', () => {
   });
   it('takes only the Kotlin Gradle plugin itself for one: not kotlinx, the standard library or the plugin API', () => {
     const add = (line: string) => ROOT_GRADLE.replace("classpath 'com.google.gms", `${line}\n        classpath 'com.google.gms`);
-    for (const line of ["classpath 'org.jetbrains.kotlinx:kover-gradle-plugin:0.8.0'", 'classpath "org.jetbrains.kotlin:kotlin-stdlib:1.9.24"', "classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin-api:1.9.24'", "classpath group: 'org.jetbrains.kotlinx', name: 'kotlinx-serialization-json', version: '1.6.0'"]) {
+    for (const line of ['classpath "org.jetbrains.kotlin.plugin.serialization:org.jetbrains.kotlin.plugin.serialization.gradle.plugin:1.9.24"', "classpath 'org.jetbrains.kotlinx:kover-gradle-plugin:0.8.0'", 'classpath "org.jetbrains.kotlin:kotlin-stdlib:1.9.24"', "classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin-api:1.9.24'", "classpath group: 'org.jetbrains.kotlinx', name: 'kotlinx-serialization-json', version: '1.6.0'"]) {
       expect(patchRootGradle(add(line), '4.1.2', '2.2.20'), line).toContain("classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20'");
     }
     for (const line of ['classpath "org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:1.9.24"', 'classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"', 'classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24")', "classpath name: 'kotlin-gradle-plugin', group: 'org.jetbrains.kotlin', version: '1.9.24'"]) {

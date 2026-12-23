@@ -739,4 +739,56 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
     expect(() => bugsee.setNavigationCapture(true, { get includeQuery(): boolean { throw new Error('x'); } })).toThrow('bugsee.setNavigationCapture.invalid');
     expect(host.history.pushState).toBe(host.originals.pushState);
   });
+  describe('held breadcrumbs (before the SDK reports its first status) and the breaker and the cap', () => {
+    const open = async (mock: MockBridge) => {
+      mock.emitLifecycle({ name: 'Launching', data: null });
+      mock.emitLifecycle({ name: 'Launched', data: null });
+      await flushMicrotasks();
+    };
+    it('held breadcrumbs whose flush fails open the breaker', async () => {
+      fakeTimers();
+      try {
+        const host = fakeHost();
+        const { mock, bugsee } = make(host);
+        bugsee.setNavigationCapture(true);
+        await bugsee.launch(TOKEN, { captureCrashSignals: 128 });
+        for (let i = 0; i < 5; i++) host.history.pushState(null, '', `/held${i}`);
+        await flushMicrotasks();
+        mock.rejects['channelBreadcrumb'] = new Error('native');
+        await open(mock);
+        expect(mock.named('channelBreadcrumb')).toHaveLength(5);
+        host.history.pushState(null, '', '/after');
+        await flushMicrotasks();
+        expect(mock.named('channelBreadcrumb')).toHaveLength(5); // the breaker is open
+        delete mock.rejects['channelBreadcrumb'];
+        await vi.advanceTimersByTimeAsync(1100);
+        host.history.pushState(null, '', '/resumed');
+        await flushMicrotasks();
+        expect(mock.named('channelBreadcrumb')).toHaveLength(6);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('held breadcrumbs that wait for a native answer count toward the outstanding cap', async () => {
+      fakeTimers();
+      try {
+        const host = fakeHost();
+        const { mock, bugsee } = make(host);
+        bugsee.setNavigationCapture(true);
+        await bugsee.launch(TOKEN, { captureCrashSignals: 128 });
+        for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/held${i}`);
+        await flushMicrotasks();
+        mock.hangs.add('channelBreadcrumb');
+        await open(mock);
+        expect(mock.named('channelBreadcrumb')).toHaveLength(50);
+        for (let batch = 0; batch < 8; batch++) {
+          for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/h${batch}-${i}`);
+          await vi.advanceTimersByTimeAsync(6000);
+        }
+        expect(mock.named('channelBreadcrumb')).toHaveLength(100); // 50 held + 50 live; without the held ones 150 would go
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });

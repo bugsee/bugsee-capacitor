@@ -157,8 +157,13 @@ jobs:
         # message. Tests that chain several long waits (the WebKit tests, 155 s worst case) raise executionTimeAllowance to the
         # 180 s maximum themselves. XCTest rounds allowances up to whole minutes. AAUIKitWarmUpTests runs first (hence the serial run) and pays
         # UIKit's suspected one-minute first-use cost in the host-less process with the maximum allowance (#112).
+        # Main Thread Checker: loaded into the test process, and a UIKit call off main ends it (ThreadingTests.swift, MainThreadCheckerTests).
+        # BUGSEE_REQUIRE_MTC makes a missing checker a test failure instead of a skip.
         run: |
           set -euo pipefail
+          export TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"
+          export TEST_RUNNER_MTC_CRASH_ON_REPORT=1
+          export TEST_RUNNER_BUGSEE_REQUIRE_MTC=1
           xcodebuild test -scheme BugseeHarness-Package \
             -destination "platform=iOS Simulator,id=$UDID" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180 \

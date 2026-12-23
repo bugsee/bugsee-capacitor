@@ -210,6 +210,49 @@ still runs first). What this means for ordering:
   may arrive after answers of later calls. iOS is unchanged: both calls run on the serial `bridge` queue.
 This path is covered by the JVM harness only (fake SDK, real lane executors), not by a device run.
 
+## iOS: which thread each SDK call runs on
+
+Capacitor runs every plugin call on its serial `bridge` queue (see Q4). The plugin makes an SDK call there, as it is, unless the call
+is in the first row below, which the plugin hops to the main thread first. The hop is asynchronous (`DispatchQueue.main.async`, or
+inline when already on main): a synchronous hop from the bridge queue could deadlock if main ever waited on that queue.
+
+Basis for the split (public facts only). The SDK's published headers say little about threads: a created report's completion is not
+delivered on main, a video export completes on main, and the active span of `startTransaction` is kept per thread. They state no
+main-thread requirement for the data calls. What the plugin hops are the calls that start or stop the SDK, show or change what is on
+screen, hand a live report object back to the SDK, or keep per-thread state, and it also hops the ones the React Native wrapper hops
+(that wrapper runs every SDK entry point on main except log lines; Flutter's platform channel is already on main). No call is known to
+require main beyond that, and none is known to be safe on any thread either: only these two sets are pinned by tests.
+
+| Thread | SDK calls |
+|---|---|
+| Main (hopped, async) | `launch`, `stop`, `deleteCollectedData`, `startBlackout`, `endBlackout`, `isBlackout`, `captureViewHierarchy`, `upload`, `showReportDialog`, `notify`, `createReport`, `uploadReport`, `startTransaction` and every call on a held span (child, name, description, attribute, status, finish) |
+| Bridge queue (no hop) | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier`, `setAttribute`, `getAttribute`, `clearAttribute`, `clearAllAttributes`, `getAllAttributes`, `getLaunchOptions`, `getHostLaunchOptions`, `event`, `trace`, `logException`, `logUnhandledException`, `testNativeCrash`, every call on a held created report except upload (summary, description, severity, labels, video, attributes, attachments), the wrapper-channel calls (`channelLog`, `channelNetworkEvent`, `channelBreadcrumb`, `channelNow`) |
+| Utility queue | dropping the attachments of a created report that is discarded, expired or released (under the same lock the report operations take) |
+| Calling thread, under the plugin's registration lock | `setWrapper`: the early registration runs on the thread Capacitor calls the plugin's `load()` on, a changed identity (`setWrapperInfo`) on the bridge queue; registrations never overlap |
+
+`ios/harness/Tests/BugseePluginTests/ThreadingTests.swift` drives every bridge operation from a stand-in bridge queue against a probe
+driver and fails when a call arrives on a different thread from this table, or when an SDK call is added without a row.
+
+Ordering consequence. Because only the first row hops, a hopped call and a direct call that JS issued one after the other can
+reach the SDK in the other order: the direct call runs at once on the bridge queue, the hopped one when main gets to it. For example, a
+bare `Bugsee.event()` sent right after a `launch()` that was not awaited is made before the SDK was asked to launch, and the SDK drops it
+(the SDK ignores app data sent before a launch). The facade orders `launch`, `stop` and `relaunch` among themselves but does not
+hold data calls behind them, so an app that awaits `launch()` is not affected. Hopped calls keep their order among themselves (main is
+serial), which is what the blackout-before-launch rule relies on. The "native order = issue order" measurements above hold for the calls
+that do not hop.
+
+Main Thread Checker. A host-less test process does not load it by default (checked: no `libMainThreadChecker` image). The iOS job loads it
+with `TEST_RUNNER_DYLD_INSERT_LIBRARIES="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"` and sets `TEST_RUNNER_MTC_CRASH_ON_REPORT=1`, so
+a UIKit call off main ends the test process, and `TEST_RUNNER_BUGSEE_REQUIRE_MTC=1`, so a run without the checker fails (without it the check skips). A
+throwaway test that called UIKit from a background queue crashed under this setup, so it does detect. `MainThreadCheckerTests` then makes the
+plugin's direct calls into the real SDK from a background queue and the hopped blackout and view-hierarchy calls on main. The real SDK is
+never launched in the harness, so a clean run covers the plugin's own code and the SDK's entry points before a launch, and nothing the SDK
+does on its own threads after one.
+
+Not verified: a launched SDK on a device or simulator (Main Thread Checker output, or the absence of data races, in the direct calls above
+while the SDK records), the real SDK's thread-safety under concurrent calls from the bridge queue and from main, and the thread a `lifecycle` or
+data-request callback arrives on. Android calls the SDK on the plugin thread for most calls; that is tracked on its own (#108, #120).
+
 ## What was NOT tested or could not be run
 
 - Physical devices (only a simulator and an emulator were used).

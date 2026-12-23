@@ -5,7 +5,7 @@ name: next CI
 #   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + merged-manifest check)
 #   ios      XCTest harness on a simulator + an SPM compile of the plugin
 #   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
-#   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK
+#   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK, then archives Release with the dSYM upload phase against an unreachable endpoint
 # No test launches the real SDK or contacts a Bugsee endpoint.
 
 on:
@@ -56,7 +56,7 @@ jobs:
         run: node tools/options/generate.mjs --check
       - name: Raw native error text never reaches a reject or a log (package as published)
         working-directory: next
-        run: node tools/privacy/raw-messages.mjs --strict --allow-absent --allow-gaps=.gradle,.podspec packages/plugin
+        run: node tools/privacy/raw-messages.mjs --strict --allow-absent --allow-gaps=.gradle,.podspec,.sh packages/plugin
 
   android:
     runs-on: ubuntu-latest
@@ -248,3 +248,17 @@ jobs:
           cd ios/App
           xcodebuild build -project App.xcodeproj -scheme App -configuration Debug \
             -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+      # The dSYM upload phase (#99): a Release archive with a throwaway token and an unreachable endpoint. The phase must find the CLI,
+      # reach the upload (exit status 31 is the CLI's network failure) and warn, and still leave a green archive that holds the Bugsee framework's dSYM. Nothing leaves the runner.
+      - name: Archive in Release and run the dSYM upload phase
+        working-directory: next/examples/playground/ios/App
+        env:
+          BUGSEE_APP_TOKEN: not-a-real-token
+          BUGSEE_ENDPOINT: http://127.0.0.1:9
+        run: |
+          set -euo pipefail
+          xcodebuild archive -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/archive.log"
+          grep -F 'note: Bugsee: uploading the dSYMs with' "$RUNNER_TEMP/archive.log"
+          grep -F 'warning: Bugsee: the dSYM upload did not complete (bugsee-cli exit status 31)' "$RUNNER_TEMP/archive.log"
+          test -d "$RUNNER_TEMP/App.xcarchive/dSYMs/Bugsee.framework.dSYM"

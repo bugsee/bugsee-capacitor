@@ -50,6 +50,18 @@ BUGSEE_APP_TOKEN=<your token> ./gradlew assembleRelease   # in android/; or put 
 
 Without a token the plugin uploads nothing and the build passes. The plugin stays applied in an already generated `android/` project; to remove it, delete `android/` and run `prepare-native.mjs` again on the checkout you want. The Playground release is not minified, so no mapping is uploaded. The setup, the options and the Capacitor 6 path are in `next/docs/android-gradle-plugin.md`.
 
+## Symbols for iOS (Release archives)
+
+`prepare-native.mjs ios` adds a Run Script phase, "Bugsee: Upload dSYMs", to the generated app target and turns user script sandboxing off for it (the setup and the reasons are in [`docs/ios-dsym-upload.md`](../../docs/ios-dsym-upload.md)). `@bugsee/cli` is a development dependency of the Playground. Nothing is written about your token. To upload the dSYMs of an archive, give it a token:
+
+```sh
+cd ios/App
+BUGSEE_APP_TOKEN=<your token> xcodebuild archive -project App.xcodeproj -scheme App -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/App.xcarchive CODE_SIGNING_ALLOWED=NO
+```
+
+`CODE_SIGNING_ALLOWED=NO` is there because the generated project has no signing team; the dSYM upload does not need a signed archive. Without a token the phase prints a note and the build passes; an upload failure is a warning, never a failed build. The phase stays in an already generated `ios/` project; to remove it, delete `ios/` and run the script again on the checkout you want.
+
 ## Layout
 
 - `src/lib/token.ts`: the token and QR payload parser. `session.ts`: what is remembered. `scan.ts`: frame decoding. Each has unit tests (`npm test`).
@@ -58,4 +70,4 @@ Without a token the plugin uploads nothing and the build passes. The plugin stay
 
 ## Not covered yet
 
-Symbol upload for iOS native crashes and for the JS bundle (source maps), and the capability tabs that are not built yet, which arrive with the matching SDK features. Capture, Data, Errors, Reports, Perf, Lifecycle and Privacy tabs exist.
+Symbol upload for the JS bundle (source maps), and the capability tabs that are not built yet, which arrive with the matching SDK features. Capture, Data, Errors, Reports, Perf, Lifecycle and Privacy tabs exist.

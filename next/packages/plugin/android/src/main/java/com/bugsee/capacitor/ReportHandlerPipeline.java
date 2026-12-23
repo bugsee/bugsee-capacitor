@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The SDK's report-handler callbacks (A50): asks JS to run the app's handler on a live report, completes the SDK's callback EXACTLY ONCE and
+ * The SDK's report-handler callbacks (A52): asks JS to run the app's handler on a live report, completes the SDK's callback EXACTLY ONCE and
  * never blocks it.
  *
  * <p>Whatever the path, a handler that cannot be run to its end (it threw or rejected, missed the deadline, JS could not be reached, the SDK

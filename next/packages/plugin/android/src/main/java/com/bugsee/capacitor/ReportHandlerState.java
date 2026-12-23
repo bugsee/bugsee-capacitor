@@ -1,7 +1,7 @@
 package com.bugsee.capacitor;
 
 /**
- * Which phases the app's JS report handler has (A50), and whether the page that set them is still the current one. Process-wide, outside the
+ * Which phases the app's JS report handler has (A52), and whether the page that set them is still the current one. Process-wide, outside the
  * plugin instance, like the rest of {@link WrapperRuntime}.
  *
  * <p>The phases are also kept in the app's preferences through a {@link Marker}, so a report made before JS is up (a host that launches the SDK

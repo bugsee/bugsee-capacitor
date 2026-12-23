@@ -134,7 +134,7 @@ final class BridgeGlue implements EventEmitter {
         ops.reports().release();
         ops.spans().release(); // A40: the page that held the span handles is gone
         final int token = runtime.secure.startNewPage();
-        // A50: the page that was asked to run the handler is gone: its deliveries end stripped. After the bump, so a callback that comes in
+        // A52: the page that was asked to run the handler is gone: its deliveries end stripped. After the bump, so a callback that comes in
         // from here on finds the handler not set on the new page and is not asked.
         runtime.reportHandlers.pageStarted();
         emitPageChanged(token);
@@ -512,7 +512,7 @@ final class BridgeGlue implements EventEmitter {
         respond(call, "discardReport", ops.reports().discard(call.opt("handle")));
     }
 
-    // ---- report handler (A50) -----------------------------------------------------------------------
+    // ---- report handler (A52) -----------------------------------------------------------------------
 
     void setReportHandler(final Call call) {
         respond(call, "setReportHandler", ops.setReportHandler(call.opt("before"), call.opt("after")));

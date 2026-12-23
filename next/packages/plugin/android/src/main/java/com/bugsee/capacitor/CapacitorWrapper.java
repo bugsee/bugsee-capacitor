@@ -73,7 +73,7 @@ final class CapacitorWrapper implements BugseeWrapper {
         return runtime.secure.serve(display);
     }
 
-    // Report handlers (A50): with no JS handler for the phase this completes at once and edits nothing. Otherwise the pipeline asks JS, strips on a
+    // Report handlers (A52): with no JS handler for the phase this completes at once and edits nothing. Otherwise the pipeline asks JS, strips on a
     // failure, and completes the SDK's callback exactly once without blocking it.
     @Override
     public void onBeforeReportCreated(final Report report, final boolean isTerminating,

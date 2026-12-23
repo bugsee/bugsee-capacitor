@@ -17,7 +17,7 @@ final class WrapperRuntime {
     final CreatedReports createdReports = new CreatedReports();
     /** The open spans (A40) this process holds; outside the plugin instance for the same reason. */
     final SpanHandles spans = new SpanHandles();
-    /** The app's JS report handler (A50): the phases it has and the deliveries in flight; outside the plugin instance, like the registry above. */
+    /** The app's JS report handler (A52): the phases it has and the deliveries in flight; outside the plugin instance, like the registry above. */
     final ReportHandlerPipeline reportHandlers;
     /**
      * The SDK run the queued error reports belong to (A30): a {@code stop} through any plugin instance bumps it. Process-wide because the lanes are

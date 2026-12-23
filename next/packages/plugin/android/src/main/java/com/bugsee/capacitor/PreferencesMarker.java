@@ -3,7 +3,7 @@ package com.bugsee.capacitor;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/** Keeps the report handler's phases (A50) in the app's own preferences: two bits under one key, nothing else. */
+/** Keeps the report handler's phases (A52) in the app's own preferences: two bits under one key, nothing else. */
 final class PreferencesMarker implements ReportHandlerState.Marker {
     static final String FILE = "com.bugsee.capacitor.reporthandler";
     static final String KEY = "phases";

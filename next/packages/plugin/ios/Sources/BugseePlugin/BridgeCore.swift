@@ -32,7 +32,7 @@ final class BridgeState {
     let createdReports = CreatedReports()
     /// The open spans (A40) this process holds; here for the same reason.
     let spanHandles = SpanHandles()
-    /// The app's JS report handler (A50); here so a re-created plugin cannot lose a delivery in flight.
+    /// The app's JS report handler (A52); here so a re-created plugin cannot lose a delivery in flight.
     let reportHandlers: ReportHandlerPipeline
     /// Run after every page start (A37: the page that held a handle is gone).
     private var onPageStarted: (() -> Void)?
@@ -50,7 +50,7 @@ final class BridgeState {
     /// Page start / renderer loss (A21, A22): bump, drop the old page's lanes, tell JS.
     func pageStarted() {
         let n = rectangles.pageStarted()
-        reportHandlers.pageStarted()   // A50: the old page's JS can no longer answer
+        reportHandlers.pageStarted()   // A52: the old page's JS can no longer answer
         emitLock.lock(); let e = pageEmitter; let hook = onPageStarted; emitLock.unlock()
         hook?()
         e?(n)
@@ -166,7 +166,7 @@ final class BridgeCore {
         do {
             if let endpoint = try endpointSource() { options[DebugEndpoint.optionKey] = endpoint }
         } catch { completion(.failure(.invalid(op))); return }
-        state.reportHandlers.jsLaunch()   // A50: a handler the page did not set before this launch is not wanted
+        state.reportHandlers.jsLaunch()   // A52: a handler the page did not set before this launch is not wanted
         let identity = state.registry.currentIdentity ?? .initial
         // Identify the wrapper in the launch options.
         options[WrapperConstants.launchWrapperInfoKey] = [
@@ -675,7 +675,7 @@ final class BridgeCore {
         return .success([:])
     }
 
-    // MARK: report handler (A50)
+    // MARK: report handler (A52)
 
     func setReportHandler(before: Any?, after: Any?) -> BridgeResult {
         guard let before = JSONPayload.boolValue(before), let after = JSONPayload.boolValue(after) else { return .failure(.invalid("setReportHandler")) }

@@ -23,7 +23,7 @@ final class CreatedReportOps {
     private let driver: SDKDriver
     private let scheduler: CreatedReports.Scheduler
     private let lock = NSLock()
-    /// A50: the live reports of report-handler deliveries (`rh-` handles), which take read, update and add-attachment and nothing else.
+    /// A52: the live reports of report-handler deliveries (`rh-` handles), which take read, update and add-attachment and nothing else.
     private let handlers: ReportHandlerPipeline?
 
     init(registry: CreatedReports, driver: SDKDriver, scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler,

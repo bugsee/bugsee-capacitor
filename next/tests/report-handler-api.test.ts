@@ -1,4 +1,4 @@
-// The report handler (contract A50): Bugsee.setReportHandler(). Validation before the bridge, the phases native is told, one answer per delivery,
+// The report handler (contract A52): Bugsee.setReportHandler(). Validation before the bridge, the phases native is told, one answer per delivery,
 // failed on a throw or a reject, a proxy that dies with its callback or its deadline, codes only, nothing where there is no native SDK.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';

@@ -60,7 +60,7 @@ final class TestSupport {
         /** One per request: {@code emittedAt} and the placement the event carried. */
         final List<Long> emittedAt = new ArrayList<>();
         final List<DataRequestBroker.Placement> placements = new ArrayList<>();
-        /** One per report-handler delivery (A50): handle, phase, report id, type, then the deadline as text. */
+        /** One per report-handler delivery (A52): handle, phase, report id, type, then the deadline as text. */
         final List<String[]> handlerEvents = new ArrayList<>();
         boolean listening = true;
         boolean throwOnRequest;

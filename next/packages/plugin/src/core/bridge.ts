@@ -46,7 +46,7 @@ export interface PageChangedPayload {
 }
 
 /**
- * A50: native asks JS to run the app's report handler for one report. `handle` (`rh-<n>`) names the live report for `readReport`, `updateReport`
+ * A52: native asks JS to run the app's report handler for one report. `handle` (`rh-<n>`) names the live report for `readReport`, `updateReport`
  * and `addAttachment` and is answered once by `completeReportHandler`; `deadlineMs` is how long JS has, measured from the moment native emitted it.
  */
 export interface ReportHandlerPayload {
@@ -173,7 +173,7 @@ export interface BugseeWrapperBridge {
   captureViewHierarchy(options: Record<string, never>): Promise<Empty>;
 
   /**
-   * A50: tells native which phases the app's JS report handler has (`before`, `after`), so native asks JS only for those; both false removes
+   * A52: tells native which phases the app's JS report handler has (`before`, `after`), so native asks JS only for those; both false removes
    * it. Allowed before launch. Native keeps the answer past a page reload (and across runs, to decide a report made before JS is up) and
    * rejects `bugsee.setReportHandler.invalid` unless both are booleans. `completeReportHandler` ends one delivery: `failed` is true when the
    * handler threw or rejected, and native then uploads the report with its video and attachments removed. It resolves `{}` for a handle

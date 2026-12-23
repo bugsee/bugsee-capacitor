@@ -15,7 +15,7 @@ public final class WrapperEarlyRegistrationProvider extends BugseeExtensionInitP
     @Override
     protected boolean onExtensionCreate() {
         try {
-            // A50: the phases of a report handler JS set in the run before decide a report made before JS is up (a host that launches natively).
+            // A52: the phases of a report handler JS set in the run before decide a report made before JS is up (a host that launches natively).
             final android.content.Context context = getContext();
             if (context != null) {
                 WrapperRuntime.get().reportHandlers.state().attach(new PreferencesMarker(context.getApplicationContext() != null ? context.getApplicationContext() : context));

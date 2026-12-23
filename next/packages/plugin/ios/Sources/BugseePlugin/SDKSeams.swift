@@ -373,7 +373,7 @@ final class LaunchBox {
     }
 }
 
-/// The report a report handler is handed (A50), behind the plugin's seam. Only the SDK's public contract is used.
+/// The report a report handler is handed (A52), behind the plugin's seam. Only the SDK's public contract is used.
 final class ContractReport: HandlerReport {
     /// `var`: the contract is a protocol that is not class-bound, so a setter needs a mutable reference.
     private var report: BGSReportContract

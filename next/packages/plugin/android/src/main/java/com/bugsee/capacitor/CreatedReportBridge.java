@@ -51,7 +51,7 @@ final class CreatedReportBridge {
     /** The file system as the platform gives it; a seam for the JVM tests. */
     volatile FileAccess files = FileAccess.PLATFORM;
 
-    /** The live report-handler deliveries (A50): their handles (rh-N) take the same read, update and attach calls; null where there are none. */
+    /** The live report-handler deliveries (A52): their handles (rh-N) take the same read, update and attach calls; null where there are none. */
     private final ReportHandlerPipeline handlers;
 
     CreatedReportBridge(final CreatedReports registry, final BridgeOps.SdkPort sdk, final BridgeOps.Scheduler scheduler) {
@@ -68,7 +68,7 @@ final class CreatedReportBridge {
     }
 
     /**
-     * Runs {@code work} on the report {@code id} names: a created report under {@link #lock}, or the live report of a handler delivery (A50) under
+     * Runs {@code work} on the report {@code id} names: a created report under {@link #lock}, or the live report of a handler delivery (A52) under
      * the delivery's own monitor. {@code stale} when the handle names no live report.
      */
     private Outcome withReport(final String id, final ReportHandlerPipeline.Work work) {

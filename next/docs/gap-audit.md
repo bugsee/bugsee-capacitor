@@ -43,7 +43,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Reports | `upload`, `showReportDialog` | B | added (contract A31); not-launched calls resolve and do nothing |
 | Notifications | `notify` | B | added (contract A38); one bridge method, no report is created; fields cross as JSON text of an object of strings |
 | Created reports | `createReport` and the handle methods (`read`, setters, `addFileAttachment`, `addDataAttachment`, `upload`, `discard`) | B | added (contract A37); six bridge methods, native handle registry with a time to live; attachments keep the 5 x 3 MB limit |
-| Reports | `setReportHandler` | N | done (contract A50): two bridge methods and the `reportHandler` event, the proxy reuses `readReport`, `updateReport`, `addAttachment` with a handler handle; native completes the SDK's callback exactly once, under the SDK's own deadline less a third; a throw, a reject, a missed deadline or an unreachable JS uploads the report with its video and attachments stripped (owner decision 2026-12-23) |
+| Reports | `setReportHandler` | N | done (contract A52): two bridge methods and the `reportHandler` event, the proxy reuses `readReport`, `updateReport`, `addAttachment` with a handler handle; native completes the SDK's callback exactly once, under the SDK's own deadline less a third; a throw, a reject, a missed deadline or an unreachable JS uploads the report with its video and attachments stripped (owner decision 2026-12-23) |
 | Performance | `startTransaction`, child spans (`startChild`), span methods (`setName`, `setDescription`, `setAttribute`, `setStatus`, `finish`) | B | added (contract A40); four bridge methods, native handle table bounded at 128 open spans, open spans cancelled on stop, page reload and (Android) plugin destruction |
 | Performance | `startSpan`, `getActiveSpan` | - | deliberately not built: the SDKs keep the active span per native thread, which a bridge call cannot rely on (Flutter skipped spans for the same reason); a child is started from a held span |
 | View hierarchy | `captureViewHierarchy` | B | done (contract A41): the SDK's public trigger is one new native method on both platforms; the DOM walk is JS and answers the existing `vh` data request (the event now carries emission time and the web view's placement) |
@@ -58,7 +58,7 @@ Grouped so each group is one PR with Android and iOS tests written first:
 2. **Errors** (P2-2): `logException`, `logUnhandledException`, `testNativeCrash`.
 3. **Privacy** (P2-3): `secure`, `setSecureRectangles` (done, A36), `startBlackout`, `endBlackout`, `isBlackout`, `addSecureActivity`, `removeSecureActivity`,
    `isSecureActivity`.
-4. **Reports** (P2-4): `upload`, `showReportDialog` (done, A31), `createReport` and handle methods (done, A37), `notify` (done, A38), report-handler phases (done, A50).
+4. **Reports** (P2-4): `upload`, `showReportDialog` (done, A31), `createReport` and handle methods (done, A37), `notify` (done, A38), report-handler phases (done, A52).
 5. **Spans** (P2-5): span start, child, attribute, status, finish (done, A40).
 6. **Lifecycle** (P2-1): `deleteCollectedDataOnDevice` (done, A28); `getLaunchOptions`, `getHostLaunchOptions` (done, A42).
 7. **View hierarchy**: `captureViewHierarchy` (done, A41).

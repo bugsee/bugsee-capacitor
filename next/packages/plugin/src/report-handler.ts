@@ -1,4 +1,4 @@
-// The app's report handler (contract A50): `Bugsee.setReportHandler(handler)`. Native asks JS, through the `reportHandler` event, to run the
+// The app's report handler (contract A52): `Bugsee.setReportHandler(handler)`. Native asks JS, through the `reportHandler` event, to run the
 // handler's `onBeforeReportCreated` and `onAfterReportCreated` on a live proxy of the report the SDK is about to upload, and waits for
 // `completeReportHandler`. Native owns the deadline and the fallback: a handler that throws, rejects, never answers or cannot be reached
 // makes native upload the report with its video and attachments removed, so nothing the handler was meant to redact leaks.

@@ -302,7 +302,7 @@ final class BridgeOps {
             done.done(Outcome.fail(Outcome.Reason.FAILED));
             return;
         }
-        runtime.reportHandlers.jsLaunch(); // A50: a handler kept from the run before is dropped if the page does not set one soon
+        runtime.reportHandlers.jsLaunch(); // A52: a handler kept from the run before is dropped if the page does not set one soon
         // A44: a debuggable host app may carry a development endpoint in its manifest; a bad one refuses the launch.
         try {
             final String endpoint = endpointSource.endpoint(context);
@@ -950,7 +950,7 @@ final class BridgeOps {
         }
     }
 
-    // ---- report handler (A50) -----------------------------------------------------------------------
+    // ---- report handler (A52) -----------------------------------------------------------------------
 
     /** The SDK's option for how long it waits for one report-handler callback, in seconds (the key is the published option name). */
     static final String HANDLER_TIMEOUT_OPTION = "com.bugsee.option.config.report-handler-callback-timeout";

@@ -178,7 +178,7 @@ final class EmitterHub {
         }
     }
 
-    /** A50: @return false when nobody listens or delivery threw; the caller then ends the delivery itself. */
+    /** A52: @return false when nobody listens or delivery threw; the caller then ends the delivery itself. */
     boolean reportHandler(final String handle, final String phase, final String reportId, final String type, final long deadlineMs) {
         final EventEmitter target;
         synchronized (lock) {

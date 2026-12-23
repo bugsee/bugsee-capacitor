@@ -3,7 +3,7 @@ import Bugsee
 import Bugsee.SPI
 import XCTest
 
-/// The report handler (A50) on the iOS side: the SDK's callbacks complete exactly once and never block, a handler that cannot be run to its end
+/// The report handler (A52) on the iOS side: the SDK's callbacks complete exactly once and never block, a handler that cannot be run to its end
 /// leaves the report stripped of video and attachments, nothing is touched when no handler is set. No SDK is launched.
 final class ReportHandlerTests: XCTestCase {
     /// A report handed to a handler.

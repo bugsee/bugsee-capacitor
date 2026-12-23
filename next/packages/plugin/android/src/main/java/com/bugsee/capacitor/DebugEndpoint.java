@@ -28,27 +28,48 @@ final class DebugEndpoint {
         }
     }
 
+    /**
+     * The app's own flags or metadata could not be read, so whether a development endpoint is configured is unknown. Carries nothing (the
+     * diagnostic line is written where the failure is caught).
+     */
+    static final class Unreadable extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        Unreadable() {
+            super(null, null, false, false);
+        }
+    }
+
     private DebugEndpoint() {}
 
-    /** The endpoint to send, or null when the app has none or is not a debuggable build. Throws {@link Invalid} for a bad value. */
-    static String configured(final Context context) throws Invalid {
+    /**
+     * The endpoint to send, or null when the app has none or is not a debuggable build. Throws {@link Invalid} for a bad value, and
+     * {@link Unreadable} when the app's own flags or metadata cannot be read: then it is not known whether an override is configured, so
+     * the launch is refused rather than sent to the default backend.
+     */
+    static String configured(final Context context) throws Invalid, Unreadable {
         final String raw;
-        final boolean debuggable;
         try {
             final ApplicationInfo own = context.getApplicationInfo();
-            debuggable = own != null && (own.flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-            if (!debuggable) {
+            if (own == null) {
+                throw new IllegalStateException();
+            }
+            if ((own.flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
                 return null;
             }
             final PackageManager manager = context.getPackageManager();
             final ApplicationInfo withMeta = manager == null ? null
                     : manager.getApplicationInfo(context.getPackageName(), PackageManager.GET_META_DATA);
-            final Bundle meta = withMeta == null ? null : withMeta.metaData;
+            if (withMeta == null) {
+                throw new IllegalStateException();
+            }
+            // An app with no meta-data at all has configured nothing; a Bundle that cannot be read throws below.
+            final Bundle meta = withMeta.metaData;
             final Object value = meta == null ? null : meta.get(META_DATA_KEY);
             raw = value == null ? null : value.toString();
         } catch (final Throwable t) {
-            // Cannot read the app's own metadata: nothing is configured.
-            return null;
+            Diag.failure("launch.endpoint", t.getClass());
+            throw new Unreadable();
         }
         return resolve(raw, true);
     }

@@ -38,7 +38,8 @@ A plain `http` URL also switches on cleartext traffic (Android) or the local-net
 - The value is written only into the generated, git-ignored `android/` and `ios/` projects. Nothing is committed, and the web bundle never sees it. Do not put an endpoint or token in the repository.
 - Run the script again without the variable to remove it. Both platforms ignore it in a release build (Android: a non-debuggable app; iOS: a build without `DEBUG`), so a release build always uses the default backend. The cleartext and local-networking settings an `http` URL adds are not limited to debug builds of the generated project: use an `https` endpoint, or prepare the project again without the variable, before building anything you intend to keep.
 - It is not a launch option: launching with the internal endpoint option from JavaScript is still rejected in every build.
-- A value that is not an `http` or `https` base URL fails the script, and a bad one in a project that was prepared by hand refuses the launch (`bugsee.launch.invalid`) instead of falling back to the default backend.
+- A value that is not an `http` or `https` base URL fails the script, and a bad one in a project that was prepared by hand refuses the launch (`bugsee.launch.invalid`) instead of falling back to the default backend. So does a debug build whose own configuration cannot be read (`bugsee.launch.unavailable`): it never falls back to the default backend because of a read failure.
+- Preparing again removes only the cleartext or local-networking setting this script added (it is marked with a comment); a setting that was already in the project stays.
 
 ## Symbols and build info for Android (release builds)
 

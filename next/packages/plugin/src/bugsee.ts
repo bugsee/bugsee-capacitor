@@ -228,6 +228,8 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * (a typo, a value wrong for both platforms) rejects `bugsee.launch.invalid`, so most mistakes show up in a browser build too. A wrong value for a key only one platform
    * has is not caught there (the other platform drops that key unchecked); a launch on a device rejects it.
    *
+   * A debug build of the host app that is configured for a development endpoint never falls back to the default backend: an unusable value rejects `bugsee.launch.invalid`, a configuration native cannot read rejects `bugsee.launch.unavailable` (A44).
+   *
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
    * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
    * `await stop()` and then call launch() (or call `relaunch()`). A launch called while stop() is still running waits for it.

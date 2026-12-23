@@ -433,6 +433,7 @@ public class BridgeGlueTest {
 
     @Test
     public void launchReadsTokenAndOptionsJson() {
+        glueOps.endpointSource = c -> null;
         final FakeCall call = new FakeCall().with("token", "TOK")
                 .with("optionsJson", "{\"com.bugsee.option.capture.crash-signals\":3}");
         glue.launch(mock(android.content.Context.class), call);

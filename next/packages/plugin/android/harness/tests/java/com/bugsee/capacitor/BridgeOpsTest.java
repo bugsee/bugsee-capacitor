@@ -370,6 +370,8 @@ public class BridgeOpsTest {
         lifecycle = new FakeLifecycle();
         scheduler = new ManualScheduler();
         ops = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> null), lifecycle, scheduler, posted::add);
+        // The mock Context cannot be read, which now refuses a launch (fail closed); a test of the real source says so itself.
+        ops.endpointSource = c -> null;
     }
 
     private Outcome launch(final Object token, final Object optionsJson) {
@@ -418,6 +420,20 @@ public class BridgeOpsTest {
             throw new DebugEndpoint.Invalid();
         };
         assertEquals(Outcome.Reason.INVALID, launch("T", "{\"" + CRASH + "\":128}").reason);
+        assertEquals(0, lifecycle.launches);
+    }
+
+    @Test
+    public void anEndpointThatCannotBeReadRefusesTheLaunchInsteadOfUsingTheDefaultBackend() {
+        ops.endpointSource = c -> {
+            throw new DebugEndpoint.Unreadable();
+        };
+        assertEquals(Outcome.Reason.UNAVAILABLE, launch("T", "{\"" + CRASH + "\":128}").reason);
+        assertEquals(0, lifecycle.launches);
+        ops.endpointSource = c -> {
+            throw new IllegalStateException();
+        };
+        assertEquals(Outcome.Reason.UNAVAILABLE, launch("T", "{\"" + CRASH + "\":128}").reason);
         assertEquals(0, lifecycle.launches);
     }
 

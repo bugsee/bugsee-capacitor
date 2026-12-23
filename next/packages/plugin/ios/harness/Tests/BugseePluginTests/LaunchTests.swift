@@ -89,6 +89,16 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(rig.driver.launches.isEmpty)
     }
 
+    func testAnEndpointThatCannotBeReadRefusesTheLaunchInsteadOfUsingTheDefaultBackend() {
+        let rig = Rig(endpointSource: { throw DebugEndpoint.Unreadable() })
+        XCTAssertFailure(launch(rig, options: [sig: 63]), "bugsee.launch.unavailable")
+        XCTAssertTrue(rig.driver.launches.isEmpty)
+        struct Other: Error {}
+        let other = Rig(endpointSource: { throw Other() })
+        XCTAssertFailure(launch(other, options: [sig: 63]), "bugsee.launch.unavailable")
+        XCTAssertTrue(other.driver.launches.isEmpty)
+    }
+
     func testTheEndpointStillCannotComeFromTheLaunchOptionsEvenWhenOneIsConfigured() {
         let rig = Rig(endpointSource: { "https://staging.example.invalid" })
         XCTAssertFailure(launch(rig, options: [sig: 63, DebugEndpoint.optionKey: "https://other.example.invalid"]), "bugsee.launch.invalid")
@@ -131,7 +141,8 @@ final class LaunchTests: XCTestCase {
         XCTAssertEqual(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: "https://staging.example.invalid/"], isDebug: true),
                        "https://staging.example.invalid")
         XCTAssertNil(try DebugEndpoint.configured(info: [:], isDebug: true))
-        XCTAssertNil(try DebugEndpoint.configured(info: nil, isDebug: true))
+        XCTAssertNil(try DebugEndpoint.configured(info: nil, isDebug: false))
+        XCTAssertThrowsError(try DebugEndpoint.configured(info: nil, isDebug: true)) { XCTAssertTrue($0 is DebugEndpoint.Unreadable) }
         XCTAssertThrowsError(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: "nonsense"], isDebug: true))
         XCTAssertThrowsError(try DebugEndpoint.configured(info: [DebugEndpoint.infoKey: 5], isDebug: true))
     }

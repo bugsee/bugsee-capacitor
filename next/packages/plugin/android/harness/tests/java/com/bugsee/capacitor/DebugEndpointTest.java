@@ -97,9 +97,58 @@ public class DebugEndpointTest {
         assertNull(DebugEndpoint.configured(app(0, "nonsense")));
     }
 
+    private static void assertUnreadable(final Context context) throws Exception {
+        try {
+            DebugEndpoint.configured(context);
+            fail("went on to the default backend");
+        } catch (final DebugEndpoint.Unreadable expected) {
+            // ok: fail closed
+        }
+    }
+
     @Test
-    public void anUnreadableAppIsNotConfigured() throws Exception {
-        assertNull(DebugEndpoint.configured(mock(Context.class)));
+    public void anAppWhoseFlagsCannotBeReadFailsClosed() throws Exception {
+        assertUnreadable(mock(Context.class));
+        final Context throwing = mock(Context.class);
+        when(throwing.getApplicationInfo()).thenThrow(new IllegalStateException());
+        assertUnreadable(throwing);
+    }
+
+    @Test
+    public void aDebuggableAppWhoseMetadataCannotBeReadFailsClosed() throws Exception {
+        final Context noManager = app(ApplicationInfo.FLAG_DEBUGGABLE, null);
+        when(noManager.getPackageManager()).thenReturn(null);
+        assertUnreadable(noManager);
+
+        final Context missing = app(ApplicationInfo.FLAG_DEBUGGABLE, null);
+        when(missing.getPackageManager().getApplicationInfo("app.example", PackageManager.GET_META_DATA))
+                .thenThrow(new PackageManager.NameNotFoundException());
+        assertUnreadable(missing);
+
+        final Context nullInfo = app(ApplicationInfo.FLAG_DEBUGGABLE, null);
+        when(nullInfo.getPackageManager().getApplicationInfo("app.example", PackageManager.GET_META_DATA)).thenReturn(null);
+        assertUnreadable(nullInfo);
+
+        final Context badBundle = app(ApplicationInfo.FLAG_DEBUGGABLE, null);
+        final Bundle broken = mock(Bundle.class);
+        when(broken.get(DebugEndpoint.META_DATA_KEY)).thenThrow(new RuntimeException());
+        badBundle.getPackageManager().getApplicationInfo("app.example", PackageManager.GET_META_DATA).metaData = broken;
+        assertUnreadable(badBundle);
+    }
+
+    @Test
+    public void aReleaseAppIsNeverAskedForItsMetadata() throws Exception {
+        final Context release = app(0, "https://staging.example.invalid");
+        when(release.getPackageManager().getApplicationInfo("app.example", PackageManager.GET_META_DATA))
+                .thenThrow(new PackageManager.NameNotFoundException());
+        assertNull(DebugEndpoint.configured(release));
+    }
+
+    @Test
+    public void aDebuggableAppWithNoMetadataAtAllHasNoEndpoint() throws Exception {
+        final Context context = app(ApplicationInfo.FLAG_DEBUGGABLE, null);
+        context.getPackageManager().getApplicationInfo("app.example", PackageManager.GET_META_DATA).metaData = null;
+        assertNull(DebugEndpoint.configured(context));
     }
 
     // The same table runs against the Playground script and the iOS twin: the three validators accept and refuse the same inputs.

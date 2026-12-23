@@ -442,6 +442,8 @@ bridge on the JVM, 2^31 iOS buffer versions).
 
 ## Findings (suspected issues, no production code changed)
 
+Items 1 and 2 are historical: #75 removed the required-key check, and #80 put the four leak options on the Android allow-list (contract A50).
+
 1. `android/src/main/java/com/bugsee/capacitor/LaunchOptions.java` line 65: the branch that rejects a null required option is unreachable,
    because the earlier required-key check already returns null for a null required option. Dead code, no behaviour impact.
 2. The TypeScript option registry (`src/privacy/generated/options.json`) knows five Android keys that are absent from

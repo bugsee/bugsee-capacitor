@@ -151,7 +151,7 @@ export interface CaptureApi {
 export interface BugseeDeps {
   /** Default: the Capacitor plugin. Tests pass a mock. */
   readonly bridge?: BugseeWrapperBridge;
-  /** `android`, `ios`, or anything else (no native SDK: launch resolves without doing anything). Default: `Capacitor.getPlatform()`. */
+  /** `android`, `ios`, or anything else (no native SDK: launch checks the options, then resolves without doing anything). Default: `Capacitor.getPlatform()`. */
   readonly platform?: string;
   /** Where the page scale is read from (A8). Default: the global window when the host has one. */
   readonly window?: ViewportWindowLike;

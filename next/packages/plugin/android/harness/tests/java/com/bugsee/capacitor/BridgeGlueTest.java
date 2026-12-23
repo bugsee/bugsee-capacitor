@@ -1486,7 +1486,10 @@ public class BridgeGlueTest {
         second.stop(outcome -> { }); // bumps the process-wide run
         holdHandled.countDown();
         assertTrue(queued.answered.await(5, SEC));
+        assertTrue(inFlight.answered.await(5, SEC));
         assertEquals(java.util.Arrays.asList("bugsee.logException.stale"), queued.rejects);
+        assertEquals(1, inFlight.resolves);
+        assertEquals(1, errorCalls.size()); // only the in-flight one reached the SDK
     }
 
     @Test

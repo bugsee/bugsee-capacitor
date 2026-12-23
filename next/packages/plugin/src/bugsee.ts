@@ -235,7 +235,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * (`bugsee.launch.invalid|failed`). After the options check above, a relaunch with no previous launch in this page session rejects `bugsee.relaunch.unavailable`
    * and does nothing. Resolves once the SDK has launched, like `launch()`.
    *
-   * What is kept and what is not (open spans and created reports are not kept: the stop releases them, and later calls on their handles reject `stale`, except `finish()` on a span and `discard()` on a report, which resolve): status and lifecycle listeners (when the SDK was running they hear `stopped`, usually after `stopping`, then `launching` and `launched`), the log,
+   * What is kept and what is not (open spans and created reports are not kept: the stop releases them, and later calls on their handles reject `stale`, except `finish()` on a span and `discard()` on a report, which resolve; on Android an error report still queued, sent with `logException` or `logUnhandledException`, rejects `stale` and is not filed): status and lifecycle listeners (when the SDK was running they hear `stopped`, usually after `stopping`, then `launching` and `launched`), the log,
    * network and breadcrumb filters, user identifier (the SDK keeps it, inferred from the published iOS header, which says it is persisted across app restarts; Android not checked, nothing verified on a device). The runtime of the old launch is replaced, so
    * the secure regions the app asked for are applied to the new runtime before its native launch, and an SDK blackout the app asked for is asked for again before the new native launch (the stop ends it in the SDK, and the facade asks again, as a native relaunch would; if that fails the relaunch rejects `bugsee.startBlackout.failed`; an app `stop()` of the launched SDK before the relaunch ended the blackout, so that relaunch starts without one). The native relaunch calls are not used: they would bypass
    * the wrapper's own start and stop (the wrapper channel, the Android startup hold, the page's secure regions).
@@ -243,7 +243,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Apm
    * On a platform without a native SDK it checks that `options` is an object, then resolves and does nothing (the facade's one `unsupported` diagnostic, shared with `launch()`).
    */
   relaunch(options?: LaunchOptions): Promise<void>;
-  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch() / relaunch()) tries again. */
+  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch() / relaunch()) tries again. On Android an error report (`logException`, `logUnhandledException`) still queued when the stop runs rejects `stale` and is not filed. */
   stop(): Promise<void>;
   /**
    * Deletes the data the SDK collected on the device. The SDK must be stopped first (`await Bugsee.stop()`); otherwise, or when a bundle is

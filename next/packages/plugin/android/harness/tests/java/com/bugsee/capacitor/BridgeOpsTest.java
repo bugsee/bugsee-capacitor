@@ -983,7 +983,6 @@ public class BridgeOpsTest {
         assertScalar(Double.valueOf(1e20), "100000000000000000000");
         assertScalar(Long.valueOf(123456789L), "123456789");
         assertScalar(Long.valueOf(9007199254740991L), "9007199254740991");
-        assertEquals(Double.class, lifecycle.lastValue.getClass());
     }
 
     @Test

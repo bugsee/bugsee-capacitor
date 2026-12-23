@@ -61,22 +61,28 @@ function sourcePath(file, text, platform) {
   const top = /(?:=|\bdefault)\s*\(?\s*\{/.exec(hid);
   if (!top) return undefined;
   const level = depthAt(hid, top.index + top[0].length - 1) + 1;
+  const notPlain = () => refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
+  // A property of the object at depth `at` (preceded by `{` or `,`, so not the branch of a conditional): the position of its value.
   const keyed = (name, from, to, at) => {
     const re = new RegExp(`['"]?${name}['"]?\\s*:\\s*`, 'g');
     re.lastIndex = from;
     for (let m = re.exec(hid); m !== null && m.index < to; m = re.exec(hid)) {
-      if (depthAt(hid, m.index) === at && !/[\w$.]/.test(hid[m.index - 1] ?? ' ')) return { index: m.index + m[0].length };
+      if (depthAt(hid, m.index) === at && /[{,]\s*$/.test(hid.slice(0, m.index))) return m.index + m[0].length;
     }
     return null;
   };
   const block = keyed(platform, top.index, hid.length, level);
-  if (!block || hid[block.index] !== '{') return undefined;
-  let end = block.index + 1;
+  if (block === null) return undefined;
+  if (hid[block] !== '{') throw notPlain();
+  let end = block + 1;
   for (let depth = 1; end < hid.length && depth > 0; end++) depth += hid[end] === '{' ? 1 : hid[end] === '}' ? -1 : 0;
-  const key = keyed('path', block.index + 1, end, level + 1);
-  if (!key) return undefined;
-  const literal = /^(['"`])([^'"`\\$\n]+)\1\s*(?:,|\}|\n|$)/.exec(text.slice(key.index, end).replace(/^\s+/, ''));
-  if (!literal) throw refuse(`${platform}.path in ${file} is not a plain string, which the setup cannot read; add the build integrations by hand (docs/ios-build-registration.md, docs/android-gradle-plugin.md).`);
+  const key = keyed('path', block + 1, end, level + 1);
+  if (key === null) return undefined;
+  const rest = text.slice(key, end);
+  const lead = rest.length - rest.trimStart().length;
+  const literal = /^(['"`])([^'"`\\$\n]+)\1/.exec(rest.slice(lead));
+  // What follows the literal (comments are blank in `hid`) must end the property.
+  if (!literal || !/^\s*[,}]/.test(hid.slice(key + lead + literal[0].length, end))) throw notPlain();
   return literal[2];
 }
 
@@ -104,7 +110,19 @@ function nativeDirs(root, wanted) {
 }
 
 // ---- Android ------------------------------------------------------------------------------------------------------------------------
+/** The plan for the Android project in `dir`; the refusals of the edits name the files by their folder (`android` unless `android.path` says otherwise). */
 function planAndroid(root, opts, dir) {
+  try {
+    return planAndroidIn(root, opts, dir);
+  } catch (caught) {
+    const reason = refusalReason(caught);
+    const label = rel(root, dir);
+    if (reason === null || label === 'android') throw caught;
+    throw refuse(reason.replaceAll('android/build.gradle', `${label}/build.gradle`).replaceAll('android/app/build.gradle', `${label}/app/build.gradle`));
+  }
+}
+
+function planAndroidIn(root, opts, dir) {
   const rootFile = join(dir, 'build.gradle');
   const appFile = join(dir, 'app', 'build.gradle');
   const label = rel(root, dir);
@@ -121,7 +139,7 @@ function planAndroid(root, opts, dir) {
     rootAfter = unpatchRootGradle(rootText);
     appAfter = unpatchAppGradle(appText);
   } else if (appliesBugseeByHand(appText)) {
-    notes.push('android: android/app/build.gradle already applies the Bugsee Gradle plugin by hand; nothing was added to the Android project.');
+    notes.push(`android: ${label}/app/build.gradle already applies the Bugsee Gradle plugin by hand; nothing was added to the Android project.`);
     return { changes: [], notes };
   } else {
     rootAfter = patchRootGradle(rootText, opts.gradlePluginVersion ?? GRADLE_PLUGIN_VERSION, opts.kotlinVersion ?? KOTLIN_VERSION);
@@ -140,7 +158,7 @@ function planAndroid(root, opts, dir) {
 
 // ---- iOS ----------------------------------------------------------------------------------------------------------------------------
 /** Where bugsee-capacitor is, seen from ios/App: the first node_modules/bugsee-capacitor at or above it. */
-function findPackagePath(iosDir, scripts) {
+function findPackagePath(iosDir, scripts, shown = 'ios/App') {
   for (let dir = iosDir; ; dir = dirname(dir)) {
     const pkg = join(dir, 'node_modules', 'bugsee-capacitor');
     if (existsSync(join(pkg, 'package.json'))) {
@@ -149,7 +167,7 @@ function findPackagePath(iosDir, scripts) {
     }
     if (dirname(dir) === dir) break;
   }
-  throw refuse('bugsee-capacitor is not installed in a node_modules folder at or above ios/App; run `npm install bugsee-capacitor` first, because the Xcode project calls scripts shipped in the package.');
+  throw refuse(`bugsee-capacitor is not installed in a node_modules folder at or above ${shown}; run \`npm install bugsee-capacitor\` first, because the Xcode project calls scripts shipped in the package.`);
 }
 
 function cliInstalled(iosDir) {
@@ -236,7 +254,7 @@ function planIos(root, opts, iosDir) {
     configs = targetConfigurations(pbx, target);
     checkConfigurationNames(configs, opts.iosConfigurations ?? []);
     if (wanted.phase) release = releaseConfigurations(configs, opts.iosConfigurations ?? []);
-    packagePath = findPackagePath(iosDir, [...(wanted.phase ? ['bugsee-upload-dsyms.sh', 'bugsee-find-cli.sh'] : []), ...(wanted.post ? ['bugsee-post-action.sh', 'bugsee-find-cli.sh'] : [])]);
+    packagePath = findPackagePath(iosDir, [...(wanted.phase ? ['bugsee-upload-dsyms.sh', 'bugsee-find-cli.sh'] : []), ...(wanted.post ? ['bugsee-post-action.sh', 'bugsee-find-cli.sh'] : [])], rel(root, iosDir));
   }
 
   const patched = patchProject(pbx, { target, configs, release, wanted, recorded, packagePath });

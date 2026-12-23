@@ -86,7 +86,7 @@ export function unifiedDiff(label, before, after) {
   const middle = editScript(ma, mb) ?? [...ma.map((l) => ['-', l]), ...mb.map((l) => ['+', l])];
   const ops = [];
   for (let i = 0; i < head; i++) ops.push([' ', a[i]]);
-  ops.push(...middle);
+  for (const op of middle) ops.push(op);
   for (let k = a.length - tail; k < a.length; k++) ops.push([' ', a[k]]);
 
   const CONTEXT = 3;

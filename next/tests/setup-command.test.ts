@@ -856,6 +856,25 @@ export default config;
     expect(paths).toContain('native/droid/app/build.gradle');
   });
 
+  it('follows a path with a comment after it, and refuses a block or path it cannot read instead of using the default', () => {
+    const root = moved('capacitor.config.ts', "export default {\n  appId: prod ? 'ios' : 'web',\n  ios: {\n    path: 'native/ios' // moved\n  },\n  android: { path: 'native/droid' /* moved */ },\n};\n");
+    const paths = planSetup({ root }).changes.map((c: { path: string }) => relative(root, c.path));
+    expect(paths).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
+    expect(paths).toContain('native/droid/app/build.gradle');
+    const shared = moved('capacitor.config.ts', "const iosConfig = { path: 'native/ios' };\nexport default { ios: iosConfig };\n");
+    expect(() => planSetup({ root: shared, ios: true })).toThrow(/ios\.path in capacitor\.config\.ts is not a plain string/);
+    const joined = moved('capacitor.config.ts', "export default { ios: { path: 'native/' + 'ios' } };\n");
+    expect(() => planSetup({ root: joined, ios: true })).toThrow(/not a plain string/);
+  });
+
+  it('names the custom folder in the refusals and notes about the Android and iOS files', () => {
+    const root = moved('capacitor.config.json', JSON_CONFIG);
+    writeFileSync(join(root, 'native/droid/build.gradle'), 'buildscript {}\n');
+    expect(() => planSetup({ root, android: true })).toThrow(/^native\/droid\/build\.gradle has no `classpath` line/);
+    rmSync(join(root, 'node_modules'), { recursive: true });
+    expect(() => planSetup({ root, ios: true })).toThrow(/at or above native\/ios\/App;/);
+  });
+
   it('names the custom Android folder in the note about the token file', () => {
     const root = moved('capacitor.config.json', JSON_CONFIG);
     expect(planSetup({ root, android: true }).notes.join('\n')).toContain('native/droid/bugsee.properties');
@@ -889,14 +908,14 @@ describe('unifiedDiff', () => {
     expect(unifiedDiff('x', null, 'one')).toBe('--- /dev/null\n+++ b/x\n@@ -0,0 +1,1 @@\n+one\n\\ No newline at end of file\n');
   });
   it('stays fast and exact on a large file with edits far apart, and falls back to a whole replacement past the edit limit', () => {
-    const lines = Array.from({ length: 60000 }, (_, i) => `line ${i}`);
+    const lines = Array.from({ length: 250000 }, (_, i) => `line ${i}`);
     const edited = [...lines];
     edited.splice(100, 0, 'added');
-    edited.splice(50000, 1);
+    edited.splice(200000, 1);
     const started = Date.now();
     const diff = unifiedDiff('big', `${lines.join('\n')}\n`, `${edited.join('\n')}\n`);
     expect(Date.now() - started).toBeLessThan(5000);
-    expect(diff.split('\n').filter((l) => /^[-+][^-+]/.test(l))).toEqual(['+added', '-line 49999']);
+    expect(diff.split('\n').filter((l) => /^[-+][^-+]/.test(l))).toEqual(['+added', '-line 199999']);
     const wide = unifiedDiff('w', `${Array.from({ length: 3000 }, (_, i) => `a${i}`).join('\n')}\n`, `${Array.from({ length: 3000 }, (_, i) => `b${i}`).join('\n')}\n`);
     expect(wide.split('\n').filter((l) => l.startsWith('-a')).length).toBe(3000);
     expect(wide.split('\n').filter((l) => l.startsWith('+b')).length).toBe(3000);

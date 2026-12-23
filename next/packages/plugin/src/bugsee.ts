@@ -637,7 +637,9 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
             blackoutStopEpoch += 1;
             blackoutEndedUpTo = Math.max(blackoutEndedUpTo, callsAtCleanup); // calls sent before this stop that confirm later do not undo that
           },
-          () => undefined,
+          // The stop failed: the SDK keeps running held and this launch will never say ready. Give the hold up (A15): native masks main
+          // until a page publishes, so nothing is exposed, and the recording is no longer blacked out for good. A failure here changes nothing.
+          () => bridge.wrapperReady({ failed: true }).then(() => undefined, () => undefined),
         );
         try {
           await cleaning;

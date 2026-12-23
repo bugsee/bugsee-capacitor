@@ -4,8 +4,10 @@
     <application>
         <!--
           Startup hold (SDK 7.5.0+): while this is true every display is blacked out until the
-          wrapper calls onWrapperReady() on its current channel. Native does that ONLY from the
-          JS wrapperReady() call; there is no timer here, on purpose (fail closed).
+          wrapper calls onWrapperReady() on its current channel. There is no timer here, on purpose
+          (fail closed). Native calls it from the JS wrapperReady() call, and gives the hold up only
+          when the JS layer is gone after the SDK was launched (renderer loss, a new page, the plugin
+          destroyed, the fallback page finishing its load, a failed JS launch that could not stop the SDK): contract A15 addendum.
         -->
         <meta-data
             android:name="com.bugsee.wrapper-hold"

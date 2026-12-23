@@ -380,6 +380,40 @@ describe('Bugsee lifecycle: native state survives JS failures', () => {
     expect(mock.named('stop')).toHaveLength(2);
   });
 
+  it('a failed launch whose cleanup stop succeeded does not give the hold up: nothing is recording, the retry is held again (A15)', async () => {
+    const { mock, bugsee } = setup('android', { ready: () => Promise.reject(new Error('x')) });
+    await expect(bugsee.launch(TOKEN)).rejects.toBeDefined();
+    expect(mock.named('stop')).toHaveLength(1);
+    expect(mock.named('wrapperReady').filter((c) => (c.args as { failed?: boolean }).failed)).toHaveLength(0);
+  });
+
+  it('a failed launch whose cleanup stop also fails gives the hold up, after the stop, with the launch error unchanged (A15)', async () => {
+    const { mock, bugsee } = setup('android', { ready: () => Promise.reject(new Error('x')) });
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    const given = mock.named('wrapperReady');
+    expect(given).toHaveLength(1);
+    expect(given[0]!.args).toEqual({ failed: true });
+    expect(order(mock).indexOf('stop')).toBeLessThan(order(mock).indexOf('wrapperReady'));
+  });
+
+  it('a give-up the bridge refuses changes nothing: the launch still rejects with its own code and a later stop() reaches native', async () => {
+    const { mock, bugsee } = setup('android', { ready: () => Promise.reject(new Error('x')) });
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    mock.rejects['wrapperReady'] = { code: 'bugsee.wrapperReady.failed' };
+    await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    delete mock.rejects['stop'];
+    await bugsee.stop();
+    expect(mock.named('stop')).toHaveLength(2);
+  });
+
+  it('a normal launch never sends the give-up', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    expect(mock.named('wrapperReady')).toHaveLength(1);
+    expect(mock.named('wrapperReady')[0]!.args).toEqual({});
+  });
+
   it('a native launch failure does not call native stop', async () => {
     const { mock, bugsee } = setup();
     mock.rejects['launch'] = { code: 'bugsee.launch.failed' };

@@ -28,6 +28,16 @@ final class WrapperRegistry {
     private volatile CapacitorWrapper current;
     /** JS said it is ready: every channel, already delivered or arriving later, gets its startup hold released. */
     private volatile boolean readyRequested;
+    /**
+     * A native launch was accepted and the hold has neither been released nor given up since: the only state in which an abandoned
+     * hold means a recording exists. Guarded by {@link #lock}. The SDK's own release is sticky for the process (a release before the first
+     * launch means no hold at all), so nothing releases before this is set: a slow JS start keeps the hold. It is set just before the SDK is called, see {@link #startWatchingHold}.
+     */
+    private boolean holdWatched;
+    /** Numbers the launches that reached {@link #startWatchingHold}; never decreases. Guarded by {@link #lock}. */
+    private long launchSeq;
+    /** The launches the SDK has neither refused nor a completed stop ended; the watch needs at least one. Guarded by {@link #lock}. */
+    private final java.util.TreeSet<Long> liveLaunches = new java.util.TreeSet<>();
 
     WrapperRegistry(final Sink sink, final Factory factory) {
         this.sink = sink;
@@ -68,9 +78,78 @@ final class WrapperRegistry {
      * @return false when releasing the hold on the existing latest channel threw
      */
     boolean requestReady() {
-        readyRequested = true;
+        synchronized (lock) {
+            holdWatched = false;
+            readyRequested = true; // in the same step, so a launch accepted meanwhile does not start a watch on a released hold
+        }
         final BugseeWrapperChannel latest = channel;
         return latest == null || releaseHold(latest);
+    }
+
+    /**
+     * A native launch is starting: from now on a hold that is never released leaves a recording black, so it is watched. Called just
+     * BEFORE the SDK is called (it is held from its first frame), so a trigger that lands inside the call is not lost; the price is that
+     * if the SDK then refuses the launch after such a trigger already gave the hold up, the SDK's sticky release is spent without a
+     * launch (the next launch in this process is not held; main is masked until a page publishes, and a launch publishes first).
+     *
+     * @return the launch's number, to hand to {@link #cancelWatchingHold} if the SDK refuses it, or -1 when the hold was released already
+     */
+    long startWatchingHold() {
+        synchronized (lock) {
+            if (readyRequested) {
+                return -1;
+            }
+            final long seq = ++launchSeq;
+            liveLaunches.add(seq);
+            holdWatched = true;
+            return seq;
+        }
+    }
+
+    /**
+     * The SDK refused launch {@code seq}: nothing records for it. When no live launch is left (every launch was refused, or a stop ended
+     * the others) the watch is off. It never turns a watch on: one that was released or given up stays off.
+     */
+    void cancelWatchingHold(final long seq) {
+        synchronized (lock) {
+            liveLaunches.remove(seq);
+            if (liveLaunches.isEmpty()) {
+                holdWatched = false;
+            }
+        }
+    }
+
+    /** The newest live launch now (0: none): a stop reads it when it starts. */
+    long liveLaunch() {
+        synchronized (lock) {
+            return liveLaunches.isEmpty() ? 0 : liveLaunches.last();
+        }
+    }
+
+    /**
+     * A stop completed: the SDK runs it stopped (the launches live when it began, {@code liveAtStart} and older) are over and nothing of
+     * them records. A launch the SDK accepted after the stop began stays live and keeps the watch: a stop that completes late (after its
+     * deadline answered failed and the app launched again) does not end the new launch's watch. With none left the next launch is held again.
+     */
+    void stopWatchingHold(final long liveAtStart) {
+        synchronized (lock) {
+            liveLaunches.headSet(liveAtStart, true).clear();
+            if (liveLaunches.isEmpty()) {
+                holdWatched = false;
+            }
+        }
+    }
+
+    /**
+     * Takes the watch away from the caller that gives the hold up: true for exactly one caller per watched launch, so the
+     * hold is given up once and never when it was released normally or never watched.
+     */
+    boolean takeHoldWatch() {
+        synchronized (lock) {
+            final boolean was = holdWatched;
+            holdWatched = false;
+            return was;
+        }
     }
 
     private static boolean releaseHold(final BugseeWrapperChannel target) {

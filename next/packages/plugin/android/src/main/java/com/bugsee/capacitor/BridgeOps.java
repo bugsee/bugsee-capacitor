@@ -324,14 +324,29 @@ final class BridgeOps {
         // lifecycle events report what happened.
         final AtomicBoolean answered = new AtomicBoolean();
         final AtomicBoolean inCall = new AtomicBoolean(true);
+        final AtomicBoolean confirmed = new AtomicBoolean();
+        // Watched BEFORE the SDK starts (it is held from its first frame): a trigger that lands while sdk.launch is still running is not lost.
+        // Undone below when the SDK refuses, synchronously or later; a refusal changes nothing for a watch an earlier launch armed.
+        final long armed = runtime.registry.startWatchingHold();
         try {
             sdk.launch(context, (String) token, options, ok -> {
+                if (Boolean.TRUE.equals(ok)) {
+                    confirmed.set(true);
+                }
                 if (inCall.get() && answered.compareAndSet(false, true)) {
+                    if (!Boolean.TRUE.equals(ok)) {
+                        runtime.registry.cancelWatchingHold(armed);
+                    }
                     done.done(Boolean.TRUE.equals(ok) ? Outcome.ok() : Outcome.fail(Outcome.Reason.FAILED));
+                } else if (!inCall.get() && !Boolean.TRUE.equals(ok)) {
+                    runtime.registry.cancelWatchingHold(armed); // refused after the call returned: the promise is answered, but nothing records
                 }
             });
         } catch (final Throwable t) {
             Diag.failure("launch", t.getClass());
+            if (!confirmed.get()) {
+                runtime.registry.cancelWatchingHold(armed); // a throw after the SDK confirmed the launch leaves it running held: keep the watch
+            }
             if (answered.compareAndSet(false, true)) {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
@@ -348,6 +363,7 @@ final class BridgeOps {
         // A37: a created report does not outlive the SDK run it came from, whether or not the stop succeeds. A later run's report is left alone.
         // A40: open spans are cancelled the same way, with the same stop numbering.
         runtime.errorRun.incrementAndGet(); // reports still queued on the error lanes belong to the run that is ending
+        final long watched = runtime.registry.liveLaunch();
         final int stopSeq = reports.beginStop();
         final int spanStop = spans.beginStop();
         final Done done = outcome -> {
@@ -369,6 +385,7 @@ final class BridgeOps {
                     reports.releaseAfterStop(stopSeq); // also for a stop that finishes after its deadline answered: the SDK run is over
                     spans.releaseAfterStop(spanStop);
                 }
+                runtime.registry.stopWatchingHold(watched); // also for a stop that answers after its deadline, unless a newer launch armed its own watch
                 if (answered.compareAndSet(false, true)) {
                     cancelDeadline.run();
                     done.done(Outcome.ok());

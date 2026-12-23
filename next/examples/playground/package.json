@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@capacitor/core": "^8.0.0",
+    "@capacitor/core": "^8.7.1",
     "@capacitor/preferences": "^8.0.0",
     "jsqr": "1.4.0",
     "react": "^18.3.1",
@@ -20,9 +20,9 @@
   "devDependencies": {
     "@bugsee/cli": "^0.10.0",
     "@bugsee/vite-plugin": "0.1.0-beta.9",
-    "@capacitor/android": "^8.0.0",
+    "@capacitor/android": "^8.7.1",
     "@capacitor/cli": "^8.7.1",
-    "@capacitor/ios": "^8.0.0",
+    "@capacitor/ios": "^8.7.1",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",

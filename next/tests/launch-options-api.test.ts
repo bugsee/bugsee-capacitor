@@ -836,13 +836,37 @@ describe('launch options that are not an object', () => {
   it('are refused like relaunch refuses them, on android, ios and web, before native', async () => {
     for (const platform of ['android', 'ios', 'web'] as const) {
       const { mock, bugsee, lines } = setup(platform);
-      for (const bad of [null, [], 5, 'x', true]) {
-        await expect(bugsee.launch(TOKEN, bad as never), `${platform} ${JSON.stringify(bad)}`).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+      const revoked = Proxy.revocable({}, {});
+      revoked.revoke();
+      const bads: unknown[] = [null, [], 5, 'x', true, () => 1, new Map([['captureLogs', false]]), new Set(), new Date(), /x/, Promise.resolve(), new String('x'), revoked.proxy, new Proxy([], {})];
+      for (const bad of bads) {
+        await expect(bugsee.launch(TOKEN, bad as never), `${platform} #${bads.indexOf(bad)}`).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+        await expect(bugsee.relaunch(bad as never), `${platform} relaunch #${bads.indexOf(bad)}`).rejects.toMatchObject({ code: expect.stringMatching(/^bugsee\.relaunch\.(invalid|unavailable)$/) });
       }
       expect(mock.named('launch')).toHaveLength(0);
-      expect(lines.filter((l) => l === 'bugsee: launch.options rejected: not an object')).toHaveLength(5);
+      expect(lines.filter((l) => l === 'bugsee: launch.options rejected: not an object')).toHaveLength(bads.length);
       await expect(bugsee.launch(TOKEN)).resolves.toBeUndefined();
       await expect(bugsee.launch(TOKEN, undefined)).resolves.toBeUndefined();
     }
+  });
+
+  it('objects a customer can write as options are still accepted: null prototype, class instance, frozen, Proxy of an object', async () => {
+    class Opts {
+      captureLogs = false;
+    }
+    const nullProto = Object.assign(Object.create(null) as object, { captureLogs: false });
+    for (const platform of ['android', 'ios', 'web'] as const) {
+      for (const good of [nullProto, new Opts(), Object.freeze({ captureLogs: false }), new Proxy({ captureLogs: false }, {})]) {
+        const { bugsee } = setup(platform);
+        await expect(bugsee.launch(TOKEN, good as never), `${platform}`).resolves.toBeUndefined();
+      }
+    }
+  });
+
+  it('a call with such options never shares a running launch', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN, { [MASK]: 128 });
+    await expect(bugsee.launch(TOKEN, null as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    expect(mock.named('launch')).toHaveLength(1);
   });
 });

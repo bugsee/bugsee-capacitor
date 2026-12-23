@@ -47,7 +47,7 @@ export const perfActions: ReadonlyArray<Action<ApmApi>> = [
     id: 'status',
     title: 'Finish spans with a status',
     call: "Bugsee.startTransaction('Playground failure', 'ui.action') then startChild, setStatus('timeout'), finish('error'), finish('error')",
-    expect: 'A transaction "Playground failure" ends with status error; its child span ends with status error (the status given to finish replaces the earlier timeout).',
+    expect: 'A transaction "Playground failure" ends with status error; its child span ends with status error (the status given to finish replaces the earlier timeout). On an iOS SDK build without the status setter the row shows bugsee.updateSpan.unavailable and both spans still finish.',
     run: async (api) => {
       const transaction = await api.startTransaction('Playground failure', 'ui.action');
       const child = await transaction.startChild('network.request', 'GET /cart');
@@ -61,7 +61,7 @@ export const perfActions: ReadonlyArray<Action<ApmApi>> = [
     id: 'rename',
     title: 'Rename a span and change its description',
     call: "Bugsee.startTransaction('Playground rename', 'ui.action') then setName, setDescription, finish",
-    expect: 'The span shows the operation "ui.renamed" and the description "renamed from code".',
+    expect: 'The span shows the operation "ui.renamed" and the description "renamed from code". On an iOS SDK build without the description setter the row shows bugsee.updateSpan.unavailable; the operation is still renamed and the span still finishes.',
     run: async (api) => {
       const transaction = await api.startTransaction('Playground rename', 'ui.action');
       await transaction.setName('ui.renamed');

@@ -121,12 +121,12 @@ function nativeDirs(root, wanted) {
   let config = null;
   if (file.endsWith('.json')) {
     try {
-      config = JSON.parse(text);
+      config = JSON.parse(text.replace(/^\uFEFF/, ''));
     } catch {
-      return found;
+      throw refuse(`${file} is not valid JSON, so the setup cannot tell where the native projects are; fix it, or pass --root.`);
     }
   }
-    for (const platform of wanted) {
+  for (const platform of wanted) {
     const value = config === null ? sourcePath(file, text, platform) : config?.[platform]?.path;
     if (value === undefined) continue;
     if (typeof value !== 'string' || value.trim() === '') throw refuse(`${platform}.path in ${file} is not a folder name.`);

@@ -900,6 +900,13 @@ export default config;
     expect(() => planSetup({ root, ios: true })).toThrow(/at or above native\/ios\/App;/);
   });
 
+  it('refuses a config.json it cannot parse, and reads one with a byte order mark', () => {
+    const root = moved('capacitor.config.json', '{ not json');
+    expect(() => planSetup({ root, ios: true })).toThrow(/capacitor\.config\.json is not valid JSON/);
+    writeFileSync(join(root, 'capacitor.config.json'), `\uFEFF${JSON_CONFIG}`);
+    expect(planSetup({ root, android: true }).changes.length).toBeGreaterThan(0);
+  });
+
   it('names the custom Android folder in the note about the token file', () => {
     const root = moved('capacitor.config.json', JSON_CONFIG);
     expect(planSetup({ root, android: true }).notes.join('\n')).toContain('native/droid/bugsee.properties');

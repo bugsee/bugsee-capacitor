@@ -239,6 +239,15 @@ describe('the dSYM phase', () => {
     expect(run(PBX, NONE).notes).toEqual([]);
   });
 
+  it('judges a phase of the project\'s own by the target it is on', () => {
+    const own = run(PBX, PHASE).text.replace(/B5EE0D5E00000000000A0001/g, 'AAAAAAAAAAAAAAAAAAAAAAAA');
+    // the phase is no longer in the app target's list: it is on nobody's, and the helper text is still in the file
+    const elsewhere = own.replace(/^\t\t\t\tAAAAAAAAAAAAAAAAAAAAAAAA [^\n]*\n/m, '');
+    const notes = run(elsewhere, POST).notes.join(' ');
+    expect(notes).toContain('stays silent on iOS');
+    expect(notes).not.toContain('uploads its dSYMs from both');
+  });
+
   it('says that a removed phase can leave its token fingerprint in the build folder, and only when it removes one', () => {
     const done = run(PBX, PHASE);
     expect(run(done.text, NONE, { recorded: done.recorded }).notes.join(' ')).toMatch(/phase was removed; .*BugseeBuildTokenFingerprint.*Clean Build Folder/);

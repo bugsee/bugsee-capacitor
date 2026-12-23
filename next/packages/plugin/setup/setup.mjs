@@ -80,6 +80,9 @@ function sourcePath(file, text, platform) {
       ? [...hid.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${named[1].replace(/\$/g, '\\$')}\\b[^=\\n]*=\\s*(?:[\\w$.]+\\s*\\()?\\s*\\(?\\s*\\{`, 'g'))]
       : [];
   // An export the code cannot resolve to an object literal (a call, a function) may set the platform's path: refuse rather than guess or use the default.
+  // A file that never names a `path` property cannot set one (unless through an import, which is not looked at): the defaults apply.
+  const namesPath = /[{,]\s*['"]?path['"]?\s*[:,}]/.test(hid);
+  if (!namesPath) return undefined;
   if (tops.length === 0 && exported && new RegExp(`\\b${platform}\\b\\s*:`).test(hid)) throw notPlain();
   for (const top of tops) {
     const found = pathIn(top);

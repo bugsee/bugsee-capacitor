@@ -893,6 +893,19 @@ export default config;
     }
   });
 
+  it('leaves the defaults for configs that name no path at all, also with a switch, a spread or a call', () => {
+    for (const text of [
+      "let config: CapacitorConfig;\nconst baseConfig: CapacitorConfig = { appId: 'x', webDir: 'www' };\nswitch (process.env.NODE_ENV) {\n  case 'qa': config = { ...baseConfig, ios: { scheme: 'App QA' }, android: { flavor: 'qa' } }; break;\n  default: config = { ...baseConfig, ios: { scheme: 'App' }, android: { flavor: 'prod' } }; break;\n}\nexport default config;\n",
+      "const config = { ...shared, appId: 'x' };\nexport default config;\n",
+      "export default makeConfig({ ios: { scheme: 'App' } });\n",
+    ]) {
+      const root = project('capacitor8');
+      writeFileSync(join(root, 'capacitor.config.ts'), text);
+      expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+      expect(planSetup({ root, undo: true, android: true }).changes).toEqual([]);
+    }
+  });
+
   it('refuses what it cannot resolve: a spread after the key, an export that is a call, and says how to set up the other platform', () => {
     const iosDir = (text: string) => {
       const root = moved('capacitor.config.ts', text);

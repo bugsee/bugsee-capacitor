@@ -11,7 +11,7 @@ export interface DataApi {
   setUserIdentifier(identifier: string): Promise<void>;
   getUserIdentifier(): Promise<string | null>;
   clearUserIdentifier(): Promise<void>;
-  /** Rejects `bugsee.setAttribute.failed` when the SDK silently dropped the value (over its size limits); the previous value stays (contract A45). Platforms differ in what they drop: Android also drops a number at or above about 3.4e38, which iOS keeps. A number is handed to the SDK at full precision, but on Android the SDK's report (and `getAllAttributes`) hold a number that is not an integer within the 64-bit range (a fraction, or a whole number beyond it such as `1e20`) at 32-bit float precision (`getAttribute` still returns the exact value in the same session); pass a value that needs every digit as a string (contract A45, #159). */
+  /** Rejects `bugsee.setAttribute.failed` when the SDK silently dropped the value (over its size limits); the previous value stays (contract A45). Platforms differ in what they drop: Android also drops a number at or above about 3.4e38, which iOS keeps. A number is handed to the SDK at full precision, but on Android the SDK's report (and `getAllAttributes`) hold a fraction, or a whole number beyond the 64-bit range such as `1e20`, at 32-bit float precision (integers up to 2^53-1 were observed exact; larger ones were not checked) (`getAttribute` still returns the exact value in the same session); pass a value that needs every digit as a string (contract A45, #159). */
   setAttribute(name: string, value: Scalar): Promise<void>;
   getAttribute(name: string): Promise<Scalar | null>;
   getAllAttributes(): Promise<Record<string, Scalar>>;

@@ -25,7 +25,7 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 - **Launch only after the 15 s warning (auto-launch off, Launch pressed by hand, plugin build):** the SDK logged the warning "The wrapper startup hold ... has not been released" once, 15.2 s after the process started, because JS had not launched yet. The SDK launched 25.6 s after the start: the release line came 0.09 s after the SDK's launch banner and no second warning followed (logcat kept). A report taken afterwards has a screenshot and video frames (apart from the first one) that are not black.
 - **JS never calls launch (plugin build, same run, watched from the start to 24 s; the warning came at 15.2 s; an earlier run for #116 watched 40 s with the same single warning):** one warning, nothing else, and the SDK's data folder was not created: the SDK was not launched, so nothing is recorded and there is nothing to black out. That warning is a notice the SDK prints once while the hold is still in force about 15 s after the start, whether or not JS is about to launch; it is not evidence of a stuck hold. An auto-launch run on a loaded emulator in the #116 checks printed it 1.0 s before the SDK's launch banner (JS launched about 16 s after the start; inferred, that log has no process-start line, and it assumes the warning fires at 15 s as in the one run that measured it), so a slow JS start can outlast the warning; that is input for #69.
 - In the runs whose video starts at the session start, the first one to four frames are black (the last black frame is at 0.0 to 0.31 s, and the first frame after it comes 0.15 to 0.69 s into the video). In the five runs whose video starts at the session start and whose log has the release line (the two runs without the plugin, two of the plugin auto-launch runs, and the late-launch run with a logcat), the release is logged 0.09 to 0.15 s before the video's start (its first aux event, the black first frame), so the hold is probably not the cause (that does not prove the capture side had applied the release by then); a build without the hold was not run to compare.
-- Not run: a comparison with the hold kept on (what a held recording looks like with a launched SDK: the reading "not black means released" rests on the contract that the hold blacks out every display and on the log line in 6 of 8 runs); an element secured before launch masked from the first frame after the release (no element was secured in these runs, so the `main` set was empty when the hold was released); JS that launches the SDK and then never reaches `wrapperReady` (native has no release timer, so the recording would stay black; status.md, owner decision 5, and #69); an event or report raised in the short window between the SDK's launch banner and the release (0.06 to 0.43 s in the 5 runs that kept a logcat and have the line) (nothing else was seen delayed, but it was not probed); a physical device; other API levels.
+- Not run: a comparison with the hold kept on (what a held recording looks like with a launched SDK: the reading "not black means released" rests on the contract that the hold blacks out every display and on the log line in 6 of 8 runs); an element secured before launch masked from the first frame after the release (no element was secured in these runs, so the `main` set was empty when the hold was released); JS that launches the SDK and then never reaches `wrapperReady` (native has no release timer, so the recording would stay black; status.md, owner decision 5, and #69); an event or report raised in the short window between the SDK's launch banner and the release (0.06 to 0.43 s in the 5 runs that kept a logcat and have the line) (nothing else was seen delayed, but it was not probed); a physical device (run later: see "Row 10 (physical device)" in the last section); other API levels.
 
 ## Data tab (needs a launched session)
 
@@ -169,7 +169,7 @@ Row 25 is not this test on Android: `Bugsee.testNativeCrash()` raises a Java exc
 | A5 | Fresh install of each build, auto-launch off, wait 40 s, look at `files/` and `no_backup/` | No `bugsee_data` and no unpacked handler (`no_backup/` is absent), with or without the plugin | As expected |
 | A6 | Both builds, auto-launch on with the stored options `{"captureCrashSignals":63,"android":{"detectCrashNdk":false}}`, then A1 and A2 | The SDK starts, no handler execution is logged and no `ndk/` state exists; after the crash there is no `ndk/` state and after a restart no bundle (the restart's SDK start line was not checked) | As expected, with and without the plugin |
 
-A debuggable build can use `adb shell run-as com.bugsee.playground` instead of `adb root` to read the files; that variant was not run. Not covered: an upload of the bundle (the device was offline), symbolication (it needs a real upload with a token and the plugin's native-symbol upload), a physical device, Android versions other than API 35, ABIs other than arm64, crash-signal masks other than 63, a crash before launch, non-default NDK options other than `detectCrashNdk: false`, a build with `ndk { enabled = false }`, and a fault raised inside native code instead of a signal sent from outside.
+A debuggable build can use `adb shell run-as com.bugsee.playground` instead of `adb root` to read the files; that variant was run on a physical device (see "Android device run" below). Not covered by this emulator run: an upload of the bundle (the device was offline), symbolication (it needs a real upload with a token and the plugin's native-symbol upload), a physical device (see "Android device run" below), Android versions other than API 35, ABIs other than arm64, crash-signal masks other than 63, a crash before launch, non-default NDK options other than `detectCrashNdk: false`, a build with `ndk { enabled = false }`, and a fault raised inside native code instead of a signal sent from outside.
 
 ## Android device run (physical device, 2026-12-23)
 
@@ -184,10 +184,10 @@ Result key: pass (seen as expected), partial (said what differs), not run, needs
 | 4 | not run | Needs a QR on a screen in front of the camera. |
 | 5 | pass | The system camera permission dialog appeared; Deny gave "Camera not available. Paste the token instead." |
 | 5a, 5b, 5c | pass | The stored choices survived a force stop of the app. |
-| 6, 6a | pass | Status "launched"; Save, Scan and Launch disabled. "The session appears in the dashboard" needs token. |
+| 6, 6a | pass, dashboard part needs token | Status "launched"; Save, Scan and Launch disabled. "The session appears in the dashboard" needs token. |
 | 7, 8, 9 | pass | Row 9 also cleared the stored token and the auto-launch flag. |
-| 10 | pass | See "Row 10" below. |
-| 11, 12, 13, 14, 15 | pass | Row 11: the user identifier is in the report's `email` field. |
+| 10 | pass | See "Row 10 (physical device)" below. |
+| 11, 12, 13, 14, 15 | pass | Row 11: the user identifier is in the report's `email` field (what the dashboard shows needs token). |
 | 13b | pass | `bugsee.setAttribute.failed`, the list unchanged. |
 | 16, 17 | pass | `purchase` with `sku` and `qty`; `cart_value` 42.5. |
 | 18 | pass | All 13 buttons disabled with "Bugsee not launched". |
@@ -205,21 +205,21 @@ Result key: pass (seen as expected), partial (said what differs), not run, needs
 | C3 | partial | With capture off no `console` line, on again restores it; the native `Capacitor/Console` copy stays while capture is off. |
 | C4 | partial | The wrapper line arrived redacted (`card ****** C4`), the native `Capacitor/Console` copy of the same call arrived with `secret` in clear: #158. |
 | N1, N2, N3 | pass | `pushState` crumb with `from`, `to`, `method`; none while off; `popstate` crumb for `history.back()` from `/playground/orders` to `/playground/cart`. |
-| N3, hardware back button | pass with conditions | See "Hardware back button". |
+| N3, hardware back button | partial | Passes with `@capacitor/app` and real touches. See "Hardware back button". |
 | R1, R2 | pass | Summary, description, severity 3, labels; the second report has no video file. |
 | R3 | pass | The SDK dialog opened empty (localised to the device language). The system Back key does not close it; the X in its top corner asks for a confirmation ("delete the report"), and after that nothing was filed (the number of pending reports did not change). |
-| R4 | pass | Summary and description are filled in; severity 4 and the label are not shown in the dialog unless the launch options `reportingUiPrioritySelectorEnabled` and `reportingUiLabelsEnabled` are on (they are off by default); the report sent from that dialog carries severity 4 and the label `playground`. |
+| R4 | partial | Summary and description are filled in; severity 4 and the label are not shown in the dialog unless the launch options `reportingUiPrioritySelectorEnabled` and `reportingUiLabelsEnabled` are on (they are off by default); the report sent from that dialog carries severity 4 and the label `playground`. |
 | R5, R8, R9, R12 | pass | `bugsee.upload.invalid`, `bugsee.createReport.unavailable`, `bugsee.createReport.invalid`, `bugsee.notify.invalid`. |
 | R6, R7 | pass | "Created report" severity 2 with the attachment `notes.txt` containing `hello`; discarding files nothing and a second tap works at once. |
 | R10, R11 | needs token | The notification goes to the app's messaging integration through the backend. The calls resolved `done`. |
-| R13 | pass | The tree has the page's elements (tags, boxes, no text); with the sample box secured it is one `BugseeSecureView` node with nothing below it. The root node's box was wrong on the Reports tab: #160. |
+| R13 | partial | The tree has the page's elements (tags, boxes, no text); with the sample box secured it is one `BugseeSecureView` node with nothing below it. The root node's box was wrong on the Reports tab: #160. |
 | R14 | pass | Colors set before `launch()` took effect: dark blue background, gold text, grey-blue hints, pink version label, raspberry action bar. |
-| R15 | pass | Both keys change the dialog; to see each one with a color different from the default the keys were also set once through the bridge directly (green action bar text, magenta active severity label), and the severity label color is only visible with the priority selector on (R4). |
+| R15 | partial | Both keys are set and read back, but with the Playground's colors (white, light blue) they could not be told apart from the defaults (the action bar text is white by default, and the severity label color needs the priority selector on, R4). To see each one with a color different from the default the keys were also set once through the bridge directly (green action bar text, magenta active severity label), and the severity label color is only visible with the priority selector on (R4). |
 | R16, R17 | pass | Five names after R14, seven after R15, as `#rrggbbaa`; the bad call left every color as it was. |
 | R18 | pass | The colors survive `Stop` and `Launch` (the dialog and `getAppearance` show them). 600 concurrent `setAppearance` / `getAppearance` calls from the page all resolved. |
 | P1, P2, P3, P4, P5, P7 | pass | Read from the report's performance data: the checkout transaction and its child `db.query` (attribute `cart` = 2, `rows` = 2, description "select cart") with status OK; error status on both for P2; `ui.renamed` with "renamed from code"; the child cancelled when the parent finished first; the stale answers. P2 is Android only here (the iOS setters are the open item of #96). |
 | P6 | partial | After Stop and Launch a new transaction works. The cancelled status of the transaction left open belongs to the earlier session and was not seen. |
-| P8 | pass | With `performanceEnabled: false` (launch option) the row shows `trace (inert)`. |
+| P8 | pass, with a deviation | Performance monitoring was switched off with the launch option `performanceEnabled: false`, not in the app's settings on the backend; the row showed `trace (inert)`. |
 | L1 to L9 | pass | L3: `status stopping`, `event Stopping`, `status stopped` heard (no `event Stopped`: the facade delivers `stopped` itself when the native event is lost to the teardown, as documented), `isLaunched: false`, `getStatus()` undefined afterwards. L6: host options `capture.crash-signals = 63` and `capture.logs = false` only, 82 options in effect with enum names. L7: after a stop on Android the host options are still listed (like iOS). L8 `bugsee.relaunch.unavailable`. L9: blackout stays on across the relaunch, all frames of the new session black. |
 | 31, 32 | pass | Blackout on: the report screenshot and every video frame after the call are black, logs still arrive, no view hierarchy in the bundle. Off: the video and screenshot are visible again. |
 | 33, 34 | pass | A blackout started before launch is on after launch (all frames black); Stop ends it (`off` after Stop and after the next Launch). |
@@ -233,7 +233,7 @@ An auto-launch cold start: the report's internal log has `wrapper ready; startup
 
 ### Secure boxes (rows 35 to 40, accuracy)
 
-With the element box secured the report screenshot had a black area of 397 by 70 pixels in a 457 by 1024 screenshot (the box's rectangle is 397 by 68 there), within 2 pixels of the box on every side; the area below and above the box was the page (mean luma 222 and 242), and the box itself was 0. After release, and after the attribute was turned off, the same area was 227. A video frame showed the same black box. The rectangle box (35 CSS px high) was black at the position it was set at (a black area of 397 by 46 pixels) and not at the position it had after the scroll.
+With the element box secured the report screenshot had a black area of 397 by 70 pixels in a 457 by 1024 screenshot (the box's rectangle is 397 by 68 there), within 2 pixels of the box on every side; the area below and above the box was the page (mean luma 222 and 242), and the box itself was 0. After release, and after the attribute was turned off, the same area was 227. A video frame showed the same black box. The rectangle box (35 CSS px high) was black at the position it was set at (a black area of 397 by 46 pixels; the screenshot is 457 pixels wide for 360 CSS pixels, about 1.27 pixels per CSS pixel) and not at the position it had after the scroll.
 
 ### Hardware back button (#139) and `popstate`
 
@@ -252,18 +252,18 @@ In the debug build, with the SDK launched at the start of the process (cold auto
 | Same-origin request to `https://localhost/...` (a 404 too) | yes, `complete` with 404 and an `error` event | `webview` |
 | `CapacitorHttp.get` / `post` (the plugin called directly) | yes | `URLConnection` |
 | WebSocket `wss://` (open, a message each way, close) | yes, events for the open, each message (sizes 7 and 32) and the close | `webview` |
-| `fetch` / `XMLHttpRequest` with `CapacitorHttp` enabled in the Capacitor config | yes, but twice (one `webview`, one `URLConnection` entry per request) and with Capacitor's internal interceptor URL as an extra request: #157 | |
-| `fetch` after `stop()` and `launch()` or `relaunch()` in the same page | no | #156 |
+| `fetch` / `XMLHttpRequest` with `CapacitorHttp` enabled in the Capacitor config | yes, but twice (one `webview`, one `URLConnection` entry per request) and with Capacitor's internal interceptor URL as an extra request, #157 | |
+| `fetch` after `stop()` and `launch()` or `relaunch()` in the same page | no, #156 | |
 
 The page's own resource loads (`https://localhost/assets/...`, the favicon) are captured too, and also as `http` breadcrumbs, but only when the page loads after the SDK launched (a launch from JS comes after the first page load, so the first page's own loads are not in the session).
 
 ### Reports, files and the device
 
-- With the endpoint unreachable the number of pending bundle files never went above 30 (the option `config.max-pending-reports` defaults to 30) and fell when new reports came in: older bundles are removed, so pull them from the device soon. After a burst of 150 reports, a later "Upload a report now" produced no bundle at all until the pending ones were cleared; not investigated further.
+- With the endpoint unreachable the number of pending bundle files never went above 30 (the option `config.max-pending-reports` defaults to 30) and fell when new reports came in: older bundles are removed, so pull them from the device soon.
 - A report's log carries the SDK's own audit lines of the device (SELinux `avc: denied` for a read of `/proc/version` on this device) at Warning level.
 - Attributes (#123): `getAttribute` returns a written `Double` as a `Double` (1.5, -0.25, 1e20, 3.4e38 all kept; 4e38 rejected `failed` as documented), so no valid double write is rejected by the read-back. The report and `getAllAttributes` hold doubles at single precision: #159.
 - Many attributes on one transaction (#96): 2000 attributes set on one open transaction were all kept in the report, the app kept running.
-- Concurrency (#141): 120 handled and 30 unhandled exception calls fired from the page at once with 240 attribute writes and reads: no crash, all attribute calls resolved, the number of reports stayed at the SDK's pending limit. The queue sizes (64 and 32) were not measured, and the lane behaviour of a stop in the middle of calls was not run.
+- Concurrency (#141): 120 handled and 30 unhandled exception calls fired from the page at once with 240 attribute writes and reads: no crash, all attribute calls resolved, the number of reports stayed at the SDK's pending limit. The queue limits were not measured, and the lane behaviour of a stop in the middle of calls was not run.
 - Process behaviour of the device (MagicOS 8): the app process was still alive after 170 s in the background and the report after returning had the `background`, `started` and `foreground` lifecycle crumbs. No battery-management kill was seen in these runs.
 
 ### Native crash (Android section, rows A1 to A3, A5, A6, on the device)

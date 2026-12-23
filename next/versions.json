@@ -4,7 +4,7 @@
   "android": {
     "sdk": "7.7.0",
     "ndk": "7.7.0",
-    "gradlePlugin": "4.1.1",
+    "gradlePlugin": "4.1.2",
     "minSdkFloor": 21
   },
   "ios": {

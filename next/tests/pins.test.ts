@@ -36,6 +36,21 @@ describe('native version pins match versions.json', () => {
     expect(one(gradle(), /"com\.bugsee:bugsee-android-ndk:([^"]+)"/, 'android ndk')).toBe(pins.android.ndk));
   it('android gradle plugin', () =>
     expect(one(gradle(), /(?:"com\.bugsee:bugsee-android-gradle-plugin:|bugseeGradlePluginVersion\s*=\s*")([^"]+)"/, 'gradle plugin')).toBe(pins.android.gradlePlugin));
+  it('the customer doc for the Gradle plugin carries the pinned plugin version in every place it names one', () => {
+    const doc = readFileSync(join(root, 'docs/android-gradle-plugin.md'), 'utf8');
+    const versions = [...doc.matchAll(/bugsee-android-gradle-plugin:([0-9][^'"\s]*)['"]/g)].map((m) => m[1]);
+    expect(versions.length).toBeGreaterThan(0);
+    for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
+    expect(one(doc, /^Version: \*\*([^*]+)\*\*/m, 'doc version line')).toBe(pins.android.gradlePlugin);
+    const design = [...readFileSync(join(root, 'docs/design.md'), 'utf8').matchAll(/Gradle plugin ([0-9]+(?:\.[0-9]+)+)/g)].map((m) => m[1]);
+    expect(design.length).toBeGreaterThan(0);
+    for (const v of design) expect(v).toBe(pins.android.gradlePlugin);
+  });
+  it('the playground applies the plugin version from versions.json, not a literal', () => {
+    const prepare = readFileSync(join(root, 'examples/playground/scripts/prepare-native.mjs'), 'utf8');
+    expect(prepare).toContain('pins.android.gradlePlugin');
+    expect(prepare).toMatch(/patchRootGradle\(t, pins\.android\.gradlePlugin,/);
+  });
   it('ios SPM url equals the central pin', () =>
     expect(one(read('Package.swift'), /\.package\(\s*url:\s*"([^"]+)"\s*,\s*exact:/, 'spm url')).toBe(pins.ios.spmUrl));
   it('ios SPM exact pin', () =>

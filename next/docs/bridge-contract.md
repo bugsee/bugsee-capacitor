@@ -82,7 +82,7 @@ JS owns the per-owner registry and publishes only the per-surface, per-display U
 Native registers report handlers through the wrapper object and ALWAYS completes them: in every case, including `isTerminating == true` and when JS is not available. Forwarding to JS and the report proxy are a later phase. No edit to a report is made in phase 1.
 
 ## Native-side files the contract implies
-- Android: the early provider is named `WrapperEarlyRegistrationProvider`: it must not match `^.*\.Bugsee[A-Za-z0-9_]+InitProvider$` and must not be any of the nine class names the 4.1.1 plugin strips. `initOrder="200"`, extends `BugseeExtensionInitProviderBase`, calls `Bugsee.setWrapper` from `onExtensionCreate()`.
+- Android: the early provider is named `WrapperEarlyRegistrationProvider`: it must not match `^.*\.Bugsee[A-Za-z0-9_]+InitProvider$` and must not be any of the nine class names the 4.1.2 plugin strips. `initOrder="200"`, extends `BugseeExtensionInitProviderBase`, calls `Bugsee.setWrapper` from `onExtensionCreate()`.
 - iOS: registration at plugin load, before any `launch`.
 
 ---

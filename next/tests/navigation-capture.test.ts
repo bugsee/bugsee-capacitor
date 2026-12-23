@@ -598,6 +598,27 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       vi.useRealTimers();
     }
   });
+  it('a diagnostic sink that calls the switch while the capture is replaced leaves exactly one installation', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      let bugsee!: ReturnType<typeof make>['bugsee'];
+      let reenter = false;
+      const made = make(host, { sink: (l) => { if (reenter && /navigationCapture dropped/.test(l)) bugsee.setNavigationCapture(true); } });
+      bugsee = made.bugsee;
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, made.mock);
+      for (let i = 0; i < 60; i++) host.history.pushState(null, '', `/a${i}`);
+      reenter = true;
+      bugsee.setNavigationCapture(true, { includeQuery: true }); // flushes the drops, the sink calls the switch again
+      reenter = false;
+      bugsee.setNavigationCapture(false);
+      expect(host.history.pushState).toBe(host.originals.pushState);
+      expect(host.listeners('popstate')).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('names the dropped navigations when a call replaces the options', async () => {
     fakeTimers();
     try {
@@ -671,6 +692,10 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       expect(mock.named('channelBreadcrumb')).toHaveLength(3); // the breaker is open
       delete mock.rejects['channelBreadcrumb'];
       mock.hangs.add('channelBreadcrumb');
+      await vi.advanceTimersByTimeAsync(1100); // the pause is over
+      host.history.pushState(null, '', '/pending'); // one submit that never answers, left outstanding across the relaunch
+      await flushMicrotasks();
+      expect(mock.named('channelBreadcrumb')).toHaveLength(4);
       await bugsee.relaunch();
       mock.emitLifecycle({ name: 'Launching', data: null });
       mock.emitLifecycle({ name: 'Launched', data: null });

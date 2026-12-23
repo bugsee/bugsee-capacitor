@@ -405,11 +405,20 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     (navigationDiagTimer as { unref?: () => void }).unref?.();
   };
   const syncNavigation = (): void => {
+    // The dropped-count diagnostic goes to the app's sink, which may call back into the switch: it is sent only after this sync has finished
+    // (installed or not), so a nested call sees the final state and cannot leave an installation this one then overwrites.
+    const removed = removeNavigation !== undefined;
     if (removeNavigation) {
       removeNavigation();
       removeNavigation = undefined;
-      flushNavigationDiag();
     }
+    try {
+      installNavigation();
+    } finally {
+      if (removed) flushNavigationDiag();
+    }
+  };
+  const installNavigation = (): void => {
     const rt = navigationRuntime;
     if (!rt || !navigationChoice.on) return;
     const [limiter, breaker, outstanding] = [navigationLimiter, navigationBreaker, navigationOutstanding];

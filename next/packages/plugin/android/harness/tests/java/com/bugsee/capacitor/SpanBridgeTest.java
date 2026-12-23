@@ -38,6 +38,8 @@ public class SpanBridgeTest {
         boolean throwOnCall;
         boolean noChild;
         boolean childrenBornFinished;
+        boolean throwOnGetter;
+        boolean childrenThrowOnGetter;
         final String id;
         final boolean sampled;
 
@@ -72,10 +74,16 @@ public class SpanBridgeTest {
             }
             final FakeSpan c = new FakeSpan(id + "." + children.size(), false);
             c.finished = childrenBornFinished;
+            c.throwOnGetter = childrenThrowOnGetter;
             children.add(c);
             return c;
         }
-        @Override public String getSpanId() { return id; }
+        @Override public String getSpanId() {
+            if (throwOnGetter) {
+                throw new IllegalStateException("native text /private/path");
+            }
+            return id;
+        }
         @Override public String getTraceId() { return "trace-" + id.split("\\.")[0]; }
         @Override public SpanStatus getStatus() { return status; }
         @Override public String getOperation() { return "op"; }
@@ -109,6 +117,7 @@ public class SpanBridgeTest {
     private boolean sdkGivesNoSpan;
     private boolean sdkSpanBornFinished;
     private boolean sdkThrows;
+    private boolean sdkSpanGetterThrows;
     private int nextId = 1;
     private final Object owner = new Object();
 
@@ -127,6 +136,7 @@ public class SpanBridgeTest {
             }
             final FakeSpan span = new FakeSpan("s" + nextId++, true);
             span.finished = sdkSpanBornFinished;
+            span.throwOnGetter = sdkSpanGetterThrows;
             started.add(span);
             return span;
         }).when(sdk).startTransaction(anyString(), anyString(), any());
@@ -411,6 +421,24 @@ public class SpanBridgeTest {
         assertEquals(0, runtime.spans.size());
     }
 
+    @Test
+    public void aGetterThatThrowsAfterTheSdkMadeTheSpanCancelsItAndHoldsNothing() {
+        sdkSpanGetterThrows = true;
+        assertReason(Outcome.Reason.FAILED, spans.startTransaction(owner, "n", "o", null));
+        assertEquals("no handle is held for a span JS never heard of", 0, runtime.spans.size());
+        assertTrue("the span the SDK made is not left open", started.get(0).finished);
+        assertEquals(SpanStatus.CANCELLED, started.get(0).status);
+        sdkSpanGetterThrows = false;
+        final String parent = begin();
+        final FakeSpan p = started.get(1);
+        p.childrenThrowOnGetter = true;
+        assertReason(Outcome.Reason.FAILED, spans.startChild(parent, "c", null));
+        assertTrue("the child the SDK made is cancelled", p.children.get(0).finished);
+        assertEquals(SpanStatus.CANCELLED, p.children.get(0).status);
+        assertEquals("only the parent is held", 1, runtime.spans.size());
+        assertTrue(spans.update(parent, "{}").isOk());
+    }
+
     // ---- the limit ---------------------------------------------------------------------------------------
 
     @Test
@@ -419,8 +447,10 @@ public class SpanBridgeTest {
             begin();
         }
         assertEquals(SpanHandles.MAX_LIVE, runtime.spans.size());
+        assertEquals("nothing evicted yet", 0, runtime.spans.evictions());
         assertFalse(started.get(0).finished);
         final String next = begin();
+        assertEquals("the eviction is counted (and logged)", 1, runtime.spans.evictions());
         assertEquals("sp-" + (SpanHandles.MAX_LIVE + 1), next);
         assertEquals(SpanHandles.MAX_LIVE, runtime.spans.size());
         assertTrue("the oldest was cancelled", started.get(0).finished);

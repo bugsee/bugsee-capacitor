@@ -153,11 +153,13 @@ final class SpanOps {
         guard let id = Self.handleArg(handle), let patch = Self.parsePatch(json) else { completion(.failure(.invalid(op))); return }
         BridgeCore.onMain { [self] in
             guard let entry = live(id) else { completion(.failure(.stale(op))); return }
+            // Every field the SDK can take is applied; a setter this SDK build lacks is not faked, and the call says so.
+            var lacking = false
             if let name = patch.name { entry.span.setName(name) }
-            if let detail = patch.detail { entry.span.setDescription(detail) }
+            if let detail = patch.detail, !entry.span.setDescription(detail) { lacking = true }
             if let attribute = patch.attribute { entry.span.setAttribute(attribute.name, value: attribute.value) }
-            if let status = patch.status { entry.span.setStatus(status) }
-            completion(.success([:]))
+            if let status = patch.status, !entry.span.setStatus(status) { lacking = true }
+            completion(lacking ? .failure(.unavailable(op)) : .success([:]))
         }
     }
 

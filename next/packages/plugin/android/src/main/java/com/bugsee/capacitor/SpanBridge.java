@@ -101,15 +101,29 @@ final class SpanBridge {
     }
 
     private Outcome admitted(final Span span, final Object owner, final boolean transaction) {
-        if (span.isFinished()) {
-            return Outcome.fail(Outcome.Reason.UNAVAILABLE); // finished the moment it is made: the SDK's no-op span, nothing to hold
+        // Read before the span is held: a getter that throws must not leave a handle JS never hears of. The span is open in the SDK by
+        // now and nobody will finish it, so it is cancelled (best effort) before the failure goes on.
+        final String spanId;
+        final String traceId;
+        final Boolean sampled;
+        try {
+            if (span.isFinished()) {
+                return Outcome.fail(Outcome.Reason.UNAVAILABLE); // finished the moment it is made: the SDK's no-op span, nothing to hold
+            }
+            spanId = orEmpty(span.getSpanId());
+            traceId = orEmpty(span.getTraceId());
+            sampled = transaction ? Boolean.valueOf(((Transaction) span).isSampled()) : null;
+        } catch (final Throwable t) {
+            final List<SpanHandles.Entry> orphan = new ArrayList<>();
+            orphan.add(new SpanHandles.Entry("", span, owner, 0));
+            cancel(orphan);
+            throw t;
         }
-        // Read before the span is held: a getter that throws must not leave a handle JS never hears of.
-        final String spanId = orEmpty(span.getSpanId());
-        final String traceId = orEmpty(span.getTraceId());
-        final Boolean sampled = transaction ? Boolean.valueOf(((Transaction) span).isSampled()) : null;
         final List<SpanHandles.Entry> evicted = new ArrayList<>();
         final String handle = table.add(span, owner, evicted);
+        if (!evicted.isEmpty()) {
+            Diag.note("spanEvicted"); // the oldest open span was cancelled for this one: the app is not finishing its spans
+        }
         cancel(evicted);
         // Cancelling an evicted parent cancels the children still open under it (the span being made may be one of them): their handles go too.
         table.removeFinished();

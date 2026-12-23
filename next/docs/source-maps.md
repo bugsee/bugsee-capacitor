@@ -48,7 +48,7 @@ const token = process.env.BUGSEE_APP_TOKEN?.trim();
 
 export default defineConfig({
   build: { sourcemap: Boolean(token) },
-  plugins: token ? [bugseeVitePlugin({ appToken: token })] : [],
+  plugins: token ? [bugseeVitePlugin({ appToken: token, failOnError: true })] : [],
 });
 ```
 
@@ -58,9 +58,10 @@ npx cap sync
 ```
 
 Keep the token in the environment for this pattern (the plugin could also find it in `.env.bugsee-build-plugin`, but then your config does not see it: use one
-place). Without a token the build has no maps and no stamp. By default the plugin deletes the maps after a confirmed upload (`deleteMaps: true`); if the upload fails the maps stay,
-the build still passes, and the failure is printed. Read that output (set `failOnError: true` to fail the build instead), and do not sync until the maps
-are gone.
+place). Without a token the build has no maps and no stamp. By default the plugin deletes the maps after a confirmed upload (`deleteMaps: true`). With its
+default `failOnError: false` a failed upload (a network error, a wrong or expired token) only prints a message: the build still succeeds and the maps stay in
+`<webDir>`, and an `npm run build && npx cap sync` would copy them into the app. That is why the example sets `failOnError: true`, which fails the build
+instead. Keep the `find <webDir> -name '*.map'` gate before `cap sync` as well (it must print nothing).
 
 ## webpack
 
@@ -77,11 +78,11 @@ const token = (process.env.BUGSEE_APP_TOKEN || '').trim();
 
 module.exports = {
   devtool: token ? 'source-map' : false,
-  plugins: token ? [bugseeWebpackPlugin({ appToken: token })] : [],
+  plugins: token ? [bugseeWebpackPlugin({ appToken: token, failOnError: true })] : [],
 };
 ```
 
-Build with `BUGSEE_APP_TOKEN` set in the environment, then `npx cap sync`. Same behaviour as the Vite plugin: stamp inside the build, upload at the end, delete the maps.
+Build with `BUGSEE_APP_TOKEN` set in the environment, then `npx cap sync`. Same behaviour as the Vite plugin: stamp inside the build, upload at the end, delete the maps; `failOnError: true` fails the build when the upload fails.
 Do not set `devtool` to an `eval` or `inline` kind: there is no map file to upload.
 
 ## Angular and Ionic Angular
@@ -89,6 +90,7 @@ Do not set `devtool` to an `eval` or `inline` kind: there is no map file to uplo
 The Angular builders accept no bundler plugin, so run the command line tool on the finished output (the tool is `@bugsee/cli`; pin its version like the plugins'):
 
 ```sh
+set -euo pipefail                                          # a failed step must stop the run: step 4 deletes the maps
 export BUGSEE_APP_TOKEN=<your token>
 ng build --configuration production --source-map          # 1. build with maps (the output directory is <webDir>, "www" in an Ionic app)
 npx @bugsee/cli@0.10.0 sourcemaps inject <webDir>                 # 2. stamp every bundle and map with a debug id
@@ -101,7 +103,7 @@ npx cap sync
 - `inject` is deterministic and running it again is harmless. It appends a registration stub and a `//# debugId=` comment to each `.js` and writes the same
   id into the map. Run `--dry-run` on `inject` or on `debug-files upload` to see what would happen without changing or sending anything.
 - `debug-files upload` needs `--version` and `--build`, and the token in `BUGSEE_APP_TOKEN` (or `--app-token`). It uploads nothing and exits with an error if
-  a map has no debug id, so a missed `inject` is caught there. Step 4 runs only if the upload succeeded (use `set -e`, or `&&` between the steps).
+  a map has no debug id, so a missed `inject` is caught there. Step 4 must run only if the upload succeeded: keep `set -e` (or `&&` between the steps), as in the block above.
 - Do not use `inject` on an Ionic Angular app that has a service worker (`@angular/service-worker`): `ngsw.json` lists the hash of every cached file, and a
   stamped file no longer matches it. Use the upstream `@bugsee/angular` package instead (`ng add @bugsee/angular`, then its `bugsee-angular-upload` step after
   `ng build`), which re-computes those hashes; it is described in the upstream documentation linked above.

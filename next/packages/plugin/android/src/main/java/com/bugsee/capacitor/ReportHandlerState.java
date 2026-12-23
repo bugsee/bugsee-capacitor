@@ -6,8 +6,8 @@ package com.bugsee.capacitor;
  *
  * <p>The phases are also kept in the app's preferences through a {@link Marker}, so a report made before JS is up (a host that launches the SDK
  * natively) still finds out that a handler existed in the run before and is stripped instead of passed through. A JS {@code launch()} that comes
- * after no {@code setReportHandler} of the current page clears them: JS had its chance to set the handler, so a handler the app has since removed
- * stops stripping.
+ * is followed, after a grace, by clearing them when the page did not call {@code setReportHandler} in that time: JS had its chance to set the handler,
+ * so a handler the app has since removed stops stripping.
  */
 final class ReportHandlerState {
     static final int BEFORE = 1;
@@ -36,29 +36,49 @@ final class ReportHandlerState {
     /** The page that last called {@link #set}; 0 when none did in this process. */
     private int registeredPage;
     private boolean touched;
+    private final Object writeLock = new Object();
 
-    /** Binds the preferences (the early provider has a Context) and, unless JS has already set something, reads the phases of the run before. */
-    synchronized void attach(final Marker next) {
-        marker = next == null ? NONE : next;
-        if (!touched) {
-            phases = read(marker);
+    /**
+     * Binds the preferences (the early provider has a Context) and, unless JS has already set something, reads the phases of the run before. The
+     * file is read before the monitor is taken: the SDK's thread asks for {@link #phases} under it and must never wait for a disk.
+     */
+    void attach(final Marker next) {
+        final Marker bound = next == null ? NONE : next;
+        final int saved = read(bound);
+        synchronized (this) {
+            marker = bound;
+            if (!touched) {
+                phases = saved;
+            }
         }
     }
 
-    synchronized void set(final int mask, final int page) {
-        touched = true;
-        phases = mask;
-        registeredPage = page;
-        write(mask);
+    void set(final int mask, final int page) {
+        final Marker bound;
+        synchronized (this) {
+            touched = true;
+            phases = mask;
+            registeredPage = page;
+            bound = marker;
+        }
+        write(bound);
     }
 
-    /** A JS {@code launch}: when this page did not set a handler, none is wanted. */
-    synchronized void jsLaunch(final int page) {
-        if (registeredPage != page && phases != 0) {
+    /**
+     * The grace after a JS {@code launch} has ended: when the page that launched did not set a handler in that time, none is wanted (the app has
+     * since removed it). Until then the phases of the run before stay, so a report made while the page is still setting its handler is stripped.
+     */
+    void clearUnless(final int page) {
+        final Marker bound;
+        synchronized (this) {
+            touched = true;
+            if (registeredPage == page || phases == 0) {
+                return;
+            }
             phases = 0;
-            write(0);
+            bound = marker;
         }
-        touched = true;
+        write(bound);
     }
 
     synchronized int phases() {
@@ -79,11 +99,14 @@ final class ReportHandlerState {
         }
     }
 
-    private void write(final int mask) {
-        try {
-            marker.save(mask);
-        } catch (final Throwable t) {
-            Diag.failure("reportHandler.marker", t.getClass());
+    /** Writes what the phases are now, outside the monitor; two writes cannot interleave, and the later one always carries the newest value. */
+    private void write(final Marker bound) {
+        synchronized (writeLock) {
+            try {
+                bound.save(phases());
+            } catch (final Throwable t) {
+                Diag.failure("reportHandler.marker", t.getClass());
+            }
         }
     }
 }

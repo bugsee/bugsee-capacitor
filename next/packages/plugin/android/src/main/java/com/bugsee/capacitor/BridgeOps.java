@@ -302,7 +302,7 @@ final class BridgeOps {
             done.done(Outcome.fail(Outcome.Reason.FAILED));
             return;
         }
-        runtime.reportHandlers.jsLaunch(); // A50: a handler the page did not set before this launch is not wanted
+        runtime.reportHandlers.jsLaunch(); // A50: a handler kept from the run before is dropped if the page does not set one soon
         // A44: a debuggable host app may carry a development endpoint in its manifest; a bad one refuses the launch.
         try {
             final String endpoint = endpointSource.endpoint(context);

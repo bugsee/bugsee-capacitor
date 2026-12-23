@@ -133,8 +133,11 @@ final class BridgeGlue implements EventEmitter {
         // A37: the page that held the handle is gone; native drops the report with it.
         ops.reports().release();
         ops.spans().release(); // A40: the page that held the span handles is gone
-        runtime.reportHandlers.pageStarted(); // A50: the page that was asked to run the handler is gone: its deliveries end stripped
-        emitPageChanged(runtime.secure.startNewPage());
+        final int token = runtime.secure.startNewPage();
+        // A50: the page that was asked to run the handler is gone: its deliveries end stripped. After the bump, so a callback that comes in
+        // from here on finds the handler not set on the new page and is not asked.
+        runtime.reportHandlers.pageStarted();
+        emitPageChanged(token);
     }
 
     /** Set (UI thread) while our commit-capable client is dispatching a navigation start. */

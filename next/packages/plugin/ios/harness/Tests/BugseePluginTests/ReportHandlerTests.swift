@@ -271,19 +271,57 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertEqual(marker.saved, ReportHandlerState.after)
     }
 
-    func testAJsLaunchThatFollowsNoHandlerOfThisPageClearsTheMarker() {
+    func testTheGraceAfterAJsLaunchClearsAHandlerThePageDidNotSetAndKeepsOneItDid() {
         marker.saved = 3
         let fresh = ReportHandlerState(marker: marker)
         XCTAssertEqual(fresh.phases, 3)
-        fresh.jsLaunch(page: 1)
+        fresh.clearUnless(page: 1)
         XCTAssertEqual(fresh.phases, 0)
         XCTAssertEqual(marker.saved, 0)
         fresh.set(ReportHandlerState.before, page: 1)
-        fresh.jsLaunch(page: 1)   // a launch after the handler was set on this page keeps it
+        fresh.clearUnless(page: 1)   // the page set a handler in the grace: kept
         XCTAssertEqual(fresh.phases, ReportHandlerState.before)
-        fresh.jsLaunch(page: 2)   // a reloaded page that has not set it again does not
+        fresh.clearUnless(page: 2)   // a launch of a page that has not set it
         XCTAssertEqual(fresh.phases, 0)
         XCTAssertFalse(fresh.registeredOn(page: 2))
+    }
+
+    func testAJsLaunchKeepsTheHandlerOfTheRunBeforeUntilTheGraceEnds() {
+        marker.saved = ReportHandlerState.before
+        let late = ReportHandlerPipeline(state: ReportHandlerState(marker: marker), page: { 1 }, scheduler: manual.scheduler)
+        late.jsLaunch()
+        XCTAssertTrue(manual.has(ReportHandlerPipeline.launchGrace))
+        let recovered = HandlerFake("r1", kind: "crash")
+        var done = 0
+        late.dispatch(after: false, report: recovered, isTerminating: false, awaited: true) { done += 1 }   // launch, then setReportHandler: this one comes in between
+        XCTAssertEqual(done, 1)
+        XCTAssertTrue(recovered.stripped)
+        late.setPhases(before: true, after: false)   // the page sets its handler within the grace
+        manual.fire(ReportHandlerPipeline.launchGrace)
+        XCTAssertEqual(late.state.phases, ReportHandlerState.before)
+        XCTAssertEqual(marker.saved, ReportHandlerState.before)
+
+        let other = MemoryMarker()
+        other.saved = ReportHandlerState.before
+        let removed = ReportHandlerPipeline(state: ReportHandlerState(marker: other), page: { 1 }, scheduler: manual.scheduler)
+        removed.jsLaunch()   // the app no longer sets a handler
+        manual.fire(ReportHandlerPipeline.launchGrace)
+        XCTAssertEqual(removed.state.phases, 0)
+        XCTAssertEqual(other.saved, 0)
+    }
+
+    func testTheAfterPhaseOfTheReportThatJustEndedStartsAWindowOfItsOwn() {
+        pipeline.setPhases(before: true, after: true)
+        ask(HandlerFake("a")) {}
+        now = 15
+        pipeline.complete(handle: "rh-1", failed: false)
+        now = 15.1
+        ask(HandlerFake("a"), after: true) {}   // it was not in the line while its before phase ran
+        XCTAssertEqual(sent.events[1].deadlineMs, 20_000)
+        pipeline.complete(handle: "rh-2", failed: false)
+        now = 15.2
+        ask(HandlerFake("b"), after: true) {}   // another report's after phase joins the run that began at 15.1
+        XCTAssertEqual(sent.events[2].deadlineMs, 19_900)
     }
 
     func testNoListenerStripsAndCompletesOnce() {
@@ -399,21 +437,18 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertSuccess(rig.core.completeReportHandler(handle: "rh-404", failed: true))   // gone is not an error
     }
 
-    func testAJsLaunchClearsAHandlerThePageNeverSetAndKeepsOneItDid() {
+    func testAJsLaunchKeepsTheKeptHandlerAtOnce() {
         marker.saved = 3
-        let rig = Rig(reportHandlerMarker: marker)
+        let rig = Rig(reportHandlerMarker: marker, reportHandlerScheduler: manual.scheduler)
         XCTAssertEqual(rig.state.reportHandlers.state.phases, 3)
         let options = json([WrapperConstants.crashSignalsOption: 3])
-        func launch() {
-            let exp = expectation(description: "launch")
-            rig.core.launch(token: "TOK", optionsJson: options) { _ in exp.fulfill() }
-            wait(for: [exp], timeout: 10)
-        }
-        launch()
-        XCTAssertEqual(rig.state.reportHandlers.state.phases, 0)
-        _ = rig.core.setReportHandler(before: true, after: true)
-        launch()
-        XCTAssertEqual(rig.state.reportHandlers.state.phases, 3)
+        let exp = expectation(description: "launch")
+        rig.core.launch(token: "TOK", optionsJson: options) { _ in exp.fulfill() }
+        wait(for: [exp], timeout: 10)
+        XCTAssertEqual(rig.state.reportHandlers.state.phases, 3)   // the grace has not ended: the page may still set its handler
+        XCTAssertTrue(manual.has(ReportHandlerPipeline.launchGrace))
+        manual.fire(ReportHandlerPipeline.launchGrace)
+        XCTAssertEqual(rig.state.reportHandlers.state.phases, 0)   // it did not
     }
 
     // MARK: a handler's report through the created-report operations
@@ -464,5 +499,66 @@ final class ReportHandlerTests: XCTestCase {
         adapter.onBeforeReportCreated(report, isTerminating: false) { done += 1 }   // no handler: nothing of the report is touched
         adapter.onAfterReportCreated(report, isTerminating: true) { done += 1 }
         XCTAssertEqual(done, 2)
+    }
+
+    // MARK: the SDK's report contract
+
+    /// The members of the SDK's report contract that the strip and the adapter touch, answered the way the SDK's report answers them.
+    @objc(BGSFakeContract) final class FakeContract: NSObject {
+        @objc let reportId = "r1"
+        @objc let type = "crash"
+        @objc var summary: String?
+        @objc var videoIncluded = true
+        @objc let attachments = NSMutableArray()
+        var clears = 0
+        @objc func clearAttachments() { clears += 1; attachments.removeAllObjects() }
+    }
+
+    /// The same without the optional video flag, as a conformer that predates it.
+    @objc(BGSFakeContractWithoutVideo) final class FakeContractWithoutVideo: NSObject {
+        @objc let reportId = "r2"
+        @objc let type = "bug"
+        @objc let attachments = NSMutableArray()
+        @objc func clearAttachments() { attachments.removeAllObjects() }
+    }
+
+    func testTheStripOfTheSdksReportTurnsTheVideoOffAndEmptiesTheAttachments() {
+        let fake = FakeContract()
+        fake.attachments.add(NSObject())
+        let report = ContractReport(unsafeBitCast(fake, to: (any BGSReportContract).self))
+        XCTAssertEqual(report.reportId, "r1")
+        XCTAssertEqual(report.kind, "crash")
+        XCTAssertTrue(report.videoIncluded)
+        XCTAssertTrue(report.strip())
+        XCTAssertFalse(fake.videoIncluded)
+        XCTAssertEqual(fake.attachments.count, 0)
+        XCTAssertEqual(fake.clears, 1)
+        XCTAssertFalse(report.videoIncluded)
+    }
+
+    func testAReportWithoutTheVideoFlagIsStrippedOfAttachmentsButSaysItCouldNotDropTheVideo() {
+        let fake = FakeContractWithoutVideo()
+        fake.attachments.add(NSObject())
+        let report = ContractReport(unsafeBitCast(fake, to: (any BGSReportContract).self))
+        XCTAssertTrue(report.videoIncluded)   // the SDK reads a report without the member as including it
+        XCTAssertFalse(report.strip())
+        XCTAssertEqual(fake.attachments.count, 0)
+        XCTAssertEqual(report.kind, "bug")
+    }
+
+    func testTheAdapterStripsTheSdksReportWhenTheSdkDoesNotWaitForTheCompletion() {
+        let rig = Rig(reportHandlerScheduler: manual.scheduler)
+        rig.state.reportHandlers.setPhases(before: true, after: true)
+        rig.state.reportHandlers.setEmitter { _, _, _, _, _ in true }
+        guard let adapter = rig.registrar.lastWrapper as? BugseeWrapperAdapter else { return XCTFail() }
+        let fake = FakeContract()
+        fake.attachments.add(NSObject())
+        var done = 0
+        // Not launched, so the SDK's own flag reads "not awaited": the handler must not be asked, and the report is stripped.
+        adapter.onBeforeReportCreated(unsafeBitCast(fake, to: (any BGSReportContract).self), isTerminating: false) { done += 1 }
+        XCTAssertEqual(done, 1)
+        XCTAssertFalse(fake.videoIncluded)
+        XCTAssertEqual(fake.attachments.count, 0)
+        XCTAssertEqual(rig.state.reportHandlers.pendingCount, 0)
     }
 }

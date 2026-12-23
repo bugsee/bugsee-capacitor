@@ -21,8 +21,8 @@ export interface HandlerReport extends Omit<CreatedReport, 'upload' | 'discard'>
 }
 
 /**
- * Both callbacks are optional. Each may be async; the report is uploaded when it settles. If a callback throws, rejects or has not settled by the
- * deadline, the report is still uploaded, but without its captured video and without any attachment (edits already made to its text fields stay).
+ * Both callbacks are optional. Each may be async; the report is uploaded when it settles. If a callback throws, rejects, has not settled by the
+ * deadline, or made an edit that was refused (even one it caught or did not await: it cannot know the redaction landed), the report is still uploaded, but without its captured video and without any attachment (edits already made to its text fields stay).
  */
 export interface ReportHandler {
   onBeforeReportCreated?(report: HandlerReport): void | Promise<void>;
@@ -31,8 +31,8 @@ export interface ReportHandler {
 
 export interface ReportHandlerApi {
   /**
-   * Sets (or, with `null`, removes) the handler the SDK runs on every report before it is uploaded. Set it before `launch()` to also see the
-   * reports the SDK recovers at launch.
+   * Sets (or, with `null`, removes) the handler the SDK runs on every report before it is uploaded. Set it, and wait for the promise, before `launch()`: a handler
+   * set after `launch()` misses the reports the SDK recovers at launch (until it is set they are stripped if the app set a handler in its last run, else uploaded as they are).
    *
    * Native waits for the handler at most the SDK's per-callback time less a third (20 s of the default 30 s; Android reads the
    * `configReportHandlerCallbackTimeout` option). Where the SDK does not wait for it (a report recovered after a crash, and a report made while
@@ -127,11 +127,16 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
     // Edits on a handle cross one after another, so a handler that does not await them returns before they have crossed. The report is not
     // released until every call the handler made has settled (or the deadline has passed), so none of them lands as `stale`.
     const issued: Promise<unknown>[] = [];
+    let refused = false;
     const track =
       <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
       (...args: A): Promise<R> => {
         const result = call(...args);
-        issued.push(result.then(noop, noop));
+        issued.push(
+          result.then(noop, (caught: unknown) => {
+            if (!codeOf(caught, 'edit').endsWith('.stale')) refused = true; // a late call is not a failure; any other refusal is
+          }),
+        );
         return result;
       };
     const report: HandlerReport = Object.freeze({
@@ -164,6 +169,12 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
         say(`reportHandler.${phase} threw ${errorClass(caught)}`);
       })
       .then(drain)
+      .then(() => {
+        if (refused && !failed) {
+          failed = true; // an edit the handler made was refused (caught or not): it cannot know the redaction landed
+          say(`reportHandler.${phase} edit refused`);
+        }
+      })
       .finally(() => {
         clearTimeout(timer);
         const late = dead; // past the deadline native has already uploaded the report: nothing to answer

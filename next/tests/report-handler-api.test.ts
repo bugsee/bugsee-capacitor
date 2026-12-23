@@ -311,7 +311,8 @@ describe('a delivery', () => {
       expect(mock.named('addAttachment').map((c) => (c.args as { handle: string }).handle)).toEqual(['rh-7']);
       expect(mock.named('readReport').map((c) => c.args)).toEqual([{ handle: 'rh-7' }]);
       expect(outcome).toBe('bugsee.updateReport.invalid');
-      expect(completions(mock)).toEqual([{ handle: 'rh-7', failed: false }]);
+      // the handler caught the refusal itself, but it cannot know the redaction it wanted landed: native strips
+      expect(completions(mock)).toEqual([{ handle: 'rh-7', failed: true }]);
     });
     it('holds the report until every edit the handler started has crossed, even when the handler did not await them', async () => {
       const { mock, bugsee } = make();
@@ -332,16 +333,42 @@ describe('a delivery', () => {
       ]);
       expect(completions(mock)).toEqual([{ handle: 'rh-8', failed: false }]);
     });
-    it('does not fail the handler when an edit it did not await is refused', async () => {
+    it('fails the delivery when an edit is refused, whether or not the handler awaited or caught it', async () => {
       const { mock, bugsee } = make();
       await bugsee.setReportHandler({
         onBeforeReportCreated(report) {
-          void report.setSeverity(9).catch(() => undefined);
+          void report.setSeverity(9).catch(() => undefined); // refused before the bridge, and swallowed
+        },
+        async onAfterReportCreated(report) {
+          await report.setSeverity(9).catch(() => undefined);
         },
       });
       mock.emitReportHandler(event({ handle: 'rh-9' }));
+      mock.emitReportHandler(event({ handle: 'rh-10', phase: 'after' }));
       await flushMicrotasks(200);
-      expect(completions(mock)).toEqual([{ handle: 'rh-9', failed: false }]);
+      expect(completions(mock)).toEqual([
+        { handle: 'rh-9', failed: true },
+        { handle: 'rh-10', failed: true },
+      ]);
+    });
+    it('does not count an edit that arrives after the deadline as a failure', async () => {
+      vi.useFakeTimers();
+      try {
+        const { mock, bugsee } = make();
+        let report: HandlerReport | undefined;
+        await bugsee.setReportHandler({
+          onBeforeReportCreated(r) {
+            report = r;
+            return new Promise<void>(() => undefined); // never settles
+          },
+        });
+        mock.emitReportHandler(event({ handle: 'rh-11', deadlineMs: 1000 }));
+        await vi.advanceTimersByTimeAsync(1500);
+        await expect(report!.setSummary('late')).rejects.toMatchObject({ code: 'bugsee.updateReport.stale' });
+        expect(completions(mock)).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
     it('has no upload and no discard', async () => {
       const { mock, bugsee } = make();

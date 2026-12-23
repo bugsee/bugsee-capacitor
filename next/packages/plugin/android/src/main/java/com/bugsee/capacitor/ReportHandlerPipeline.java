@@ -40,7 +40,9 @@ final class ReportHandlerPipeline {
      * The SDK runs its callbacks one at a time and counts the time a callback waits in the line against that callback's own bound, so a delivery that
      * follows another straight away has less of the window than a fresh one. Deliveries closer together than this are one run of the line.
      */
-    static final long CHAIN_GAP_MS = 250L;
+    static final long CHAIN_GAP_MS = 2_000L;
+    /** How long after a JS {@code launch} the page has to call {@code setReportHandler} before a handler kept from the run before is dropped. */
+    static final long LAUNCH_GRACE_MS = 10_000L;
 
     /** A monotonic clock in milliseconds. */
     interface Clock {
@@ -96,6 +98,7 @@ final class ReportHandlerPipeline {
     private long chainStart;
     private long lastEnd;
     private boolean ended;
+    private String lastReportId = "";
 
     ReportHandlerPipeline(final ReportHandlerState state, final Page page, final Emitter emitter, final BridgeOps.Scheduler scheduler) {
         this.state = state;
@@ -123,9 +126,18 @@ final class ReportHandlerPipeline {
         state.set((before ? ReportHandlerState.BEFORE : 0) | (after ? ReportHandlerState.AFTER : 0), page.current());
     }
 
-    /** A JS {@code launch}. */
+    /**
+     * A JS {@code launch}: the page has {@link #LAUNCH_GRACE_MS} to set its handler; a handler kept from the run before is dropped after that when it
+     * did not. Until then reports are stripped (a recovered report made at launch is the one this protects).
+     */
     void jsLaunch() {
-        state.jsLaunch(page.current());
+        final int launchPage = page.current();
+        try {
+            scheduler.schedule(() -> state.clearUnless(launchPage), LAUNCH_GRACE_MS);
+        } catch (final Throwable t) {
+            Diag.failure("reportHandler.timer", t.getClass());
+            state.clearUnless(launchPage);
+        }
     }
 
     /** {@code completeReportHandler}: JS is done. A handle that is gone (the deadline passed) is ignored. */
@@ -222,7 +234,7 @@ final class ReportHandlerPipeline {
             completion.run();
             return;
         }
-        final long deadlineMs = remainingMs(liveDeadlineMs(readSeconds()));
+        final long deadlineMs = remainingMs(liveDeadlineMs(readSeconds()), reportId, after);
         if (deadlineMs < MIN_USEFUL_DEADLINE_MS || handles.size() >= MAX_PENDING) {
             stripAndRemember(report, reportId);
             completion.run();
@@ -279,15 +291,20 @@ final class ReportHandlerPipeline {
         synchronized (chainLock) {
             ended = true;
             lastEnd = clock.nowMs();
+            lastReportId = handle.reportId;
         }
         handle.completion.run();
     }
 
-    /** What is left of {@code windowMs} for a delivery that starts now, counting from the start of the run of the line it belongs to. */
-    private long remainingMs(final long windowMs) {
+    /**
+     * What is left of {@code windowMs} for a delivery that starts now, counting from the start of the run of the line it belongs to. The after
+     * phase of the report whose delivery just ended did not exist yet while that one ran, so it cannot have waited behind it: it starts a window.
+     */
+    private long remainingMs(final long windowMs, final String reportId, final boolean after) {
         final long now = clock.nowMs();
         synchronized (chainLock) {
-            if (handles.isEmpty() && (!ended || now - lastEnd >= CHAIN_GAP_MS)) {
+            final boolean ownAfter = after && ended && !reportId.isEmpty() && reportId.equals(lastReportId);
+            if (handles.isEmpty() && (!ended || ownAfter || now - lastEnd >= CHAIN_GAP_MS)) {
                 chainStart = now;
             }
             return windowMs - (now - chainStart);

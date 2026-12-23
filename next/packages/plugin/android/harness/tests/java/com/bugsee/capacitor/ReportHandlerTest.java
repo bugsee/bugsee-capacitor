@@ -287,6 +287,21 @@ public class ReportHandlerTest {
     }
 
     @Test
+    public void theAfterPhaseOfTheReportThatJustEndedStartsAWindowOfItsOwn() {
+        handler(true, true);
+        pipeline.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE);
+        nowMs = 15_000;
+        pipeline.complete("rh-1", false);
+        nowMs = 15_100;
+        pipeline.dispatch(true, report("a", IssueType.Bug), false, () -> { }, LIVE); // it was not in the line while its before phase ran
+        assertEquals("20000", emitted.get(1)[4]);
+        pipeline.complete("rh-2", false);
+        nowMs = 15_200;
+        pipeline.dispatch(true, report("b", IssueType.Bug), false, () -> { }, LIVE); // another report's after phase joins the run that began at 15100
+        assertEquals("19900", emitted.get(2)[4]);
+    }
+
+    @Test
     public void aDeliveryWhoseWindowIsUsedUpByTheOnesBeforeItIsStrippedNotAsked() {
         handler(true, true);
         final AtomicInteger done = new AtomicInteger();
@@ -394,11 +409,8 @@ public class ReportHandlerTest {
         assertEquals(ReportHandlerState.AFTER, saved[0]);
     }
 
-    @Test
-    public void aJsLaunchThatFollowsNoHandlerOfThisPageClearsTheMarker() {
-        final ReportHandlerState fresh = new ReportHandlerState();
-        final int[] saved = {ReportHandlerState.BEFORE | ReportHandlerState.AFTER};
-        fresh.attach(new ReportHandlerState.Marker() {
+    private static ReportHandlerState.Marker saving(final int[] saved) {
+        return new ReportHandlerState.Marker() {
             @Override
             public int load() {
                 return saved[0];
@@ -408,16 +420,64 @@ public class ReportHandlerTest {
             public void save(final int phases) {
                 saved[0] = phases;
             }
-        });
+        };
+    }
+
+    @Test
+    public void theGraceAfterAJsLaunchClearsAHandlerThePageDidNotSetAndKeepsOneItDid() {
+        final ReportHandlerState fresh = new ReportHandlerState();
+        final int[] saved = {ReportHandlerState.BEFORE | ReportHandlerState.AFTER};
+        fresh.attach(saving(saved));
         assertEquals(3, fresh.phases());
-        fresh.jsLaunch(1);
+        fresh.clearUnless(1);
         assertEquals(0, fresh.phases());
         assertEquals(0, saved[0]);
         fresh.set(ReportHandlerState.BEFORE, 1);
-        fresh.jsLaunch(1); // a launch after the handler was set on this page keeps it
+        fresh.clearUnless(1); // the page set a handler in the grace: kept
         assertEquals(ReportHandlerState.BEFORE, fresh.phases());
         assertEquals(ReportHandlerState.BEFORE, saved[0]);
-        fresh.jsLaunch(2); // a launch on a reloaded page that has not set it again does not
+        fresh.clearUnless(2); // a launch of a page that has not set it
+        assertEquals(0, fresh.phases());
+        assertEquals(0, saved[0]);
+    }
+
+    @Test
+    public void aJsLaunchKeepsTheHandlerOfTheRunBeforeUntilTheGraceEnds() {
+        final int[] saved = {ReportHandlerState.BEFORE};
+        final ReportHandlerState fresh = new ReportHandlerState();
+        fresh.attach(saving(saved));
+        final ReportHandlerPipeline late = new ReportHandlerPipeline(fresh, () -> 1, (h, p, r, t, d) -> true, scheduler);
+        late.jsLaunch();
+        assertEquals(Collections.singletonList(ReportHandlerPipeline.LAUNCH_GRACE_MS), scheduler.delays);
+        final Report recovered = report("r1", IssueType.Crash);
+        final AtomicInteger done = new AtomicInteger();
+        late.dispatch(false, recovered, false, done::incrementAndGet, LIVE); // launch, then setReportHandler: this one comes in between
+        assertEquals(1, done.get());
+        assertStripped(recovered);
+        late.setPhases(true, false); // the page sets its handler within the grace
+        scheduler.fire(0);
+        assertEquals(ReportHandlerState.BEFORE, fresh.phases());
+        assertEquals(ReportHandlerState.BEFORE, saved[0]);
+
+        final int[] savedTwo = {ReportHandlerState.BEFORE};
+        final ReportHandlerState none = new ReportHandlerState();
+        none.attach(saving(savedTwo));
+        final ReportHandlerPipeline removed = new ReportHandlerPipeline(none, () -> 1, (h, p, r, t, d) -> true, scheduler);
+        removed.jsLaunch(); // the app no longer sets a handler
+        scheduler.fire(1);
+        assertEquals(0, none.phases());
+        assertEquals(0, savedTwo[0]);
+    }
+
+    @Test
+    public void aSchedulerThatRefusesTheGraceClearsAtOnce() {
+        final int[] saved = {3};
+        final ReportHandlerState fresh = new ReportHandlerState();
+        fresh.attach(saving(saved));
+        final ReportHandlerPipeline refusing = new ReportHandlerPipeline(fresh, () -> 1, (h, p, r, t, d) -> true, (task, delayMs) -> {
+            throw new IllegalStateException("x");
+        });
+        refusing.jsLaunch();
         assertEquals(0, fresh.phases());
     }
 
@@ -774,6 +834,7 @@ public class ReportHandlerTest {
         final FakeEmitter emitter = new FakeEmitter();
         runtime.hub.setEmitter(emitter);
         runtime.reportHandlers.setPhases(true, true);
+        runtime.reportHandlers.setClock(() -> 0L);
         options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, 12);
         runtime.reportHandlers.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE);
         assertEquals("8000", emitter.handlerEvents.get(0)[4]);
@@ -789,32 +850,18 @@ public class ReportHandlerTest {
     }
 
     @Test
-    public void aJsLaunchClearsAHandlerThePageNeverSetAndKeepsOneItDid() {
+    public void aJsLaunchKeepsTheKeptHandlerAtOnce() {
         final FakeSdk sdk = new FakeSdk();
         final WrapperRuntime runtime = TestSupport.runtime(new FakeEnv(), sdk);
         final BridgeOps.SdkPort port = mock(BridgeOps.SdkPort.class);
         final BridgeOps ops = new BridgeOps(runtime, null, port);
-        runtime.reportHandlers.state().attach(new ReportHandlerState.Marker() {
-            @Override
-            public int load() {
-                return 3;
-            }
-
-            @Override
-            public void save(final int phases) {
-            }
-        });
+        runtime.reportHandlers.state().attach(saving(new int[] {3}));
         assertEquals(3, runtime.reportHandlers.state().phases());
         final String options = "{\"com.bugsee.option.capture.crash-signals\":3}";
         ops.launch(mock(android.content.Context.class), "TOK", options, o -> { });
-        assertEquals(0, runtime.reportHandlers.state().phases());
-        ops.setReportHandler(true, true);
-        ops.launch(mock(android.content.Context.class), "TOK", options, o -> { });
-        assertEquals(3, runtime.reportHandlers.state().phases());
-        // an invalid launch is refused before anything is decided
-        ops.setReportHandler(false, false);
+        assertEquals(3, runtime.reportHandlers.state().phases()); // the grace has not ended: the page may still set its handler
         ops.setReportHandler(true, false);
-        ops.launch(mock(android.content.Context.class), "", options, o -> { });
+        ops.launch(mock(android.content.Context.class), "TOK", options, o -> { });
         assertEquals(ReportHandlerState.BEFORE, runtime.reportHandlers.state().phases());
     }
 

@@ -133,7 +133,7 @@ export function createNavigationCapture(env?: () => NavigationEnv): NavigationCa
             // A method inherited from History.prototype is looked up live, so a script that patches the prototype after install is not skipped.
             // Not when this wrapper is already running (another script's patch saved it and calls it back): that would loop, so the saved original is used.
             let callee: Fn = call;
-            if (!own && !running) {
+            if (live && !own && !running) {
               try {
                 const inherited = (Object.getPrototypeOf(history) as HistoryLike | null)?.[method];
                 if (typeof inherited === 'function' && inherited !== wrapper) callee = inherited;

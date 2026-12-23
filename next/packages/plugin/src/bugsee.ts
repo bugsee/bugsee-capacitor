@@ -748,11 +748,13 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     },
     setNavigationCapture(enabled, options) {
       const given = options === undefined ? {} : options;
-      let ok = typeof enabled === 'boolean' && given !== null && typeof given === 'object' && !Array.isArray(given);
+      let ok = typeof enabled === 'boolean';
       let includeQuery = false;
       let includeFragment = false;
       if (ok) {
         try {
+          // Inside the try: Array.isArray throws for a revoked Proxy.
+          if (given === null || typeof given !== 'object' || Array.isArray(given)) throw new Error('not an options object');
           const read = given as Record<string, unknown>;
           for (const key of Object.keys(read)) if (key !== 'includeQuery' && key !== 'includeFragment') ok = false;
           const q = read['includeQuery'];

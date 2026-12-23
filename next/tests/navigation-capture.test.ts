@@ -232,9 +232,16 @@ describe('navigation capture (History wrapper)', () => {
     expect(history.pushState(null, '', '/loop')).toBe('pushed');
     expect(host.loc.pathname).toBe('/loop');
     expect(records).toEqual([{ from: '/home', to: '/loop', method: 'pushState' }]);
+    let patchRuns = 0;
+    const patch = proto.pushState;
+    proto.pushState = function (...args: unknown[]) {
+      patchRuns += 1;
+      return patch.apply(this, args);
+    };
     restore();
     expect(history.pushState(null, '', '/after')).toBe('pushed'); // the patch calls the dead wrapper: no loop, no record
     expect(records).toHaveLength(1);
+    expect(patchRuns).toBe(1); // the dead wrapper calls its saved original, not the patch again
   });
   it('a hostile history accessor is skipped, not thrown from install', () => {
     const host = fakeHost();
@@ -455,9 +462,11 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
   it('rejects a bad enabled value or bad options synchronously, and changes nothing', () => {
     const host = fakeHost();
     const { bugsee } = make(host);
-    const bad: Array<[unknown, unknown?]> = [['yes'], [1], [undefined], [true, null], [true, 'x'], [true, []], [true, { includeQuery: 'y' }], [true, { other: true }], [true, { includeFragment: 1 }]];
-    for (const [a, b] of bad) {
-      expect(() => (bugsee.setNavigationCapture as (a: unknown, b?: unknown) => void)(a, b), JSON.stringify([a, b])).toThrow('bugsee.setNavigationCapture.invalid');
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const bad: Array<[unknown, unknown?]> = [[true, revoked.proxy], ['yes'], [1], [undefined], [true, null], [true, 'x'], [true, []], [true, { includeQuery: 'y' }], [true, { other: true }], [true, { includeFragment: 1 }]];
+    for (const [i, [a, b]] of bad.entries()) {
+      expect(() => (bugsee.setNavigationCapture as (a: unknown, b?: unknown) => void)(a, b), `case ${i}`).toThrow('bugsee.setNavigationCapture.invalid');
     }
     expect(() => bugsee.setNavigationCapture(true, { get includeQuery(): boolean { throw new Error('x'); } })).toThrow('bugsee.setNavigationCapture.invalid');
     expect(host.history.pushState).toBe(host.originals.pushState);

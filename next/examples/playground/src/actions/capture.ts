@@ -93,6 +93,13 @@ export const captureActions: ReadonlyArray<Action<CaptureHarness>> = [
     run: async (api) => (api.history.pushState(null, '', '/playground/cart?email=a@b.c#top'), done()),
   },
   {
+    id: 'navigation-push-other',
+    title: 'Change the page address to another path',
+    call: "history.pushState(null, '', '/playground/orders')",
+    expect: 'With navigation breadcrumbs on: one breadcrumb "/playground/orders" with from "/playground/cart". Off: none. The address stays changed until reload.',
+    run: async (api) => (api.history.pushState(null, '', '/playground/orders'), done()),
+  },
+  {
     id: 'navigation-off',
     title: 'Turn navigation breadcrumbs off',
     call: 'Bugsee.setNavigationCapture(false)',

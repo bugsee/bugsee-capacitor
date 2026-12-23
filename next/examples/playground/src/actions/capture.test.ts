@@ -54,8 +54,8 @@ describe('capture actions', () => {
   });
   it('the navigation actions flip the switch and push one address with a query and a fragment', async () => {
     const { api, calls } = fake();
-    for (const id of ['navigation-on', 'navigation-push', 'navigation-off']) await byId(id).run(api);
-    expect(calls).toEqual([['setNavigationCapture', true], ['pushState', null, '', '/playground/cart?email=a@b.c#top'], ['setNavigationCapture', false]]);
+    for (const id of ['navigation-on', 'navigation-push', 'navigation-push-other', 'navigation-off']) await byId(id).run(api);
+    expect(calls).toEqual([['setNavigationCapture', true], ['pushState', null, '', '/playground/cart?email=a@b.c#top'], ['pushState', null, '', '/playground/orders'], ['setNavigationCapture', false]]);
   });
   it('the redaction filter action installs a filter, and the clear action removes it', async () => {
     const { api, calls } = fake();

@@ -26,7 +26,7 @@ Pod::Spec.new do |s|
   s.version = '0.0.0'
   s.summary = 'Bugsee SDK for Capacitor'
   s.homepage = 'https://www.bugsee.com'
-  s.license = { :type => 'Commercial', :text => 'SEE LICENSE IN LICENSE' }
+  s.license = { :type => 'MIT', :file => 'LICENSE' }
   s.author = 'Bugsee'
   s.ios.deployment_target = '15.0'
   s.source = { :http => 'https://download.bugsee.com/sdk/ios/spm/Bugsee-7.2.0.zip', :sha256 => 'c165a6f1281eb22d2a3a1d9eae5d2847ddbea56415da994ebf73474c9669d949' }

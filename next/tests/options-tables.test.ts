@@ -291,3 +291,26 @@ describe('enum option names are unambiguous (A42 reads a number back to its firs
     }
   });
 });
+
+describe('the fetched-against-vendored check is a blocking check (issue 190)', () => {
+  const root = resolve(NEXT as string, '..');
+  const workflow = readFileSync(join(root, '.github/workflows/options-manifests.yml'), 'utf8');
+  const on = /^on:\n((?: {2}.*\n|#.*\n|\n)+)/m.exec(workflow)?.[1] ?? '';
+  it('runs on every pull request without a path filter, in the merge queue, on push to main and as a reusable workflow, and has no schedule', () => {
+    for (const trigger of ['pull_request', 'merge_group', 'workflow_call', 'workflow_dispatch']) expect(on, trigger).toMatch(new RegExp(`^ {2}${trigger}:`, 'm'));
+    expect(on).toMatch(/^ {2}push:\n {4}branches: \[main\]\n(?! {4}paths)/m);
+    expect(on).not.toMatch(/schedule|cron|paths/);
+    expect(workflow).not.toMatch(/^\s*- cron:/m);
+  });
+  it('runs the --check script, which fails the job on a failed download', () => {
+    expect(workflow).toContain('node tools/options/refresh-fixtures.mjs --check');
+    expect(workflow).not.toMatch(/continue-on-error|\|\| true/);
+  });
+  it('the release script runs the check before it changes or tags anything', () => {
+    const release = readFileSync(join(root, 'scripts/release.sh'), 'utf8');
+    const check = release.indexOf('refresh-fixtures.mjs" --check');
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(release.indexOf('# 1. Update version.txt'));
+    expect(release).toMatch(/set -euo pipefail/);
+  });
+});

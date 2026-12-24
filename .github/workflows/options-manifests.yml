@@ -1,32 +1,28 @@
 name: option manifests
 
 # Checks that the committed copies of the SDKs' published option manifests (next/tools/options/fixtures) are byte for byte what is
-# published for the versions next/versions.json pins. Runs weekly, after a push to main that moves a pin, a vendored copy, one of the
-# two scripts or this workflow, and on demand. The network lives here only, never in pull-request CI, so an outage of the download host cannot block a
-# pull request; the offline checks (generated tables equal a fresh generation, fixtures match checksums.json) run in next CI. Read-only:
-# no secrets, no writes. A published manifest is immutable, so a failure means a pin moved without a refresh, a copy was edited, or a
-# pinned manifest is no longer published, or the download host could not be reached (re-run the job). GitHub disables scheduled workflows of a public repository after 60 days without repository
-# activity, and a disabled workflow runs on no trigger until it is re-enabled in the Actions tab.
+# published for the versions next/versions.json pins, so a drifted copy can never be merged or shipped. It is a blocking check:
+#   - on every pull request (no path filter, and not behind the native path filter of next CI), so it is a required-check candidate;
+#   - in the merge queue (merge_group) and on every push to main;
+#   - as a reusable workflow (workflow_call): the release workflow calls it and its publish job `needs` it;
+#   - on demand.
+# The download retries a failed request a few times with growing waits (a missing manifest, HTTP 403 or 404, is not retried); a failed
+# download after the retries fails the job. It never passes without having compared both manifests. Read-only: no secrets, no writes.
+# The offline checks (generated tables equal a fresh generation, fixtures match checksums.json) run in next CI.
 on:
-  schedule:
-    - cron: "41 6 * * 1"
-  # After a merge that moves a pin or a vendored copy, so a wrong copy is found at once and not at the next weekly run (a push to main is not pull-request CI).
+  pull_request:
   push:
     branches: [main]
-    paths:
-      - "next/versions.json"
-      - "next/tools/options/fixtures/**"
-      - "next/tools/options/refresh-fixtures.mjs"
-      - "next/tools/options/generate.mjs"
-      - ".github/workflows/options-manifests.yml"
+  merge_group:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: option-manifests
-  cancel-in-progress: false
+  group: option-manifests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fetched-equals-vendored:

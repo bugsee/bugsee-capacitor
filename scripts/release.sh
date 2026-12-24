@@ -11,6 +11,10 @@ fi
 NEW_VERSION="$1"
 
 
+# 0. The vendored option manifests must equal the published ones (a failed download fails the release; nothing is tagged)
+node "$(dirname "$0")/../next/tools/options/refresh-fixtures.mjs" --check
+
+
 # 1. Update version.txt
 if [[ "$OSTYPE" == "darwin"* ]]; then
     sed -E -i '' "s/BUGSEE_PLUGIN_VERSION=\"[^\"]+\"/BUGSEE_PLUGIN_VERSION=\"${NEW_VERSION}\"/" ./version.txt

@@ -117,6 +117,13 @@ jobs:
       - name: Typecheck
         working-directory: next
         run: npx tsc -b packages/plugin
+      # The declared TypeScript floor is 5.0 (docs/status.md, owner decision 2): the plugin's sources must compile under its last patch release.
+      - name: Typecheck under the TypeScript floor (5.0.4)
+        working-directory: next
+        run: |
+          floor="$(mktemp -d)"
+          npm install --prefix "$floor" --no-audit --no-fund typescript@5.0.4
+          "$floor/node_modules/.bin/tsc" -p packages/plugin --noEmit
       - name: Tests
         working-directory: next
         run: npx vitest run

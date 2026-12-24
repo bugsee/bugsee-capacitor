@@ -101,22 +101,23 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
     const handler = current;
     const phase = event.phase;
     const deadlineMs = event.deadlineMs;
-    let run: ((report: HandlerReport) => void | Promise<void>) | undefined;
+    let maybeRun: ((report: HandlerReport) => void | Promise<void>) | undefined;
     try {
       const callback = handler === null || (phase !== 'before' && phase !== 'after') ? undefined : handler[PHASES[phase === 'before' ? 0 : 1]];
-      run = typeof callback === 'function' ? (report) => callback.call(handler, report) : undefined;
+      maybeRun = typeof callback === 'function' ? (report) => callback.call(handler, report) : undefined;
     } catch (caught) {
       say(`reportHandler ${errorClass(caught)}`); // a throwing getter: the handler failed
       complete(bridge, handleId, true);
       return;
     }
-    if (run === undefined) {
+    if (maybeRun === undefined) {
       // Native asked for a phase this handler no longer has (it was removed, or replaced by one without that function, while the offer was out):
       // nobody can say the redaction it was asked for was done, so the report is kept, stripped.
       say(phase === 'before' || phase === 'after' ? 'reportHandler no function for the phase' : 'reportHandler invalid event');
       complete(bridge, handleId, true);
       return;
     }
+    const run = maybeRun; // a const: TypeScript before 5.4 does not keep a `let`'s narrowing inside the closures below
     if (typeof event.reportId !== 'string' || !(typeof deadlineMs === 'number' && Number.isFinite(deadlineMs) && deadlineMs > 0)) {
       say('reportHandler invalid event');
       complete(bridge, handleId, true);

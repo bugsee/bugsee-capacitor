@@ -156,6 +156,7 @@ export function generate(manifests = {}, constants = undefined) {
     const usedPrefix = new Set();
     const usedExtra = new Set();
     for (const o of manifest.options) {
+      if (typeof o !== 'object' || o === null || Array.isArray(o)) fail(`${rel}: an options entry is not an object`);
       if (seen.has(o.key)) fail(`${rel}: duplicate key ${o.key}`);
       seen.add(o.key);
       const entry = convertOption(rel, o, platform === 'android' && cfg.android.allowListExcludesModules.includes(o.module));

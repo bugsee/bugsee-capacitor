@@ -1,4 +1,5 @@
 // Launch options (contract A42): relaunch, getLaunchOptions and getHostLaunchOptions on the facade.
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import { optionEntry } from '../packages/plugin/src/privacy/options-registry';
@@ -817,9 +818,9 @@ describe('relaunch', () => {
     expect(mock.named('stop')).toHaveLength(1);
   });
 
-  it('on a platform without a native SDK checks the argument is an object, then resolves and does nothing (one diagnostic)', async () => {
+  it('on a platform without a native SDK checks the options as launch() does, then resolves and does nothing (one diagnostic)', async () => {
     const { mock, bugsee, lines } = setup('web');
-    await bugsee.relaunch({ anything: 1 });
+    await bugsee.relaunch({ captureLogs: false });
     await bugsee.relaunch();
     expect(mock.calls).toHaveLength(0);
     expect(lines).toEqual(['bugsee: relaunch unsupported on web']);
@@ -829,6 +830,28 @@ describe('relaunch', () => {
       await expect(bugsee.relaunch(bad as never)).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
     }
     expect(lines).toContain('bugsee: relaunch.options rejected: not an object');
+  });
+
+  it('on web relaunch refuses what web launch refuses (a typo, an internal key, a wrong value, also for a key only one platform has), naming only the key', async () => {
+    const { mock, bugsee, lines } = setup('web');
+    const bads = [
+      { captureLogz: 1 },
+      { 'com.bugsee.option.$$internal-example': 1 },
+      { captureLogs: 'secret-value' },
+      { 'com.bugsee.option.detect.thread_leaks': 'secret-value' }, // Android only
+      { 'com.bugsee.option.capture.avplayer': 'secret-value' }, // iOS only
+      { android: { detectThreadLeaks: 'secret-value' } },
+      { ios: { captureAvplayer: 'secret-value' } },
+    ];
+    for (const bad of bads) {
+      await expect(bugsee.relaunch(bad as never), JSON.stringify(bad)).rejects.toMatchObject({ code: 'bugsee.relaunch.invalid' });
+      await expect(bugsee.launch(TOKEN, bad as never), JSON.stringify(bad)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    }
+    expect(lines.filter((l) => l.startsWith('bugsee: relaunch.options rejected '))).toHaveLength(bads.length);
+    expect(lines.join('\n')).not.toContain('secret-value');
+    await expect(bugsee.relaunch({ android: { detectThreadLeaks: true }, ios: { captureAvplayer: true } })).resolves.toBeUndefined();
+    await expect(bugsee.relaunch({ 'com.bugsee.option.capture.video.frame-rate': 'Raw' })).resolves.toBeUndefined(); // right for one platform
+    expect(mock.calls).toHaveLength(0);
   });
 });
 
@@ -864,6 +887,41 @@ describe('launch options that are not an object', () => {
       expect(mock.calls).toHaveLength(before);
       expect(mock.named('stop')).toHaveLength(0);
     }
+  });
+
+  it('built-ins of another realm are refused too, without running a Proxy get trap', async () => {
+    const other = (code: string): unknown => runInNewContext(code);
+    const foreign = [
+      other('new Map([["captureLogs", false]])'),
+      other('new Set()'),
+      other('new WeakMap()'),
+      other('new WeakSet()'),
+      other('new Date()'),
+      other('/x/'),
+      other('new String("x")'),
+      other('new Number(1)'),
+      other('new Boolean(false)'),
+      other('Object(Symbol("s"))'),
+      other('Object(1n)'),
+      // not a Promise of another realm: no slot probe exists that has no side effect (`then` would make a derived promise, and an unhandled rejection of it), so it passes as an object without options
+    ];
+    expect(other('new Map()')).not.toBeInstanceOf(Map); // the point of the test: `instanceof` alone would miss these
+    for (const platform of ['android', 'ios', 'web'] as const) {
+      const { mock, bugsee } = setup(platform);
+      for (const bad of foreign) {
+        await expect(bugsee.launch(TOKEN, bad as never), `${platform} launch #${foreign.indexOf(bad)}`).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+        await expect(bugsee.relaunch(bad as never), `${platform} relaunch #${foreign.indexOf(bad)}`).rejects.toMatchObject({ code: expect.stringMatching(/^bugsee\.relaunch\.(invalid|unavailable)$/) });
+      }
+      expect(mock.named('launch')).toHaveLength(0);
+      await expect(bugsee.launch(TOKEN, other('({ captureLogs: false })') as never), `${platform} plain object of another realm`).resolves.toBeUndefined();
+    }
+    // no probe reads a property of a Proxy (a `Symbol.toStringTag` lookup would): the get trap sees only the option key the gate reads
+    const traps: string[] = [];
+    const spy = new Proxy({ captureLogs: false }, { get: (t, k) => (traps.push(String(k)), Reflect.get(t, k)) });
+    for (const platform of ['android', 'ios', 'web'] as const) {
+      await expect(setup(platform).bugsee.launch(TOKEN, spy as never)).resolves.toBeUndefined();
+    }
+    expect(new Set(traps)).toEqual(new Set(['captureLogs']));
   });
 
   it('objects a customer can write as options are still accepted: null prototype, class instance, frozen, Proxy of an object', async () => {

@@ -286,6 +286,21 @@ export function validateOptionValues(platform: Platform, options: unknown): Gate
   return result;
 }
 
+/**
+ * For a caller with no platform to check against (web): for each key `platform` registers, whether its value is acceptable there (the type check of
+ * `validateOptionValues`, key by key, without throwing for a wrong value). Throws `OptionValueError` for an internal key or one no platform registers, like `validateOptionValues`.
+ */
+export function valueVerdicts(platform: Platform, options: unknown): Map<string, boolean> {
+  const result = gate(platform, options);
+  if (result.rejectedKeys.length > 0) throw new OptionValueError(result.rejectedKeys[0]!);
+  const verdicts = new Map<string, boolean>();
+  for (const [key, value] of Object.entries(result.accepted)) {
+    const entry = tables[platform].get(key);
+    verdicts.set(key, entry !== undefined && valueMatches(platform, entry, value));
+  }
+  return verdicts;
+}
+
 /** An Android enum name the gate accepted in another case, as the constant's own name (the native Android check is exact). */
 function canonicalAndroidEnumName(entry: OptionEntry, value: string): string {
   const table = entry.enum!.values;

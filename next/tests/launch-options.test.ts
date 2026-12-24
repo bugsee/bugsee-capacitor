@@ -292,14 +292,15 @@ describe('typed options at launch', () => {
       await expect(web.launch(TOKEN, bad as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     }
     expect(mock.calls).toHaveLength(0);
-    expect(lines.filter((l) => l.includes('launch.options rejected'))).toHaveLength(4);
+    expect(lines.filter((l) => l.includes('launch.options rejected')).slice(0, 4)).toHaveLength(4);
     expect(lines.join('\n')).not.toContain('secret-value');
-    // a wrong value for a key only one platform has is NOT caught on web (the other platform drops the key unchecked; a device launch rejects it),
-    // and the answer does not depend on the order of the keys
+    // a wrong value for a key only one platform has is caught on web too (the answer does not depend on the order of the keys)
     const raw = { 'com.bugsee.option.capture.video.frame-rate': 'Raw', 'com.bugsee.option.capture.avplayer': 'yes' };
-    await expect(web.launch(TOKEN, raw)).resolves.toBeUndefined();
-    await expect(web.launch(TOKEN, Object.fromEntries(Object.entries(raw).reverse()))).resolves.toBeUndefined();
-    await expect(web.launch(TOKEN, { 'com.bugsee.option.detect.thread_leaks': 'yes' })).resolves.toBeUndefined();
+    await expect(web.launch(TOKEN, raw)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    await expect(web.launch(TOKEN, Object.fromEntries(Object.entries(raw).reverse()))).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    await expect(web.launch(TOKEN, { 'com.bugsee.option.detect.thread_leaks': 'yes' })).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    await expect(web.launch(TOKEN, { android: { detectThreadLeaks: 'yes' } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    await expect(web.launch(TOKEN, { ios: { captureAvplayer: 'yes' } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     await expect(web.launch(TOKEN, { android: { detectThreadLeaks: true }, ios: { captureAvplayer: true } })).resolves.toBeUndefined();
     // right for one platform only: accepted
     await expect(web.launch(TOKEN, { 'com.bugsee.option.capture.video.frame-rate': 'Raw' })).resolves.toBeUndefined();

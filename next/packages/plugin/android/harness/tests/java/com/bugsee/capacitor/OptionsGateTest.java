@@ -177,6 +177,9 @@ public class OptionsGateTest {
     public void crashSignalsMustBeAnInteger() {
         assertNull(LaunchOptions.parse("{\"" + CRASH + "\":\"all\"}"));
         assertNull(LaunchOptions.parse("{\"" + CRASH + "\":1.5}"));
+        assertNull("outside the 32-bit range", LaunchOptions.parse("{\"" + CRASH + "\":2147483648}"));
+        assertNull("outside the 32-bit range", LaunchOptions.parse("{\"" + CRASH + "\":-2147483649}"));
+        assertEquals("a whole number is an integer (the iOS harness pins the same)", Integer.valueOf(63), LaunchOptions.parse("{\"" + CRASH + "\":63.0}").get(CRASH));
         assertNull(LaunchOptions.parse(null));
         assertNull("not a JSON object", LaunchOptions.parse("[]"));
     }

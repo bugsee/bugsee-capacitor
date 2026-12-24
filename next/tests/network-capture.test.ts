@@ -1408,6 +1408,21 @@ describe('Bugsee facade: network capture', () => {
     await settle();
     expect(sent(mock).filter((e) => e['stage'] === 'complete')).toHaveLength(1);
   });
+  it('an XMLHttpRequest opened before the options change is checked against the rules in effect at send', async () => {
+    const host = makeHost();
+    const { events, restore } = install(host, { options: parseNetworkCaptureOptions({ bodyUrls: ['https://body.example/'] })! });
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const a = new XHR();
+    a.open('POST', 'https://body.example/a');
+    const b = new XHR();
+    b.open('POST', 'https://body.example/b');
+    restore.update(parseNetworkCaptureOptions({ denyUrls: [/body\.example\/a/] })!);
+    a.send('x');
+    b.send('{"q":1}');
+    await settle();
+    expect(events.filter((e) => String(e['url']).endsWith('/a'))).toEqual([]);
+    expect(events.find((e) => String(e['url']).endsWith('/b'))!['body']).toBeUndefined();
+  });
   it('a response from a redirect target that bodyUrls does not match records no body', async () => {
     const host = makeHost({ fetch: vi.fn(async () => response('{"secret":1}', { status: 200, headers: { 'content-type': 'application/json' }, url: 'https://api.example.com/private' })) as never });
     const { events } = install(host, { options: parseNetworkCaptureOptions({ bodyUrls: ['https://api.example.com/public'] })! });

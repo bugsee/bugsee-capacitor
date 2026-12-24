@@ -622,9 +622,10 @@ describe('global error capture', () => {
       win.fire('unhandledrejection', { reason: new Error('U3') });
       win.fire('error', { error: new Error('U4') });
     };
+    const messages = (method: string) => mock.named(method).map((c) => JSON.parse(JSON.parse((c.args as { json: string }).json).document).message);
     fire();
     await flush();
-    expect(mock.named('logException')).toHaveLength(4);
+    expect(messages('logException')).toEqual(['U1', 'U2', 'U3', 'U4']);
     expect(mock.named('logUnhandledException')).toHaveLength(0);
     bugsee.setGlobalErrorsAsCrash(true);
     win.fire('error', { error: new Error('C1') });
@@ -632,8 +633,8 @@ describe('global error capture', () => {
     win.fire('unhandledrejection', { reason: new Error('C3') });
     win.fire('error', { error: new Error('C4') });
     await flush();
-    expect(mock.named('logUnhandledException')).toHaveLength(4);
-    expect(mock.named('logException')).toHaveLength(4);
+    expect(messages('logUnhandledException')).toEqual(['C1', 'C2', 'C3', 'C4']);
+    expect(messages('logException')).toEqual(['U1', 'U2', 'U3', 'U4']);
   });
   it('setGlobalErrorsAsCrash rejects a non-boolean synchronously and changes nothing', async () => {
     const { mock, win, bugsee } = withWindow();

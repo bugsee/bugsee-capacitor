@@ -404,21 +404,38 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // none of them accepts its value (a typo, an internal key, a wrong value for a key both platforms have, a wrong value for a key only one platform has).
   // So an object that is right for one platform passes, and a key one platform lacks is judged by the other. Names the key (never the value) in a diagnostic.
   const optionsAcceptedOnWeb = (op: 'launch' | 'relaunch', options: unknown): boolean => {
-    const verdicts = new Map<string, boolean>();
-    let failed = 0;
-    let thrownKey: string | undefined;
-    for (const p of ['android', 'ios'] as const) {
+    const platforms = ['android', 'ios'] as const;
+    const keyOf = (caught: unknown): string | undefined => (caught instanceof OptionValueError ? caught.key : undefined);
+    const expanded: Partial<Record<(typeof platforms)[number], unknown>> = {};
+    let expandKey: string | undefined;
+    for (const p of platforms) {
       try {
-        for (const [key, ok] of valueVerdicts(p, expandLaunchOptions(p, options))) verdicts.set(key, ok || verdicts.get(key) === true);
+        expanded[p] = expandLaunchOptions(p, options);
       } catch (caught) {
-        failed++;
-        if (thrownKey === undefined && caught instanceof OptionValueError) thrownKey = caught.key;
+        expandKey ??= keyOf(caught);
       }
     }
-    // Both platforms refused the set as a whole (a mistaken key, a malformed section, a throwing getter): nothing to judge key by key.
-    const bad = failed === 2 ? thrownKey : [...verdicts].find(([, ok]) => !ok)?.[0];
-    if (failed < 2 && bad === undefined) return true;
-    if (bad !== undefined) diag(sink, `${op}.options rejected ${bad}`);
+    const fallback = expanded.android ?? expanded.ios;
+    if (!expanded.android && !expanded.ios && options !== undefined) return rejectWeb(op, expandKey);
+    // A typed shared enum name one platform lacks (`Raw` on iOS) fails that platform's expansion only. That platform then judges the other's raw keys, so its own keys are still checked.
+    const verdicts = new Map<string, boolean>();
+    let refused = false;
+    let refusedKey: string | undefined;
+    for (const p of platforms) {
+      try {
+        for (const [key, ok] of valueVerdicts(p, p in expanded ? expanded[p] : fallback)) verdicts.set(key, ok || verdicts.get(key) === true);
+      } catch (caught) {
+        refusedKey = keyOf(caught); // an internal or unregistered key, a throwing getter: the same on both platforms
+        refused = true;
+        break;
+      }
+    }
+    if (refused) return rejectWeb(op, refusedKey);
+    const bad = [...verdicts].find(([, ok]) => !ok)?.[0];
+    return bad === undefined ? true : rejectWeb(op, bad);
+  };
+  const rejectWeb = (op: 'launch' | 'relaunch', key: string | undefined): false => {
+    if (key !== undefined) diag(sink, `${op}.options rejected ${key}`);
     return false;
   };
   // Blackout bookkeeping (contract A34). `blackoutWanted` is what the app asked for (set when a start or end call is MADE, so a call still

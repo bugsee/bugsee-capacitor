@@ -292,7 +292,7 @@ describe('typed options at launch', () => {
       await expect(web.launch(TOKEN, bad as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     }
     expect(mock.calls).toHaveLength(0);
-    expect(lines.filter((l) => l.includes('launch.options rejected')).slice(0, 4)).toHaveLength(4);
+    expect(lines.filter((l) => l.includes('launch.options rejected'))).toHaveLength(4);
     expect(lines.join('\n')).not.toContain('secret-value');
     // a wrong value for a key only one platform has is caught on web too (the answer does not depend on the order of the keys)
     const raw = { 'com.bugsee.option.capture.video.frame-rate': 'Raw', 'com.bugsee.option.capture.avplayer': 'yes' };
@@ -302,6 +302,9 @@ describe('typed options at launch', () => {
     await expect(web.launch(TOKEN, { android: { detectThreadLeaks: 'yes' } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     await expect(web.launch(TOKEN, { ios: { captureAvplayer: 'yes' } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     await expect(web.launch(TOKEN, { android: { detectThreadLeaks: true }, ios: { captureAvplayer: true } })).resolves.toBeUndefined();
+    // a typed shared enum name iOS lacks (right for Android) does not stop the iOS-only key beside it from being judged
+    await expect(web.launch(TOKEN, { captureVideoFrameRate: 'Raw', ios: { captureAvplayer: 'yes' } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
+    await expect(web.launch(TOKEN, { captureVideoFrameRate: 'Raw', ios: { captureAvplayer: true } } as never)).resolves.toBeUndefined();
     // right for one platform only: accepted
     await expect(web.launch(TOKEN, { 'com.bugsee.option.capture.video.frame-rate': 'Raw' })).resolves.toBeUndefined();
     await expect(web.launch(TOKEN)).resolves.toBeUndefined();

@@ -42,6 +42,33 @@ final class PluginTests: XCTestCase {
         return (ok, err)
     }
 
+    /// The created report (A37) a plugin instance handed out is released when the instance is deallocated; another instance's is not.
+    func testDeallocatingAPluginReleasesTheReportItHandedOutAndOnlyThat() {
+        let shared = BridgeRuntime.shared.state.createdReports
+        _ = shared.release()
+        let manual = ManualScheduler()
+        let held = FakeReport()
+        var other: BugseeWrapperBridge? = BugseeWrapperBridge()
+        var plugin: BugseeWrapperBridge? = BugseeWrapperBridge()
+        var token = 0
+        autoreleasepool {
+            // a bad argument still marks the instance as one that asked for a report
+            _ = call(plugin!, "createReport", ["timeToLiveMs": 1])
+            token = plugin!.reportOwnerToken
+        }
+        XCTAssertNotEqual(token, other!.reportOwnerToken)
+        guard case .stamp(let stamp) = shared.reserve(owner: token, scheduler: manual.scheduler, createTimeout: 45, onTimeout: {}),
+              let handle = shared.fulfil(stamp: stamp, report: held, ttl: 600, scheduler: manual.scheduler, expired: { _ in }) else {
+            return XCTFail("could not hold a report")
+        }
+        other = nil   // an instance that never asked for a report changes nothing
+        XCTAssertNotNil(shared.get(handle))
+        autoreleasepool { plugin = nil }   // the perform(_:with:) of the call may hold the instance in an autorelease pool
+        XCTAssertNil(shared.get(handle), "released with the instance")
+        withExtendedLifetime(other) {}
+        withExtendedLifetime(plugin) {}
+    }
+
     func testRejectsCarryTheStableCodeOnlyAndNothingElse() {
         let plugin = BugseeWrapperBridge()
         let cases: [(String, [String: Any], String)] = [

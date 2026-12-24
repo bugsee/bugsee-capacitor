@@ -1,6 +1,6 @@
 // A report built in code, held natively until it is uploaded, discarded or expires (contract A37). The handle validates every value
 // with the shared report-value rules before anything crosses the bridge, keeps its own calls in order, owns the attachment budget, and
-// rejects with a code only. Native owns the report: a handle that is gone natively (time to live, a stop of the SDK, a page reload, on Android the destruction of the plugin)
+// rejects with a code only. Native owns the report: a handle that is gone natively (time to live, a stop of the SDK, a page reload, the destruction of the plugin instance that created it)
 // answers `bugsee.<op>.stale`.
 import { BugseeError, codeOf } from './core/index.js';
 import type { BugseeWrapperBridge } from './core/index.js';

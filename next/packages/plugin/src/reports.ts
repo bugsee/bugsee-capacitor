@@ -64,11 +64,11 @@ export interface ReportApi {
   notify(title: string, options?: NotifyOptions): Promise<void>;
   /**
    * Starts a report you fill in and send yourself (see `CreatedReport`). At most one is outstanding at a time: it rejects
-   * `bugsee.createReport.unavailable` until the outstanding one is uploaded, discarded, expired or released (by a stop of the SDK, a page reload or, on Android, the destruction of the plugin) (and when too many were started within a
+   * `bugsee.createReport.unavailable` until the outstanding one is uploaded, discarded, expired or released (by a stop of the SDK, a page reload or the destruction of the plugin instance that created it) (and when too many were started within a
    * minute), and `bugsee.createReport.failed` when the SDK does not answer within 45 s or gives no report, or when a stop or page reload ends the request while it is still waiting. A bad option rejects `bugsee.createReport.invalid`.
    *
    * Until a native launch has succeeded, once a native stop has succeeded, and on a platform without a native SDK it validates and
-   * returns an inert report that does nothing (one diagnostic). Stopping the SDK, a page reload, (Android) the destruction of the plugin and the time to live end a live report
+   * returns an inert report that does nothing (one diagnostic). Stopping the SDK, a page reload, the destruction of the plugin instance that created it and the time to live end a live report
    * natively; its later calls reject `bugsee.<op>.stale`.
    */
   createReport(options?: CreateReportOptions): Promise<CreatedReport>;

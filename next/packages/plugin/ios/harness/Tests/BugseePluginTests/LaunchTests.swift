@@ -1,4 +1,5 @@
 @testable import BugseePlugin
+import Bugsee
 import XCTest
 
 final class LaunchTests: XCTestCase {
@@ -65,6 +66,11 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(rig.driver.launches.isEmpty)
         XCTAssertTrue(GeneratedOptions.keys.contains("com.bugsee.option.capture.video"))
         XCTAssertFalse(GeneratedOptions.keys.contains(where: { $0.contains("$$") }))
+    }
+
+    // The plugin reads this option through the SDK's constant; next/tests/options-manifest-usage.test.ts maps the constant to this key.
+    func testTheDefaultBugPriorityConstantIsThePublishedKey() {
+        XCTAssertEqual(BugseeOptionReportingDefaultBugPriority, "com.bugsee.option.reporting.defaults.bug-priority")
     }
 
     func testRejectsMalformedInput() {

@@ -207,7 +207,9 @@ describe('refresh-fixtures.mjs', () => {
     try {
       const r = await run(s.base, ['--check']);
       expect(r.code).toBe(1);
-      expect(r.out).toMatch(/HTTP 404/);
+      expect(r.out.match(/HTTP 404/g)).toHaveLength(2); // both platforms are reported
+      expect(r.out).toMatch(/\/android\//);
+      expect(r.out).toMatch(/\/ios\//);
       expect(r.out).not.toMatch(/at .*\.mjs:\d+/);
       expect(r.ms).toBeLessThan(8000);
     } finally {

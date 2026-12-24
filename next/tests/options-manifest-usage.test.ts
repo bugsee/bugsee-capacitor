@@ -22,6 +22,7 @@ interface ManifestOption {
   type: string;
   default: unknown;
   hidden: boolean;
+  deprecated?: unknown;
   enum?: { name: string; values: Record<string, unknown> };
 }
 
@@ -60,6 +61,11 @@ function handWrittenSources(): string[] {
   return files;
 }
 
+/** The text without comments (`//` to the end of the line, and block comments), so a key mentioned in a comment does not count as used by the code. */
+function withoutComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'\\])\/\/[^\n]*/g, '$1');
+}
+
 /** The platforms a source file runs on: the facade runs on both. */
 function platformsOf(file: string): Platform[] {
   const rel = relative(plugin, file);
@@ -69,7 +75,7 @@ function platformsOf(file: string): Platform[] {
 }
 
 const PREFIX_NAMES = '(?:KEY_PREFIX|optionPrefix|OPTION_PREFIX)';
-const SUFFIX = '[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*';
+const SUFFIX = '[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*';
 
 /**
  * The iOS SDK's own constants for option keys, by the suffix of the key each names. The plugin reads the key through the constant, so the
@@ -84,16 +90,16 @@ const SDK_CONSTANTS: Record<string, string> = {
  * `${PREFIX}x.y`, `\(optionPrefix)x.y`), or named through an SDK constant. A key ends at its last letter, digit or underscore.
  */
 function namedKeys(text: string): string[] {
-  const full = [...text.matchAll(new RegExp(`com\\.bugsee\\.option\\.${SUFFIX}(?![a-z0-9_]|[.-][a-z0-9_]|\\.\\*)`, 'g'))].map((m) => m[0]);
+  const full = [...text.matchAll(new RegExp(`com\\.bugsee\\.option\\.${SUFFIX}(?![A-Za-z0-9_]|[.-][A-Za-z0-9_]|\\.\\*)`, 'g'))].map((m) => m[0]);
   const joined = [...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(["'\`])(${SUFFIX})\\1`, 'g'))].map((m) => PREFIX + (m[2] as string));
-  const interpolated = [...text.matchAll(new RegExp(`(?:\\$\\{|\\\\\\()(?:\\w+\\.)?${PREFIX_NAMES}\\}?\\)?(${SUFFIX})`, 'g'))].map((m) => PREFIX + (m[1] as string));
-  const constants = [...text.matchAll(/\bBugseeOption[A-Z]\w*\b/g)].map((m) => {
+  const interpolated = [...text.matchAll(new RegExp(`(?:\\$\\{(?:\\w+\\.)?${PREFIX_NAMES}\\}|\\\\\\((?:\\w+\\.)?${PREFIX_NAMES}\\))(${SUFFIX})`, 'g'))].map((m) => PREFIX + (m[1] as string));
+  const constants = [...text.matchAll(/\bBugseeOption[A-Z]\w*\b|\bBugsee\w+Key\b/g)].map((m) => {
     const suffix = SDK_CONSTANTS[m[0]];
     if (suffix === undefined) throw new Error(`SDK option constant ${m[0]} is not in SDK_CONSTANTS`);
     return PREFIX + suffix;
   });
   // An Android SDK option constant (`Bugsee.Option.X`, `Options.X`) would name a key invisibly: none is used today, so any use must be added to the scan.
-  const androidConstants = [...text.matchAll(/\b(?:Bugsee\.)?Options?\.[A-Z][A-Z0-9_]+\b/g)].map((m) => m[0]);
+  const androidConstants = [...text.matchAll(/\b(?:Bugsee\.Option|Options|NdkOptions)\.[A-Z]\w*\b|import com\.bugsee\.library\.contracts\.options\.(?:Options|NdkOptions|LeakOptions);/g)].map((m) => m[0]);
   if (androidConstants.length > 0) throw new Error(`Android SDK option constant ${androidConstants[0]}: map it to its key in the scan first`);
   return [...full, ...joined, ...interpolated, ...constants];
 }
@@ -112,15 +118,18 @@ function unreadableJoins(text: string, file: string): string[] {
   const found = [
     ...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(?!["'\`]|(?:\\w+\\.)?HIDDEN_MARKER\\s*\\+\\s*["'])\\S+`, 'g')),
     ...text.matchAll(/com\.bugsee\.option\.["'`]?\s*\+\s*\S+/g),
+    ...text.matchAll(/com\.bugsee\.option\.[^"'`\s]*["'`]\s*\+[^\n]*/g),
+    ...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(?:(?:\\w+\\.)?HIDDEN_MARKER\\s*\\+\\s*)?(["'\`])[^"'\`\\n]*\\1\\s*\\+[^\\n]*`, 'g')),
     ...text.matchAll(/com\.bugsee\.option\.(?:\$\{(?!string\})|\\\()[^\n]*/g),
     ...text.matchAll(new RegExp(`(?:\\$\\{|\\\\\\()(?:\\w+\\.)?${PREFIX_NAMES}\\}?\\)?(?:\\$\\{|\\\\\\()[^\\n]*`, 'g')),
   ].map((m) => m[0]);
-  return file.endsWith(join('src', 'privacy', 'options-registry.ts')) ? found.filter((j) => !/^OPTION_PREFIX \+ suffix;/.test(j)) : found;
+  return file.endsWith(join('src', 'privacy', 'options-registry.ts')) ? found.filter((j) => j !== 'OPTION_PREFIX + suffix;' || !text.includes('const key = OPTION_PREFIX + suffix;')) : found;
 }
 
 /** The keys the wrapper names by hand, with what it relies on: the platforms it emits or reads them on and the option's type. */
 const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
-  [`${PREFIX}capture.crash-signals`]: { platforms: ['android', 'ios'], type: 'int' },
+  // Named in code by the iOS plugin only; the typed name on both platforms comes from the generated tables.
+  [`${PREFIX}capture.crash-signals`]: { platforms: ['ios'], type: 'int' },
   [`${PREFIX}capture.logs`]: { platforms: ['android', 'ios'], type: 'boolean' },
   [`${PREFIX}capture.logs.level`]: { platforms: ['android', 'ios'], type: 'enum' },
   [`${PREFIX}config.report-handler-callback-timeout`]: { platforms: ['android'], type: 'int' },
@@ -131,8 +140,8 @@ const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
 /**
  * Wrapper-known keys that are pending native support: the SDKs do not list them in their manifests yet. They are the ONE exception to the
  * strict key check, kept here and nowhere else. While a manifest lacks one, nothing is checked for it on that platform; as soon as a manifest lists it, the
- * type, the default and the public flag are enforced like any other key (no edit needed), so the exception cannot outlive the native support. Remove an
- * entry once both manifests list it (the "still pending" test below says when); if the sources name the key, declare it in HAND_WRITTEN and add a
+ * type, the default and the public flag are enforced like any other key (no edit needed), so the exception cannot outlive the native support. An entry stays
+ * (and stays enforced) after both manifests list it; delete it only if the wrapper stops knowing the key. If the sources name the key, declare it in HAND_WRITTEN and add a
  * check of its default to the defaults tests at the same time, because HAND_WRITTEN records platforms and type only.
  */
 const PENDING_NATIVE: Record<string, { platforms: Platform[]; type: string; default: unknown }> = Object.fromEntries(
@@ -152,13 +161,15 @@ function pendingProblems(entry: ManifestOption | undefined, want: { type: string
   if (!entry) return [];
   const problems: string[] = [];
   if (entry.hidden) problems.push('hidden');
+  if (entry.deprecated) problems.push('deprecated');
   if (entry.type !== want.type) problems.push(`type ${entry.type}, expected ${want.type}`);
   if (entry.default !== want.default) problems.push(`default ${String(entry.default)}, expected ${String(want.default)}`);
   return problems;
 }
 
 describe('option keys the wrapper names by hand exist in the manifest of the platform they are used on', () => {
-  const found = new Map<string, { files: string[]; platforms: Set<Platform> }>();
+  const found = new Map<string, { files: string[]; platforms: Set<Platform> }>(); // keys named anywhere, comments included
+  const inCode = new Map<string, { files: string[]; platforms: Set<Platform> }>(); // keys the code itself names
   const internal = new Map<string, Set<Platform>>();
   for (const file of handWrittenSources()) {
     const text = readFileSync(file, 'utf8');
@@ -167,6 +178,12 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
       e.files.push(relative(root, file));
       for (const p of platformsOf(file)) e.platforms.add(p);
       found.set(key, e);
+    }
+    for (const key of namedKeys(withoutComments(text))) {
+      const e = inCode.get(key) ?? { files: [], platforms: new Set<Platform>() };
+      e.files.push(relative(root, file));
+      for (const p of platformsOf(file)) e.platforms.add(p);
+      inCode.set(key, e);
     }
     for (const suffix of internalSuffixes(text)) {
       const set = internal.get(suffix) ?? new Set<Platform>();
@@ -180,16 +197,16 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
   });
 
   it('every declared key is still named in the sources (a stale entry is removed)', () => {
-    expect(Object.keys(HAND_WRITTEN).filter((k) => !found.has(k)).sort()).toEqual([]);
+    expect(Object.keys(HAND_WRITTEN).filter((k) => !inCode.has(k)).sort(), 'a key only a comment names is not used').toEqual([]);
   });
 
   it('a key is only used on platforms its declaration lists (a key in an Android file is Android only, a key in the facade is both)', () => {
-    for (const [key, where] of found) {
+    for (const [key, where] of inCode) {
       const declared = (HAND_WRITTEN[key] ?? PENDING_NATIVE[key])?.platforms ?? [];
       expect([...where.platforms].filter((p) => !declared.includes(p)), `${key} in ${where.files.join(', ')}`).toEqual([]);
     }
     for (const [key, declared] of Object.entries(HAND_WRITTEN)) {
-      expect(declared.platforms.filter((p) => !found.get(key)?.platforms.has(p)), `${key} is declared for a platform whose sources do not name it`).toEqual([]);
+      expect(declared.platforms.filter((p) => !inCode.get(key)?.platforms.has(p)), `${key} is declared for a platform whose sources do not name it`).toEqual([]);
     }
   });
 
@@ -207,6 +224,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
         const entry = manifests[platform].get(key);
         expect(entry, 'listed in the manifest').toBeDefined();
         expect(entry!.hidden, 'public').toBe(false);
+        expect(entry!.deprecated, 'not deprecated').toBeUndefined();
         expect(entry!.type).toBe(expected.type);
       });
     }
@@ -219,9 +237,6 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
         expect(pendingProblems(manifests[platform].get(key), expected)).toEqual([]);
       });
     }
-    it(`${key}: the pending entry is not kept once both manifests list it (move it to HAND_WRITTEN or delete it)`, () => {
-      expect(expected.platforms.every((p) => manifests[p].has(key)), 'listed by every platform it names').toBe(false);
-    });
   }
 
   it('the pending-key check enforces type, default and visibility once an entry exists, and passes while there is none', () => {
@@ -244,12 +259,28 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     expect(namedKeys('com.bugsee.option.capture.webview.*')).toEqual([]);
   });
 
+  it('namedKeys refuses an SDK constant the scan does not know (Android classes, iOS constants), and reads a key of the wrong case as an undeclared key', () => {
+    for (const t of ['Options.ReportHandlerCallbackTimeout', 'NdkOptions.CrashSignals', 'import com.bugsee.library.contracts.options.Options;', 'BugseeOptionCaptureLogs', 'BugseeDefaultBugPriorityKey']) {
+      expect(() => namedKeys(t), t).toThrow();
+    }
+    expect(namedKeys('"com.bugsee.option.Capture.Logs"')).toEqual([`${PREFIX}Capture.Logs`]);
+    expect(namedKeys('"com.bugsee.option.capture.logsX"')).toEqual([`${PREFIX}capture.logsX`]);
+    expect(namedKeys('${OPTION_PREFIX)x')).toEqual([]);
+  });
+
+  it('withoutComments drops the comments but keeps a URL in a string', () => {
+    expect(withoutComments('a // com.bugsee.option.capture.logs\nb /* com.bugsee.option.detect.crash */ c "https://x.y"')).toBe('a \nb  c "https://x.y"');
+  });
+
   it('unreadableJoins flags a variable after the prefix or after the hidden marker', () => {
     expect(unreadableJoins('KEY_PREFIX + name', 'x.java')).toHaveLength(1);
+    for (const t of ['KEY_PREFIX + "capture." + name', 'optionPrefix + "capture.webview." + n', 'KEY_PREFIX + "capture.logs" + suffix', 'KEY_PREFIX + HIDDEN_MARKER + "A" + b', '"com.bugsee.option.capture.logs" + x', '"com.bugsee.option." + x']) {
+      expect(unreadableJoins(t, 'x.java'), t).not.toEqual([]);
+    }
     expect(unreadableJoins('KEY_PREFIX + HIDDEN_MARKER + name', 'x.java')).toHaveLength(1);
     expect(unreadableJoins('KEY_PREFIX + HIDDEN_MARKER + "ENDPOINT"', 'x.java')).toEqual([]);
-    expect(unreadableJoins('OPTION_PREFIX + suffix;', 'x.ts')).toHaveLength(1);
-    expect(unreadableJoins('OPTION_PREFIX + suffix;', join('a', 'src', 'privacy', 'options-registry.ts'))).toEqual([]);
+    expect(unreadableJoins('const key = OPTION_PREFIX + suffix;', 'x.ts')).toHaveLength(1);
+    expect(unreadableJoins('const key = OPTION_PREFIX + suffix;', join('a', 'src', 'privacy', 'options-registry.ts'))).toEqual([]);
   });
 
   it('the bare option prefix is only ever the value of one of the three prefix constants the scan knows, and no format string builds a key', () => {
@@ -356,10 +387,10 @@ describe('defaults the wrapper states agree with the manifest of the platform th
   it('default bug priority (iOS): the values 1 to 5 and the High default the plugin states are the iOS manifest enum', () => {
     const entry = manifests.ios.get(`${PREFIX}reporting.defaults.bug-priority`)!;
     const values = Object.values(entry.enum!.values) as number[];
-    expect([...values].sort(), 'iOS severity values').toEqual([1, 2, 3, 4, 5]);
+    expect([...values].sort((a, b) => a - b), 'iOS severity values').toEqual([1, 2, 3, 4, 5]);
     const android = Object.values(manifests.android.get(`${PREFIX}reporting.defaults.bug-priority`)!.enum!.values) as number[];
-    expect([...android].sort(), 'Android severity values').toEqual([1, 2, 3, 4, 5]);
-    expect(claim('docs/bridge-contract.md', /or an integer from (\d+) to 5, the range both SDKs share/)).toBe('1');
+    expect([...android].sort((a, b) => a - b), 'Android severity values').toEqual([1, 2, 3, 4, 5]);
+    expect(claim('docs/bridge-contract.md', /or an integer from (\d+ to \d+), the range both SDKs share/)).toBe('1 to 5');
     const code = Number(claim('packages/plugin/ios/Sources/BugseePlugin/SDKSeams.swift', /static let highSeverity: UInt = (\d+)/));
     const doc = Number(claim('docs/bridge-contract.md', /else High \((\d+)\)/));
     expect(entry.default).toBe('High');

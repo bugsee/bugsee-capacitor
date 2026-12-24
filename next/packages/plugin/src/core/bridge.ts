@@ -118,7 +118,7 @@ export interface BugseeWrapperBridge {
    * A37: created reports. At most one is outstanding at a time. `createReport` rejects `bugsee.createReport.unavailable` while one is
    * outstanding (or too many were started in a minute) and `.failed` when the SDK does not answer within 45 s or gives no report, or when a stop or page reload ends the request while it is still waiting. Every other call takes the handle
    * `createReport` returned and rejects `bugsee.<op>.stale` once it is gone: uploaded, discarded, expired, or invalidated by a stop of the
-   * SDK, a page reload or (Android) the destruction of the plugin. `json` of `updateReport` is a patch object (summary, description, severity, labels, videoIncluded,
+   * SDK, a page reload or the destruction of the plugin instance that created it. `json` of `updateReport` is a patch object (summary, description, severity, labels, videoIncluded,
    * attributeName with attributeJson, removeAttribute, clearAttributes); `readReport` answers the JSON text of the report's fields.
    * `addAttachment` carries exactly one of `data` (base64) and `path` (absolute path), the other null.
    */

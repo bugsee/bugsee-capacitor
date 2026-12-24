@@ -67,6 +67,15 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     private var core: BridgeCore { BridgeRuntime.shared.core }
 
+    /// Names this instance as the owner of the created report (A37) it asks for; the report is released when the instance is deallocated.
+    private let reportOwner = ReportOwner()
+    var reportOwnerToken: Int { reportOwner.token }
+
+    deinit {
+        // The runtime is process-wide and outlives the instance; touch it only if this instance ever asked for a report.
+        if reportOwner.used { BridgeRuntime.shared.core.reports.releaseOwned(by: reportOwner.token) }
+    }
+
     /// Our own record of which events have JS listeners. Capacitor's listener storage is an
     /// unlocked NSMutableDictionary touched on its bridge queue, so nothing here reads it
     /// (hasListeners) or writes it (notifyListeners) from another thread.
@@ -255,7 +264,7 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func createReport(_ call: CAPPluginCall) {
-        core.reports.create(timeToLiveMs: call.getValue("timeToLiveMs")) { r in Self.finish(call, r) }
+        core.reports.create(owner: reportOwner.claim(), timeToLiveMs: call.getValue("timeToLiveMs")) { r in Self.finish(call, r) }
     }
 
     @objc func setReportHandler(_ call: CAPPluginCall) {
@@ -432,4 +441,25 @@ final class WeakWebViewBox {
         lock.lock(); let p = provider; lock.unlock()
         return p?()
     }
+}
+
+/// A plugin instance's identity for the created report it asks for: a number never reused in the process (an object address could be).
+final class ReportOwner {
+    private static let lock = NSLock()
+    private static var last = 0
+    let token: Int
+    private let flag = NSLock()
+    private var asked = false
+
+    init() {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        Self.last += 1
+        token = Self.last
+    }
+
+    /// Whether this instance ever asked for a report.
+    var used: Bool { flag.lock(); defer { flag.unlock() }; return asked }
+
+    /// The token, recording that the instance asked for a report.
+    func claim() -> Int { flag.lock(); asked = true; flag.unlock(); return token }
 }

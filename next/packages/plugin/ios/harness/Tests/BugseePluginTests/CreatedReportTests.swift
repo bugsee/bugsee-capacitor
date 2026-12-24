@@ -338,6 +338,80 @@ final class CreatedReportTests: XCTestCase {
         XCTAssertSuccess(e.ops.read(handle: "cr-1"))
     }
 
+    // MARK: owner release (the plugin instance is deallocated)
+
+    private func createAs(_ e: Env, owner: Int) -> String? {
+        var out: [BridgeResult] = []
+        let exp = expectation(description: "create")
+        e.ops.create(owner: owner, timeToLiveMs: 600000) { r in out.append(r); exp.fulfill() }
+        wait(for: [exp], timeout: 10)
+        if case .success(let d) = out[0] { return d["handle"] as? String }
+        return nil
+    }
+
+    func testTheOwnersReleaseDropsItsHeldReportAndClearsItsAttachments() {
+        let e = env()
+        let h = createAs(e, owner: 7)!
+        e.ops.releaseOwned(by: 7)
+        XCTAssertFailure(e.ops.read(handle: h), "bugsee.readReport.stale")
+        e.manual.fire(0)
+        XCTAssertEqual(e.log.made[0].attachmentClears, 1)
+        // the slot is free again
+        XCTAssertNotNil(createAs(e, owner: 8))
+    }
+
+    func testAnotherInstancesReleaseLeavesTheReportAlone() {
+        let e = env()
+        let h = createAs(e, owner: 7)!
+        e.ops.releaseOwned(by: 8)
+        e.ops.releaseOwned(by: 0)
+        XCTAssertSuccess(e.ops.read(handle: h))
+        e.manual.fire(0)
+        XCTAssertEqual(e.log.made[0].attachmentClears, 0)
+    }
+
+    func testTheOwnersReleaseAnswersItsWaitingCreateAtOnceAndRefusesTheLateReport() {
+        let e = env()
+        e.log.answerCreate = false
+        var out: [BridgeResult] = []
+        e.ops.create(owner: 7, timeToLiveMs: 600000) { out.append($0) }
+        let deadline = Date().addingTimeInterval(5)
+        while e.log.pendingCreates.isEmpty && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+        e.ops.releaseOwned(by: 8)
+        XCTAssertTrue(out.isEmpty, "another instance's reservation is left alone")
+        e.ops.releaseOwned(by: 7)
+        XCTAssertEqual(out.count, 1)
+        XCTAssertFailure(out[0], "bugsee.createReport.failed")
+        let late = FakeReport()
+        e.log.pendingCreates[0](late)
+        XCTAssertEqual(out.count, 1, "answered once")
+        e.manual.fire(0)
+        XCTAssertEqual(late.attachmentClears, 1)
+        XCTAssertFailure(e.ops.read(handle: "cr-1"), "bugsee.readReport.stale")
+    }
+
+    func testAReleaseAfterAPageStartNeverTouchesTheNextPagesReport() {
+        let e = env()
+        _ = createAs(e, owner: 7)
+        e.rig.state.pageStarted()
+        let next = createAs(e, owner: 8)!
+        e.ops.releaseOwned(by: 7)
+        XCTAssertSuccess(e.ops.read(handle: next))
+        // and a repeated release by the same owner is harmless
+        e.ops.releaseOwned(by: 8)
+        e.ops.releaseOwned(by: 8)
+        XCTAssertFailure(e.ops.read(handle: next), "bugsee.readReport.stale")
+    }
+
+    func testAnExpiredReportIsNotReleasedAgainByItsOwner() {
+        let e = env()
+        let h = createAs(e, owner: 7)!
+        XCTAssertSuccess(e.ops.discard(handle: h))
+        e.ops.releaseOwned(by: 7)
+        e.manual.fire(0)
+        XCTAssertEqual(e.log.made[0].attachmentClears, 1, "cleared once, by the discard")
+    }
+
     func testHandlesAreNeverReused() {
         let e = env()
         let a = handle(e)

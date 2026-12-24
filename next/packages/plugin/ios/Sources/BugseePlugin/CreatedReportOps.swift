@@ -54,7 +54,7 @@ final class CreatedReportOps {
     // MARK: create
 
     /// Validates, then asks the SDK on main; `completion` runs once.
-    func create(timeToLiveMs: Any?, completion: @escaping (BridgeResult) -> Void) {
+    func create(owner: Int = 0, timeToLiveMs: Any?, completion: @escaping (BridgeResult) -> Void) {
         let op = "createReport"
         guard let raw = timeToLiveMs, !JSONPayload.isBool(raw), let number = raw as? NSNumber,
               number.doubleValue.isFinite, number.doubleValue == number.doubleValue.rounded(),
@@ -65,7 +65,7 @@ final class CreatedReportOps {
         let once = Once()
         let registry = self.registry
         let scheduler = self.scheduler
-        let reservation = registry.reserve(scheduler: scheduler, createTimeout: Self.createTimeout) {
+        let reservation = registry.reserve(owner: owner, scheduler: scheduler, createTimeout: Self.createTimeout) {
             // The SDK did not answer; its late answer is refused and discarded.
             if once.claim() { completion(.failure(.failed(op))) }
         }
@@ -356,6 +356,12 @@ final class CreatedReportOps {
     /// A stop of the SDK or a page reload: whatever is reserved or held is gone, and its attachments are dropped.
     func release() {
         if let held = registry.release() { discardLater(held) }
+    }
+
+    /// The plugin instance `owner` was deallocated: drops the report it reserved or holds (A37). Another instance's report, or one
+    /// made after a page start replaced it, is left alone.
+    func releaseOwned(by owner: Int) {
+        if let held = registry.release(owner: owner) { discardLater(held) }
     }
 
     /// A stop begins; see `CreatedReports.beginStop()`.

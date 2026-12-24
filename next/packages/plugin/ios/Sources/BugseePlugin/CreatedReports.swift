@@ -71,9 +71,11 @@ final class CreatedReports {
     /// How many stops have begun; a reservation remembers the count it was made under.
     private var stopSeq = 0
     private var reservedUnderStop = 0
+    /// The plugin instance that asked for the reservation or holds the report (0 = none, as in the unit tests of the registry).
+    private var owner = 0
 
     /// `onTimeout` runs (outside the lock) when the SDK has not answered within `createTimeout`; the reservation is then released.
-    func reserve(scheduler: Scheduler, createTimeout: TimeInterval, onTimeout: @escaping () -> Void) -> Reservation {
+    func reserve(owner by: Int = 0, scheduler: Scheduler, createTimeout: TimeInterval, onTimeout: @escaping () -> Void) -> Reservation {
         lock.lock(); defer { lock.unlock() }
         if creating || report != nil { return .busy }
         let now = clock()
@@ -86,6 +88,7 @@ final class CreatedReports {
         currentStamp = stamp
         abandon = onTimeout
         reservedUnderStop = stopSeq
+        owner = by
         cancelTimer = scheduler(createTimeout) { [weak self] in
             guard let self = self else { return }
             self.lock.lock()
@@ -163,8 +166,19 @@ final class CreatedReports {
     /// Like `release()`, but a reservation or report made after a later stop began belongs to a newer run and is left alone: a stop's
     /// late answer cannot end the next run's report.
     func release(upToStop: Int) -> ReportModel? {
+        release(upToStop: upToStop, owner: nil)
+    }
+
+    /// The plugin instance `by` is gone: drops what it reserved or holds, and nothing another instance (or the page that replaced it)
+    /// made. Returns the held report.
+    func release(owner by: Int) -> ReportModel? {
+        release(upToStop: Int.max, owner: by)
+    }
+
+    private func release(upToStop: Int, owner by: Int?) -> ReportModel? {
         lock.lock()
         if (creating || report != nil) && reservedUnderStop > upToStop { lock.unlock(); return nil }
+        if let by = by, !(creating || report != nil) || owner != by { lock.unlock(); return nil }
         cancelTimerLocked()
         let held = report
         let answer = creating ? abandon : nil

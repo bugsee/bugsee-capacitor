@@ -169,7 +169,7 @@ final class CreatedReports {
         release(upToStop: upToStop, owner: nil)
     }
 
-    /// The plugin instance `by` is gone: drops what it reserved or holds, and nothing another instance (or the page that replaced it)
+    /// The plugin instance `by` is gone: drops what it reserved or holds, and nothing another instance
     /// made. Returns the held report.
     func release(owner by: Int) -> ReportModel? {
         release(upToStop: Int.max, owner: by)

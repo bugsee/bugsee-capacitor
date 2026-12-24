@@ -390,20 +390,27 @@ final class CreatedReportTests: XCTestCase {
         XCTAssertFailure(e.ops.read(handle: "cr-1"), "bugsee.readReport.stale")
     }
 
-    func testAReleaseAfterAPageStartNeverTouchesTheNextPagesReport() {
+    func testAReleaseAfterAPageStartDropsOnlyTheReportOfTheInstanceThatIsGone() {
         let e = env()
         _ = createAs(e, owner: 7)
         e.rig.state.pageStarted()
+        // another instance's report made after the page start is left alone
         let next = createAs(e, owner: 8)!
         e.ops.releaseOwned(by: 7)
         XCTAssertSuccess(e.ops.read(handle: next))
-        // and a repeated release by the same owner is harmless
         e.ops.releaseOwned(by: 8)
-        e.ops.releaseOwned(by: 8)
+        e.ops.releaseOwned(by: 8)   // a repeated release is harmless
         XCTAssertFailure(e.ops.read(handle: next), "bugsee.readReport.stale")
+        // one instance reloading its page: the report of the new page goes with the instance
+        let first = createAs(e, owner: 9)!
+        e.rig.state.pageStarted()
+        XCTAssertFailure(e.ops.read(handle: first), "bugsee.readReport.stale")
+        let second = createAs(e, owner: 9)!
+        e.ops.releaseOwned(by: 9)
+        XCTAssertFailure(e.ops.read(handle: second), "bugsee.readReport.stale")
     }
 
-    func testAnExpiredReportIsNotReleasedAgainByItsOwner() {
+    func testADiscardedReportIsNotReleasedAgainByItsOwner() {
         let e = env()
         let h = createAs(e, owner: 7)!
         XCTAssertSuccess(e.ops.discard(handle: h))

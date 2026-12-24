@@ -358,8 +358,7 @@ final class CreatedReportOps {
         if let held = registry.release() { discardLater(held) }
     }
 
-    /// The plugin instance `owner` was deallocated: drops the report it reserved or holds (A37). Another instance's report, or one
-    /// made after a page start replaced it, is left alone.
+    /// The plugin instance `owner` was deallocated: drops the report it reserved or holds (A37). Another instance's report is left alone.
     func releaseOwned(by owner: Int) {
         if let held = registry.release(owner: owner) { discardLater(held) }
     }

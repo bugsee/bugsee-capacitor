@@ -124,6 +124,17 @@ jobs:
           floor="$(mktemp -d)"
           npm install --prefix "$floor" --no-audit --no-fund typescript@5.0.4
           "$floor/node_modules/.bin/tsc" -p packages/plugin --noEmit
+      # The routing drift test runs the REAL bridge script of the Capacitor floor (6.2.4) next to the installed 8.x one (contract A53); it fails, not skips, when these are missing.
+      - name: Fetch the Capacitor 6.2.4 bridge scripts (the floor) for the routing drift test
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          for p in android ios; do
+            mkdir "$d/$p"
+            (cd "$d/$p" && npm pack --silent "@capacitor/$p@6.2.4" && tar -xzf "capacitor-$p-6.2.4.tgz")
+          done
+          echo "CAP_BRIDGE_6_ANDROID=$d/android/package/capacitor/src/main/assets/native-bridge.js" >> "$GITHUB_ENV"
+          echo "CAP_BRIDGE_6_IOS=$d/ios/package/Capacitor/Capacitor/assets/native-bridge.js" >> "$GITHUB_ENV"
       - name: Tests
         working-directory: next
         run: npx vitest run

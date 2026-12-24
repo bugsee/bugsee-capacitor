@@ -29,6 +29,7 @@ export type {
 export type { AppearanceApi, ReportColorName, ReportColors } from './appearance.js';
 export type { LaunchOptionsApi, LaunchOptionsSnapshot } from './launch-options.js';
 export type { NavigationCaptureOptions } from './navigation-capture.js';
+export type { NetworkCaptureOptions } from './network-capture.js';
 export type { ViewHierarchyApi } from './view-hierarchy.js';
 export type { HandlerReport, ReportHandler, ReportHandlerApi, ReportKind } from './report-handler.js';
 export type { NotifyOptions, ReportApi, ReportDialogOptions, UploadOptions } from './reports.js';

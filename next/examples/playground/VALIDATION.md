@@ -99,7 +99,7 @@ The wrapper records the page's `fetch`, `XMLHttpRequest` and WebSocket connectio
 | W2 | Network capture: XMLHttpRequest | One request, mechanism `webview-xhr`, status 200 |
 | W3 | Network capture: WebSocket | Events for the open and the close (`code 1000` in the status text), mechanism `webview-websocket`; no message text, no frame size |
 | W4 | Network capture: CapacitorHttp.get (native) | One record by the native layer, a mechanism that is not `webview-*`; none from the wrapper |
-| W5 | CapacitorHttp ON: W1 and W2 | One wrapper-side record at most per request, and none from the wrapper when Capacitor routes the request natively (GET with CapacitorHttp on is routed natively by Capacitor on Android; check where the iPhone routes it); no record whose URL contains `_capacitor_http_interceptor_` (#157) |
+| W5 | CapacitorHttp ON: W1 and W2 | One wrapper-side record at most per request, and none from the wrapper when Capacitor routes the request natively (an absolute GET, HEAD or OPTIONS goes through Capacitor's interceptor and is native on both platforms, seen on both devices); no record whose URL contains `_capacitor_http_interceptor_` (#157) |
 | W6 | Network capture: a denied URL (data:) | Nothing recorded |
 | W7 | Turn the wrapper network capture off, then W1 | No wrapper record; on again, W1 records |
 | W8 | Setup: untick Network capture (`captureNetwork: false`), Stop, Launch, then W1, W2, W3 | No wrapper record of any kind, and no `webview` record of the SDK's own in-page capture either (this is the real off switch); also check whether the same launch still records the native layer's own requests (W4) and whether `addNetworkEvent` (row 28) still shows its event |
@@ -108,6 +108,26 @@ The wrapper records the page's `fetch`, `XMLHttpRequest` and WebSocket connectio
 | W11 | Record bodies of one URL | The `anything` response body is in the `complete` event (text, bounded); a W1 request after it has no body |
 | W12 | Stop, Launch, then W1 to W3; Relaunch (Lifecycle tab), then W1 to W3; reload the page (`location.reload()`), Launch, then W1 to W3 | Records every time, cross-origin included (#156 was the native capture; the wrapper's is not tied to the page's launch) |
 | W13 | Open a long-running download or let a request finish after Stop | No record after the stop |
+
+**Run record for W1 to W13 (2026-12-24).** Playground debug build from this branch, dummy token, debug endpoint override `http://127.0.0.1:9` (reports stay on the device; read from the report bundles). HONOR, Android 14, Bugsee Android SDK 7.7.0, `@capacitor/android` 8.x; iPhone XS, Bugsee iOS SDK 7.2.0, `@capacitor/ios` 8.x. Each device ran the stock build (CapacitorHttp off) and a build with `PLAYGROUND_CAPACITOR_HTTP=1`.
+
+| Row | Android (HONOR) | iPhone XS |
+|---|---|---|
+| W1 fetch | pass: `before` and `complete`, `webview-fetch`, 200, `token=<redacted>`, `custom.timings.duration` in milliseconds (1079.8 in one report: the key and unit reach the report as sent) | pass: same events; no `timings` and no status text (iOS has no slot) |
+| W2 XMLHttpRequest | pass | pass |
+| W3 WebSocket | pass: `open`, `close` with `code 1000`, `timings.duration`; the SDK's own `webview` record of the same socket (create, send, message) is also there (known duplicate) | pass: `open`, `close`; no close code (no slot) |
+| W4 CapacitorHttp.get | pass: one native `URLConnection` record, none from the wrapper | pass: one native `URLSession` record |
+| W5 CapacitorHttp ON | pass: absolute GET and POST `fetch` and `XMLHttpRequest`: only the native `URLConnection` record, none from the wrapper, none with the interceptor URL from the wrapper; a relative `fetch`: one wrapper record. The SDK's own `webview` copy of the interceptor request is still there (known limit) | pass, and it settled the iOS GET question: an absolute GET `fetch`, a `fetch` with a `URL` object and a GET `XMLHttpRequest` each have one native `URLSession` record with the real URL, so the wrapper skips them (first build recorded them as well, and each was twice); a relative `fetch` has one wrapper record; POST is native only. `CapacitorNativeConfig.httpEnabled` was `true` |
+| W6 denied URL | pass: nothing | not read |
+| W7 switch off, on | pass: the `fetch` made while off is missing, the `XMLHttpRequest` made after on is there | not run |
+| W8 `captureNetwork: false` | pass: no wrapper record, no `webview` record, no native record, and the report has no network list at all; `addNetworkEvent` added nothing either (it is dropped with the rest) | not run |
+| W9 Web view network off | pass: only the WebSocket records | not run |
+| W10 on after a false key | pass: still no `fetch` record | not run |
+| W11 bodies | pass: the `anything` response body is in the `complete` event, the other request has none | not run |
+| W12 stop and launch, relaunch, reload | pass: records after each (cross-origin `fetch`, `XMLHttpRequest` and WebSocket); after the reload the page's new id prefix appears, with the SDK's own `webview` duplicates next to them | not run |
+| W13 | not run | not run |
+
+Not run, and why: W13 (a request ending after `stop()`: covered by unit tests only); the Capacitor 6 iOS "enabled" guess on a device (the Playground is Capacitor 8; the real Capacitor 6.2.4 bridge scripts, including the iOS prompt path, run in `tests/capacitor-routing-drift.test.ts`); the diagnostic for a false WebView key (the Playground registers no diagnostic sink; unit test).
 
 ## Reports tab (needs a launched session, except R14 to R17)
 

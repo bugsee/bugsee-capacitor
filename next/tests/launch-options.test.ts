@@ -284,7 +284,7 @@ describe('typed options at launch', () => {
     expect(lines).toEqual(['bugsee: launch unsupported on web']);
   });
 
-  it('the web platform refuses options neither platform accepts, naming the key and never calling native', async () => {
+  it('the web platform refuses options that no platform takes, naming the key and never calling native', async () => {
     const mock = new MockBridge();
     const lines: string[] = [];
     const web = createBugsee({ bridge: mock.bridge, platform: 'web', sink: (l) => lines.push(l) });

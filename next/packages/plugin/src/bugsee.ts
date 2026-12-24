@@ -401,7 +401,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let launchingAfter: Promise<void> | undefined;
   let warnedUnsupported = false;
   // Web has no native SDK and so no platform to check against. Every key is checked against the platforms that register it, and refused when
-  // none of them accepts its value (a typo, an internal key, a wrong value for a key both platforms have, a wrong value for a key only one platform has).
+  // none of them accepts its value, or when no one platform accepts all of its keys (a typo, an internal key, a wrong value for a key both platforms have, a wrong value for a key only one platform has).
   // So an object that is right for one platform passes, and a key one platform lacks is judged by the other. Names the key (never the value) in a diagnostic.
   const optionsAcceptedOnWeb = (op: 'launch' | 'relaunch', options: unknown): boolean => {
     const platforms = ['android', 'ios'] as const;
@@ -421,9 +421,15 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     const verdicts = new Map<string, boolean>();
     let refused = false;
     let refusedKey: string | undefined;
+    let firstOwnBad: string | undefined;
+    let wholeSetFits = false; // some platform accepts every key it registers: the whole set is a launch that platform would take (a key of the other platform it drops)
     for (const p of platforms) {
       try {
-        for (const [key, ok] of valueVerdicts(p, p in expanded ? expanded[p] : fallback)) verdicts.set(key, ok || verdicts.get(key) === true);
+        const own = valueVerdicts(p, p in expanded ? expanded[p] : fallback);
+        for (const [key, ok] of own) verdicts.set(key, ok || verdicts.get(key) === true);
+        const ownBad = [...own].find(([, ok]) => !ok)?.[0];
+        if (ownBad === undefined) wholeSetFits = true;
+        else firstOwnBad ??= ownBad;
       } catch (caught) {
         refusedKey = keyOf(caught); // an internal or unregistered key, a throwing getter: the same on both platforms
         refused = true;
@@ -431,8 +437,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       }
     }
     if (refused) return rejectWeb(op, refusedKey);
+    // Every key needs a platform that registers it and accepts its value (so a wrong value for a key only one platform has is caught), and one platform has to take all its keys
+    // together (a key only Android refuses beside a key only iOS refuses is no launch on either).
     const bad = [...verdicts].find(([, ok]) => !ok)?.[0];
-    return bad === undefined ? true : rejectWeb(op, bad);
+    if (bad !== undefined) return rejectWeb(op, bad);
+    if (wholeSetFits) return true;
+    return rejectWeb(op, firstOwnBad);
   };
   const rejectWeb = (op: 'launch' | 'relaunch', key: string | undefined): false => {
     if (key !== undefined) diag(sink, `${op}.options rejected ${key}`);

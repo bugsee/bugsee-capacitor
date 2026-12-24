@@ -302,6 +302,8 @@ describe('typed options at launch', () => {
     await expect(web.launch(TOKEN, { android: { detectThreadLeaks: 'yes' } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     await expect(web.launch(TOKEN, { ios: { captureAvplayer: 'yes' } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     await expect(web.launch(TOKEN, { android: { detectThreadLeaks: true }, ios: { captureAvplayer: true } })).resolves.toBeUndefined();
+    // each platform refuses a different key: no launch on either, though every key suits one of them
+    await expect(web.launch(TOKEN, { 'com.bugsee.option.capture.video.frame-rate': 'Raw', 'com.bugsee.option.reporting.defaults.bug-priority': 'Low' })).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     // a typed shared enum name iOS lacks (right for Android) does not stop the iOS-only key beside it from being judged
     await expect(web.launch(TOKEN, { captureVideoFrameRate: 'Raw', ios: { captureAvplayer: 'yes' } } as never)).rejects.toMatchObject({ code: 'bugsee.launch.invalid' });
     await expect(web.launch(TOKEN, { captureVideoFrameRate: 'Raw', ios: { captureAvplayer: true } } as never)).resolves.toBeUndefined();

@@ -34,7 +34,7 @@ import type { FailureBreaker } from './console-capture.js';
 import { NAVIGATION_CATEGORY, createNavigationCapture } from './navigation-capture.js';
 import type { NavigationCaptureOptions, NavigationEnv } from './navigation-capture.js';
 import { MAX_BODY_SIZE, NO_NETWORK_OPTIONS, createNetworkCapture, parseNetworkCaptureOptions } from './network-capture.js';
-import type { NetworkCaptureOptions, NetworkHost, ResolvedNetworkOptions } from './network-capture.js';
+import type { NetworkCaptureOptions, NetworkHost, NetworkInstall, ResolvedNetworkOptions } from './network-capture.js';
 import { splitWebviewOptions, webviewOn } from './webview-options.js';
 import type { WebviewKeys } from './webview-options.js';
 import { createErrorApi, installGlobalCapture } from './errors.js';
@@ -684,7 +684,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let networkLimiter = createRateLimiter(undefined, NETWORK_BURST, NETWORK_PER_SECOND);
   let networkSocketLimiter = createRateLimiter(undefined, SOCKET_BURST, SOCKET_PER_SECOND);
   const networkDropped = createDroppedDiag((count) => diag(sink, `networkCapture dropped ${count}`));
-  let removeNetwork: (() => void) | undefined;
+  let removeNetwork: NetworkInstall | undefined;
   const syncNetwork = (): void => {
     // As for the navigation capture: the dropped-count diagnostic goes to the app's sink after this sync has finished.
     const removed = removeNetwork !== undefined;
@@ -702,18 +702,18 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     const rt = networkRuntime;
     const allow = networkAllow;
     if (!rt || !networkChoice.on || !(allow.http || allow.websocket)) return;
-    const [breaker, outstanding, limiter, socketLimiter] = [networkBreaker, networkOutstanding, networkLimiter, networkSocketLimiter];
+    const [breaker, outstanding] = [networkBreaker, networkOutstanding];
     const room = (): boolean => rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * NETWORK_BUDGET_SHARE && rt.channel.stats().queued.network < DEFAULT_MAX_QUEUE * NETWORK_BUDGET_SHARE;
     removeNetwork = networkCapture.install(
       { platform, http: allow.http, websocket: allow.websocket, options: networkChoice.options, bodySizeLimit: allow.bodySizeLimit, bodyWithoutType: allow.bodyWithoutType },
       {
         admitRequest: () => {
-          if (room() && breaker.allow() && limiter.take()) return true;
+          if (room() && breaker.allow() && networkLimiter.take()) return true;
           networkDropped.note();
           return false;
         },
         admitSocket: () => {
-          if (room() && breaker.allow() && socketLimiter.take()) return true;
+          if (room() && breaker.allow() && networkSocketLimiter.take()) return true;
           networkDropped.note();
           return false;
         },
@@ -816,7 +816,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     // A false WebView key stops only the wrapper's capture: where the SDK's own in-page capture is active (Android today) the page's requests are still recorded by it.
     if (native === 'android' && globalNetwork && rawMap[typedOptionNames.shared.captureWebviewAdvanced] !== false) {
       const off = [...(webview.network === false ? ['captureWebviewNetwork'] : []), ...(webview.websocket === false ? ['captureWebviewWebsocket'] : [])];
-      if (off.length > 0) diag(sink, `${op}.options ${off.join(',')} false stops only the wrapper's capture: the SDK's own WebView capture still records the page's requests (use captureNetwork false to stop all network capture)`);
+      if (off.length > 0) diag(sink, `${op}.options ${off.join(',')} false wrapperOnly`);
     }
     const optionsJson = JSON.stringify(nativeOptions);
     const bridge = deps.bridge ?? nativeBridge();
@@ -1180,10 +1180,14 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     setNetworkCapture(enabled, options) {
       const parsed = enabled === undefined || typeof enabled === 'boolean' ? parseNetworkCaptureOptions(options) : undefined;
       if (!parsed) throw invalid('setNetworkCapture');
-      networkChoice = { on: enabled ?? networkChoice.on, options: parsed };
+      const on = enabled ?? networkChoice.on;
+      const unchanged = on === networkChoice.on;
+      networkChoice = { on, options: parsed };
       networkLimiter = createRateLimiter(undefined, NETWORK_BURST, NETWORK_PER_SECOND); // fresh buckets for every call
       networkSocketLimiter = createRateLimiter(undefined, SOCKET_BURST, SOCKET_PER_SECOND);
-      syncNetwork();
+      // A call that only changes the options leaves the wrappers where they are (re-installing would stack a layer on a page that wrapped `fetch` since).
+      if (unchanged && removeNetwork !== undefined) removeNetwork.update(parsed);
+      else syncNetwork();
     },
     setBreadcrumbFilter(filter) {
       filterChoice.breadcrumb = filter;

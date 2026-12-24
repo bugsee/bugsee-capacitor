@@ -103,7 +103,7 @@ The wrapper records the page's `fetch`, `XMLHttpRequest` and WebSocket connectio
 | W6 | Network capture: a denied URL (data:) | Nothing recorded |
 | W7 | Turn the wrapper network capture off, then W1 | No wrapper record; on again, W1 records |
 | W8 | Setup: untick Network capture (`captureNetwork: false`), Stop, Launch, then W1, W2, W3 | No wrapper record of any kind; also check whether the same launch still records the native layer's own requests (W4) and whether `addNetworkEvent` (row 28) still shows its event |
-| W9 | Setup: untick Web view network only, Stop, Launch, then W1 and W3 | No fetch or XMLHttpRequest record; the WebSocket record is there. With Web view WebSocket unticked instead: the reverse. On Android also read the one-time diagnostic in logcat that says this stops only the wrapper's capture |
+| W9 | Setup: untick Web view network only, Stop, Launch, then W1 and W3 | No fetch or XMLHttpRequest record; the WebSocket record is there. With Web view WebSocket unticked instead: the reverse. (The facade logs one `launch.options ... false wrapperOnly` diagnostic on Android for this case; the Playground registers no diagnostic sink, so it is covered by a unit test, not a row) |
 | W10 | Turn capture on after a launch with Web view network unticked | Still no record (the launch key wins over the runtime switch) |
 | W11 | Record bodies of one URL | The `anything` response body is in the `complete` event (text, bounded); a W1 request after it has no body |
 | W12 | Stop, Launch, then W1 to W3; Relaunch (Lifecycle tab), then W1 to W3; reload the page (`location.reload()`), Launch, then W1 to W3 | Records every time, cross-origin included (#156 was the native capture; the wrapper's is not tied to the page's launch) |

@@ -394,9 +394,12 @@ export interface NetworkCaptureConfig {
   readonly iosInterceptorIsNative?: boolean;
 }
 
+/** The restore function of an install; `update` swaps the options in effect without touching the globals. */
+export type NetworkInstall = (() => void) & { update(options: ResolvedNetworkOptions): void };
+
 export interface NetworkCapture {
   /** Wraps the globals the config asks for; returns the restore function (idempotent). Requests already recorded still send their events after it, until the facade ends them through `sink.send`. */
-  install(config: NetworkCaptureConfig, sink: NetworkSink): () => void;
+  install(config: NetworkCaptureConfig, sink: NetworkSink): NetworkInstall;
   /** Runs `fn` with capture paused: requests made inside it (the customer's network filter, the diagnostic sink) run the original only. */
   suppress<T>(fn: () => T): T;
 }
@@ -595,6 +598,7 @@ interface Ctx {
   readonly host: NetworkHost;
   readonly slot: Slot;
   readonly cfg: NetworkCaptureConfig;
+  /** The options now in effect (`update` replaces them). */
   readonly options: ResolvedNetworkOptions;
   readonly sink: NetworkSink;
   readonly restores: Array<() => void>;
@@ -1215,11 +1219,14 @@ export function createNetworkCapture(env?: () => NetworkHost): NetworkCapture {
           // nothing to do
         }
       };
+      let options = cfg.options;
       const ctx: Ctx = {
         host,
         slot,
         cfg,
-        options: cfg.options,
+        get options() {
+          return options;
+        },
         sink,
         restores,
         sockets,
@@ -1245,8 +1252,8 @@ export function createNetworkCapture(env?: () => NetworkHost): NetworkCapture {
           if (socket && parsed.protocol === 'http:') parsed.protocol = 'ws:';
           else if (socket && parsed.protocol === 'https:') parsed.protocol = 'wss:';
           const url = redactParsedUrl(parsed);
-          if (matches(cfg.options.denyUrls, url)) return undefined;
-          return { url, resolved, bodiesAllowed: matches(cfg.options.bodyUrls, url) };
+          if (matches(options.denyUrls, url)) return undefined;
+          return { url, resolved, bodiesAllowed: matches(options.bodyUrls, url) };
         },
         begin(before) {
           if (!sink.admitRequest()) return undefined;
@@ -1289,17 +1296,30 @@ export function createNetworkCapture(env?: () => NetworkHost): NetworkCapture {
           // no page lifecycle
         }
       }
+      // A global the page made unreadable or read-only is left alone (that one capture is off); nothing here may fail a launch.
+      const guarded = (wrap: (c: Ctx) => void): void => {
+        try {
+          wrap(ctx);
+        } catch {
+          // this global stays as it is
+        }
+      };
       if (cfg.http) {
-        wrapFetch(ctx);
-        wrapXhr(ctx);
+        guarded(wrapFetch);
+        guarded(wrapXhr);
       }
-      if (cfg.websocket) wrapWebSocket(ctx);
-      return () => {
+      if (cfg.websocket) guarded(wrapWebSocket);
+      const restore = (): void => {
         if (!live) return;
         live = false;
-        for (const restore of restores.splice(0)) restore();
+        for (const r of restores.splice(0)) r();
         detachPageHide(); // stays attached while a recorded socket is open (it still gets its `close` at pagehide)
       };
+      return Object.assign(restore, {
+        update(next: ResolvedNetworkOptions): void {
+          if (live) options = next;
+        },
+      });
     },
   };
 }

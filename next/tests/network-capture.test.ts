@@ -1271,6 +1271,37 @@ describe('Bugsee facade: network capture', () => {
     await settle();
     expect(sent(mock).filter((e) => e['stage'] === 'complete')[1]!['body']).toBeUndefined();
   });
+  it('a call that only changes the options does not wrap again (a layer the page added since stays on top, and an unopened XHR keeps recording)', async () => {
+    const host = makeHost();
+    const { mock, bugsee } = make(host);
+    await up(bugsee, mock);
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const early = new XHR(); // constructed before the call, opened after it
+    const pageLayer = ((...a: unknown[]) => (host.fetch as AnyFn).apply(undefined, a)) as AnyFn;
+    const ours = host.fetch;
+    host.fetch = pageLayer;
+    bugsee.setNetworkCapture(undefined, { denyUrls: ['https://deny.example/'] });
+    bugsee.setNetworkCapture(true, { denyUrls: ['https://deny.example/'] });
+    expect(host.fetch).toBe(pageLayer);
+    expect(host.XMLHttpRequest).toBe(XHR);
+    early.open('GET', 'https://x.example/early');
+    early.send();
+    await settle();
+    expect(sent(mock).some((e) => e['url'] === 'https://x.example/early')).toBe(true);
+    host.fetch = ours;
+    await (host.fetch as AnyFn)('https://deny.example/y');
+    await settle();
+    expect(sent(mock).some((e) => String(e['url']).includes('deny.example'))).toBe(false);
+  });
+  it('a global the page made read-only does not fail the launch, and the other captures work', async () => {
+    const host = makeHost();
+    Object.defineProperty(host, 'XMLHttpRequest', { value: FakeXhr, writable: false, configurable: false });
+    const { mock, bugsee } = make(host);
+    await up(bugsee, mock);
+    await (host.fetch as AnyFn)('https://x.example/ok');
+    await settle();
+    expect(sent(mock).map((e) => e['stage'])).toEqual(['before', 'complete']);
+  });
   it('invalid arguments throw bugsee.setNetworkCapture.invalid synchronously and change nothing', async () => {
     const host = makeHost();
     const { mock, bugsee } = make(host);
@@ -1435,7 +1466,7 @@ describe('WebView launch keys (A53)', () => {
     const { bugsee } = make({ sink: (l) => lines.push(l) });
     await bugsee.launch(TOKEN, { captureWebviewNetwork: false, captureWebviewWebsocket: false });
     expect(lines.filter((l) => l.includes('captureWebviewNetwork'))).toHaveLength(1);
-    expect(lines.find((l) => l.includes('captureWebviewNetwork'))).toContain('captureWebviewWebsocket');
+    expect(lines.find((l) => l.includes('captureWebviewNetwork'))).toBe('bugsee: launch.options captureWebviewNetwork,captureWebviewWebsocket false wrapperOnly');
     await bugsee.stop();
   });
   it('no diagnostic when the global option is false, the SDK\'s in-page script is off, on iOS, or the keys are true', async () => {

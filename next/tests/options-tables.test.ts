@@ -223,9 +223,11 @@ describe('refresh-fixtures.mjs', () => {
       const r = await run(s.base, ['--chek']);
       expect(r.code).toBe(2);
       expect(r.out).toMatch(/unknown argument --chek/);
-      const h = await run(s.base, ['--help']);
-      expect(h.code).toBe(0);
-      expect(h.out).toMatch(/usage: node tools\/options\/refresh-fixtures\.mjs \[--check\]/);
+      for (const flag of ['--help', '-h']) {
+        const h = await run(s.base, [flag]);
+        expect(h.code, flag).toBe(0);
+        expect(h.out, flag).toMatch(/usage: node tools\/options\/refresh-fixtures\.mjs \[--check\]/);
+      }
       expect(asked).toEqual([]);
     } finally {
       s.close();

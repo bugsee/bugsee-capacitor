@@ -7,7 +7,7 @@
 //
 // Scope: the production sources of packages/plugin (the TypeScript facade, the Android plugin, the iOS plugin) minus the generated tables. A key is
 // found when it is written in full (`com.bugsee.option.x.y`, in code or in a comment) or built from the option prefix with a literal suffix
-// (`KEY_PREFIX + "x.y"`); the internal debug-endpoint key is found by its `$$` marker. A suffix named alone in a comment is not a key and is not
+// (`KEY_PREFIX + "x.y"`); the internal debug-endpoint key is found by its `$$` marker. A suffix named alone in a comment, or a wildcard such as `capture.webview.*`, is not a key and is not
 // scanned. The Playground and the docs prose are outside the scan (the docs' default statements are checked below).
 import { describe, expect, it } from 'vitest';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
@@ -84,7 +84,7 @@ const SDK_CONSTANTS: Record<string, string> = {
  * `${PREFIX}x.y`, `\(optionPrefix)x.y`), or named through an SDK constant. A key ends at its last letter, digit or underscore.
  */
 function namedKeys(text: string): string[] {
-  const full = [...text.matchAll(new RegExp(`com\\.bugsee\\.option\\.${SUFFIX}(?![a-z0-9_.-])`, 'g'))].map((m) => m[0]);
+  const full = [...text.matchAll(new RegExp(`com\\.bugsee\\.option\\.${SUFFIX}(?![a-z0-9_]|[.-][a-z0-9_]|\\.\\*)`, 'g'))].map((m) => m[0]);
   const joined = [...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(["'\`])(${SUFFIX})\\1`, 'g'))].map((m) => PREFIX + (m[2] as string));
   const interpolated = [...text.matchAll(new RegExp(`(?:\\$\\{|\\\\\\()(?:\\w+\\.)?${PREFIX_NAMES}\\}?\\)?(${SUFFIX})`, 'g'))].map((m) => PREFIX + (m[1] as string));
   const constants = [...text.matchAll(/\bBugseeOption[A-Z]\w*\b/g)].map((m) => {
@@ -110,12 +110,12 @@ function internalSuffixes(text: string): string[] {
  */
 function unreadableJoins(text: string, file: string): string[] {
   const found = [
-    ...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(?!["'\`]|(?:\\w+\\.)?HIDDEN_MARKER\\b|suffix\\b)\\S+`, 'g')),
+    ...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(?!["'\`]|(?:\\w+\\.)?HIDDEN_MARKER\\s*\\+\\s*["'])\\S+`, 'g')),
     ...text.matchAll(/com\.bugsee\.option\.["'`]?\s*\+\s*\S+/g),
     ...text.matchAll(/com\.bugsee\.option\.(?:\$\{(?!string\})|\\\()[^\n]*/g),
     ...text.matchAll(new RegExp(`(?:\\$\\{|\\\\\\()(?:\\w+\\.)?${PREFIX_NAMES}\\}?\\)?(?:\\$\\{|\\\\\\()[^\\n]*`, 'g')),
   ].map((m) => m[0]);
-  return file.endsWith(join('src', 'privacy', 'options-registry.ts')) ? found.filter((j) => !/^OPTION_PREFIX \+ suffix\b/.test(j)) : found;
+  return file.endsWith(join('src', 'privacy', 'options-registry.ts')) ? found.filter((j) => !/^OPTION_PREFIX \+ suffix;/.test(j)) : found;
 }
 
 /** The keys the wrapper names by hand, with what it relies on: the platforms it emits or reads them on and the option's type. */
@@ -129,10 +129,11 @@ const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
 };
 
 /**
- * Keys the wrapper knows and honours that are pending native support: the SDKs do not list them in their manifests yet. They are the ONE exception to the
+ * Wrapper-known keys that are pending native support: the SDKs do not list them in their manifests yet. They are the ONE exception to the
  * strict key check, kept here and nowhere else. While a manifest lacks one, nothing is checked for it on that platform; as soon as a manifest lists it, the
  * type, the default and the public flag are enforced like any other key (no edit needed), so the exception cannot outlive the native support. Remove an
- * entry once both manifests list it (the "still pending" test below says when) and declare it in HAND_WRITTEN if the sources name it.
+ * entry once both manifests list it (the "still pending" test below says when); if the sources name the key, declare it in HAND_WRITTEN and add a
+ * check of its default to the defaults tests at the same time, because HAND_WRITTEN records platforms and type only.
  */
 const PENDING_NATIVE: Record<string, { platforms: Platform[]; type: string; default: unknown }> = Object.fromEntries(
   ['network', 'websocket', 'logs', 'breadcrumbs', 'view-hierarchy', 'errors'].map((n) => [
@@ -145,6 +146,16 @@ const PENDING_NATIVE: Record<string, { platforms: Platform[]; type: string; defa
 const INTERNAL_HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
   ENDPOINT: { platforms: ['android', 'ios'], type: 'string' },
 };
+
+/** What is wrong with a manifest entry of a pending key (nothing is wrong with an absent one: it is pending). */
+function pendingProblems(entry: ManifestOption | undefined, want: { type: string; default: unknown }): string[] {
+  if (!entry) return [];
+  const problems: string[] = [];
+  if (entry.hidden) problems.push('hidden');
+  if (entry.type !== want.type) problems.push(`type ${entry.type}, expected ${want.type}`);
+  if (entry.default !== want.default) problems.push(`default ${String(entry.default)}, expected ${String(want.default)}`);
+  return problems;
+}
 
 describe('option keys the wrapper names by hand exist in the manifest of the platform they are used on', () => {
   const found = new Map<string, { files: string[]; platforms: Set<Platform> }>();
@@ -203,18 +214,54 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
 
   for (const [key, expected] of Object.entries(PENDING_NATIVE)) {
     for (const platform of expected.platforms) {
-      it(`${key} (pending native support) is enforced on ${platform} as soon as its manifest lists it`, () => {
-        const entry = manifests[platform].get(key);
-        if (!entry) return; // pending: not published yet
-        expect(entry.hidden, 'public').toBe(false);
-        expect(entry.type).toBe(expected.type);
-        expect(entry.default).toBe(expected.default);
+      // Skipped (not passed) while the manifest does not list the key; enforced the moment it does.
+      it.skipIf(!manifests[platform].has(key))(`${key} (pending native support) is enforced on ${platform}: its manifest lists it`, () => {
+        expect(pendingProblems(manifests[platform].get(key), expected)).toEqual([]);
       });
     }
     it(`${key}: the pending entry is not kept once both manifests list it (move it to HAND_WRITTEN or delete it)`, () => {
       expect(expected.platforms.every((p) => manifests[p].has(key)), 'listed by every platform it names').toBe(false);
     });
   }
+
+  it('the pending-key check enforces type, default and visibility once an entry exists, and passes while there is none', () => {
+    const want = { platforms: ['android'] as Platform[], type: 'boolean', default: true };
+    const entry: ManifestOption = { key: 'k', type: 'boolean', default: true, hidden: false };
+    expect(pendingProblems(undefined, want)).toEqual([]);
+    expect(pendingProblems(entry, want)).toEqual([]);
+    expect(pendingProblems({ ...entry, hidden: true }, want)).toHaveLength(1);
+    expect(pendingProblems({ ...entry, type: 'int' }, want)).toHaveLength(1);
+    expect(pendingProblems({ ...entry, default: false }, want)).toHaveLength(1);
+  });
+
+  it('namedKeys reads keys written in full (also at the end of a sentence or in backticks), built with the prefix, or interpolated', () => {
+    expect(namedKeys('see com.bugsee.option.detect.crash. Then `com.bugsee.option.capture.logs`, and com.bugsee.option.capture.logs-')).toEqual([
+      `${PREFIX}detect.crash`,
+      `${PREFIX}capture.logs`,
+      `${PREFIX}capture.logs`,
+    ]);
+    expect(namedKeys('KEY_PREFIX + "x.y" optionPrefix + "a-b" `${OPTION_PREFIX}q.r` "\\(optionPrefix)s.t"')).toEqual([`${PREFIX}x.y`, `${PREFIX}a-b`, `${PREFIX}q.r`, `${PREFIX}s.t`]);
+    expect(namedKeys('com.bugsee.option.capture.webview.*')).toEqual([]);
+  });
+
+  it('unreadableJoins flags a variable after the prefix or after the hidden marker', () => {
+    expect(unreadableJoins('KEY_PREFIX + name', 'x.java')).toHaveLength(1);
+    expect(unreadableJoins('KEY_PREFIX + HIDDEN_MARKER + name', 'x.java')).toHaveLength(1);
+    expect(unreadableJoins('KEY_PREFIX + HIDDEN_MARKER + "ENDPOINT"', 'x.java')).toEqual([]);
+    expect(unreadableJoins('OPTION_PREFIX + suffix;', 'x.ts')).toHaveLength(1);
+    expect(unreadableJoins('OPTION_PREFIX + suffix;', join('a', 'src', 'privacy', 'options-registry.ts'))).toEqual([]);
+  });
+
+  it('the bare option prefix is only ever the value of one of the three prefix constants the scan knows, and no format string builds a key', () => {
+    const stray: string[] = [];
+    for (const file of handWrittenSources()) {
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        if (/["'`]com\.bugsee\.option\.["'`]/.test(line) && !/\b(?:KEY_PREFIX|optionPrefix|OPTION_PREFIX)\b[^=\n]*=\s*["'`]com\.bugsee\.option\.["'`]/.test(line)) stray.push(`${relative(root, file)}: ${line.trim()}`);
+        if (/com\.bugsee\.option\.%/.test(line)) stray.push(`${relative(root, file)}: ${line.trim()}`);
+      }
+    }
+    expect(stray).toEqual([]);
+  });
 
   it('the only internal ($$) keys named by hand are the declared ones, used on the declared platforms', () => {
     expect([...internal.keys()].sort()).toEqual(Object.keys(INTERNAL_HAND_WRITTEN).sort());

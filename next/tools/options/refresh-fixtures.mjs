@@ -17,16 +17,8 @@ import { FIXTURES, NEXT, generate, readPins } from './generate.mjs';
 
 const BASE = (process.env.BUGSEE_OPTIONS_MANIFEST_BASE ?? 'https://download.bugsee.com/sdk/options').replace(/\/+$/, '');
 const args = process.argv.slice(2);
-const unknown = args.filter((a) => a !== '--check' && a !== '-h' && a !== '--help');
-if (unknown.length > 0) {
-  console.error(`refresh-fixtures: unknown argument ${unknown.join(' ')} (usage: node tools/options/refresh-fixtures.mjs [--check])`);
-  process.exit(2);
-}
-if (args.includes('-h') || args.includes('--help')) {
-  console.log('usage: node tools/options/refresh-fixtures.mjs [--check]');
-  process.exit(0);
-}
 const check = args.includes('--check');
+const USAGE = 'usage: node tools/options/refresh-fixtures.mjs [--check]';
 
 async function fetchManifest(url) {
   let failure = '';
@@ -46,6 +38,16 @@ async function fetchManifest(url) {
 }
 
 async function main() {
+  const unknown = args.filter((a) => a !== '--check' && a !== '-h' && a !== '--help');
+  if (unknown.length > 0) {
+    console.error(`refresh-fixtures: unknown argument ${unknown.join(' ')} (${USAGE})`);
+    process.exitCode = 2;
+    return;
+  }
+  if (args.includes('-h') || args.includes('--help')) {
+    console.log(USAGE);
+    return;
+  }
   const pins = readPins();
   // Fetch and validate everything first; only then touch the fixtures, so a failure leaves them as they were.
   const fetched = [];

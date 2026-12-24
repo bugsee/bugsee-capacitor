@@ -989,7 +989,8 @@ function wrapXhr(ctx: Ctx): void {
     define(xhr, 'send', function (this: unknown, ...args: unknown[]): unknown {
       const s = state;
       if (!s || s.sent || !entry.live || !ctx.active()) return apply(inherited('send'), this, args);
-      // The options may have changed since `open` (`setNetworkCapture` with other rules): the URL rules in effect at `send` decide.
+      // The options may have changed since `open` (`setNetworkCapture` with other rules): the URL rules in effect at `send` can narrow what is recorded (deny, `bodyUrls`).
+      // A URL refused at `open` stays unrecorded, and the headers are those the allow-list of `open` and `setRequestHeader` time kept.
       const now = ctx.describe(s.described.resolved); // the URL as resolved at `open`, never resolved again
       if (!now) return apply(inherited('send'), this, args);
       s.described = now;

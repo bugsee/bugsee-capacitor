@@ -77,6 +77,8 @@ const SOCKET_PER_SECOND = 10;
 const NETWORK_MAX_OUTSTANDING = 100;
 /** The share of the shared filter budget (and of the held network queue) network capture may use. */
 const NETWORK_BUDGET_SHARE = 0.5;
+/** The share a closing event (the end of an admitted request) may use: more than `before` events, still leaving a quarter for the app's own events. */
+const NETWORK_CLOSE_SHARE = 0.75;
 
 /**
  * The launch options. Three ways to say the same thing, mixable in one object:
@@ -703,6 +705,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     const allow = networkAllow;
     if (!rt || !networkChoice.on || !(allow.http || allow.websocket)) return;
     const [breaker, outstanding] = [networkBreaker, networkOutstanding];
+    const closeRoom = (): boolean => rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * NETWORK_CLOSE_SHARE && rt.channel.stats().queued.network < DEFAULT_MAX_QUEUE * NETWORK_CLOSE_SHARE;
     const room = (): boolean => rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * NETWORK_BUDGET_SHARE && rt.channel.stats().queued.network < DEFAULT_MAX_QUEUE * NETWORK_BUDGET_SHARE;
     removeNetwork = networkCapture.install(
       { platform, http: allow.http, websocket: allow.websocket, options: networkChoice.options, bodySizeLimit: allow.bodySizeLimit, bodyWithoutType: allow.bodyWithoutType },
@@ -720,10 +723,9 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         send: (event) => {
           // Only while this launch is the current one and the SDK says `launched`: the channel holds events raised in other states and would flush them into the next launch.
           if (networkRuntime !== rt || rt.hub.status !== 'launched') return undefined;
-          // An event that closes a request whose `before` was admitted is not refused for room: that would leave the request without an end.
+          // An event that closes a request whose `before` was admitted gets a larger share (and twice the cap): refusing it would leave the request without an end.
           const closes = event['stage'] === 'complete' || event['stage'] === 'abort' || event['stage'] === 'error';
-          // (still bounded: twice the cap, since closing events only follow requests this launch admitted)
-          if (closes ? outstanding.count >= NETWORK_MAX_OUTSTANDING * 2 : outstanding.count >= NETWORK_MAX_OUTSTANDING || !room()) {
+          if (closes ? outstanding.count >= NETWORK_MAX_OUTSTANDING * 2 || !closeRoom() : outstanding.count >= NETWORK_MAX_OUTSTANDING || !room()) {
             networkDropped.note();
             return undefined;
           }

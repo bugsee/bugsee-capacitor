@@ -1400,9 +1400,10 @@ describe('Bugsee facade: network capture', () => {
     void (host.fetch as AnyFn)('https://api.example.com/first');
     await settle();
     expect(sent(mock).map((e) => e['stage'])).toEqual(['before']);
-    mock.hangs.add('channelNetworkEvent'); // from here every submit waits for an answer that never comes
+    // from here every event of another request waits in the filter for an answer that never comes
+    bugsee.setNetworkFilter((e) => (e['stage'] === 'complete' ? { drop: false, event: e } : new Promise(() => undefined)));
     for (let i = 0; i < 99; i += 1) void (host.fetch as AnyFn)(`https://api.example.com/other/${i}`);
-    open(host, 'wss://s.example/x').fire('open'); // the hundredth outstanding submit
+    for (let i = 0; i < 50; i += 1) open(host, `wss://s.example/${i}`).fire('open'); // past the half share of the filter budget, below the three quarters
     await settle();
     release(response('{}', { status: 200 }));
     await settle();

@@ -137,8 +137,8 @@ export function cutUtf8(text: string, maxBytes: number): string {
 
 // ---- URL redaction ------------------------------------------------------------------------------------------------------------
 
-const SENSITIVE_EXACT = new Set(['pass', 'pin', 'sid', 'sig', 'auth', 'authorization', 'key', 'code', 'jwt', 'otp', 'bearer', 'state']);
-const SENSITIVE_CONTAINS = ['token', 'secret', 'password', 'passwd', 'session', 'apikey', 'api_key', 'api-key', 'signature', 'credential'];
+const SENSITIVE_EXACT = new Set(['pass', 'pin', 'sid', 'sig', 'auth', 'authorization', 'key', 'code', 'jwt', 'otp', 'bearer', 'state', 'credit_card', 'creditcard', 'card_number', 'cardnumber', 'cvv', 'cvv2', 'cvc', 'ssn', 'social_security', 'private_key', 'privatekey']);
+const SENSITIVE_CONTAINS = ['token', 'secret', 'password', 'passwd', 'passcode', 'session', 'apikey', 'api_key', 'api-key', 'signature', 'credential'];
 const SENSITIVE_SUFFIX = ['_key', '-key', '_code', '_otp'];
 
 /** True for a query key whose value is replaced (case-insensitive; contract A53). */

@@ -13,6 +13,7 @@ function fake() {
     setNetworkFilter: () => undefined,
     setBreadcrumbFilter: () => undefined,
     setConsoleCapture: (on) => void calls.push(['setConsoleCapture', on]),
+    setNetworkCapture: () => undefined,
     setNavigationCapture: (on) => void calls.push(['setNavigationCapture', on]),
     setGlobalErrorsAsCrash: () => undefined,
     history: { pushState: (...a) => void calls.push(['pushState', ...a]), back: () => void calls.push(['back']) },

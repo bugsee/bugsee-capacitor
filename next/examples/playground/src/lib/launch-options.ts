@@ -47,7 +47,7 @@ export function chosenSignals(options: LaunchOptions): number | undefined {
 }
 
 /** A copy of `options` with one typed option set; `undefined` removes it (the SDK default applies). */
-export function withOption<K extends keyof SharedLaunchOptions>(options: LaunchOptions, key: K, value: SharedLaunchOptions[K] | undefined): LaunchOptions {
+export function withOption<K extends keyof LaunchOptions>(options: LaunchOptions, key: K, value: LaunchOptions[K] | undefined): LaunchOptions {
   const next: Record<string, unknown> = { ...options };
   if (value === undefined) delete next[key];
   else next[key] = value;

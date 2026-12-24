@@ -5,6 +5,8 @@ import { ActionList } from './ActionList';
 import { dataActions } from './actions/data';
 import { errorActions } from './actions/errors';
 import { captureActions } from './actions/capture';
+import { networkActions } from './actions/network';
+import { networkDemos } from './network-demos';
 import { perfActions } from './actions/perf';
 import { reportActions } from './actions/reports';
 import { viewHierarchyActions } from './actions/view-hierarchy';
@@ -16,7 +18,6 @@ import { session } from './storage';
 import { parsePastedToken, parseQrPayload } from './lib/token';
 import { nextLaunchState, resolvedLaunchState, type Launch } from './lib/launch-state';
 import { LOG_LEVELS, SIGNAL_CHOICES, chosenSignals, planLaunch, restoreOptions, withOption, type LaunchOptions } from './lib/launch-options';
-import type { SharedLaunchOptions } from 'bugsee-capacitor';
 
 export function App() {
   const [token, setToken] = useState<string | null>(null);
@@ -33,7 +34,7 @@ export function App() {
   // While launching or launched the SDK keeps the token and options it started with: Stop first to change them.
   const busy = launch === 'launching' || launch === 'launched' || launch === 'stop failed';
 
-  const changeOption = <K extends keyof SharedLaunchOptions>(key: K, value: SharedLaunchOptions[K] | undefined) => {
+  const changeOption = <K extends keyof LaunchOptions>(key: K, value: LaunchOptions[K] | undefined) => {
     const next = withOption(options, key, value);
     setOptions(next);
     void session.saveOptions(next);
@@ -131,6 +132,7 @@ export function App() {
           ready={launch === 'launched'}
         />
       )}
+      {tab === 'capture' && <ActionList actions={networkActions} api={{ ...Bugsee, ...networkDemos }} ready={launch === 'launched'} />}
       {tab === 'errors' && (
         <ActionList
           actions={errorActions}
@@ -197,6 +199,22 @@ export function App() {
         <p>
           <label>
             <input type="checkbox" checked={options.captureBreadcrumbs === true} onChange={(e) => changeOption('captureBreadcrumbs', e.target.checked)} /> Breadcrumbs
+          </label>
+        </p>
+        <p>
+          <label>
+            <input type="checkbox" checked={options.captureNetwork !== false} onChange={(e) => changeOption('captureNetwork', e.target.checked ? undefined : false)} /> Network
+            capture (off stops the wrapper's capture of the web view's requests)
+          </label>
+        </p>
+        <p>
+          <label>
+            <input type="checkbox" checked={options.captureWebviewNetwork !== false} onChange={(e) => changeOption('captureWebviewNetwork', e.target.checked ? undefined : false)} /> Web view
+            network (fetch and XMLHttpRequest)
+          </label>{' '}
+          <label>
+            <input type="checkbox" checked={options.captureWebviewWebsocket !== false} onChange={(e) => changeOption('captureWebviewWebsocket', e.target.checked ? undefined : false)} /> Web view
+            WebSocket
           </label>
         </p>
         <p>

@@ -89,6 +89,26 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 | N2 | Turn them off, then Change the page address to another path (`/playground/orders`) | No new breadcrumb |
 | N3 | After N2, turn them on again, then press Go back in the page history (`history.back()`, in a real WebView) | A breadcrumb with method `popstate`, from `/playground/orders`, to `/playground/cart` (a different path than the current one is needed: the same path is skipped) |
 
+### Network capture (wrapper, A53; Capture tab, needs a launched session)
+
+The wrapper records the page's `fetch`, `XMLHttpRequest` and WebSocket connections itself, on by default. Run the rows twice: with the stock build (CapacitorHttp off) and with `PLAYGROUND_CAPACITOR_HTTP=1` set at `cap sync` (CapacitorHttp on, `plugins.CapacitorHttp.enabled`). Read the events in a report bundle's network list (Reports tab, "Upload a report now"). A `webview` record next to a wrapper record for the same request is the known duplicate with the native SDK's own WebView capture (documented, not a failure; the wrapper's records have a mechanism starting `webview-`).
+
+| # | Action | Expected |
+|---|---|---|
+| W1 | Network capture: fetch | One request: a `before` and a `complete` event with mechanism `webview-fetch`, status 200, `timings.duration`; the URL has `token=<redacted>`, `q=1`, no fragment, no credentials |
+| W2 | Network capture: XMLHttpRequest | One request, mechanism `webview-xhr`, status 200 |
+| W3 | Network capture: WebSocket | Events for the open and the close (`code 1000` in the status text), mechanism `webview-websocket`; no message text, no frame size |
+| W4 | Network capture: CapacitorHttp.get (native) | One record by the native layer, a mechanism that is not `webview-*`; none from the wrapper |
+| W5 | CapacitorHttp ON: W1 and W2 | One wrapper-side record at most per request, and none from the wrapper when Capacitor routes the request natively (GET with CapacitorHttp on is routed natively by Capacitor on Android; check where the iPhone routes it); no record whose URL contains `_capacitor_http_interceptor_` (#157) |
+| W6 | Network capture: a denied URL (data:) | Nothing recorded |
+| W7 | Turn the wrapper network capture off, then W1 | No wrapper record; on again, W1 records |
+| W8 | Setup: untick Network capture (`captureNetwork: false`), Stop, Launch, then W1, W2, W3 | No wrapper record of any kind; also check whether the same launch still records the native layer's own requests (W4) and whether `addNetworkEvent` (row 28) still shows its event |
+| W9 | Setup: untick Web view network only, Stop, Launch, then W1 and W3 | No fetch or XMLHttpRequest record; the WebSocket record is there. With Web view WebSocket unticked instead: the reverse. On Android also read the one-time diagnostic in logcat that says this stops only the wrapper's capture |
+| W10 | Turn capture on after a launch with Web view network unticked | Still no record (the launch key wins over the runtime switch) |
+| W11 | Record bodies of one URL | The `anything` response body is in the `complete` event (text, bounded); a W1 request after it has no body |
+| W12 | Stop, Launch, then W1 to W3; Relaunch (Lifecycle tab), then W1 to W3; reload the page (`location.reload()`), Launch, then W1 to W3 | Records every time, cross-origin included (#156 was the native capture; the wrapper's is not tied to the page's launch) |
+| W13 | Open a long-running download or let a request finish after Stop | No record after the stop |
+
 ## Reports tab (needs a launched session, except R14 to R17)
 
 | # | Action | Expected |

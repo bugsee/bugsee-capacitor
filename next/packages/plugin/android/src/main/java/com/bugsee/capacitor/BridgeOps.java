@@ -25,6 +25,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {@link Outcome}; nothing from an exception or from a user value is carried out.
  */
 final class BridgeOps {
+    /**
+     * The SDK call prepared on the caller's thread and run later on a lane. Not {@code java.util.function.Supplier}: that interface is
+     * API 24 and the plugin's minimum is 22.
+     */
+    interface LaneWork {
+        Outcome run();
+    }
+
     /** The SDK lifecycle entry points, as a seam. */
     interface SdkPort {
         void launch(Context context, String token, Map<String, Serializable> options, Callback1<Boolean> done);
@@ -318,14 +326,29 @@ final class BridgeOps {
         // lifecycle events report what happened.
         final AtomicBoolean answered = new AtomicBoolean();
         final AtomicBoolean inCall = new AtomicBoolean(true);
+        final AtomicBoolean confirmed = new AtomicBoolean();
+        // Watched BEFORE the SDK starts (it is held from its first frame): a trigger that lands while sdk.launch is still running is not lost.
+        // Undone below when the SDK refuses, synchronously or later; a refusal changes nothing for a watch an earlier launch armed.
+        final long armed = runtime.registry.startWatchingHold();
         try {
             sdk.launch(context, (String) token, options, ok -> {
+                if (Boolean.TRUE.equals(ok)) {
+                    confirmed.set(true);
+                }
                 if (inCall.get() && answered.compareAndSet(false, true)) {
+                    if (!Boolean.TRUE.equals(ok)) {
+                        runtime.registry.cancelWatchingHold(armed);
+                    }
                     done.done(Boolean.TRUE.equals(ok) ? Outcome.ok() : Outcome.fail(Outcome.Reason.FAILED));
+                } else if (!inCall.get() && !Boolean.TRUE.equals(ok)) {
+                    runtime.registry.cancelWatchingHold(armed); // refused after the call returned: the promise is answered, but nothing records
                 }
             });
         } catch (final Throwable t) {
             Diag.failure("launch", t.getClass());
+            if (!confirmed.get()) {
+                runtime.registry.cancelWatchingHold(armed); // a throw after the SDK confirmed the launch leaves it running held: keep the watch
+            }
             if (answered.compareAndSet(false, true)) {
                 done.done(Outcome.fail(Outcome.Reason.FAILED));
             }
@@ -342,6 +365,7 @@ final class BridgeOps {
         // A37: a created report does not outlive the SDK run it came from, whether or not the stop succeeds. A later run's report is left alone.
         // A40: open spans are cancelled the same way, with the same stop numbering.
         runtime.errorRun.incrementAndGet(); // reports still queued on the error lanes belong to the run that is ending
+        final long watched = runtime.registry.liveLaunch();
         final int stopSeq = reports.beginStop();
         final int spanStop = spans.beginStop();
         final Done done = outcome -> {
@@ -363,6 +387,7 @@ final class BridgeOps {
                     reports.releaseAfterStop(stopSeq); // also for a stop that finishes after its deadline answered: the SDK run is over
                     spans.releaseAfterStop(spanStop);
                 }
+                runtime.registry.stopWatchingHold(watched); // also for a stop that answers after its deadline, unless a newer launch armed its own watch
                 if (answered.compareAndSet(false, true)) {
                     cancelDeadline.run();
                     done.done(Outcome.ok());
@@ -769,7 +794,7 @@ final class BridgeOps {
      * Parses on the caller's thread and returns the SDK call to run later (on a lane), or null for a payload that is not the
      * documented shape (the caller answers {@code invalid} at once, without taking a lane slot).
      */
-    java.util.function.Supplier<Outcome> prepareLogException(final Object json) {
+    BridgeOps.LaneWork prepareLogException(final Object json) {
         final ErrorReport report = parseError(json);
         if (report == null) {
             return null;
@@ -786,7 +811,7 @@ final class BridgeOps {
     }
 
     /** domain and skipFrames have no counterpart on the SDK's unhandled variant and are ignored. */
-    java.util.function.Supplier<Outcome> prepareLogUnhandledException(final Object json) {
+    BridgeOps.LaneWork prepareLogUnhandledException(final Object json) {
         final ErrorReport report = parseError(json);
         if (report == null) {
             return null;
@@ -800,13 +825,13 @@ final class BridgeOps {
 
     /** Parse and call in one step, on the calling thread. */
     Outcome logException(final Object json) {
-        final java.util.function.Supplier<Outcome> call = prepareLogException(json);
-        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.get();
+        final BridgeOps.LaneWork call = prepareLogException(json);
+        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.run();
     }
 
     Outcome logUnhandledException(final Object json) {
-        final java.util.function.Supplier<Outcome> call = prepareLogUnhandledException(json);
-        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.get();
+        final BridgeOps.LaneWork call = prepareLogUnhandledException(json);
+        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.run();
     }
 
     /**

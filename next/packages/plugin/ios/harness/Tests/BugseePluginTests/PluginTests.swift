@@ -46,7 +46,7 @@ final class PluginTests: XCTestCase {
         let plugin = BugseeWrapperBridge()
         let cases: [(String, [String: Any], String)] = [
             ("setWrapperInfo", ["json": "{"], "bugsee.setWrapperInfo.invalid"),
-            ("launch", ["token": "placeholder", "optionsJson": "{}"], "bugsee.launch.invalid"),   // no crash-signals: rejected before the driver
+            ("launch", ["token": "placeholder", "optionsJson": "[1]"], "bugsee.launch.invalid"),   // not an object: rejected before the driver
             ("channelLog", ["message": "m", "level": 99], "bugsee.channelLog.invalid"),
             ("channelNetworkEvent", ["json": "[]"], "bugsee.channelNetworkEvent.invalid"),
             ("channelBreadcrumb", ["json": "{}"], "bugsee.channelBreadcrumb.invalid"),
@@ -117,6 +117,15 @@ final class PluginTests: XCTestCase {
         let (ok, err) = call(BugseeWrapperBridge(), "wrapperReady", [:])
         XCTAssertNil(err)
         XCTAssertNotNil(ok)
+    }
+
+    func testWrapperReadyFailedResolvesAndDoesNothingOnIos() {
+        // Contract A15 addendum: Android gives its startup hold up on `failed: true`; iOS has no hold and ignores the payload.
+        for payload in [["failed": true], ["failed": false], ["failed": "x"]] as [[String: Any]] {
+            let (ok, err) = call(BugseeWrapperBridge(), "wrapperReady", payload)
+            XCTAssertNil(err)
+            XCTAssertNotNil(ok)
+        }
     }
 
     func testIntegralNumbersArriveAsEitherIntOrDouble() {

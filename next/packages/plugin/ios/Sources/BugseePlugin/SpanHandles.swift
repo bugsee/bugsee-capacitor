@@ -13,10 +13,12 @@ protocol SpanModel: AnyObject {
     /// Non-nil only for a transaction.
     var sampled: Bool? { get }
     func setName(_ value: String)
-    func setDescription(_ value: String?)
+    /// false = the SDK lacks the setter and nothing was set.
+    func setDescription(_ value: String?) -> Bool
     func setAttribute(_ name: String, value: Any)
     /// 0 to 5, the SDK's order.
-    func setStatus(_ status: Int)
+    /// false = the SDK lacks the setter and nothing was set.
+    func setStatus(_ status: Int) -> Bool
     /// nil = the SDK gave no span.
     func startChild(operation: String, description: String?) -> SpanModel?
     /// nil = the SDK's no-argument finish.
@@ -39,6 +41,7 @@ final class SpanHandles {
     private var next = 1
     private var stopSeq = 0
     private var epoch = 0
+    private var evictionCount = 0
 
     /// Holds `span`; the entries evicted to make room come back (oldest first) for the caller to cancel.
     func add(_ span: SpanModel) -> (handle: String, evicted: [Entry]) {
@@ -46,13 +49,19 @@ final class SpanHandles {
         var evicted: [Entry] = []
         while order.count >= Self.maxLive {
             let oldest = order.removeFirst()
-            if let entry = byHandle.removeValue(forKey: oldest) { evicted.append(entry) }
+            if let entry = byHandle.removeValue(forKey: oldest) { evicted.append(entry); evictionCount += 1 }
         }
         let handle = "sp-\(next)"
         next += 1
         order.append(handle)
         byHandle[handle] = Entry(handle: handle, span: span, stop: stopSeq)
         return (handle, evicted)
+    }
+
+    /// How many spans were evicted at the limit over the life of the process (a count only: the iOS plugin writes no log lines, see the raw-message scanner).
+    var evictions: Int {
+        lock.lock(); defer { lock.unlock() }
+        return evictionCount
     }
 
     func get(_ handle: String?) -> Entry? {

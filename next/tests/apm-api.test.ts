@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import { BugseeError } from '../packages/plugin/src/core/index';
-import { SPAN_STATUS_CODES, SPAN_TEXT_MAX_UNITS } from '../packages/plugin/src/apm';
+import { SPAN_STATUS_CODES, SPAN_TEXT_MAX_UNITS, trackedChildren } from '../packages/plugin/src/apm';
 import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 
 const TOKEN = '00000000-0000-4000-8000-000000000000';
@@ -241,6 +241,32 @@ describe('the span handle', () => {
     gate.resolve();
     await Promise.all([a, b, c]);
     expect(args(mock, 'finishSpan').map((x) => (x as { handle: string }).handle)).toEqual(['sp-2', 'sp-1']);
+  });
+  it('a parent forgets a child once it is finished or native dropped it', async () => {
+    const { mock, span } = await tx();
+    const open: Awaited<ReturnType<typeof span.startChild>>[] = [];
+    for (let i = 0; i < 3; i++) {
+      mock.spanAnswer = { handle: `sp-${i + 2}`, spanId: `s${i + 2}`, traceId: 't1' };
+      open.push(await span.startChild('c'));
+    }
+    expect(trackedChildren(span)).toBe(3);
+    await open[0]!.finish();
+    expect(trackedChildren(span)).toBe(2);
+    mock.rejects['updateSpan'] = new BugseeError('bugsee.updateSpan.stale');
+    expect(await rejection(open[1]!.setName('x'))).toBe('bugsee.updateSpan.stale');
+    expect(trackedChildren(span)).toBe(1);
+    delete mock.rejects['updateSpan'];
+    await span.finish();
+    expect(trackedChildren(span)).toBe(0);
+    expect(args(mock, 'finishSpan').map((x) => (x as { handle: string }).handle)).toEqual(['sp-2', 'sp-1']);
+  });
+  it('an unavailable answer to a setter (an SDK without it) is passed on and the span stays usable', async () => {
+    const { mock, span } = await tx();
+    mock.rejects['updateSpan'] = new BugseeError('bugsee.updateSpan.unavailable');
+    expect(await rejection(span.setDescription('d'))).toBe('bugsee.updateSpan.unavailable');
+    delete mock.rejects['updateSpan'];
+    await span.setName('n');
+    expect(mock.named('updateSpan')).toHaveLength(2);
   });
   it('a parent finish also waits for its grandchildren', async () => {
     const { mock, span } = await tx();

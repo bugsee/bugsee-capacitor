@@ -173,12 +173,12 @@ export function App() {
         <legend>Launch options (used at the next launch: Stop, then Launch)</legend>
         <p>
           <label>
-            Crash signals (required, the SDK has no default yet):{' '}
+            Crash signals:{' '}
             <select
               value={chosenSignals(options) === undefined ? '' : String(chosenSignals(options))}
               onChange={(e) => changeOption('captureCrashSignals', e.target.value === '' ? undefined : Number(e.target.value))}
             >
-              <option value="">Not chosen</option>
+              <option value="">SDK default (none sent)</option>
               {SIGNAL_CHOICES.map((c) => (
                 <option key={c.value} value={String(c.value)}>
                   {c.label}

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import { BugseeError } from '../packages/plugin/src/core/index';
+import { optionEntry } from '../packages/plugin/src/privacy/options-registry';
 import { MockBridge, deferred, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 import type { Deferred } from '../packages/plugin/test/core/mock-bridge';
 
@@ -54,11 +55,37 @@ describe('Bugsee.launch', () => {
     }
   });
 
-  it('an Android key the native list lacks is value-checked, named in the diagnostic and not forwarded', async () => {
+  it('the Android leak-detection options are forwarded as given', async () => {
     const { mock, bugsee, lines } = setup('android');
-    await bugsee.launch(TOKEN, { 'com.bugsee.option.detect.memory_leaks': true, 'com.bugsee.option.capture.logs': true });
-    expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': true });
-    expect(lines.some((l) => l.includes('dropped') && l.includes('com.bugsee.option.detect.memory_leaks'))).toBe(true);
+    const leaks = { 'com.bugsee.option.detect.memory_leaks': true, 'com.bugsee.option.detect.memory_leaks.mode': 'DEEP_EVERYWHERE', 'com.bugsee.option.detect.thread_leaks': true };
+    await bugsee.launch(TOKEN, { ...leaks, 'com.bugsee.option.capture.logs': true });
+    expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ ...leaks, 'com.bugsee.option.capture.logs': true });
+    expect(lines.some((l) => l.includes('dropped'))).toBe(false);
+  });
+
+  it('an Android enum value string the gate accepts reaches native as its constant name', async () => {
+    const { mock, bugsee } = setup('android');
+    await bugsee.launch(TOKEN, { android: { detectMemoryLeaksMode: 'DeepEverywhere' }, 'com.bugsee.option.detect.memory_leaks.mode': 'DeepEverywhere' } as never);
+    expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.detect.memory_leaks.mode': 'DEEP_EVERYWHERE' });
+    for (const [given, sent] of [['DeepDebugOnly', 'DEEP_DEBUG_ONLY'], ['Fast', 'FAST'], ['fast', 'FAST'], ['FAST', 'FAST']] as const) {
+      const r = setup('android');
+      await r.bugsee.launch(TOKEN, { 'com.bugsee.option.detect.memory_leaks.mode': given });
+      expect(JSON.parse((r.mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.detect.memory_leaks.mode': sent });
+    }
+  });
+
+  it('an Android key the native list lacks is value-checked, named in the diagnostic and not forwarded (no option is flagged today: the entry is flagged for the test)', async () => {
+    const key = 'com.bugsee.option.detect.thread_leaks';
+    const entry = optionEntry('android', key) as { nativeUnsupported?: true } | undefined;
+    entry!.nativeUnsupported = true;
+    try {
+      const { mock, bugsee, lines } = setup('android');
+      await bugsee.launch(TOKEN, { [key]: true, 'com.bugsee.option.capture.logs': true });
+      expect(JSON.parse((mock.named('launch')[0]!.args as { optionsJson: string }).optionsJson)).toEqual({ 'com.bugsee.option.capture.logs': true });
+      expect(lines.some((l) => l.includes('dropped') && l.includes(key))).toBe(true);
+    } finally {
+      delete entry!.nativeUnsupported;
+    }
   });
 
   it('a throwing getter or Proxy in the options rejects code-only as bugsee.launch.invalid', async () => {
@@ -212,6 +239,13 @@ describe('attributes', () => {
       { name: 'beta', json: 'false' },
     ]);
   });
+  it('sends a number at full double precision (#159: the text parses back to the same value)', async () => {
+    const { mock, bugsee } = setup();
+    const values = [0.1, 3.141592653589793, 1e-7, 1e20, 3.4e38, 123456789, Number.MAX_SAFE_INTEGER];
+    for (const v of values) await bugsee.setAttribute('n', v);
+    const sent = mock.named('setAttribute').map((c) => JSON.parse((c.args as { json: string }).json) as number);
+    expect(sent).toEqual(values);
+  });
   it('rejects a bad name or a value that is not a string, finite number or boolean', async () => {
     const { mock, bugsee } = setup();
     for (const [name, value] of [['', 'x'], [5, 'x'], ['n', NaN], ['n', Infinity], ['n', null], ['n', {}], ['n', [1]], ['n', undefined]] as const) {
@@ -344,6 +378,40 @@ describe('Bugsee lifecycle: native state survives JS failures', () => {
     delete mock.rejects['stop'];
     await bugsee.stop();
     expect(mock.named('stop')).toHaveLength(2);
+  });
+
+  it('a failed launch whose cleanup stop succeeded does not give the hold up: nothing is recording, the retry is held again (A15)', async () => {
+    const { mock, bugsee } = setup('android', { ready: () => Promise.reject(new Error('x')) });
+    await expect(bugsee.launch(TOKEN)).rejects.toBeDefined();
+    expect(mock.named('stop')).toHaveLength(1);
+    expect(mock.named('wrapperReady').filter((c) => (c.args as { failed?: boolean }).failed)).toHaveLength(0);
+  });
+
+  it('a failed launch whose cleanup stop also fails gives the hold up, after the stop, with the launch error unchanged (A15)', async () => {
+    const { mock, bugsee } = setup('android', { ready: () => Promise.reject(new Error('x')) });
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    const given = mock.named('wrapperReady');
+    expect(given).toHaveLength(1);
+    expect(given[0]!.args).toEqual({ failed: true });
+    expect(order(mock).indexOf('stop')).toBeLessThan(order(mock).indexOf('wrapperReady'));
+  });
+
+  it('a give-up the bridge refuses changes nothing: the launch still rejects with its own code and a later stop() reaches native', async () => {
+    const { mock, bugsee } = setup('android', { ready: () => Promise.reject(new Error('x')) });
+    mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    mock.rejects['wrapperReady'] = { code: 'bugsee.wrapperReady.failed' };
+    await expect(bugsee.launch(TOKEN)).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    delete mock.rejects['stop'];
+    await bugsee.stop();
+    expect(mock.named('stop')).toHaveLength(2);
+  });
+
+  it('a normal launch never sends the give-up', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    expect(mock.named('wrapperReady')).toHaveLength(1);
+    expect(mock.named('wrapperReady')[0]!.args).toEqual({});
   });
 
   it('a native launch failure does not call native stop', async () => {

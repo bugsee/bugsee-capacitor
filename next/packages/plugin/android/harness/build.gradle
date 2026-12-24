@@ -44,6 +44,15 @@ project(':bugsee-plugin') {
             testOptions {
                 unitTests.returnDefaultValues = true
             }
+            // Android Lint NewApi at the plugin's own minSdk: a call above it (an API 24 Exception constructor, java.util.function) is a
+            // NoSuchMethodError or NoClassDefFoundError on Android 5.1/6.0. Lint never ran before, which is how both got in. Nothing else is
+            // checked here. The baseline holds findings owned by another change; an entry that no longer matches is harmless.
+            lint {
+                checkOnly 'NewApi'
+                abortOnError true
+                warningsAsErrors true
+                baseline = new File(rootProject.projectDir, 'lint-baseline.xml')
+            }
         }
         dependencies {
             testImplementation 'junit:junit:4.13.2'
@@ -92,7 +101,7 @@ tasks.register('verifyMergedManifest') {
     }
 }
 
-// One command: compile against the pinned artefacts, run the JVM tests, check the manifest merge.
+// One command: compile against the pinned artefacts, run the JVM tests, lint NewApi at minSdk 22, check the manifest merge.
 tasks.register('harnessCheck') {
-    dependsOn ':bugsee-plugin:compileDebugJavaWithJavac', ':bugsee-plugin:testDebugUnitTest', 'verifyMergedManifest'
+    dependsOn ':bugsee-plugin:compileDebugJavaWithJavac', ':bugsee-plugin:testDebugUnitTest', ':bugsee-plugin:lintDebug', 'verifyMergedManifest'
 }

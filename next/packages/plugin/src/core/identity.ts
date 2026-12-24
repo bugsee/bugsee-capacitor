@@ -5,7 +5,7 @@ import type { DiagnosticSink, Safety } from './deps.js';
 import { BugseeError, codeOf, diag } from './errors.js';
 
 /**
- * The ONE TS copy of the wrapper type. PROVISIONAL: the owner has not confirmed the string. A root
+ * The ONE TS copy of the wrapper type. Final (owner decision): it is what the backend processes. A root
  * test asserts native and TS agree, so keep this a single exported const with this exact name.
  */
 export const WRAPPER_TYPE = 'capacitor';

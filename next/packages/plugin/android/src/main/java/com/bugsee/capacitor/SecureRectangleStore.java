@@ -211,13 +211,22 @@ final class SecureRectangleStore {
      * @return the new generation
      */
     int startNewPage() {
+        return startNewPage(false);
+    }
+
+    /**
+     * As {@link #startNewPage()}; with {@code keepCarryOver} a commit-mode copy of the old document's main lane (see {@link #carryOverMain})
+     * survives the bump: the old document is still painted until its navigation commits, so a bump that is not that commit (a hold given up
+     * meanwhile) must not unmask it.
+     */
+    int startNewPage(final boolean keepCarryOver) {
         synchronized (writeLock) {
             page++;
             final Map<String, Lane> next = new TreeMap<>();
             next.put(MAIN_SURFACE, new Lane(MAIN_SURFACE, new double[0], Double.NaN, Double.NaN, true));
             overflow.clear();
             saturated = false;
-            state = new State(Collections.unmodifiableMap(next), false, null);
+            state = new State(Collections.unmodifiableMap(next), false, keepCarryOver ? state.carryOver : null);
             return page;
         }
     }

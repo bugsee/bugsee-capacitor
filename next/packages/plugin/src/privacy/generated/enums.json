@@ -1,5 +1,5 @@
 {
-  "$comment": "Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.",
+  "$comment": "Generated from the option manifests the pinned SDKs publish; do not edit by hand.",
   "sdkVersions": {
     "android": "7.7.0",
     "ios": "7.2.0"

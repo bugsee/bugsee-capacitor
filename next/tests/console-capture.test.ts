@@ -795,28 +795,87 @@ describe('Bugsee console capture (facade)', () => {
     await expect(bugsee.stop()).rejects.toBeDefined();
     expect(console.log).toBe(before);
   });
-  it('names the lines the limiter dropped (count only) once the next line gets through', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  const drops = (lines: string[]) => lines.filter((l) => l.includes('consoleCapture dropped'));
+  it('names the lines the limiter dropped (count only) on a timer, without a later line', async () => {
+    fakeTimers();
     try {
       quietConsole();
       const lines: string[] = [];
       const { mock, bugsee } = make({ sink: (l) => lines.push(l) });
       await up(bugsee, mock);
-      for (let i = 0; i < 250; i += 1) console.log(`line ${i}`); // 50 dropped, not yet reported
+      for (let i = 0; i < 250; i += 1) console.log(`line ${i}`); // 50 dropped
+      expect(drops(lines)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 50']);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(drops(lines)).toHaveLength(1); // named once
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('the timer diagnostic goes out at most once a second', async () => {
+    fakeTimers();
+    try {
+      quietConsole();
+      const lines: string[] = [];
+      const { mock, bugsee } = make({ sink: (l) => lines.push(l) });
+      await up(bugsee, mock);
+      for (let i = 0; i < 205; i += 1) console.log(`a ${i}`); // 5 dropped: the first diagnostic is not delayed
+      await vi.advanceTimersByTimeAsync(0);
+      expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 5']);
+      await vi.advanceTimersByTimeAsync(100);
+      for (let i = 0; i < 300; i += 1) console.log(`b ${i}`); // nearly all dropped again
+      await vi.advanceTimersByTimeAsync(800);
+      expect(drops(lines)).toHaveLength(1); // not yet: less than a second since the last one
+      await vi.advanceTimersByTimeAsync(150);
+      expect(drops(lines)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('names the dropped lines when the capture is switched off and at stop, and starts a new launch with no count', async () => {
+    fakeTimers();
+    try {
+      quietConsole();
+      const lines: string[] = [];
+      const { mock, bugsee } = make({ sink: (l) => lines.push(l) });
+      await up(bugsee, mock);
+      for (let i = 0; i < 210; i += 1) console.log(`a ${i}`); // 10 dropped
+      bugsee.setConsoleCapture(false);
+      expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10']);
+      bugsee.setConsoleCapture(true);
+      await vi.advanceTimersByTimeAsync(1000); // one second of tokens refilled: of the next 230 Info lines about 130 are refused
+      for (let i = 0; i < 230; i += 1) console.log(`b ${i}`);
       await bugsee.stop();
-      await up(bugsee, mock); // a new launch starts the count again
+      expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10', expect.stringMatching(/^bugsee: consoleCapture dropped (?:[1-9]\d*)$/)]);
+      const n = drops(lines).length;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(drops(lines)).toHaveLength(n); // the timer was cleared by the removal
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a sink that switches the capture from inside the removal diagnostic leaves it patched once', async () => {
+    fakeTimers();
+    try {
+      const orig = quietConsole();
+      let reenter = false;
+      let bugseeRef: ReturnType<typeof make>['bugsee'] | undefined;
+      const { mock, bugsee } = make({ sink: (l) => { if (reenter && l.includes('consoleCapture dropped')) bugseeRef?.setConsoleCapture(true); } });
+      bugseeRef = bugsee;
+      await up(bugsee, mock);
+      reenter = true;
+      for (let i = 0; i < 210; i += 1) console.log(`a ${i}`);
+      await flushMicrotasks();
+      bugsee.setConsoleCapture(false); // the diagnostic's sink turns it on again
       await vi.advanceTimersByTimeAsync(1000);
-      for (let i = 0; i < 250; i += 1) console.log(`line ${i}`);
-      await vi.advanceTimersByTimeAsync(1000);
-      console.log('after the pause');
-      await vi.advanceTimersByTimeAsync(10);
-      console.log('and one more'); // within a second: no second diagnostic, and the count was reset
-      for (let i = 0; i < 100; i += 1) console.log('burst');
-      await vi.advanceTimersByTimeAsync(10);
-      expect(lines.filter((l) => l.includes('consoleCapture dropped'))).toEqual(['bugsee: consoleCapture dropped 50']);
-      await vi.advanceTimersByTimeAsync(2000);
-      console.log('later');
-      expect(lines.filter((l) => l.includes('consoleCapture dropped'))).toEqual(['bugsee: consoleCapture dropped 50', expect.stringMatching(/^bugsee: consoleCapture dropped [1-3]$/)]); // the count restarted after the first diagnostic
+      const before = mock.named('channelLog').length;
+      console.log('once');
+      await flushMicrotasks();
+      expect(mock.named('channelLog').length - before).toBe(1); // capturing again, once
+      await bugsee.stop();
+      expect(console.log).toBe(orig.log); // one restore puts the original back
     } finally {
       vi.useRealTimers();
     }
@@ -1361,5 +1420,61 @@ describe('Bugsee console capture (facade)', () => {
     await flushMicrotasks();
     expect(orig.log).toHaveBeenCalledTimes(2);
     expect(sent(mock).map((s) => s.message)).toEqual(['[Unreadable]', 'next']);
+  });
+  describe('held lines (before the SDK reports its first status) and the breaker and the cap', () => {
+    const launchHeld = async (bugsee: ReturnType<typeof make>['bugsee']) => {
+      await bugsee.launch(TOKEN, { captureCrashSignals: 128 });
+    };
+    const open = async (mock: MockBridge) => {
+      mock.emitLifecycle({ name: 'Launching', data: null });
+      mock.emitLifecycle({ name: 'Launched', data: null });
+      await flushMicrotasks();
+    };
+    it('held lines whose flush fails open the breaker, so later lines are not forwarded', async () => {
+      fakeTimers();
+      try {
+        quietConsole();
+        const { mock, bugsee } = make();
+        await launchHeld(bugsee);
+        for (let i = 0; i < 5; i += 1) console.log(`held ${i}`);
+        await flushMicrotasks();
+        mock.rejects['channelLog'] = new Error('native');
+        await open(mock);
+        expect(mock.named('channelLog')).toHaveLength(5);
+        console.log('after');
+        await flushMicrotasks();
+        expect(mock.named('channelLog')).toHaveLength(5); // the breaker is open
+        delete mock.rejects['channelLog'];
+        await vi.advanceTimersByTimeAsync(1100);
+        console.log('resumed');
+        await flushMicrotasks();
+        expect(mock.named('channelLog')).toHaveLength(6);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('held lines whose submits wait for a native answer count toward the outstanding cap', async () => {
+      fakeTimers();
+      try {
+        quietConsole();
+        const { mock, bugsee } = make();
+        await launchHeld(bugsee);
+        for (let i = 0; i < 100; i += 1) console.log(`held ${i}`);
+        await flushMicrotasks();
+        mock.hangs.add('channelLog');
+        await open(mock);
+        expect(mock.named('channelLog')).toHaveLength(100);
+        for (let batch = 0; batch < 8; batch += 1) {
+          for (let i = 0; i < 100; i += 1) {
+            console.log(`i${batch}-${i}`);
+            console.error(`e${batch}-${i}`);
+          }
+          await vi.advanceTimersByTimeAsync(6000);
+        }
+        expect(mock.named('channelLog')).toHaveLength(CONSOLE_MAX_OUTSTANDING); // 100 held + 412 live; without the held ones 612 would go
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

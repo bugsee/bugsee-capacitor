@@ -40,6 +40,7 @@ final class SpanHandles {
     private final Map<String, Entry> byHandle = new LinkedHashMap<>();
     private int next = 1;
     private int stopSeq;
+    private long evictions;
 
     /** Holds {@code span}; entries evicted to make room are appended to {@code evicted} (oldest first) for the caller to cancel. */
     synchronized String add(final Span span, final Object owner, final List<Entry> evicted) {
@@ -47,6 +48,7 @@ final class SpanHandles {
             final Iterator<Entry> oldest = byHandle.values().iterator();
             evicted.add(oldest.next());
             oldest.remove();
+            evictions++;
         }
         final String handle = "sp-" + next;
         next++;
@@ -120,6 +122,11 @@ final class SpanHandles {
             }
         }
         return gone;
+    }
+
+    /** How many spans were evicted at the limit over the life of the process (a count only; the caller logs it). */
+    synchronized long evictions() {
+        return evictions;
     }
 
     synchronized int size() {

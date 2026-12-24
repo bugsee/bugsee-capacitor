@@ -446,6 +446,9 @@ final class FakeSpan: SpanModel {
     var isFinished = false
     var noChild = false
     var childrenBornFinished = false
+    /// Setters this SDK build lacks (`setDescription`, `setStatus`): the call is recorded and answers false.
+    var lacksDescriptionSetter = false
+    var lacksStatusSetter = false
 
     init(id: String, sampled: Bool?) {
         spanId = id
@@ -455,9 +458,9 @@ final class FakeSpan: SpanModel {
 
     private func record(_ call: String) { lock.lock(); calls.append(call); threads.append(Thread.isMainThread); lock.unlock() }
     func setName(_ value: String) { record("setName:\(value)") }
-    func setDescription(_ value: String?) { record("setDescription:\(value ?? "nil")") }
+    func setDescription(_ value: String?) -> Bool { record("setDescription:\(value ?? "nil")"); return !lacksDescriptionSetter }
     func setAttribute(_ name: String, value: Any) { record("setAttribute:\(name)=\(value):\(type(of: value))") }
-    func setStatus(_ status: Int) { record("setStatus:\(status)"); self.status = status }
+    func setStatus(_ status: Int) -> Bool { record("setStatus:\(status)"); if lacksStatusSetter { return false }; self.status = status; return true }
     func startChild(operation: String, description: String?) -> SpanModel? {
         record("startChild:\(operation)|\(description ?? "nil")")
         if noChild { return nil }

@@ -194,6 +194,19 @@ final class SpanTests: XCTestCase {
         XCTAssertEqual(log.started[0].threads, [true, true, true, true])
     }
 
+    func testASetterTheSdkLacksIsUnavailableAndTheRestIsStillApplied() {
+        let h = begin()
+        log.started[0].lacksDescriptionSetter = true
+        XCTAssertFailure(update(h, "{\"name\":\"n2\",\"description\":\"d\",\"attributeName\":\"k\",\"attributeJson\":\"7\",\"status\":3}"), "bugsee.updateSpan.unavailable")
+        XCTAssertEqual(log.started[0].calls, ["setName:n2", "setDescription:d", "setAttribute:k=7:Int64", "setStatus:3"])
+        XCTAssertEqual(rig.state.spanHandles.count, 1, "the span is still held and usable")
+        log.started[0].lacksDescriptionSetter = false
+        log.started[0].lacksStatusSetter = true
+        XCTAssertFailure(update(h, "{\"status\":2}"), "bugsee.updateSpan.unavailable")
+        log.started[0].lacksStatusSetter = false
+        XCTAssertSuccess(update(h, "{\"status\":2,\"description\":\"d\"}"))
+    }
+
     func testAnUpdateCanClearTheDescriptionAndSendsEachAttributeType() {
         let h = begin()
         XCTAssertSuccess(update(h, "{\"description\":null}"))
@@ -289,7 +302,9 @@ final class SpanTests: XCTestCase {
         for _ in 0..<SpanHandles.maxLive { _ = begin() }
         XCTAssertEqual(rig.state.spanHandles.count, SpanHandles.maxLive)
         XCTAssertFalse(log.started[0].isFinished)
+        XCTAssertEqual(rig.state.spanHandles.evictions, 0)
         XCTAssertEqual(begin(), "sp-\(SpanHandles.maxLive + 1)")
+        XCTAssertEqual(rig.state.spanHandles.evictions, 1, "the eviction is counted")
         XCTAssertEqual(rig.state.spanHandles.count, SpanHandles.maxLive)
         XCTAssertTrue(log.started[0].isFinished, "the oldest was cancelled")
         XCTAssertEqual(log.started[0].status, 3)

@@ -447,8 +447,14 @@ final class CreatedReportBridge {
             final int errno;
 
             OpenError(final int errno) {
-                super(null, null, false, false);
+                super();
                 this.errno = errno;
+            }
+
+            // No stack trace is wanted. The four-argument Exception constructor that says so is API 24; the plugin's minimum is 22.
+            @Override
+            public synchronized Throwable fillInStackTrace() {
+                return this;
             }
         }
 

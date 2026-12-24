@@ -19,8 +19,8 @@ public class VersionPinTest {
     }
 
     @Test
-    public void theTypeConstantIsTheProvisionalOne() {
-        // Provisional (owner decision pending). The root test compares this with the TS and iOS copies.
+    public void theTypeConstantIsCapacitor() {
+        // Final (owner decision). The root test compares this with the TS and iOS copies.
         assertEquals("capacitor", WrapperIdentity.WRAPPER_TYPE);
     }
 }

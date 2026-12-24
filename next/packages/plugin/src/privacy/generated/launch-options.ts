@@ -1,4 +1,4 @@
-// Generated from the public option constants of the pinned SDK artefacts; do not edit by hand.
+// Generated from the option manifests the pinned SDKs publish; do not edit by hand.
 // The typed launch options: a camelCase name per option of the pinned SDK versions (see tools/options/generate.mjs for the rules).
 
 /** Options both platforms have: set them at the top level of the launch options. */
@@ -7,7 +7,7 @@ export interface SharedLaunchOptions {
   captureBreadcrumbs?: boolean;
   /** Option `com.bugsee.option.capture.breadcrumbs.extras`. Default: false. */
   captureBreadcrumbsExtras?: boolean;
-  /** Option `com.bugsee.option.capture.crash-signals`. Required at launch: the plugin has no default value for it yet. */
+  /** Option `com.bugsee.option.capture.crash-signals`. Default: 128. */
   captureCrashSignals?: number;
   /** Option `com.bugsee.option.capture.logs`. Default: true. */
   captureLogs?: boolean;
@@ -215,6 +215,14 @@ export interface AndroidLaunchOptions {
   detectExitUserWasStopped?: boolean;
   /** Option `com.bugsee.option.detect.hang.sampling`. Default: true. */
   detectHangSampling?: boolean;
+  /** Option `com.bugsee.option.detect.memory_leaks`. Default: true. */
+  detectMemoryLeaks?: boolean;
+  /** Option `com.bugsee.option.detect.memory_leaks.deep_sample_rate`. Default: 1. */
+  detectMemoryLeaksDeepSampleRate?: number;
+  /** Option `com.bugsee.option.detect.memory_leaks.mode`. Default: FAST. */
+  detectMemoryLeaksMode?: 'DEEP_DEBUG_ONLY' | 'DEEP_EVERYWHERE' | 'FAST';
+  /** Option `com.bugsee.option.detect.thread_leaks`. Default: false. */
+  detectThreadLeaks?: boolean;
   /** Option `com.bugsee.option.performance.upload-mode`. Default: "batched". */
   performanceUploadMode?: string;
   /** Option `com.bugsee.option.reporting.triggers.broadcast`. Default: false. */
@@ -329,6 +337,10 @@ export const typedOptionNames = {
     detectExitUserRequested: 'com.bugsee.option.detect.exit.user_requested',
     detectExitUserWasStopped: 'com.bugsee.option.detect.exit.user_was_stopped',
     detectHangSampling: 'com.bugsee.option.detect.hang.sampling',
+    detectMemoryLeaks: 'com.bugsee.option.detect.memory_leaks',
+    detectMemoryLeaksDeepSampleRate: 'com.bugsee.option.detect.memory_leaks.deep_sample_rate',
+    detectMemoryLeaksMode: 'com.bugsee.option.detect.memory_leaks.mode',
+    detectThreadLeaks: 'com.bugsee.option.detect.thread_leaks',
     performanceUploadMode: 'com.bugsee.option.performance.upload-mode',
     reportingTriggersBroadcast: 'com.bugsee.option.reporting.triggers.broadcast',
     reportingTriggersNotificationBar: 'com.bugsee.option.reporting.triggers.notification-bar',

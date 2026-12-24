@@ -59,6 +59,16 @@ export type Outcome =
   | 'dropped-failed'
   | 'dropped-disposed';
 
+/**
+ * Reports what happens to an event that was HELD (no answer yet when `log` / `breadcrumb` resolved `queued`) once a later flush submits it:
+ * `begin` runs when its native call starts, `settled` when that call answered. Neither runs for an event that is dropped by the filter, by a
+ * held-queue overflow or by disposal, nor for one submitted directly (its outcome is the promise's value). A throw from either is ignored.
+ */
+export interface FlushWatch {
+  begin(): void;
+  settled(outcome: 'submitted' | 'dropped-failed'): void;
+}
+
 export interface LogInput {
   message: string;
   level: number;
@@ -185,6 +195,8 @@ interface ItemInit {
   readonly build: (event: unknown, now: number, held: boolean) => Send;
   /** SDK clock reading started at production; resolves -1 when unreadable or not read. Never rejects. */
   readonly stamp: Promise<number>;
+  /** Told about the flush submit of this event, if it was held. */
+  readonly watch?: FlushWatch;
 }
 
 interface Item extends ItemInit {
@@ -207,6 +219,14 @@ export interface ChannelStats {
   dropped: Record<Kind, number>;
   /** Rejected locally as invalid (bad shape, unknown level, schema violation). */
   invalid: Record<Kind, number>;
+}
+
+function watched(fn: () => void): void {
+  try {
+    fn();
+  } catch {
+    // an observer never changes what the channel does
+  }
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -311,7 +331,7 @@ export class WrapperChannel {
 
   // ---- public forwarders -------------------------------------------------------------------
 
-  log(input: LogInput): Promise<Outcome> {
+  log(input: LogInput, watch?: FlushWatch): Promise<Outcome> {
     return this.guard('channelLog', 'log', () => {
       if (!isPlainObject(input) || typeof input.message !== 'string' || !isLogLevel(input.level)) return undefined;
       const source =
@@ -341,7 +361,7 @@ export class WrapperChannel {
           };
         },
       };
-    });
+    }, watch);
   }
 
   networkEvent(input: NetworkEventData): Promise<Outcome> {
@@ -362,7 +382,7 @@ export class WrapperChannel {
     });
   }
 
-  breadcrumb(input: BreadcrumbInput): Promise<Outcome> {
+  breadcrumb(input: BreadcrumbInput, watch?: FlushWatch): Promise<Outcome> {
     return this.guard('channelBreadcrumb', 'breadcrumb', () => {
       // An unknown level name is rejected here, before the filter and before anything crosses.
       if (!isPlainObject(input) || typeof input.message !== 'string' || !isBreadcrumbLevel(input.level)) return undefined;
@@ -398,7 +418,7 @@ export class WrapperChannel {
           return { operation: 'channelBreadcrumb', run: () => this.bridge.channelBreadcrumb({ json }) };
         },
       };
-    });
+    }, watch);
   }
 
   // ---- internals ---------------------------------------------------------------------------
@@ -421,13 +441,13 @@ export class WrapperChannel {
     return JSON.parse(this.safety.toJsonText(value));
   }
 
-  private guard(operation: string, kind: Kind, make: () => ItemInit | undefined): Promise<Outcome> {
+  private guard(operation: string, kind: Kind, make: () => ItemInit | undefined, watch?: FlushWatch): Promise<Outcome> {
     if (this.disposed) return Promise.resolve('dropped-disposed');
     try {
       let item: Item | undefined;
       try {
         const init = make();
-        if (init) item = { ...init, seq: ++this.seq, held: !this.direct(kind) };
+        if (init) item = { ...init, ...(watch ? { watch } : {}), seq: ++this.seq, held: !this.direct(kind) };
       } catch (caught) {
         diag(this.sink, operation, errorClass(caught));
       }
@@ -572,7 +592,14 @@ export class WrapperChannel {
                 return;
               }
               try {
-                void this.submit(item.build(r.outcome.event, r.now, true));
+                const send = item.build(r.outcome.event, r.now, true);
+                const watch = item.watch;
+                if (watch) {
+                  watched(() => watch.begin());
+                  void this.submit(send).then((outcome) => watched(() => watch.settled(outcome === 'submitted' ? 'submitted' : 'dropped-failed')));
+                } else {
+                  void this.submit(send);
+                }
               } catch (caught) {
                 this.invalidCount[kind] += 1;
                 diag(this.sink, `${kind}.build`, errorClass(caught));

@@ -8,12 +8,12 @@ function memory(): KeyValue {
 }
 
 describe('launch options chosen in Setup', () => {
-  it('a fresh install has no crash-signal mask, so launch is blocked with a message instead of reaching native', async () => {
+  it('a fresh install has no crash-signal mask and launches without one: the SDK default applies', async () => {
     const { options } = await createSessionStore(memory()).load();
     expect(options.captureCrashSignals).toBeUndefined();
     const plan = planLaunch(options, true);
-    expect(plan.ok).toBe(false);
-    if (!plan.ok) expect(plan.message).toMatch(/crash signals/i);
+    expect(plan).toEqual({ ok: true, options });
+    if (plan.ok) expect('captureCrashSignals' in plan.options).toBe(false);
   });
 
   it('once a mask is chosen and saved, the launch carries it together with the toggles', async () => {
@@ -53,6 +53,16 @@ describe('launch options chosen in Setup', () => {
   it('a stored log level the Setup does not offer is dropped instead of being sent and refused', () => {
     expect(restoreOptions({ captureLogsLevel: 'warning', captureLogs: true })).toEqual({ captureLogs: true });
     expect(restoreOptions({ captureLogsLevel: 'Warning' })).toEqual({ captureLogsLevel: 'Warning' });
+  });
+
+  it('a stored mask Setup does not offer is dropped, so the picker and the launch agree (nothing is sent)', () => {
+    for (const bad of ['63', null, 1.5, true, -1, Number.NaN, 5, 2147483648]) {
+      expect(restoreOptions({ captureCrashSignals: bad, captureLogs: true })).toEqual({ captureLogs: true });
+      expect(restoreOptions({ 'com.bugsee.option.capture.crash-signals': bad })).toEqual({});
+    }
+    for (const c of SIGNAL_CHOICES) expect(restoreOptions({ captureCrashSignals: c.value })).toEqual({ captureCrashSignals: c.value });
+    const plan = planLaunch(restoreOptions({ captureCrashSignals: '63' }), true);
+    expect(plan).toEqual({ ok: true, options: {} });
   });
 
   it('the log levels offered are the enum names the plugin types', () => {

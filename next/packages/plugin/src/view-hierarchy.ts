@@ -74,11 +74,44 @@ export function globalWindow(): ViewportWindowLike | undefined {
   return typeof g.devicePixelRatio === 'number' ? (globalThis as unknown as ViewportWindowLike) : undefined;
 }
 
+/**
+ * The viewport the screen shows, in CSS pixels, or undefined when it is unknown. `innerWidth` and `innerHeight` are the layout viewport, which a
+ * page that overflows horizontally can make wider than the screen (an Android web view reported 1171 on a 360 wide screen), so each axis is the
+ * smallest positive finite value of `innerWidth`, `visualViewport.width` and the root element's `clientWidth` (the height: `innerHeight` and
+ * `clientHeight` only, because an open keyboard shrinks `visualViewport.height` without the page area changing). The
+ * page scale is 1 when this runs (the gate in the handler), so the visual viewport's width is the screen's; its offset (`offsetLeft`, `offsetTop`) says where in the layout viewport
+ * it has been panned to, which moves the culling but not the root box. `clientWidth` of the root element is the viewport only in standards
+ * mode (in quirks mode it is the element's own size), so it is read only when `compatMode` says `CSS1Compat`.
+ */
+export function viewportSizeOf(
+  win: ViewportWindowLike | undefined,
+  root: TreeElement,
+): { width: number; height: number; left: number; top: number } | undefined {
+  if (!win) return undefined;
+  const standards = (root as { ownerDocument?: { compatMode?: unknown } | null }).ownerDocument?.compatMode === 'CSS1Compat';
+  const smallest = (candidates: readonly unknown[]): number | undefined => {
+    let best: number | undefined;
+    for (const c of candidates) {
+      if (typeof c === 'number' && Number.isFinite(c) && c > 0 && (best === undefined || c < best)) best = c;
+    }
+    return best;
+  };
+  const vv = win.visualViewport;
+  const rootBox = root as { clientWidth?: unknown; clientHeight?: unknown };
+  const width = smallest([win.innerWidth, vv?.width, standards ? rootBox.clientWidth : undefined]);
+  // The visual viewport's height is not used: an open keyboard shrinks it without the screen's page area changing.
+  const height = smallest([win.innerHeight, standards ? rootBox.clientHeight : undefined]);
+  if (width === undefined || height === undefined) return undefined;
+  // Boxes are relative to the layout viewport: a panned visual viewport (a page wider than the screen, the keyboard) starts at its offset.
+  const offset = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return { width, height, left: offset(vv?.offsetLeft), top: offset(vv?.offsetTop) };
+}
+
 /** What the handler reads from the page. */
 export interface ViewHierarchyDeps {
   /** The page's root element (`document.documentElement`); undefined when there is no document. */
   readonly root: () => TreeElement | undefined;
-  /** The window: `devicePixelRatio`, `visualViewport.scale`, `innerWidth` and `innerHeight`. */
+  /** The window: `devicePixelRatio`, `visualViewport` (`scale`, `width`, `offsetLeft`, `offsetTop`), `innerWidth` and `innerHeight`. */
   readonly window: () => ViewportWindowLike | undefined;
   isSecure(element: TreeElement): boolean;
   secureBoxes(element: TreeElement): readonly Rect[] | null;
@@ -153,11 +186,10 @@ export function createViewHierarchyHandler(deps: ViewHierarchyDeps): DataRequest
       root = undefined;
     }
     if (!root) return skip('vh skipped: no document');
-    const width = win?.innerWidth;
-    const height = win?.innerHeight;
+    const viewport = viewportSizeOf(win, root);
     const result = buildViewTree(root, {
       placement: { originX: placement.originX, originY: placement.originY, scale: dpr * placement.unit, decimals: placement.decimals },
-      ...(typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0 ? { viewport: { width, height } } : {}),
+      ...(viewport ? { viewport } : {}),
       isSecure: deps.isSecure,
       secureBoxes: deps.secureBoxes,
       isHidden: deps.isHidden ?? displayNoneOf(win),

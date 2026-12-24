@@ -87,7 +87,7 @@ try {
     applyChanges(plan);
     for (const c of plan.changes) process.stdout.write(`${c.after === null ? 'removed' : c.before === null ? 'created' : 'updated'} ${c.path}\n`);
   }
-  if (!options.undo) for (const n of plan.notes) process.stdout.write(`\n${n}\n`);
+  for (const n of plan.notes) process.stdout.write(`\n${n}\n`);
 } catch (caught) {
   const reason = refusalReason(caught);
   if (reason !== null) {

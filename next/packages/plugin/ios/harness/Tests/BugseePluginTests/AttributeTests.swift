@@ -29,6 +29,24 @@ final class AttributeTests: XCTestCase {
         XCTAssertEqual(rig.driver.data.attributeSets.count, cases.count)
     }
 
+    func testANumberReachesTheSdkAtFullPrecision() {
+        // #159: a double is handed over as a double (never narrowed to a Float), an integer as an integer.
+        let rig = Rig()
+        let doubles: [(String, Double)] = [("0.1", 0.1), ("3.141592653589793", 3.141592653589793), ("1e-7", 1e-7), ("1e20", 1e20)]
+        for (text, expected) in doubles {
+            XCTAssertSuccess(set(rig, "k", text))
+            let sent = rig.driver.data.attributeSets.last!.value
+            XCTAssertEqual(kind(sent), "double", text)
+            XCTAssertEqual((sent as! NSNumber).doubleValue, expected, text)
+        }
+        for (text, expected) in [("123456789", Int64(123456789)), ("9007199254740991", Int64(9007199254740991))] {
+            XCTAssertSuccess(set(rig, "k", text))
+            let sent = rig.driver.data.attributeSets.last!.value
+            XCTAssertEqual(kind(sent), "int", text)
+            XCTAssertEqual((sent as! NSNumber).int64Value, expected, text)
+        }
+    }
+
     func testABooleanIsNeverAnIntegerAndANumberIsNeverABoolean() {
         let rig = Rig()
         _ = set(rig, "b", "true"); _ = set(rig, "n", "1")

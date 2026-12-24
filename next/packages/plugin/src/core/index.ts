@@ -60,6 +60,7 @@ export type {
   LogInput,
   NetworkEventData,
   Outcome,
+  FlushWatch,
 } from './channel.js';
 export { DEFAULT_FILTER_DEADLINE_MS, DEFAULT_MAX_IN_FLIGHT_FILTERS, JsFilters } from './filters.js';
 export type {

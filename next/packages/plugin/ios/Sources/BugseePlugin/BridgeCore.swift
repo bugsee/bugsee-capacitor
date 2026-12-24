@@ -149,9 +149,8 @@ final class BridgeCore {
         guard let token = token, !token.isEmpty, let dict = try? JSONPayload.object(optionsJson) else {
             completion(.failure(.invalid(op))); return
         }
-        // No default crash-signal mask exists: the caller must choose one (owner decision).
-        guard let signals = dict[WrapperConstants.crashSignalsOption], !(signals is NSNull),
-              !JSONPayload.isBool(signals), signals is NSNumber else {
+        // The crash-signals mask is optional: left out (or null), nothing is sent for it and the SDK applies its own default. One that is given must be a number.
+        if let signals = dict[WrapperConstants.crashSignalsOption], !(signals is NSNull), JSONPayload.isBool(signals) || !(signals is NSNumber) {
             completion(.failure(.invalid(op))); return
         }
         var options: [String: Any] = [:]

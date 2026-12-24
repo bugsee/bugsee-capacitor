@@ -208,6 +208,7 @@ still runs first). What this means for ordering:
   earlier plugin call has run on the plugin thread.
 - Each call still answers once, after the SDK call returns (or `stale` without one, when a stop ended its run, `failed` at once when its queue is full, or `invalid` at once, on the plugin thread, for a payload of the wrong shape). Answers of these calls
   may arrive after answers of later calls. iOS is unchanged: both calls run on the serial `bridge` queue.
+- Since contract A51 the global error capture (window errors, unhandled rejections) files through `logException` by default, so on Android it uses the handled lane (bounded queue, answers `stale` after a stop) and, with `setGlobalErrorsAsCrash(true)`, the unhandled lane as before. It is limited to 10 reports per 60 s, which bounds what it submits per window, not what is outstanding: while the SDK call at the head of a lane is slow, allowed reports of later windows can queue behind it, so with the default (error reports) the capture can take slots of the handled lane that the customer's own `logException` calls also use, and one of those calls can then answer `bugsee.logException.failed` (queue full) until the lane drains. The unhandled lane is not shared with it unless the crash opt-in is on.
 - A `stop` through the wrapper (whether or not it succeeds) ends the run the queued reports belong to: reports accepted before it that have not started
   reject `stale` and are not filed (one already inside the SDK call finishes). Reports accepted after the stop call belong to the next run, but one sent before the stop has answered reaches an SDK that is still stopping: await `stop()` first.
 - The lanes are process-wide. Destroying the plugin stops that instance sending to them: later calls reject `failed`, accepted reports
@@ -289,6 +290,7 @@ data-request callback arrives on. Android calls the SDK on the plugin thread for
 - Whether Android `JSObject.has` vs `isNull` behaves differently for null members (only `opt` was logged).
 - iOS device build/signing (simulator only, `CODE_SIGNING_ALLOWED=NO`); release builds (debug builds only).
 - Capacitor 7.x.
+- The Android startup hold's give-up (contract A15 addendum): that `onRenderProcessGone`, a page commit and `handleOnDestroy` arrive while the hold is in force and in what order against the SDK's own start, and what the SDK's capture shows after the release with `main` unknown. Built and unit-tested on a JVM; not run on an emulator or device.
 - Large payload sizes; the logcat/os_log line length limits were not an issue here but no payload over ~4 KB was sent.
 
 ## Measured vs inferred

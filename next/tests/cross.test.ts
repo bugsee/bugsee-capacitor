@@ -268,10 +268,9 @@ describe('the dataRequest event carries the same fields on all three sides (A41)
 });
 
 describe('Android option allow-list (GeneratedOptions.java) agrees with the option registry (options.json)', () => {
-  // Keys the registry knows for Android that are not public constants of the SDK's Options/NdkOptions classes, which is what the
-  // Java allow-list holds (OptionsGateTest checks the list against the pinned AAR in both directions). Any other registry key
-  // missing from the Java list means GeneratedOptions.java was not regenerated.
-  const NOT_OPTION_CONSTANTS = [
+  // The four leak-detection options (module bugsee-android-leak in the manifest) are forwarded but are not public constants of the Options /
+  // NdkOptions classes of the AARs the plugin declares (OptionsGateTest checks the list against those AARs in both directions, with this exception).
+  const LEAK_OPTIONS = [
     'com.bugsee.option.detect.memory_leaks',
     'com.bugsee.option.detect.memory_leaks.deep_sample_rate',
     'com.bugsee.option.detect.memory_leaks.mode',
@@ -296,13 +295,11 @@ describe('Android option allow-list (GeneratedOptions.java) agrees with the opti
       if (e.type === 'enum') expect(e.names.split('|').sort(), e.key).toEqual(Object.keys(ts!.enum!.values).sort());
     }
   });
-  it('every registry key is in the Java list, except the named non-constants', () => {
+  it('every registry key is in the Java list, leak options included (none is flagged nativeUnsupported)', () => {
     const java = new Set(entries.map((e) => e.key));
-    const missing = registry.android.options.map((o) => o.key).filter((k) => !java.has(k));
-    expect(missing.sort()).toEqual([...NOT_OPTION_CONSTANTS].sort());
-    // and the generator flags exactly those as nativeUnsupported, so JS never forwards them
-    const flagged = (registry.android.options as Array<{ key: string; nativeUnsupported?: boolean }>).filter((o) => o.nativeUnsupported).map((o) => o.key);
-    expect(flagged.sort()).toEqual([...NOT_OPTION_CONSTANTS].sort());
+    expect(registry.android.options.map((o) => o.key).filter((k) => !java.has(k))).toEqual([]);
+    for (const k of LEAK_OPTIONS) expect(java.has(k), k).toBe(true);
+    expect((registry.android.options as Array<{ nativeUnsupported?: boolean }>).filter((o) => o.nativeUnsupported)).toEqual([]);
   });
 });
 
@@ -499,10 +496,9 @@ describe('the reported launch options (A42) hide the same keys on TypeScript, An
   it('the Android launch gate uses the same hidden-key marker', () => {
     expect(one(read(`${javaDir}/LaunchOptions.java`), /HIDDEN_MARKER = "([^"]+)";/, 'Android launch marker')).toBe(INTERNAL_MARK);
   });
-  it('the crash-signals key relaunch requires in JS is the one iOS requires', () => {
+  it('the crash-signals key iOS type-checks (when given) is the SDK option key; no side requires it (the SDK default applies, A50)', () => {
     expect(one(read(`${swiftDir}/Constants.swift`), /crashSignalsOption = "([^"]+)"/, 'iOS crash-signals key')).toBe('com.bugsee.option.capture.crash-signals');
-    // Android: the key is the SDK constant, pinned to the same string by BridgeOpsTest.theRequiredKeyIsTheCrashSignalsOptionString.
-    expect(read('src/bugsee.ts')).toContain("const CRASH_SIGNALS_KEY = 'com.bugsee.option.capture.crash-signals';");
+    expect(read('src/bugsee.ts')).not.toContain('CRASH_SIGNALS_KEY');
   });
   it('both platforms cut nesting at the same depth', () => {
     const android = Number(one(read(`${javaDir}/ReportedOptions.java`), /MAX_DEPTH = (\d+);/, 'Android depth'));

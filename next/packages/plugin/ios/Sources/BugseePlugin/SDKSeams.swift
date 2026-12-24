@@ -92,7 +92,7 @@ struct RealDriver: SDKDriver {
     }
 
     func launch(token: String, options: [String: Any]) -> Bool {
-        // The dictionary is never empty here; refuse rather than launch with defaults.
+        // `wrapper_info` is always in the dictionary, so it is never empty; a nil options object (the SDK could not build one) is a refusal.
         guard let opts = Self.makeOptions(options) else { return false }
         let box = LaunchBox()
         let started: BugseeStartedBlock = { success in box.report(success) }
@@ -311,11 +311,13 @@ final class RealSpan: SpanModel {
     func setName(_ value: String) { _ = span.setName(value) }
     // The SDK's header declares the setters `setSpanDescription:` and `setStatus:` next to read-only properties of the same names, and
     // Swift imports neither as callable (the property is get-only and the setter is hidden). Key-value coding reaches the declared setter.
-    func setDescription(_ value: String?) { GuardedSetter.set(value, forKey: "spanDescription", setter: "setSpanDescription:", on: span as AnyObject) }
+    @discardableResult
+    func setDescription(_ value: String?) -> Bool { GuardedSetter.set(value, forKey: "spanDescription", setter: "setSpanDescription:", on: span as AnyObject) }
     func setAttribute(_ name: String, value: Any) { _ = span.setAttribute(name, value: value) }
-    func setStatus(_ status: Int) {
-        guard let value = SpanStatus(rawValue: status) else { return }
-        GuardedSetter.set(value.rawValue, forKey: "status", setter: "setStatus:", on: span as AnyObject)
+    @discardableResult
+    func setStatus(_ status: Int) -> Bool {
+        guard let value = SpanStatus(rawValue: status) else { return true }
+        return GuardedSetter.set(value.rawValue, forKey: "status", setter: "setStatus:", on: span as AnyObject)
     }
     func startChild(operation: String, description: String?) -> SpanModel? {
         let child = description.map { span.startChildSpan(operation: operation, description: $0) } ?? span.startChildSpan(operation: operation)

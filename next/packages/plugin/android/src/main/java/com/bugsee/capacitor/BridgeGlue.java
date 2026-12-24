@@ -58,6 +58,7 @@ final class BridgeGlue implements EventEmitter {
         // A30: this instance sends no more to the process-wide error lanes; the reports it already queued are still filed.
         ops.closeErrorLanes();
         runtime.hub.clearEmitter(this);
+        giveUpStartupHold(); // the page this instance served is going away: its JS will not say ready
         // A37: the page that held a handle goes with its WebView; native drops the report this instance handed out (not another
         // instance's) instead of keeping its bytes until the time to live. A stale handle is answered stale and does nothing.
         destroyed = true; // before the reads below: a create that answers meanwhile sees it (see createReport)
@@ -133,13 +134,17 @@ final class BridgeGlue implements EventEmitter {
         // A37: the page that held the handle is gone; native drops the report with it.
         ops.reports().release();
         ops.spans().release(); // A40: the page that held the span handles is gone
-        final int token = runtime.secure.startNewPage();
+        final int page = runtime.secure.startNewPage();
+        // The JS that was to say ready belongs to the page that is gone; main is unknown now, so the release masks the whole display.
+        runtime.abandonStartupHold(false);
         // A52: the page that was asked to run the handler is gone: its deliveries end stripped. After the bump, so a callback that comes in
         // from here on finds the handler not set on the new page and is not asked.
         runtime.reportHandlers.pageStarted();
-        emitPageChanged(token);
+        emitPageChanged(page);
     }
 
+    /** A page start in the fallback mode has not finished loading yet (see {@link #onPageLoaded}). */
+    private volatile boolean fallbackNavigation;
     /** Set (UI thread) while our commit-capable client is dispatching a navigation start. */
     private volatile boolean commitClientStarting;
     /** A commit-mode start was seen and its commit has not arrived yet. */
@@ -196,6 +201,7 @@ final class BridgeGlue implements EventEmitter {
     void onPageStarted() {
         if (!(commitClientStarting && commitActive())) {
             // fallback (API 22 / customised client / a client set directly on the WebView): weaker mode, see setCommitHook
+            fallbackNavigation = true;
             startNewPage();
             return;
         }
@@ -208,6 +214,7 @@ final class BridgeGlue implements EventEmitter {
     /** A navigation start that may have been lost before the page listener was registered (no client to ask). */
     void onMissedPageStart() {
         if (!commitActive()) {
+            fallbackNavigation = true;
             startNewPage();
         }
     }
@@ -219,6 +226,13 @@ final class BridgeGlue implements EventEmitter {
      * a committed navigation. If it does not, the copy is dropped early and the commit still bumps.
      */
     void onPageLoaded() {
+        if (fallbackNavigation) {
+            // The page start gave the hold up at once, but the old document stays alive until this one loads and its JS could still launch
+            // the SDK in between (a launch has no page token): whatever is watched now was armed by a document that is going away or by
+            // this one racing its own load; give it up (main is masked either way, and a healthy page republishes after pageChanged).
+            fallbackNavigation = false;
+            giveUpStartupHold();
+        }
         if (bumpIfCommitLost()) {
             return;
         }
@@ -400,7 +414,7 @@ final class BridgeGlue implements EventEmitter {
     }
 
     private static void onLane(final java.util.concurrent.Executor lane, final Call call, final String operation,
-            final java.util.function.Supplier<Outcome> work) {
+            final BridgeOps.LaneWork work) {
         if (work == null) {
             // Not the documented shape: answered here, before and regardless of the lane's queue.
             respond(call, operation, Outcome.fail(Outcome.Reason.INVALID));
@@ -418,10 +432,10 @@ final class BridgeGlue implements EventEmitter {
      * Runs on a lane thread. Every accepted call is answered, and nothing may escape the thread (it would reach the uncaught handler
      * and take the app down): a task that throws, or an answer that throws, is retried once as {@code failed}.
      */
-    private static void answerFromLane(final Call call, final String operation, final java.util.function.Supplier<Outcome> work) {
+    private static void answerFromLane(final Call call, final String operation, final BridgeOps.LaneWork work) {
         Outcome outcome;
         try {
-            outcome = work.get();
+            outcome = work.run();
         } catch (final Throwable t) {
             Diag.failure(operation, t.getClass());
             outcome = Outcome.fail(Outcome.Reason.FAILED);
@@ -585,7 +599,25 @@ final class BridgeGlue implements EventEmitter {
     }
 
     void wrapperReady(final Call call) {
+        if (Boolean.TRUE.equals(call.opt("failed"))) {
+            // The JS launch failed and the SDK could not be stopped (A15 addendum): give the hold up; a no-op, answered ok, when it is not watched.
+            giveUpStartupHold();
+            respond(call, "wrapperReady", Outcome.ok());
+            return;
+        }
         respond(call, "wrapperReady", ops.wrapperReady());
+    }
+
+    /**
+     * Gives the Android startup hold up (A15 addendum) for a trigger that is not itself a new page generation. The give-up bumps the page
+     * generation and announces it (A22), so a page that is still alive learns that main was masked and republishes; a healthy page that
+     * was given up on by mistake therefore unmasks itself.
+     */
+    private void giveUpStartupHold() {
+        final int page = runtime.abandonStartupHold(true);
+        if (page > 0) {
+            emitPageChanged(page);
+        }
     }
 
     private static void respond(final Call call, final String operation, final Outcome outcome) {

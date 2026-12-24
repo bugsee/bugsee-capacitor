@@ -2,7 +2,7 @@ name: next CI
 
 # Verifies the next-generation SDK under next/. Independent jobs:
 #   js       vitest (pin guard, cross-package tests, integration tests), tsc, the raw-message scanner, the Playground source-map stamp check
-#   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + merged-manifest check)
+#   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + Lint NewApi at minSdk 22 + merged-manifest check)
 #   ios      XCTest harness on a simulator + an SPM compile of the plugin
 #   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
 #   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK, then archives Release against an unreachable endpoint, once with the dSYM upload phase and once with the Archive post-action
@@ -122,7 +122,8 @@ jobs:
         run: npx vitest run
       # The Playground build with the Bugsee Vite plugin and a dummy token. The endpoint refuses connections, so nothing is uploaded (and the maps stay,
       # as after any failed upload); what is checked is that every bundle and map is stamped with a debug id and carries the registration stub.
-      - name: Playground build is stamped with debug ids (nothing uploaded)
+      # The same build fails if the bundle carries more than one @capacitor/core (singleCorePlugin in vite.config.ts, #155).
+      - name: "Playground build: debug ids (nothing uploaded) and a single @capacitor/core"
         working-directory: next/examples/playground
         env:
           BUGSEE_APP_TOKEN: ci-dummy-token
@@ -175,7 +176,7 @@ jobs:
           d="$RUNNER_TEMP/cap-android"; mkdir -p "$d"
           (cd "$d" && npm pack --silent @capacitor/android@6.2.4 && tar -xzf capacitor-android-6.2.4.tgz)
           echo "CAP_ANDROID_SRC=$d/package/capacitor" >> "$GITHUB_ENV"
-      - name: Gradle harness (JVM tests against the pinned artefacts + merged-manifest check)
+      - name: Gradle harness (JVM tests against the pinned artefacts + Lint NewApi at minSdk 22 + merged-manifest check)
         working-directory: next/packages/plugin/android/harness
         run: |
           set -euo pipefail

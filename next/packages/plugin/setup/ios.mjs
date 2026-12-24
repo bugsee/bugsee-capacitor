@@ -47,7 +47,6 @@ const pbxQuote = (s) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').repl
 const xmlAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '&#10;');
 const xmlUnattr = (s) => s.replace(/&#10;/g, '\n').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const OBJECT_HEAD = '\\t\\t[0-9A-F]{24} /\\* [^\\n]*? \\*/ = \\{\\n';
 
 // ---- The project file -------------------------------------------------------------------------------------------------------------
 /** The application targets of an Xcode project: object id, name, product (`App.app`) and the id of the build configuration list. */
@@ -193,6 +192,17 @@ function phaseHolder(text) {
 /** True when the project runs the dSYM helper from a phase that this setup did not write. */
 export const hasForeignDsymPhase = (text) => /bugsee-upload-dsyms/.test(removeDsymPhase(text));
 
+/** True when a build phase of this target that this setup did not write runs the dSYM helper. */
+function targetHasForeignDsymPhase(text, target) {
+  const block = new RegExp(`^\\t\\t${target.id} /\\* [^\\n]*? \\*/ = \\{\\n[\\s\\S]*?\\n\\t\\t\\};\\n`, 'm').exec(text)?.[0] ?? '';
+  const phases = /^\t\t\tbuildPhases = \(\n([\s\S]*?)^\t\t\t\);\n/m.exec(block)?.[1] ?? '';
+  return [...phases.matchAll(/^\t\t\t\t([0-9A-F]{24}) /gm)].some((m) => {
+    if (m[1] === DSYM_PHASE_ID) return false;
+    const object = new RegExp(`^\\t\\t${m[1]} /\\* [^\\n]*? \\*/ = \\{\\n[\\s\\S]*?\\n\\t\\t\\};\\n`, 'm').exec(text);
+    return object !== null && /bugsee-upload-dsyms/.test(object[0]);
+  });
+}
+
 /**
  * Adds, or refreshes, the "Bugsee: Upload dSYMs" Run Script phase as the last phase of the target (moved to the end when a later edit appended
  * another phase after it; any earlier reference to the phase is dropped whatever its comment says).
@@ -255,6 +265,9 @@ export function patchProject(text, { target, configs, release, wanted, recorded 
   // Without the phase wanted for this target, take back the one that an earlier run put on it; one on another target is that target's own.
   const holder = phaseHolder(out);
   out = phase ? addDsymPhase(out, target, packagePath) : !target || holder === null || holder === target.id ? removeDsymPhase(out) : out;
+  if (holder !== null && !out.includes(DSYM_PHASE_ID)) {
+    notes.push('the "Bugsee: Upload dSYMs" phase was removed; a build folder that already holds an app built with it keeps BugseeBuildTokenFingerprint in its Info.plist until the app is rebuilt from clean (Product > Clean Build Folder), and the launch-time token check reads that old value meanwhile.');
+  }
   const mine = target ? new Set(configs.map((c) => c.id)) : null;
   const nextRecorded = [];
 
@@ -282,6 +295,18 @@ export function patchProject(text, { target, configs, release, wanted, recorded 
       throw refuse(`the build configuration "${name}" of the application target sets ${w.key} = ${have}, and the Bugsee ${w.key === SKIP_DSYM_PHASE_SETTING ? 'setup' : 'dSYM phase'} needs ${normValue(w.value)}. Change it by hand, or use --ios-mode post-action (which needs no build setting).`);
     } else if (recorded.some((r) => same(r, w))) {
       nextRecorded.push(w);
+    }
+  }
+  // Said last: it reads the settings as they are left.
+  if (wanted.post && !wanted.phase) {
+    const own = target && targetHasForeignDsymPhase(text, target);
+    // The advice is moot once every Release-named configuration of the target already tells the phase to leave archives to the post-action.
+    const releases = configs.filter((c) => /release/i.test(c.name));
+    const leaves = releases.length > 0 && releases.every((c) => normValue(settingOf(configBlock(out, c.id), SKIP_DSYM_PHASE_SETTING) ?? '') === 'YES');
+    if (!own) {
+      notes.push('the post-action records nothing in the app, so the launch-time warning for a build token that differs from the launch token stays silent on iOS; it needs the dSYM Run Script phase (--ios-mode dsym-phase or both, docs/build-token-check.md).');
+    } else if (!leaves) {
+      notes.push(`the app target runs bugsee-upload-dsyms.sh from a Run Script phase of its own, next to the post-action, so an archive uploads its dSYMs from both. To leave archives to the post-action set ${SKIP_DSYM_PHASE_SETTING} = YES on the app target's Release configuration, or remove the phase (docs/ios-build-registration.md).`);
     }
   }
   nextRecorded.sort((a, b) => (`${a.configuration} ${a.key}` < `${b.configuration} ${b.key}` ? -1 : 1));
@@ -394,9 +419,11 @@ ${post}   </ArchiveAction>
 /** The target as a scheme names it. */
 export const schemeInfo = (target, projectName) => ({ id: target.id, name: target.name, product: target.product, container: `container:${projectName}` });
 
-/** Does the scheme build this target for archiving (an entry of its Build action, not a mention in a test or launch action)? */
-export const schemeBuildsTarget = (scheme, target) =>
-  [...scheme.matchAll(/<BuildActionEntry\b[\s\S]*?<\/BuildActionEntry>/g)].some((m) => m[0].includes(`BlueprintIdentifier = "${target.id}"`) && /buildForArchiving = "YES"/.test(m[0]));
+/** Does the scheme build this target of this project (`project`: the .xcodeproj name) for archiving (an entry of its Build action, not a mention in a test or launch action)? */
+export const schemeBuildsTarget = (scheme, target, project) =>
+  [...scheme.matchAll(/<BuildActionEntry\b[\s\S]*?<\/BuildActionEntry>/g)].some(
+    (m) => m[0].includes(`BlueprintIdentifier = "${target.id}"`) && /buildForArchiving = "YES"/.test(m[0]) && (project === undefined || m[0].includes(`ReferencedContainer = "container:${xmlAttr(project)}"`)),
+  );
 export const schemeHasArchiveAction = (scheme) => /<ArchiveAction\b/.test(scheme);
 export const hasOwnPostAction = (scheme) => OWN_ACTION.test(scheme);
 /** True when a post-action of the project's own runs the helper (one that this setup did not write). */

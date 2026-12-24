@@ -1002,7 +1002,8 @@ export default config;
     const root = project('capacitor8');
     writeFileSync(join(root, 'capacitor.config.ts'), "const config = { appId: 'x', ios: { contentInset: 'always' } };\nconst other = { ios: { path: 'bad' } };\nexport default config;\n");
     expect(planSetup({ root, ios: true }).changes.length).toBeGreaterThan(0);
-    // and a .mjs file is not a Capacitor config
+    // and a .mjs file is not a Capacitor config (with no other config file next to it)
+    rmSync(join(root, 'capacitor.config.ts'));
     writeFileSync(join(root, 'capacitor.config.mjs'), "export default { ios: { path: 'bad' } };\n");
     expect(planSetup({ root, ios: true }).changes.length).toBeGreaterThan(0);
   });

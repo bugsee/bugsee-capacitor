@@ -187,6 +187,10 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
         clearTimeout(timer);
         const late = dead; // past the deadline native has already uploaded the report: nothing to answer
         dead = true;
+        if (!late && refused && !failed) {
+          failed = true; // read here, in the step that closes the proxy: a call refused in between still counts
+          say(`reportHandler.${phase} edit refused`);
+        }
         if (!late) complete(bridge, handleId, failed);
       });
   };

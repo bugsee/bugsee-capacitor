@@ -464,6 +464,20 @@ describe('a delivery', () => {
       expect(mock.named('updateReport')).toHaveLength(0);
       expect(completions(mock)).toEqual([{ handle: 'rh-1', failed: true }]); // the redaction did not cross: stripped, not uploaded as is
     });
+    it('strips when an edit is refused in the step between the last check and the completion', async () => {
+      const { mock, bugsee } = make();
+      await bugsee.setReportHandler({
+        onBeforeReportCreated: (r) => {
+          let chain: Promise<void> = Promise.resolve();
+          for (let i = 0; i < 6; i++) chain = chain.then(() => undefined); // lands just as the delivery completes
+          void chain.then(() => r.setVideoIncluded(false)).catch(() => undefined);
+        },
+      });
+      mock.emitReportHandler(event());
+      await flushMicrotasks();
+      expect(mock.named('updateReport')).toHaveLength(0);
+      expect(completions(mock)).toEqual([{ handle: 'rh-1', failed: true }]);
+    });
     it('is stale from the deadline on, and a callback that settles after it answers nothing (native already uploaded)', async () => {
       vi.useFakeTimers();
       timers = true;

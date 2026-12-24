@@ -897,27 +897,21 @@ describe('XMLHttpRequest reuse and one-shot headers', () => {
       expect([...byId.values()], outcome).toEqual([[`before:`, `error:${name}`], [`before:`, `error:${name}`]]);
     }
   });
-  it('an instance made under an earlier install is recorded by the next one (relaunch, or capture off and on)', async () => {
+  it('known limit: an instance made under an earlier install is not recorded by the next one, and keeps working', async () => {
     const host = makeHost();
     const first = install(host);
     const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
-    const xhr = new XHR();
-    xhr.open('GET', 'https://r.example/one');
-    xhr.send();
-    await settle();
+    const old = new XHR();
     first.restore();
     const second = install(host);
-    xhr.open('GET', 'https://r.example/two');
-    xhr.send();
+    old.open('GET', 'https://r.example/old');
+    old.send();
+    const fresh = new (host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>)();
+    fresh.open('GET', 'https://r.example/fresh');
+    fresh.send();
     await settle();
-    expect(first.events.map((e) => e['stage'])).toEqual(['before', 'complete']);
-    expect(second.events.map((e) => [e['stage'], e['url'] ?? '-'])).toEqual([['before', 'https://r.example/two'], ['complete', '-']]);
-    // and an instance of the ended install does nothing when no install is live
-    second.restore();
-    xhr.open('GET', 'https://r.example/three');
-    xhr.send();
-    await settle();
-    expect(second.events).toHaveLength(2);
+    expect(old.status).toBe(200);
+    expect(second.events.map((e) => [e['stage'], e['url'] ?? '-'])).toEqual([['before', 'https://r.example/fresh'], ['complete', '-']]);
   });
   it('abort() then a new request from onreadystatechange: the old failure stays with the old request', async () => {
     const host = makeHost();

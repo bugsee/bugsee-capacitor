@@ -253,7 +253,7 @@ function nodeOf(subject: unknown, budget: { frames: number }, seen: Set<unknown>
 /**
  * The node as it is sent: every frame's file without its query and fragment (A43), and its `debug_id` when the exact file as written
  * (query included, so the id stays exact per frame) has one. `used` maps the SENT file name to an id; two files that differ only by a
- * query share one key, which keeps the first id read.
+ * query share one key, which keeps the first id in frame order.
  */
 function publish(node: ExceptionNode, ids: DebugIds, used: Record<string, string>): ExceptionNode {
   const frames = node.frames.map((f): Frame => {

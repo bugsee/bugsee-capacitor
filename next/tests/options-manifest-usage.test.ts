@@ -141,8 +141,9 @@ const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
  * Wrapper-known keys that are pending native support: the SDKs do not list them in their manifests yet. They are the ONE exception to the
  * strict key check, kept here and nowhere else. While a manifest lacks one, nothing is checked for it on that platform; as soon as a manifest lists it, the
  * type, the default and the public flag are enforced like any other key (no edit needed), so the exception cannot outlive the native support. An entry stays
- * (and stays enforced) after both manifests list it; delete it only if the wrapper stops knowing the key. If the sources name the key, declare it in HAND_WRITTEN and add a
- * check of its default to the defaults tests at the same time, because HAND_WRITTEN records platforms and type only.
+ * (and stays enforced) after both manifests list it; delete it only if the wrapper stops knowing the key. A source that names the key must also declare it in HAND_WRITTEN (a test
+ * insists; its manifest checks are skipped while the key is pending) and add a check of its default to the defaults tests, because HAND_WRITTEN records
+ * platforms and type only.
  */
 const PENDING_NATIVE: Record<string, { platforms: Platform[]; type: string; default: unknown }> = Object.fromEntries(
   ['network', 'websocket', 'logs', 'breadcrumbs', 'view-hierarchy', 'errors'].map((n) => [
@@ -161,7 +162,7 @@ function pendingProblems(entry: ManifestOption | undefined, want: { type: string
   if (!entry) return [];
   const problems: string[] = [];
   if (entry.hidden) problems.push('hidden');
-  if (entry.deprecated) problems.push('deprecated');
+  if (entry.deprecated !== undefined) problems.push('deprecated');
   if (entry.type !== want.type) problems.push(`type ${entry.type}, expected ${want.type}`);
   if (entry.default !== want.default) problems.push(`default ${String(entry.default)}, expected ${String(want.default)}`);
   return problems;
@@ -200,6 +201,10 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     expect(Object.keys(HAND_WRITTEN).filter((k) => !inCode.has(k)).sort(), 'a key only a comment names is not used').toEqual([]);
   });
 
+  it('a pending-native key that the code names is also declared in HAND_WRITTEN (its platforms and defaults are then checked)', () => {
+    expect([...inCode.keys()].filter((k) => k in PENDING_NATIVE && !(k in HAND_WRITTEN))).toEqual([]);
+  });
+
   it('a key is only used on platforms its declaration lists (a key in an Android file is Android only, a key in the facade is both)', () => {
     for (const [key, where] of inCode) {
       const declared = (HAND_WRITTEN[key] ?? PENDING_NATIVE[key])?.platforms ?? [];
@@ -220,7 +225,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
 
   for (const [key, expected] of Object.entries(HAND_WRITTEN)) {
     for (const platform of expected.platforms) {
-      it(`${key} is a public ${expected.type} option on ${platform} ${pins[platform].sdk}`, () => {
+      it.skipIf(key in PENDING_NATIVE && !manifests[platform].has(key))(`${key} is a public ${expected.type} option on ${platform} ${pins[platform].sdk}`, () => {
         const entry = manifests[platform].get(key);
         expect(entry, 'listed in the manifest').toBeDefined();
         expect(entry!.hidden, 'public').toBe(false);

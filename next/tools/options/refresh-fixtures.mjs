@@ -65,8 +65,9 @@ async function main() {
     const differing = [];
     for (const [platform, bytes] of fetched) {
       const file = join(FIXTURES, platform, `${pins[platform]}.json`);
-      const same = existsSync(file) && Buffer.compare(readFileSync(file), bytes) === 0;
-      console.log(`${platform} ${pins[platform]}: ${same ? 'the committed copy matches the published manifest' : 'DIFFERS from the published manifest'}`);
+      const present = existsSync(file);
+      const same = present && Buffer.compare(readFileSync(file), bytes) === 0;
+      console.log(`${platform} ${pins[platform]}: ${same ? 'the committed copy matches the published manifest' : present ? 'DIFFERS from the published manifest' : 'DIFFERS: no committed copy (the published manifest exists)'}`);
       if (!same) differing.push(`${platform}/${pins[platform]}.json`);
     }
     for (const f of failures) console.error(`refresh-fixtures: ${f}`);

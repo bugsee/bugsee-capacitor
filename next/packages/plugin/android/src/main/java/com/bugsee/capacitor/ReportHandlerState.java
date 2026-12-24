@@ -55,11 +55,11 @@ final class ReportHandlerState {
      */
     void attach(final Marker next) {
         final Marker bound = next == null ? NONE : next;
+        final CountDownLatch latch = new CountDownLatch(1);
+        loaded = latch; // closed before anything else, so no callback sees the file as read while it is not
         synchronized (this) {
             marker = bound;
         }
-        final CountDownLatch latch = new CountDownLatch(1);
-        loaded = latch;
         final Runnable load = () -> {
             try {
                 final int saved = read(bound);

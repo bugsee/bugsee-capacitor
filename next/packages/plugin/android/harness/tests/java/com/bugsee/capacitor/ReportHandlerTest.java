@@ -522,6 +522,42 @@ public class ReportHandlerTest {
     }
 
     @Test(timeout = 20_000)
+    public void theGraceDoesNotClearWhileTheFileIsStillBeingRead() throws Exception {
+        final CountDownLatch release = new CountDownLatch(1);
+        final CountDownLatch readDone = new CountDownLatch(1);
+        final int[] saved = {-1};
+        final ReportHandlerState fresh = new ReportHandlerState();
+        fresh.attach(new ReportHandlerState.Marker() {
+            @Override
+            public int load() {
+                try {
+                    release.await();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    return ReportHandlerState.BEFORE | ReportHandlerState.AFTER;
+                } finally {
+                    readDone.countDown();
+                }
+            }
+
+            @Override
+            public void save(final int phases) {
+                saved[0] = phases;
+            }
+        });
+        fresh.clearUnless(1, fresh.setCount()); // gives up after the wait: what the file holds is not known yet
+        assertEquals(-1, saved[0]);
+        release.countDown();
+        assertTrue(readDone.await(5, TimeUnit.SECONDS));
+        assertEquals(ReportHandlerState.BEFORE | ReportHandlerState.AFTER, fresh.phases()); // nothing was cleared, the kept value is loaded
+        fresh.clearUnless(1, fresh.setCount()); // a later grace that finds the read done does clear it
+        assertEquals(0, fresh.phases());
+        assertEquals(0, saved[0]);
+    }
+
+    @Test(timeout = 20_000)
     public void aSetMadeWhileTheFileIsBeingReadIsFinalAndIsWhatIsSaved() throws Exception {
         final CountDownLatch release = new CountDownLatch(1);
         final int[] saved = {-1};

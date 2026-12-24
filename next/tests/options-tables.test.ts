@@ -113,10 +113,10 @@ describe('the generator refuses what it cannot vouch for', () => {
 });
 
 describe('refresh-fixtures.mjs', () => {
-  const run = (base: string): Promise<{ code: number | null; ms: number; out: string }> =>
+  const run = (base: string, args: string[] = []): Promise<{ code: number | null; ms: number; out: string }> =>
     new Promise((done) => {
       const t0 = Date.now();
-      execFile(process.execPath, [join(NEXT as string, 'tools/options/refresh-fixtures.mjs')], { env: { ...process.env, BUGSEE_OPTIONS_MANIFEST_BASE: base } }, (err, stdout, stderr) =>
+      execFile(process.execPath, [join(NEXT as string, 'tools/options/refresh-fixtures.mjs'), ...args], { env: { ...process.env, BUGSEE_OPTIONS_MANIFEST_BASE: base } }, (err, stdout, stderr) =>
         done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, ms: Date.now() - t0, out: `${stdout}${stderr}` }),
       );
     });
@@ -132,6 +132,109 @@ describe('refresh-fixtures.mjs', () => {
   };
   const snapshot = (): string => [...readdirSync(join(FIXTURES as string, 'android')), ...readdirSync(join(FIXTURES as string, 'ios'))].join() + readFileSync(join(FIXTURES as string, 'checksums.json'), 'utf8');
   const bytesOf = (): string => [`android/${pins.android.sdk}.json`, `ios/${pins.ios.sdk}.json`].map((r) => readFileSync(join(FIXTURES as string, r), 'utf8')).join('\u0000');
+
+  /** Serves exactly the committed copy for the pinned version of each platform and 404 for any other path; counts the requests. */
+  const published = (log: string[] = []): ((u: string) => { status: number; body: string }) => (u) => {
+    log.push(u);
+    for (const platform of ['android', 'ios'] as const) {
+      if (u === `/${platform}/${pins[platform].sdk}.json`) return { status: 200, body: readFileSync(join(FIXTURES as string, platform, `${pins[platform].sdk}.json`), 'utf8') };
+    }
+    return { status: 404, body: '' };
+  };
+
+  it('--check passes, and writes nothing, when the published manifests are the committed bytes', async () => {
+    const before = [snapshot(), bytesOf()];
+    const asked: string[] = [];
+    const s = await serve(published(asked));
+    try {
+      const r = await run(s.base, ['--check']);
+      expect(r.out).toMatch(/android .*matches/);
+      expect(r.out).toMatch(/ios .*matches/);
+      expect(r.code).toBe(0);
+      expect(asked.sort()).toEqual([`/android/${pins.android.sdk}.json`, `/ios/${pins.ios.sdk}.json`]);
+    } finally {
+      s.close();
+    }
+    expect([snapshot(), bytesOf()]).toEqual(before);
+  }, 30_000);
+
+  for (const platform of ['android', 'ios'] as const) {
+    it(`--check fails with exit 1, and writes nothing, when the published ${platform} manifest differs by one byte`, async () => {
+      const before = [snapshot(), bytesOf()];
+      const ok = published();
+      const s = await serve((u) => (u.startsWith(`/${platform}/`) ? { status: 200, body: `${ok(u).body} ` } : ok(u)));
+      try {
+        const r = await run(s.base, ['--check']);
+        expect(r.code).toBe(1);
+        expect(r.out).toMatch(new RegExp(`${platform} .*DIFFERS`));
+        expect(r.out).not.toMatch(new RegExp(`${platform === 'ios' ? 'android' : 'ios'} .*DIFFERS`));
+      } finally {
+        s.close();
+      }
+      expect([snapshot(), bytesOf()]).toEqual(before);
+    }, 30_000);
+  }
+
+  it('--check names both platforms when both differ', async () => {
+    const ok = published();
+    const s = await serve((u) => ({ status: 200, body: `${ok(u).body} ` }));
+    try {
+      const r = await run(s.base, ['--check']);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/android .*DIFFERS/);
+      expect(r.out).toMatch(/ios .*DIFFERS/);
+    } finally {
+      s.close();
+    }
+  }, 30_000);
+
+  it('--check compares bytes only: a malformed published manifest is reported as DIFFERS, not as a generator error', async () => {
+    const ok = published();
+    const s = await serve((u) => (u.startsWith('/ios/') ? { status: 200, body: '{"manifestVersion": 99}' } : ok(u)));
+    try {
+      const r = await run(s.base, ['--check']);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/ios .*DIFFERS/);
+      expect(r.out).not.toMatch(/at .*\.mjs:\d+/); // one line, not a stack trace
+    } finally {
+      s.close();
+    }
+  }, 30_000);
+
+  it('--check fails with exit 1 when a pinned manifest is not published (no waiting on a 404, no stack trace)', async () => {
+    const before = [snapshot(), bytesOf()];
+    const s = await serve(() => ({ status: 404, body: '' }));
+    try {
+      const r = await run(s.base, ['--check']);
+      expect(r.code).toBe(1);
+      expect(r.out.match(/HTTP 404/g)).toHaveLength(2); // both platforms are reported
+      expect(r.out).toMatch(/\/android\//);
+      expect(r.out).toMatch(/\/ios\//);
+      expect(r.out).not.toMatch(/at .*\.mjs:\d+/);
+      expect(r.ms).toBeLessThan(8000);
+    } finally {
+      s.close();
+    }
+    expect([snapshot(), bytesOf()]).toEqual(before);
+  }, 30_000);
+
+  it('an unknown argument is refused before anything is fetched, and --help prints the usage', async () => {
+    const asked: string[] = [];
+    const s = await serve(published(asked));
+    try {
+      const r = await run(s.base, ['--chek']);
+      expect(r.code).toBe(2);
+      expect(r.out).toMatch(/unknown argument --chek/);
+      for (const flag of ['--help', '-h']) {
+        const h = await run(s.base, [flag]);
+        expect(h.code, flag).toBe(0);
+        expect(h.out, flag).toMatch(/usage: node tools\/options\/refresh-fixtures\.mjs \[--check\]/);
+      }
+      expect(asked).toEqual([]);
+    } finally {
+      s.close();
+    }
+  }, 30_000);
 
   it('leaves the committed fixtures alone when a download breaks the generator rules', async () => {
     const before = [snapshot(), bytesOf()];
@@ -186,5 +289,33 @@ describe('enum option names are unambiguous (A42 reads a number back to its firs
         expect(new Set(values).size, `${platform} ${o.key}`).toBe(values.length);
       }
     }
+  });
+});
+
+describe('the fetched-against-vendored check is a blocking check (issue 190)', () => {
+  const root = resolve(NEXT as string, '..');
+  const workflow = readFileSync(join(root, '.github/workflows/options-manifests.yml'), 'utf8');
+  const on = /^on:\n((?: {2}.*\n|#.*\n|\n)+)/m.exec(workflow)?.[1] ?? '';
+  it('runs on every pull request without a path filter, in the merge queue, on push to main and as a reusable workflow, and has no schedule', () => {
+    for (const trigger of ['pull_request', 'merge_group', 'workflow_call', 'workflow_dispatch']) expect(on, trigger).toMatch(new RegExp(`^ {2}${trigger}:`, 'm'));
+    expect(on).toMatch(/^ {2}push:\n {4}branches: \[main\]\n(?! {4}paths)/m);
+    expect(on).not.toMatch(/schedule|cron|paths/);
+    expect(workflow).not.toMatch(/^\s*- cron:/m);
+  });
+  it('runs the --check script, which fails the job on a failed download', () => {
+    expect(workflow).toMatch(/^ {8}working-directory: next\n {8}run: node tools\/options\/refresh-fixtures\.mjs --check$/m);
+    expect(workflow).not.toMatch(/continue-on-error|\|\| true/);
+  });
+  it('the release script runs the check before it changes or tags anything', () => {
+    const release = readFileSync(join(root, 'scripts/release.sh'), 'utf8');
+    const m = /^node "\$\(dirname "\$0"\)\/\.\.\/next\/tools\/options\/refresh-fixtures\.mjs" --check$/m.exec(release);
+    expect(m, 'an uncommented check line').not.toBeNull();
+    const check = m!.index;
+    expect(check).toBeLessThan(release.indexOf('# 1. Update version.txt'));
+    expect(release).toMatch(/set -euo pipefail/);
+    expect(release).toMatch(/^if \[\[ -n "\$\(git status --porcelain --untracked-files=all -- ':\/next\/tools\/options\/fixtures' ':\/next\/versions\.json'\)" \]\]; then$/m);
+    const unset = /^unset BUGSEE_OPTIONS_MANIFEST_BASE$/m.exec(release);
+    expect(unset, 'an uncommented unset').not.toBeNull();
+    expect(unset!.index).toBeLessThan(check);
   });
 });

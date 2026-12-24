@@ -1,0 +1,42 @@
+name: option manifests
+
+# Checks that the committed copies of the SDKs' published option manifests (next/tools/options/fixtures) are byte for byte what is
+# published for the versions next/versions.json pins, so a drifted copy can never be merged or shipped. It is a blocking check:
+#   - on every pull request (no path filter, and not behind the native path filter of next CI), so it is a required-check candidate;
+#   - in the merge queue (merge_group) and on every push to main;
+#   - as a reusable workflow (workflow_call): a release workflow (issue #20, not written yet) calls it and its publish job must `needs` it;
+#     until then scripts/release.sh runs the same check;
+#   - on demand.
+# The download retries a failed request a few times with growing waits (a missing manifest, HTTP 403 or 404, is not retried); a failed
+# download after the retries fails the job. It never passes without having compared both manifests. Read-only: no secrets, no writes.
+# The offline checks (generated tables equal a fresh generation, fixtures match checksums.json) run in next CI.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: option-manifests-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fetched-equals-vendored:
+    name: fetched manifests equal the vendored copies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.12"
+      - name: Fetch the pinned manifests and compare them with the committed copies
+        working-directory: next
+        run: node tools/options/refresh-fixtures.mjs --check

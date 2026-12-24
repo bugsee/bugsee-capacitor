@@ -137,7 +137,7 @@ export function cutUtf8(text: string, maxBytes: number): string {
 
 // ---- URL redaction ------------------------------------------------------------------------------------------------------------
 
-const SENSITIVE_EXACT = new Set(['pass', 'pin', 'sid', 'sig', 'auth', 'authorization', 'key', 'code', 'jwt', 'otp', 'bearer', 'state', 'credit_card', 'creditcard', 'card_number', 'cardnumber', 'cvv', 'cvv2', 'cvc', 'ssn', 'social_security', 'private_key', 'privatekey']);
+const SENSITIVE_EXACT = new Set(['pass', 'pin', 'sid', 'sig', 'auth', 'authorization', 'key', 'code', 'jwt', 'otp', 'bearer', 'state', 'credit_card', 'creditcard', 'card_number', 'cardnumber', 'cvv', 'cvv2', 'cvc', 'ssn', 'social_security', 'private_key', 'privatekey', 'phpsessid']);
 const SENSITIVE_CONTAINS = ['token', 'secret', 'password', 'passwd', 'passcode', 'session', 'apikey', 'api_key', 'api-key', 'signature', 'credential'];
 const SENSITIVE_SUFFIX = ['_key', '-key', '_code', '_otp'];
 

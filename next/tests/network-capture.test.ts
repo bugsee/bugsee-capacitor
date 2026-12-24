@@ -208,7 +208,7 @@ describe('URL redaction', () => {
     );
   });
   it('the key rules: exact names, containing and ending', () => {
-    for (const k of ['pass', 'pin', 'sid', 'sig', 'auth', 'authorization', 'key', 'code', 'jwt', 'otp', 'bearer', 'state', 'access_token', 'clientSecret', 'Password', 'passwd', 'apikey', 'api-key', 'x_api_key', 'signature', 'credentials', 'user_key', 'user-key', 'sms_code', 'login_otp', 'sessionid']) {
+    for (const k of ['pass', 'pin', 'sid', 'sig', 'auth', 'authorization', 'key', 'code', 'jwt', 'otp', 'bearer', 'state', 'access_token', 'clientSecret', 'Password', 'passwd', 'apikey', 'api-key', 'x_api_key', 'signature', 'credentials', 'user_key', 'user-key', 'sms_code', 'login_otp', 'sessionid', 'passcode', 'credit_card', 'cardNumber', 'CVV', 'ssn', 'private_key', 'PHPSESSID']) {
       expect(isSensitiveQueryKey(k), k).toBe(true);
     }
     for (const k of ['name', 'q', 'page', 'keyword', 'codec', 'passage', 'pinned', 'monkey']) expect(isSensitiveQueryKey(k), k).toBe(false);

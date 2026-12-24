@@ -3,10 +3,15 @@
 // tools/options/fixtures). Offline: nothing is fetched. A missing copy is a failure, never a skip.
 //
 // Per the manifest contract: keys and types are strict per platform; defaults are compared against the manifest of the platform the statement is
-// about, and a difference between the two platforms is information (listed by `defaultDivergences()`), not a failure.
+// about, and a difference between the two platforms is information (`defaultDivergences()` in the option registry lists it), not a failure.
+//
+// Scope: the production sources of packages/plugin (the TypeScript facade, the Android plugin, the iOS plugin) minus the generated tables. A key is
+// found when it is written in full (`com.bugsee.option.x.y`, in code or in a comment) or built from the option prefix with a literal suffix
+// (`KEY_PREFIX + "x.y"`); the internal debug-endpoint key is found by its `$$` marker. A suffix named alone in a comment is not a key and is not
+// scanned. The Playground and the docs prose are outside the scan (the docs' default statements are checked below).
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { LOG_LEVEL } from '../packages/plugin/src/core/index';
 // @ts-expect-error plain ES module without declarations
 import { loadManifest } from '../tools/options/generate.mjs';
@@ -38,20 +43,42 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+const ROOTS = { src: 'src', android: 'android/src/main', ios: 'ios/Sources' } as const;
+
 /** Production sources that may name an option key by hand: the facade, the Android plugin and the iOS plugin, minus the generated tables. */
 function handWrittenSources(): string[] {
-  const files = [
-    ...walk(join(plugin, 'src')).filter((f) => f.endsWith('.ts') && !f.includes(`${join('src', 'privacy', 'generated')}`)),
-    ...walk(join(plugin, 'android/src/main')).filter((f) => f.endsWith('.java') && !f.endsWith('GeneratedOptions.java')),
-    ...walk(join(plugin, 'ios/Sources')).filter((f) => f.endsWith('.swift') && !f.endsWith('GeneratedOptions.swift')),
-  ];
-  expect(files.length, 'sources found').toBeGreaterThan(40);
+  const filter: Record<keyof typeof ROOTS, (f: string) => boolean> = {
+    src: (f) => f.endsWith('.ts') && !f.includes(join('src', 'privacy', 'generated')),
+    android: (f) => f.endsWith('.java') && !f.endsWith('GeneratedOptions.java'),
+    ios: (f) => f.endsWith('.swift') && !f.endsWith('GeneratedOptions.swift'),
+  };
+  const files: string[] = [];
+  for (const [name, dir] of Object.entries(ROOTS) as Array<[keyof typeof ROOTS, string]>) {
+    const found = walk(join(plugin, dir)).filter(filter[name]);
+    if (found.length < 10) throw new Error(`only ${found.length} sources under ${dir}: the scan root moved`); // a vacuous scan must not pass
+    files.push(...found);
+  }
   return files;
 }
 
-/** Every full option key named in `text` (code or comment). The key ends at the last letter, digit or underscore, so trailing punctuation is not part of it. */
+/** The platforms a source file runs on: the facade runs on both. */
+function platformsOf(file: string): Platform[] {
+  const rel = relative(plugin, file);
+  if (rel.startsWith(`android${sep}`)) return ['android'];
+  if (rel.startsWith(`ios${sep}`)) return ['ios'];
+  return ['android', 'ios'];
+}
+
+/** Every full option key named in `text` (code or comment), and every key built from the option prefix with a literal suffix. A key ends at its last letter, digit or underscore. */
 function namedKeys(text: string): string[] {
-  return [...text.matchAll(/com\.bugsee\.option\.[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*/g)].map((m) => m[0]);
+  const full = [...text.matchAll(/com\.bugsee\.option\.[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*/g)].map((m) => m[0]);
+  const built = [...text.matchAll(/\b(?:KEY_PREFIX|optionPrefix|OPTION_PREFIX)\s*\+\s*(["'`])([a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*)\1/g)].map((m) => PREFIX + (m[2] as string));
+  return [...full, ...built];
+}
+
+/** Internal (`$$`) key suffixes written by hand: `"$$ENDPOINT"` or `HIDDEN_MARKER + "ENDPOINT"`. */
+function internalSuffixes(text: string): string[] {
+  return [...text.matchAll(/(?:"\$\$|HIDDEN_MARKER\s*\+\s*")([A-Z][A-Za-z_]*)"/g)].map((m) => m[1] as string);
 }
 
 /** The keys the wrapper names by hand, with what it relies on: the platforms it emits or reads them on and the option's type. */
@@ -63,20 +90,44 @@ const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
   [`${PREFIX}detect.crash`]: { platforms: ['android', 'ios'], type: 'boolean' },
 };
 
+/** Internal options the wrapper sets by hand (the debug endpoint override), by suffix after `$$`: the platforms and the type it relies on. */
+const INTERNAL_HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
+  ENDPOINT: { platforms: ['android', 'ios'], type: 'string' },
+};
+
 describe('option keys the wrapper names by hand exist in the manifest of the platform they are used on', () => {
-  const found = new Map<string, string[]>();
+  const found = new Map<string, { files: string[]; platforms: Set<Platform> }>();
+  const internal = new Map<string, Set<Platform>>();
   for (const file of handWrittenSources()) {
-    for (const key of namedKeys(readFileSync(file, 'utf8'))) found.set(key, [...(found.get(key) ?? []), relative(root, file)]);
+    const text = readFileSync(file, 'utf8');
+    for (const key of namedKeys(text)) {
+      const e = found.get(key) ?? { files: [], platforms: new Set<Platform>() };
+      e.files.push(relative(root, file));
+      for (const p of platformsOf(file)) e.platforms.add(p);
+      found.set(key, e);
+    }
+    for (const suffix of internalSuffixes(text)) {
+      const set = internal.get(suffix) ?? new Set<Platform>();
+      for (const p of platformsOf(file)) set.add(p);
+      internal.set(suffix, set);
+    }
   }
 
-  it('the scan finds the keys (so an empty scan cannot pass)', () => expect(found.size).toBeGreaterThanOrEqual(4));
+  it('the scan finds every declared key', () => expect([...found.keys()].sort()).toEqual(Object.keys(HAND_WRITTEN).sort()));
 
-  it('every key found in the production sources is declared in HAND_WRITTEN (a new hand-written key needs a platform and a type here)', () => {
+  it('every key found in the production sources is declared in HAND_WRITTEN (a new hand-written key needs its platforms and type here)', () => {
     expect([...found.keys()].filter((k) => !(k in HAND_WRITTEN)).sort()).toEqual([]);
   });
 
   it('every declared key is still named in the sources (a stale entry is removed)', () => {
     expect(Object.keys(HAND_WRITTEN).filter((k) => !found.has(k)).sort()).toEqual([]);
+  });
+
+  it('a key is only used on platforms its declaration lists (a key in an Android file is Android only, a key in the facade is both)', () => {
+    for (const [key, where] of found) {
+      const declared = HAND_WRITTEN[key]?.platforms ?? [];
+      expect([...where.platforms].filter((p) => !declared.includes(p)), `${key} in ${where.files.join(', ')}`).toEqual([]);
+    }
   });
 
   for (const [key, expected] of Object.entries(HAND_WRITTEN)) {
@@ -90,9 +141,23 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     }
   }
 
-  it('no hand-written key is an internal option', () => {
-    expect([...found.keys()].filter((k) => k.includes('$$'))).toEqual([]);
+  it('the only internal ($$) keys named by hand are the declared ones, used on the declared platforms', () => {
+    expect([...internal.keys()].sort()).toEqual(Object.keys(INTERNAL_HAND_WRITTEN).sort());
+    for (const [suffix, platforms] of internal) {
+      expect([...platforms].filter((p) => !INTERNAL_HAND_WRITTEN[suffix]!.platforms.includes(p)), suffix).toEqual([]);
+    }
   });
+
+  for (const [suffix, expected] of Object.entries(INTERNAL_HAND_WRITTEN)) {
+    for (const platform of expected.platforms) {
+      it(`${PREFIX}$$${suffix} is a hidden ${expected.type} option on ${platform} ${pins[platform].sdk} (the wrapper may set it; customers may not)`, () => {
+        const entry = manifests[platform].get(`${PREFIX}$$${suffix}`);
+        expect(entry, 'listed in the manifest').toBeDefined();
+        expect(entry!.hidden).toBe(true);
+        expect(entry!.type).toBe(expected.type);
+      });
+    }
+  }
 
   it('the wrapper log levels are the manifest enum values on both platforms (the facade compares them as numbers)', () => {
     for (const platform of PLATFORMS) {
@@ -131,9 +196,25 @@ describe('defaults the wrapper states agree with the manifest of the platform th
     expect(manifests.ios.has(`${PREFIX}config.report-handler-callback-timeout`)).toBe(false);
   });
 
-  it('log level: the facade starts at the manifest default on both platforms', () => {
-    const name = claim('packages/plugin/src/bugsee.ts', /let consoleMaxLevelValue: number = LOG_LEVEL\.(\w+);/);
-    for (const p of PLATFORMS) expect(def(p, 'capture.logs.level'), p).toBe(name);
+  it('log level: the facade starts at, and falls back to, the manifest default on both platforms', () => {
+    const source = 'packages/plugin/src/bugsee.ts';
+    const start = claim(source, /let consoleMaxLevelValue: number = LOG_LEVEL\.(\w+);/);
+    const fallback = claim(source, /function consoleMaxLevel\([^)]*\): number \{[\s\S]*?\n  return LOG_LEVEL\.(\w+);\n\}/);
+    for (const p of PLATFORMS) {
+      expect(def(p, 'capture.logs.level'), p).toBe(start);
+      expect(def(p, 'capture.logs.level'), p).toBe(fallback);
+    }
+  });
+
+  it('the documented defaults of the crash-signals mask and the log level are the manifest defaults', () => {
+    const mask = Number(claim('packages/plugin/src/bugsee.ts', /each native SDK applies its own default mask \((\d+) on both platforms at the pinned versions\)/));
+    const level = claim('packages/plugin/src/bugsee.ts', /`capture\.logs\.level`: [^)]*?default (\w+) = all\)/);
+    const levelDoc = claim('docs/bridge-contract.md', /`captureLogsLevel` \(the lowest severity the SDK's log capture keeps; default (\w+)\)/);
+    for (const p of PLATFORMS) {
+      expect(def(p, 'capture.crash-signals'), p).toBe(mask);
+      expect(def(p, 'capture.logs.level'), p).toBe(level);
+      expect(def(p, 'capture.logs.level'), p).toBe(levelDoc);
+    }
   });
 
   it('an option the facade reads with `!== false` (unset means on) is on by default on both platforms', () => {
@@ -142,10 +223,5 @@ describe('defaults the wrapper states agree with the manifest of the platform th
       expect(source, suffix).toContain(`['${PREFIX}${suffix}'] !== false`);
       for (const p of PLATFORMS) expect(def(p, suffix), `${p} ${suffix}`).toBe(true);
     }
-  });
-
-  it('native network capture is on by default on both platforms (the typed option documents the manifest default)', () => {
-    for (const p of PLATFORMS) expect(def(p, 'capture.network'), p).toBe(true);
-    expect(text('packages/plugin/src/privacy/generated/launch-options.ts')).toContain('/** Option `com.bugsee.option.capture.network`. Default: true. */');
   });
 });

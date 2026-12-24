@@ -16,14 +16,18 @@ import { execFileSync } from 'node:child_process';
 import { FIXTURES, NEXT, generate, readPins } from './generate.mjs';
 
 const BASE = (process.env.BUGSEE_OPTIONS_MANIFEST_BASE ?? 'https://download.bugsee.com/sdk/options').replace(/\/+$/, '');
-const pins = readPins();
 const args = process.argv.slice(2);
-const check = args.includes('--check');
+if (args.includes('-h') || args.includes('--help')) {
+  console.log('usage: node tools/options/refresh-fixtures.mjs [--check]');
+  process.exit(0);
+}
 const unknown = args.filter((a) => a !== '--check');
 if (unknown.length > 0) {
-  console.error(`refresh-fixtures: unknown argument ${unknown.join(' ')} (only --check is accepted)`);
+  console.error(`refresh-fixtures: unknown argument ${unknown.join(' ')} (usage: node tools/options/refresh-fixtures.mjs [--check])`);
   process.exit(2);
 }
+const check = args.includes('--check');
+const pins = readPins();
 
 async function fetchManifest(url) {
   let failure = '';
@@ -42,36 +46,42 @@ async function fetchManifest(url) {
   throw new Error(`cannot fetch ${url}: ${failure}`);
 }
 
-// Fetch and validate everything first; only then touch the fixtures, so a failure leaves them as they were.
-const fetched = [];
-for (const platform of ['android', 'ios']) {
-  const bytes = await fetchManifest(`${BASE}/${platform}/${pins[platform]}.json`);
-  fetched.push([platform, bytes]);
-}
-// The full generator rules (identity, schema, option rules, rendering) on the downloads, before anything is written.
-generate(Object.fromEntries(fetched));
-if (check) {
-  const differing = [];
+try {
+  // Fetch and validate everything first; only then touch the fixtures, so a failure leaves them as they were.
+  const fetched = [];
+  for (const platform of ['android', 'ios']) {
+    const bytes = await fetchManifest(`${BASE}/${platform}/${pins[platform]}.json`);
+    fetched.push([platform, bytes]);
+  }
+  if (check) {
+    // Compare first: a manifest that differs is reported as a difference whatever else is wrong with it. Nothing is written.
+    const differing = [];
+    for (const [platform, bytes] of fetched) {
+      const file = join(FIXTURES, platform, `${pins[platform]}.json`);
+      const same = existsSync(file) && Buffer.compare(readFileSync(file), bytes) === 0;
+      console.log(`${platform} ${pins[platform]}: ${same ? 'the committed copy matches the published manifest' : 'DIFFERS from the published manifest'}`);
+      if (!same) differing.push(`${platform}/${pins[platform]}.json`);
+    }
+    if (differing.length > 0) {
+      console.error(`refresh-fixtures: ${differing.join(', ')} differ from the published manifests; run node tools/options/refresh-fixtures.mjs and review the diff`);
+      process.exit(1);
+    }
+    process.exit(0);
+  }
+  // The full generator rules (identity, schema, option rules, rendering) on the downloads, before anything is written.
+  generate(Object.fromEntries(fetched));
+  const sums = {};
   for (const [platform, bytes] of fetched) {
-    const file = join(FIXTURES, platform, `${pins[platform]}.json`);
-    const same = existsSync(file) && Buffer.compare(readFileSync(file), bytes) === 0;
-    console.log(`${platform} ${pins[platform]}: ${same ? 'the committed copy matches the published manifest' : 'DIFFERS from the published manifest'}`);
-    if (!same) differing.push(`${platform}/${pins[platform]}.json`);
+    const dir = join(FIXTURES, platform);
+    mkdirSync(dir, { recursive: true });
+    for (const old of readdirSync(dir)) rmSync(join(dir, old));
+    writeFileSync(join(dir, `${pins[platform]}.json`), bytes);
+    sums[`${platform}/${pins[platform]}.json`] = createHash('sha256').update(bytes).digest('hex');
+    console.log(`${platform} ${pins[platform]} ${sums[`${platform}/${pins[platform]}.json`]}`);
   }
-  if (differing.length > 0) {
-    console.error(`refresh-fixtures: ${differing.join(', ')} differ from the published manifests; run node tools/options/refresh-fixtures.mjs and review the diff`);
-    process.exit(1);
-  }
-  process.exit(0);
+  writeFileSync(join(FIXTURES, 'checksums.json'), JSON.stringify(sums, null, 2) + '\n');
+  execFileSync(process.execPath, [join(NEXT, 'tools/options/generate.mjs')], { stdio: 'inherit' });
+} catch (e) {
+  console.error(`refresh-fixtures: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
 }
-const sums = {};
-for (const [platform, bytes] of fetched) {
-  const dir = join(FIXTURES, platform);
-  mkdirSync(dir, { recursive: true });
-  for (const old of readdirSync(dir)) rmSync(join(dir, old));
-  writeFileSync(join(dir, `${pins[platform]}.json`), bytes);
-  sums[`${platform}/${pins[platform]}.json`] = createHash('sha256').update(bytes).digest('hex');
-  console.log(`${platform} ${pins[platform]} ${sums[`${platform}/${pins[platform]}.json`]}`);
-}
-writeFileSync(join(FIXTURES, 'checksums.json'), JSON.stringify(sums, null, 2) + '\n');
-execFileSync(process.execPath, [join(NEXT, 'tools/options/generate.mjs')], { stdio: 'inherit' });

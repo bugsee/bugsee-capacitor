@@ -110,7 +110,7 @@ export interface LaunchOptions extends SharedLaunchOptions {
   captureWebviewBreadcrumbs?: boolean;
   /** Accepted and ignored: the DOM is captured by the native SDK only, never by the wrapper. */
   captureWebviewViewHierarchy?: boolean;
-  /** Accepted and ignored for now: the page error capture does not read it yet. Not an opt-out. */
+  /** Accepted and ignored for now: the page error capture does not read it yet. Not an opt-out. It will combine with `detectCrash` by the same AND rule (contract A53). */
   captureWebviewErrors?: boolean;
   /** Options only the iOS SDK has. On Android the section is read and checked for names, counts in the typed-versus-raw conflict check, then is dropped. */
   ios?: IosLaunchOptions;

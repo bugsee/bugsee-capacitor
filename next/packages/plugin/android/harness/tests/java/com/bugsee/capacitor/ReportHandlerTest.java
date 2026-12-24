@@ -519,6 +519,58 @@ public class ReportHandlerTest {
         assertEquals(0, fresh.phases());
     }
 
+    @Test(timeout = 20_000)
+    public void attachReturnsAtOnceAndTheFileIsReadOffTheCallingThread() throws Exception {
+        final CountDownLatch inLoad = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final String[] loadThread = new String[1];
+        final ReportHandlerState fresh = new ReportHandlerState();
+        fresh.attach(new ReportHandlerState.Marker() {
+            @Override
+            public int load() {
+                loadThread[0] = Thread.currentThread().getName();
+                inLoad.countDown();
+                try {
+                    release.await();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return ReportHandlerState.AFTER;
+            }
+
+            @Override
+            public void save(final int phases) {
+            }
+        }); // returns although the read is blocked: the main thread never waits for the disk
+        assertTrue(inLoad.await(5, TimeUnit.SECONDS));
+        assertEquals("bugsee-report-handler-marker", loadThread[0]);
+        release.countDown();
+        assertEquals(ReportHandlerState.AFTER, fresh.phases()); // a callback waits for the read to finish
+    }
+
+    @Test(timeout = 20_000)
+    public void aCallbackThatCannotGetTheFileInTimeTakesTheSafeSide() throws Exception {
+        final CountDownLatch release = new CountDownLatch(1);
+        final ReportHandlerState fresh = new ReportHandlerState();
+        fresh.attach(new ReportHandlerState.Marker() {
+            @Override
+            public int load() {
+                try {
+                    release.await();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return 0;
+            }
+
+            @Override
+            public void save(final int phases) {
+            }
+        });
+        assertEquals(ReportHandlerState.BEFORE | ReportHandlerState.AFTER, fresh.phases()); // after the wait: a handler may exist
+        release.countDown();
+    }
+
     @Test
     public void aMarkerThatThrowsNeverBreaksTheState() {
         final ReportHandlerState fresh = new ReportHandlerState();

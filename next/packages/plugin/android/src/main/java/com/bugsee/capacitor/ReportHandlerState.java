@@ -1,5 +1,7 @@
 package com.bugsee.capacitor;
 
+import java.util.concurrent.CountDownLatch;
+
 /**
  * Which phases the app's JS report handler has (A52), and whether the page that set them is still the current one. Process-wide, outside the
  * plugin instance, like the rest of {@link WrapperRuntime}.
@@ -40,18 +42,43 @@ final class ReportHandlerState {
     private boolean touched;
     private final Object writeLock = new Object();
 
+    /** Closed (count 1) while the preferences of the run before are being read. */
+    private volatile CountDownLatch loaded = new CountDownLatch(0);
+    /** How long a callback waits for that read before it takes the safe side. */
+    static final long LOAD_WAIT_MS = 1_000L;
+
     /**
      * Binds the preferences (the early provider has a Context) and, unless JS has already set something, reads the phases of the run before. The
-     * file is read before the monitor is taken: the SDK's thread asks for {@link #phases} under it and must never wait for a disk.
+     * read happens on a thread of its own: the provider runs on the main thread during app start and must not wait for a disk, and the SDK's thread
+     * asks for {@link #phases} under the monitor, which the read does not hold. A callback that comes in before the read has finished waits for it
+     * (a second at most, then takes the safe side: handler present).
      */
     void attach(final Marker next) {
         final Marker bound = next == null ? NONE : next;
-        final int saved = read(bound);
         synchronized (this) {
             marker = bound;
-            if (!touched) {
-                phases = saved;
+        }
+        final CountDownLatch latch = new CountDownLatch(1);
+        loaded = latch;
+        final Runnable load = () -> {
+            try {
+                final int saved = read(bound);
+                synchronized (ReportHandlerState.this) {
+                    if (!touched) {
+                        phases = saved;
+                    }
+                }
+            } finally {
+                latch.countDown();
             }
+        };
+        try {
+            final Thread thread = new Thread(load, "bugsee-report-handler-marker");
+            thread.setDaemon(true);
+            thread.start();
+        } catch (final Throwable t) {
+            Diag.failure("reportHandler.marker", t.getClass());
+            load.run();
         }
     }
 
@@ -91,8 +118,18 @@ final class ReportHandlerState {
         return setCount;
     }
 
-    synchronized int phases() {
-        return phases;
+    int phases() {
+        try {
+            if (!loaded.await(LOAD_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                return BEFORE | AFTER; // the file did not answer in time: a handler may exist, so the report is not passed through
+            }
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return BEFORE | AFTER;
+        }
+        synchronized (this) {
+            return phases;
+        }
     }
 
     /** Whether the handler was set by the page that is current now. */

@@ -974,6 +974,18 @@ public class BridgeOpsTest {
     }
 
     @Test
+    public void aNumberReachesTheSdkAtFullPrecision() {
+        // #159: the wrapper hands the SDK the value as sent (a Double is never narrowed to a Float, an integer stays a Long); what the
+        // SDK keeps in the report afterwards is the SDK's own business (contract A45).
+        assertScalar(Double.valueOf(0.1), "0.1");
+        assertScalar(Double.valueOf(3.141592653589793), "3.141592653589793");
+        assertScalar(Double.valueOf(1e-7), "1e-7");
+        assertScalar(Double.valueOf(1e20), "100000000000000000000");
+        assertScalar(Long.valueOf(123456789L), "123456789");
+        assertScalar(Long.valueOf(9007199254740991L), "9007199254740991");
+    }
+
+    @Test
     public void setAttributeAndTraceRejectAnythingButOneScalar() {
         for (final String json : NOT_ONE_SCALAR) {
             final Outcome a = ops.setAttribute("k", json);

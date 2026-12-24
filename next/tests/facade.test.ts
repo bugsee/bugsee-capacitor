@@ -239,6 +239,13 @@ describe('attributes', () => {
       { name: 'beta', json: 'false' },
     ]);
   });
+  it('sends a number at full double precision (#159: the text parses back to the same value)', async () => {
+    const { mock, bugsee } = setup();
+    const values = [0.1, 3.141592653589793, 1e-7, 1e20, 3.4e38, 123456789, Number.MAX_SAFE_INTEGER];
+    for (const v of values) await bugsee.setAttribute('n', v);
+    const sent = mock.named('setAttribute').map((c) => JSON.parse((c.args as { json: string }).json) as number);
+    expect(sent).toEqual(values);
+  });
   it('rejects a bad name or a value that is not a string, finite number or boolean', async () => {
     const { mock, bugsee } = setup();
     for (const [name, value] of [['', 'x'], [5, 'x'], ['n', NaN], ['n', Infinity], ['n', null], ['n', {}], ['n', [1]], ['n', undefined]] as const) {

@@ -875,8 +875,6 @@ function redirectedUrl(ctx: Ctx, requestedResolved: string, responseUrl: unknown
 
 interface XhrRecord {
   readonly method: string;
-  /** The URL as given to `open`, so `send` can check it again against the options in effect then. */
-  readonly raw: string;
   described: Described;
   readonly headers: HeaderBag;
   sent: boolean;
@@ -931,7 +929,7 @@ function wrapXhr(ctx: Ctx): void {
       if (!described) return undefined;
       if (ctx.route('xhr', method, raw, described.resolved, 'string', true)) return undefined;
       if (isInterceptorRequest(described.resolved, ctx.serverUrl())) return undefined;
-      return { method, raw, described, headers: new HeaderBag(ctx.options.headers), sent: false, ended: false };
+      return { method, described, headers: new HeaderBag(ctx.options.headers), sent: false, ended: false };
     };
     define(xhr, 'open', function (this: unknown, ...args: unknown[]): unknown {
       const previous = state;
@@ -992,7 +990,7 @@ function wrapXhr(ctx: Ctx): void {
       const s = state;
       if (!s || s.sent || !entry.live || !ctx.active()) return apply(inherited('send'), this, args);
       // The options may have changed since `open` (`setNetworkCapture` with other rules): the URL rules in effect at `send` decide.
-      const now = ctx.describe(s.raw);
+      const now = ctx.describe(s.described.resolved); // the URL as resolved at `open`, never resolved again
       if (!now) return apply(inherited('send'), this, args);
       s.described = now;
       s.sent = true;

@@ -1429,6 +1429,16 @@ describe('Bugsee facade: network capture', () => {
       expect(JSON.stringify(x.events), target).not.toContain('secret');
     }
   });
+  it('an XMLHttpRequest URL is the one resolved at open, also when the page address changes before send', async () => {
+    const host = makeHost();
+    const { events } = install(host, { options: parseNetworkCaptureOptions({ denyUrls: ['http://localhost/deep/'] })! });
+    const xhr = new (host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>)();
+    xhr.open('GET', 'api/items');
+    (host as { location: { href: string; origin: string } }).location = { href: 'http://localhost/deep/route/page', origin: 'http://localhost' };
+    xhr.send();
+    await settle();
+    expect(events[0]).toMatchObject({ stage: 'before', url: 'http://localhost/api/items' });
+  });
   it('an XMLHttpRequest opened before the options change is checked against the rules in effect at send', async () => {
     const host = makeHost();
     const { events, restore } = install(host, { options: parseNetworkCaptureOptions({ bodyUrls: ['https://body.example/'] })! });

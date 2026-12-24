@@ -225,7 +225,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * left out nothing is sent for it and each native SDK applies its own default.
    *
    * On a platform without a native SDK (web) the options are still checked, key by key, against the tables of the platforms that register the key: a typo, an internal key, or a
-   * value that no platform which has the key accepts (this includes a wrong value for a key only one platform has) rejects `bugsee.launch.invalid`, so most mistakes show up in a browser build too.
+   * value that no platform which has the key accepts (this includes a wrong value for a key only one platform has), or a set that no single platform takes in full, rejects `bugsee.launch.invalid`, so most mistakes show up in a browser build too.
    *
    * A debug build of the host app that is configured for a development endpoint never falls back to the default backend: an unusable value rejects `bugsee.launch.invalid`, a configuration native cannot read rejects `bugsee.launch.unavailable` (A44).
    *

@@ -82,6 +82,7 @@ public class StartupHoldReleaseTest {
             deadlines.add(task);
             return () -> deadlines.remove(task);
         });
+        ops.endpointSource = c -> null; // the mock Context cannot be read, which refuses a launch (fail closed, A44)
         glue = new BridgeGlue(runtime, ops, new BridgeGlue.Host() {
             @Override
             public void notifyListeners(final String event, final Map<String, Object> payload) {
@@ -398,6 +399,7 @@ public class StartupHoldReleaseTest {
             throw new IllegalStateException("secret native text");
         }).when(throwing).launch(any(Context.class), anyString(), any(), any());
         final BridgeOps throwingOps = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> null), throwing);
+        throwingOps.endpointSource = c -> null;
         throwingOps.launch(mock(Context.class), "T", LAUNCH_OPTIONS, answers::add);
         assertFalse(answers.get(0).isOk());
         glue.onRendererGone();
@@ -544,6 +546,7 @@ public class StartupHoldReleaseTest {
             throw new IllegalStateException("secret native text");
         }).when(port).launch(any(Context.class), anyString(), any(), any());
         final BridgeOps confirmedOps = new BridgeOps(runtime, new ChannelBridge(runtime.registry, () -> null), port);
+        confirmedOps.endpointSource = c -> null;
         confirmedOps.launch(mock(Context.class), "T", LAUNCH_OPTIONS, answers::add);
         assertTrue(answers.get(0).isOk());
         glue.onRendererGone();

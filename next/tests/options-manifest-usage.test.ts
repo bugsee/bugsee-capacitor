@@ -139,6 +139,10 @@ const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
   [`${PREFIX}config.report-handler-callback-timeout`]: { platforms: ['android'], type: 'int' },
   [`${PREFIX}detect.crash`]: { platforms: ['android', 'ios'], type: 'boolean' },
   [`${PREFIX}reporting.defaults.bug-priority`]: { platforms: ['ios'], type: 'enum' },
+  // Wrapper-only WebView capture keys (contract A53), named by the facade on both platforms; pending native support (see PENDING_NATIVE).
+  ...Object.fromEntries(
+    ['network', 'websocket', 'logs', 'breadcrumbs', 'view-hierarchy', 'errors'].map((n) => [`${PREFIX}capture.webview.${n}`, { platforms: ['android', 'ios'] as Platform[], type: 'boolean' }]),
+  ),
 };
 
 /**

@@ -94,7 +94,7 @@ const NETWORK_BUDGET_SHARE = 0.5;
  */
 export interface LaunchOptions extends SharedLaunchOptions {
   /**
-   * Wrapper-only WebView capture keys (contract A53; boolean, default true, also accepted as the raw `com.bugsee.option.capture.webview.<source>` keys). The effective
+   * Wrapper-only WebView capture keys (contract A53; boolean, default true, also accepted as the raw `capture.webview.<source>` option keys under the usual option prefix). The effective
    * capture of a source is the global option AND its WebView key, so a WebView key can only narrow capture (`captureNetwork: false` wins over
    * `captureWebviewNetwork: true`). They are read and removed by the wrapper and not forwarded to the SDK (until the SDK's option list has them).
    * `captureWebviewNetwork` stops the wrapper's own `fetch` and `XMLHttpRequest` capture; `captureWebviewWebsocket` the WebSocket capture (connection metadata only).

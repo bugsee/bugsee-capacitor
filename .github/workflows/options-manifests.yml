@@ -5,7 +5,8 @@ name: option manifests
 # two scripts, and on demand. The network lives here only, never in pull-request CI, so an outage of the download host cannot block a
 # pull request; the offline checks (generated tables equal a fresh generation, fixtures match checksums.json) run in next CI. Read-only:
 # no secrets, no writes. A published manifest is immutable, so a failure means a pin moved without a refresh, a copy was edited, or a
-# pinned manifest is no longer published.
+# pinned manifest is no longer published. GitHub disables scheduled workflows of a public repository after 60 days without repository
+# activity, and a disabled workflow runs on no trigger until it is re-enabled in the Actions tab.
 on:
   schedule:
     - cron: "41 6 * * 1"

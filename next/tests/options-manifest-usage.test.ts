@@ -142,8 +142,7 @@ const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
  * strict key check, kept here and nowhere else. While a manifest lacks one, nothing is checked for it on that platform; as soon as a manifest lists it, the
  * type, the default and the public flag are enforced like any other key (no edit needed), so the exception cannot outlive the native support. An entry stays
  * (and stays enforced) after both manifests list it; delete it only if the wrapper stops knowing the key. A source that names the key must also declare it in HAND_WRITTEN (a test
- * insists; its manifest checks are skipped while the key is pending) and add a check of its default to the defaults tests, because HAND_WRITTEN records
- * platforms and type only.
+ * insists; its manifest checks are skipped while the key is pending); the type and default are enforced from this entry.
  */
 const PENDING_NATIVE: Record<string, { platforms: Platform[]; type: string; default: unknown }> = Object.fromEntries(
   ['network', 'websocket', 'logs', 'breadcrumbs', 'view-hierarchy', 'errors'].map((n) => [

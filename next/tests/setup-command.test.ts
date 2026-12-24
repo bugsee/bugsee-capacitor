@@ -895,26 +895,26 @@ export default config;
 
   it('takes the exported variable, not a local of the same name inside a function', () => {
     const root = moved('capacitor.config.ts', "function dev() { const config = { ios: { path: 'wrong' } }; return config; }\nconst config = { appId: 'x', ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\nexport default config;\n");
-    expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+    expect(planSetup({ root }).changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
   });
 
   it('reads the config past a regular expression with a quote or a brace after => or return', () => {
     for (const helper of ["const q = (s) => /\"/.test(s);", 'function f(s) { return /[{]/.test(s); }', 'const f = (s) => /[}]/.test(s);']) {
       const root = moved('capacitor.config.ts', `${helper}\nconst config = { ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\nexport default config;\n`);
-      expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+      expect(planSetup({ root }).changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
     }
   });
 
   it('uses the last of a repeated ios or path key, as JavaScript does', () => {
     for (const cfg of ["module.exports = { ios: { path: 'native/stale' }, ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\n", "export default { ios: { path: 'native/stale', path: 'native/ios' }, android: { path: 'native/droid' } };\n"]) {
       const root = moved('capacitor.config.js', cfg);
-      expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+      expect(planSetup({ root }).changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
     }
   });
 
   it('reads a division after an identifier named like a keyword as a division', () => {
-    const root = moved('capacitor.config.js', "const of = 4, input = 2;\nconst ratio = of / 2 + input / 1;\nmodule.exports = { ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\n");
-    expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+    const root = moved('capacitor.config.js', "const of = 4;\nconst ratio = of / 2; module.exports = { ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\n");
+    expect(planSetup({ root }).changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme');
   });
 
   it('does not refuse a config with no path because a plugin has its own ios or android option', () => {

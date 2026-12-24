@@ -868,6 +868,8 @@ interface XhrRecord {
   readonly headers: HeaderBag;
   sent: boolean;
   ended: boolean;
+  /** The state change to DONE was seen (a response, or a failure whose own event follows). */
+  done?: boolean;
   outcome?: 'load' | 'abort' | 'error' | 'timeout';
   record?: RequestRecord;
 }
@@ -895,6 +897,7 @@ function wrapXhr(ctx: Ctx): void {
     // A request the page abandoned (by `open`, from `onreadystatechange`) while it was DONE with no response: the browser still fires its own `error`,
     // `timeout` or `abort` right after the handlers return, in the same task. That event belongs to it, not to the request opened since.
     let lingering: XhrRecord | undefined;
+    let aborting = 0; // inside the page's own `abort()` call
     // The method the instance's prototype chain has at call time (Capacitor reassigns them on every construction), called on the instance.
     const inherited = (name: string): Fn => {
       const f = Reflect.get(Object.getPrototypeOf(xhr) as object, name, xhr) as unknown;
@@ -920,7 +923,7 @@ function wrapXhr(ctx: Ctx): void {
     define(xhr, 'open', function (this: unknown, ...args: unknown[]): unknown {
       const previous = state;
       const pending = previous !== undefined && previous.sent && !previous.ended;
-      const abandonedDone = pending && readProp('readyState') === 4;
+      const abandonedDone = pending && previous.done === true;
       // A real `open` checks its arguments first: when it throws, the request in flight carries on and keeps its own events.
       const result = apply(inherited('open'), this, args);
       state = undefined;
@@ -929,7 +932,18 @@ function wrapXhr(ctx: Ctx): void {
           // Its own failure event is about to fire (same task): it is applied to this record. The timer only ends the wait if none does.
           lingering = previous;
           setTimeout(() => {
-            if (lingering === previous) lingering = undefined;
+            if (lingering !== previous) return;
+            lingering = undefined;
+            // No event came (a success with status 0 fires none after a reopen): it ends as an error rather than stay open.
+            try {
+              if (!previous.ended) {
+                previous.ended = true;
+                previous.outcome = 'error';
+                if (previous.record) finishXhr(previous);
+              }
+            } catch {
+              // observe only
+            }
           }, 0);
         } else if (pending && !previous.ended) {
           // Still in flight: the new `open` abandons it (no event of its own follows).
@@ -952,6 +966,14 @@ function wrapXhr(ctx: Ctx): void {
         // observe only
       }
       return result;
+    });
+    define(xhr, 'abort', function (this: unknown, ...args: unknown[]): unknown {
+      aborting += 1;
+      try {
+        return apply(inherited('abort'), this, args);
+      } finally {
+        aborting -= 1;
+      }
     });
     define(xhr, 'send', function (this: unknown, ...args: unknown[]): unknown {
       const s = state;
@@ -1034,7 +1056,9 @@ function wrapXhr(ctx: Ctx): void {
     listen('readystatechange', () => {
       try {
         const s = state;
-        if (!s || !s.sent || s.ended || readProp('readyState') !== 4 || statusOf(readProp('status')) === 0) return;
+        if (!s || !s.sent || s.ended || readProp('readyState') !== 4) return;
+        s.done = true;
+        if (statusOf(readProp('status')) === 0) return;
         s.ended = true;
         s.outcome = 'load';
         if (s.record) finishXhr(s);
@@ -1045,8 +1069,10 @@ function wrapXhr(ctx: Ctx): void {
     for (const type of ['load', 'abort', 'error', 'timeout'] as const) {
       listen(type, () => {
         try {
-          const s = lingering ?? state;
-          lingering = undefined;
+          // Only a failure event can belong to the abandoned request, and not one raised by the page's own `abort()` call (it is for the request opened since).
+          const lingers = lingering !== undefined && type !== 'load' && aborting === 0;
+          const s = lingers ? lingering : state;
+          if (lingers) lingering = undefined;
           if (!s || !s.sent || s.ended) return;
           s.ended = true;
           s.outcome = type;

@@ -40,8 +40,11 @@ function response(body: string | null, init: ResponseInit & { url?: string } = {
   return res;
 }
 
+type XhrPlan = { status?: number; headers?: string; text?: string; outcome?: 'load' | 'error' | 'timeout' | 'abort'; url?: string; sync?: boolean };
 class FakeXhr {
-  static plan: { status?: number; headers?: string; text?: string; outcome?: 'load' | 'error' | 'timeout' | 'abort'; url?: string; sync?: boolean } = {};
+  static plan: XhrPlan = {};
+  /** Plans taken by successive `send` calls (any instance) before `plan` applies. */
+  static queue: XhrPlan[] = [];
   static log: string[] = [];
   listeners = new Map<string, Array<() => void>>();
   status = 0;
@@ -51,7 +54,10 @@ class FakeXhr {
   responseURL = '';
   response: unknown = '';
   private plan = FakeXhr.plan;
+  private current: XhrPlan = this.plan;
   private opened = false;
+  private inFlight = false;
+  private sendId = 0;
   readyState = 0;
   private generation = 0;
   open(method: string, url: string): void {
@@ -67,15 +73,24 @@ class FakeXhr {
   send(body?: unknown): void {
     if (!this.opened) throw new Error('InvalidStateError');
     FakeXhr.log.push(`send ${String(body)}`);
-    if (this.plan.sync) this.finish();
-    else queueMicrotask(() => this.finish());
+    this.current = FakeXhr.queue.shift() ?? this.plan;
+    this.inFlight = true;
+    const id = (this.sendId += 1);
+    if (this.current.sync) this.finish(id);
+    else queueMicrotask(() => this.finish(id));
   }
   abort(): void {
-    this.dispatch('abort');
-    this.dispatch('loadend');
+    const was = this.inFlight;
+    this.inFlight = false;
+    this.status = 0;
+    this.readyState = 0;
+    if (was) {
+      this.dispatch('abort');
+      this.dispatch('loadend');
+    }
   }
   getAllResponseHeaders(): string {
-    return this.plan.headers ?? '';
+    return this.current.headers ?? '';
   }
   getResponseHeader(): string | null {
     return null;
@@ -86,14 +101,17 @@ class FakeXhr {
   dispatch(type: string): void {
     for (const fn of this.listeners.get(type) ?? []) fn();
   }
-  private finish(): void {
+  private finish(id: number): void {
+    if (id !== this.sendId || !this.inFlight) return; // aborted, or superseded by a later send
+    this.inFlight = false;
     const generation = this.generation;
-    const outcome = this.plan.outcome ?? 'load';
+    const plan = this.current;
+    const outcome = plan.outcome ?? 'load';
     if (outcome === 'load') {
-      this.status = this.plan.status ?? 200;
+      this.status = plan.status ?? 200;
       this.statusText = 'OK';
-      this.responseText = this.plan.text ?? '';
-      this.responseURL = this.plan.url ?? '';
+      this.responseText = plan.text ?? '';
+      this.responseURL = plan.url ?? '';
     }
     this.readyState = 4;
     this.dispatch('readystatechange');
@@ -202,6 +220,7 @@ function install(host: NetworkHost, over: Partial<NetworkCaptureConfig> = {}, ri
 afterEach(() => {
   vi.useRealTimers();
   FakeXhr.plan = {};
+  FakeXhr.queue = [];
   FakeXhr.log = [];
 });
 
@@ -877,6 +896,71 @@ describe('XMLHttpRequest reuse and one-shot headers', () => {
       const name = outcome === 'timeout' ? 'TimeoutError' : 'NetworkError';
       expect([...byId.values()], outcome).toEqual([[`before:`, `error:${name}`], [`before:`, `error:${name}`]]);
     }
+  });
+  it('abort() then a new request from onreadystatechange: the old failure stays with the old request', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    FakeXhr.queue = [{ outcome: 'error' }, { status: 200 }];
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const xhr = new XHR();
+    let again = true;
+    xhr.addEventListener('readystatechange', () => {
+      if (!again || xhr.readyState !== 4) return;
+      again = false;
+      xhr.abort();
+      xhr.open('GET', 'https://r.example/second');
+      xhr.send();
+    });
+    xhr.open('GET', 'https://r.example/first');
+    xhr.send();
+    await settle();
+    await new Promise((r) => setTimeout(r, 5));
+    const per = (url: string): unknown[] => {
+      const id = events.find((e) => e['url'] === url)!['id'];
+      return events.filter((e) => e['id'] === id).map((e) => [e['stage'], e['errorShortMessage'] ?? e['responseCode'] ?? '-']);
+    };
+    expect(per('https://r.example/first')).toEqual([['before', '-'], ['error', 'NetworkError']]);
+    expect(per('https://r.example/second')).toEqual([['before', '-'], ['complete', 200]]);
+  });
+  it('open, send, abort inside the handler: the abort is the new request\'s, the old failure is the old one\'s', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    FakeXhr.queue = [{ outcome: 'error' }, { status: 200 }];
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const xhr = new XHR();
+    let again = true;
+    xhr.addEventListener('readystatechange', () => {
+      if (!again || xhr.readyState !== 4) return;
+      again = false;
+      xhr.open('GET', 'https://r.example/second');
+      xhr.send();
+      xhr.abort();
+    });
+    xhr.open('GET', 'https://r.example/first');
+    xhr.send();
+    await settle();
+    await new Promise((r) => setTimeout(r, 5));
+    const per = (url: string): unknown[] => {
+      const id = events.find((e) => e['url'] === url)!['id'];
+      return events.filter((e) => e['id'] === id).map((e) => [e['stage'], e['errorShortMessage'] ?? '-']);
+    };
+    expect(per('https://r.example/first')).toEqual([['before', '-'], ['error', 'NetworkError']]);
+    expect(per('https://r.example/second')).toEqual([['before', '-'], ['abort', '-']]);
+  });
+  it('a request abandoned at DONE whose own event never comes still ends (as an error)', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    FakeXhr.queue = [{ status: 0, outcome: 'load' }];
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const xhr = new XHR();
+    xhr.addEventListener('readystatechange', () => {
+      if (xhr.readyState === 4) xhr.open('GET', 'https://r.example/second');
+    });
+    xhr.open('GET', 'https://r.example/first');
+    xhr.send();
+    await settle();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(events.map((e) => e['stage'])).toEqual(['before', 'error']);
   });
   it('a page that aborts the instance at readyState 4 does not take the response from the record', async () => {
     const host = makeHost();

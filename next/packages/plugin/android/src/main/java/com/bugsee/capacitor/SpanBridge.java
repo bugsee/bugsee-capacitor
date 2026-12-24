@@ -90,26 +90,53 @@ final class SpanBridge {
     /** Cancels what is no longer held; one span the SDK refuses must not strand the others. Caller holds the lock. */
     private static void cancel(final List<SpanHandles.Entry> entries) {
         for (final SpanHandles.Entry entry : entries) {
+            // A span that cannot say whether it is finished is cancelled anyway: finishing a finished span is the SDK's own no-op.
+            boolean finished = false;
             try {
-                if (!entry.span.isFinished()) {
-                    entry.span.finish(SpanStatus.CANCELLED);
-                }
+                finished = entry.span.isFinished();
+            } catch (final Throwable t) {
+                Diag.failure("spanFinished", t.getClass());
+            }
+            if (finished) {
+                continue;
+            }
+            try {
+                entry.span.finish(SpanStatus.CANCELLED);
             } catch (final Throwable t) {
                 Diag.failure("cancelSpan", t.getClass());
             }
         }
     }
 
+    /** The eviction log line is written for the 1st, 2nd, 4th, 8th ... eviction, so an app that leaks spans does not flood the log. */
+    static boolean logsEviction(final long count) {
+        return count > 0 && (count & (count - 1)) == 0;
+    }
+
     private Outcome admitted(final Span span, final Object owner, final boolean transaction) {
-        if (span.isFinished()) {
-            return Outcome.fail(Outcome.Reason.UNAVAILABLE); // finished the moment it is made: the SDK's no-op span, nothing to hold
+        // Read before the span is held: a getter that throws must not leave a handle JS never hears of. The span is open in the SDK by
+        // now and nobody will finish it, so it is cancelled (best effort) before the failure goes on.
+        final String spanId;
+        final String traceId;
+        final Boolean sampled;
+        try {
+            if (span.isFinished()) {
+                return Outcome.fail(Outcome.Reason.UNAVAILABLE); // finished the moment it is made: the SDK's no-op span, nothing to hold
+            }
+            spanId = orEmpty(span.getSpanId());
+            traceId = orEmpty(span.getTraceId());
+            sampled = transaction ? Boolean.valueOf(((Transaction) span).isSampled()) : null;
+        } catch (final Throwable t) {
+            final List<SpanHandles.Entry> orphan = new ArrayList<>();
+            orphan.add(new SpanHandles.Entry("", span, owner, 0));
+            cancel(orphan);
+            throw t;
         }
-        // Read before the span is held: a getter that throws must not leave a handle JS never hears of.
-        final String spanId = orEmpty(span.getSpanId());
-        final String traceId = orEmpty(span.getTraceId());
-        final Boolean sampled = transaction ? Boolean.valueOf(((Transaction) span).isSampled()) : null;
         final List<SpanHandles.Entry> evicted = new ArrayList<>();
         final String handle = table.add(span, owner, evicted);
+        if (!evicted.isEmpty() && logsEviction(table.evictions())) {
+            Diag.note("spanEvicted"); // the oldest open span was cancelled for this one: the app is not finishing its spans
+        }
         cancel(evicted);
         // Cancelling an evicted parent cancels the children still open under it (the span being made may be one of them): their handles go too.
         table.removeFinished();

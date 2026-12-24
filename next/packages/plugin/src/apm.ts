@@ -38,6 +38,9 @@ export const SPAN_STATUS_CODES: Readonly<Record<SpanStatus, number>> = {
  * `finish()` rejects `bugsee.<op>.stale`; `finish()` of a span that is already gone resolves. Finishing a parent finishes (cancels) the
  * children still open under it, so a later call on such a child is stale.
  *
+ * On iOS, `setDescription` and `setStatus` reject `bugsee.updateSpan.unavailable` when the SDK build lacks that setter: nothing was set for that
+ * field and the span stays open and usable.
+ *
  * Where there is no native SDK (the browser, before a native launch succeeded, after a native stop succeeded) or the SDK gives no span
  * (performance monitoring is off), the span is inert: it validates, does nothing (one diagnostic when it was made) and its ids are `''`.
  */
@@ -92,6 +95,12 @@ interface SpanAnswer {
 }
 
 const noop = (): void => undefined;
+
+/** The children a span is still tracking (for the order of its finish); only tests read it, it is not part of the public API. */
+const childCounts = new WeakMap<object, () => number>();
+export function trackedChildren(span: object): number {
+  return childCounts.get(span)?.() ?? 0;
+}
 
 export function createApmApi(deps: ApmDeps): ApmApi {
   const say = (line: string): void => {
@@ -152,12 +161,18 @@ export function createApmApi(deps: ApmDeps): ApmApi {
   /** What each span still has on its way to native (its queue), by span: a parent's finish waits for its children's. */
   const idles = new WeakMap<object, () => Promise<void>>();
   /** A live span (`answer.handle` is native's id) or an inert one (`answer` null: nothing native to talk to). */
-  const makeSpan = (answer: SpanAnswer | null, transaction: boolean): Span & { sampled?: boolean } => {
+  const makeSpan = (answer: SpanAnswer | null, transaction: boolean, siblings?: Set<() => Promise<void>>): Span & { sampled?: boolean } => {
     const handle = answer === null ? null : answer.handle;
     let closed = false;
     // Every native call of this span waits for the one before it, so the order the caller used is the order native sees.
     let tail: Promise<void> = Promise.resolve();
-    const children: Array<() => Promise<void>> = [];
+    // What each open child still has on its way; a child leaves it when it is spent (finished or dropped by native), so a long-lived
+    // parent does not keep every child it ever had.
+    const children = new Set<() => Promise<void>>();
+    const idle = (): Promise<void> => Promise.all([tail, ...[...children].map((child) => child())]).then(noop);
+    const spent = (): void => {
+      siblings?.delete(idle);
+    };
     const open = (op: string): void => {
       if (closed) {
         say(`${op} stale`);
@@ -171,7 +186,10 @@ export function createApmApi(deps: ApmDeps): ApmApi {
           return await run(deps.bridge(), handle);
         } catch (caught) {
           const code = codeOf(caught, op);
-          if (code === `bugsee.${op}.stale`) closed = true; // native has dropped it: the span is spent, and later calls are refused here
+          if (code === `bugsee.${op}.stale`) {
+            closed = true; // native has dropped it: the span is spent, and later calls are refused here
+            spent();
+          }
           say(`${op} ${code}`);
           throw new BugseeError(code);
         }
@@ -214,7 +232,7 @@ export function createApmApi(deps: ApmDeps): ApmApi {
           op,
           async (b, id) => {
             try {
-              return makeSpan(answerOf(op, await b.startChildSpan({ handle: id, operation: cleanOperation, description: cleanDescription })), false);
+              return makeSpan(answerOf(op, await b.startChildSpan({ handle: id, operation: cleanOperation, description: cleanDescription })), false, children);
             } catch (caught) {
               if ((caught as { code?: unknown } | null)?.code === `bugsee.${op}.unavailable`) {
                 say(`${op} unavailable: the SDK gave no span`);
@@ -225,9 +243,9 @@ export function createApmApi(deps: ApmDeps): ApmApi {
           },
           () => null,
         );
-        const made = child ?? makeSpan(null, false);
-        const idle = idles.get(made);
-        if (idle !== undefined) children.push(idle);
+        const made = child ?? makeSpan(null, false, children);
+        const madeIdle = idles.get(made);
+        if (madeIdle !== undefined) children.add(madeIdle);
         return made;
       },
       async finish(status) {
@@ -236,8 +254,8 @@ export function createApmApi(deps: ApmDeps): ApmApi {
         if (closed) return;
         closed = true; // before the call crosses: a second finish() resolves here, and a later call is refused here
         // What was asked of the children (and theirs) up to now: the SDK cancels the ones still open when this span ends, so it goes first.
-        const before = children.map((idle) => idle());
-        children.length = 0;
+        const before = [...children].map((child) => child());
+        children.clear();
         try {
           await enqueue(
             op,
@@ -250,10 +268,13 @@ export function createApmApi(deps: ApmDeps): ApmApi {
         } catch (caught) {
           // Already gone natively is the state finish asks for.
           if ((caught as BugseeError).code !== `bugsee.${op}.stale`) throw caught;
+        } finally {
+          spent();
         }
       },
     };
-    idles.set(span, () => Promise.all([tail, ...children.map((idle) => idle())]).then(noop));
+    idles.set(span, idle);
+    childCounts.set(span, () => children.size);
     if (transaction) span.sampled = answer !== null && answer.sampled;
     return span;
   };

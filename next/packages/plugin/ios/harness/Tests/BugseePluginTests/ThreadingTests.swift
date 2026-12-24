@@ -328,9 +328,9 @@ final class ProbeSpan: SpanModel {
     var sampled: Bool? { probe.note("span.read"); return true }
     init(_ probe: ThreadProbeDriver, id: String) { self.probe = probe; self.id = id }
     func setName(_ value: String) { probe.note("span.setName") }
-    func setDescription(_ value: String?) { probe.note("span.setDescription") }
+    func setDescription(_ value: String?) -> Bool { probe.note("span.setDescription"); return true }
     func setAttribute(_ name: String, value: Any) { probe.note("span.setAttribute") }
-    func setStatus(_ status: Int) { probe.note("span.setStatus") }
+    func setStatus(_ status: Int) -> Bool { probe.note("span.setStatus"); return true }
     func startChild(operation: String, description: String?) -> SpanModel? { probe.note("span.startChild"); return ProbeSpan(probe, id: id + ".1") }
     func finish(status: Int?) { probe.note("span.finish"); finished = true }
 }

@@ -448,6 +448,7 @@ public class ReportHandlerTest {
         final ReportHandlerState fresh = new ReportHandlerState();
         final int[] saved = {ReportHandlerState.BEFORE | ReportHandlerState.AFTER};
         fresh.attach(saving(saved));
+        fresh.phases(); // the read of the run before has finished
         assertEquals(3, fresh.phases());
         fresh.clearUnless(1, fresh.setCount());
         assertEquals(0, fresh.phases());
@@ -466,6 +467,7 @@ public class ReportHandlerTest {
         final int[] saved = {ReportHandlerState.BEFORE};
         final ReportHandlerState fresh = new ReportHandlerState();
         fresh.attach(saving(saved));
+        fresh.phases(); // the read of the run before has finished
         final ReportHandlerPipeline late = new ReportHandlerPipeline(fresh, () -> 1, (h, p, r, t, d) -> true, scheduler);
         late.jsLaunch();
         assertEquals(Collections.singletonList(ReportHandlerPipeline.LAUNCH_GRACE_MS), scheduler.delays);
@@ -482,6 +484,7 @@ public class ReportHandlerTest {
         final int[] savedTwo = {ReportHandlerState.BEFORE};
         final ReportHandlerState none = new ReportHandlerState();
         none.attach(saving(savedTwo));
+        none.phases(); // the read of the run before has finished
         final ReportHandlerPipeline removed = new ReportHandlerPipeline(none, () -> 1, (h, p, r, t, d) -> true, scheduler);
         removed.jsLaunch(); // the app no longer sets a handler
         scheduler.fire(1);
@@ -494,6 +497,7 @@ public class ReportHandlerTest {
         final int[] saved = {ReportHandlerState.BEFORE};
         final ReportHandlerState fresh = new ReportHandlerState();
         fresh.attach(saving(saved));
+        fresh.phases(); // the read of the run before has finished
         final int[] page = {1};
         final ReportHandlerPipeline reloaded = new ReportHandlerPipeline(fresh, () -> page[0], (h, p, r, t, d) -> true, scheduler);
         reloaded.jsLaunch(); // page 1 launches without having set a handler yet

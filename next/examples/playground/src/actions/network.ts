@@ -17,7 +17,7 @@ export const networkActions: ReadonlyArray<Action<NetworkHarness>> = [
     id: 'net-fetch',
     title: 'Network capture: fetch',
     call: "fetch('https://httpbin.org/get?token=abc&q=1')",
-    expect: 'One request in the session (a before and a complete event, mechanism webview-fetch, status 200, timings.duration). The URL shows token=<redacted> and q=1; there is no fragment and no credentials.',
+    expect: 'One request in the session (a before and a complete event, mechanism webview-fetch, status 200; on Android also timings.duration). The URL shows token=<redacted> and q=1; there is no fragment and no credentials.',
     run: async (api) => `HTTP ${await api.demoFetch('/get?token=abc&q=1')}`,
   },
   {
@@ -31,7 +31,7 @@ export const networkActions: ReadonlyArray<Action<NetworkHarness>> = [
     id: 'net-websocket',
     title: 'Network capture: WebSocket',
     call: "new WebSocket('wss://ws.postman-echo.com/raw')",
-    expect: 'Connection events only (open, close with "code 1000"), mechanism webview-websocket. No message text and no frame sizes.',
+    expect: 'Connection events only (open, close; on Android with "code 1000"), mechanism webview-websocket. No message text and no frame sizes.',
     run: async (api) => api.demoSocket(),
   },
   {

@@ -607,7 +607,7 @@ interface Ctx {
   isLiveOurs(fn: unknown): boolean;
   route(kind: RouteKind, method: string, raw: string, resolved: string, shape: FetchShape, urlBranch: boolean): boolean;
   describe(raw: string, socket?: boolean): Described | undefined;
-  begin(before: NetworkEventData): RequestRecord | undefined;
+  begin(before: NetworkEventData, startedAt?: number): RequestRecord | undefined;
   finish(record: RequestRecord, event: NetworkEventData): void;
   detachPageHide(): void;
 }
@@ -727,7 +727,8 @@ function wrapFetch(ctx: Ctx): void {
     if (length !== undefined && length <= MAX_INT) event['size'] = length;
     const redirect = redirectedUrl(ctx, p.described.resolved, r.url);
     if (redirect !== undefined) event['redirectedUrl'] = redirect;
-    if (!p.described.bodiesAllowed) return ctx.finish(record, event);
+    // The body policy applies to the URL the response came from too: a redirect to a URL that is not allowed (or is denied) records no body.
+    if (!p.described.bodiesAllowed || (redirect !== undefined && !finalAllowsBodies(ctx, r.url))) return ctx.finish(record, event);
     const send = (info: BodyInfo): void => {
       Object.assign(event, info);
       ctx.finish(record, event);
@@ -845,6 +846,17 @@ function wrapFetch(ctx: Ctx): void {
       // stays as a pass-through
     }
   });
+}
+
+/** Whether the URL a response came from may have its body recorded (not denied, and matched by `bodyUrls`). */
+function finalAllowsBodies(ctx: Ctx, responseUrl: unknown): boolean {
+  try {
+    if (typeof responseUrl !== 'string') return false;
+    const d = ctx.describe(responseUrl);
+    return d !== undefined && d.bodiesAllowed;
+  } catch {
+    return false;
+  }
 }
 
 /** `redirectedUrl` of a response: set when the response's URL differs from the requested one (fragment removed), never an interceptor URL. */
@@ -981,10 +993,11 @@ function wrapXhr(ctx: Ctx): void {
       } catch {
         body = undefined;
       }
+      const startedAt = monotonicNow(); // a synchronous request finishes inside `send`: its duration runs from here
       const result = apply(inherited('send'), this, args); // a throw records nothing
       try {
         // A synchronous request finished inside `send` (its `loadend` already ran): its record starts now, then ends at once.
-        s.record = ctx.begin(beforeEvent(nextId(), MECHANISM_XHR, s.method, s.described.url, s.headers, body));
+        s.record = ctx.begin(beforeEvent(nextId(), MECHANISM_XHR, s.method, s.described.url, s.headers, body), startedAt);
         if (s.record && s.ended) finishXhr(s);
       } catch {
         // observe only
@@ -1016,7 +1029,7 @@ function wrapXhr(ctx: Ctx): void {
       if (length !== undefined && Number.isSafeInteger(length) && length <= MAX_INT) event['size'] = length;
       const redirect = redirectedUrl(ctx, s.described.resolved, readProp('responseURL'));
       if (redirect !== undefined) event['redirectedUrl'] = redirect;
-      if (s.described.bodiesAllowed) Object.assign(event, xhrBody(xhr, bag, length));
+      if (s.described.bodiesAllowed && (redirect === undefined || finalAllowsBodies(ctx, readProp('responseURL')))) Object.assign(event, xhrBody(xhr, bag, length));
       ctx.finish(record, event);
     };
     const xhrBody = (target: object, bag: HeaderBag, length: number | undefined): BodyInfo => {
@@ -1322,13 +1335,13 @@ export function createNetworkCapture(env?: () => NetworkHost): NetworkCapture {
           if (matches(options.denyUrls, url)) return undefined;
           return { url, resolved, bodiesAllowed: matches(options.bodyUrls, url) };
         },
-        begin(before) {
+        begin(before, startedAt) {
           if (!sink.admitRequest()) return undefined;
           const sent = sink.send(before);
           if (sent === undefined) return undefined;
           return {
             id: before['id'] as string,
-            startedAt: monotonicNow(),
+            startedAt: startedAt ?? monotonicNow(),
             page: epoch,
             before: sent.then(
               // A held `before` ('queued') has not met the customer's filter yet: its outcome could become an orphan, so the request ends there.

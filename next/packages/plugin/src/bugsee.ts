@@ -720,7 +720,9 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         send: (event) => {
           // Only while this launch is the current one and the SDK says `launched`: the channel holds events raised in other states and would flush them into the next launch.
           if (networkRuntime !== rt || rt.hub.status !== 'launched') return undefined;
-          if (outstanding.count >= NETWORK_MAX_OUTSTANDING || !room()) {
+          // An event that closes a request whose `before` was admitted is not refused for room: that would leave the request without an end.
+          const closes = event['stage'] === 'complete' || event['stage'] === 'abort' || event['stage'] === 'error';
+          if (!closes && (outstanding.count >= NETWORK_MAX_OUTSTANDING || !room())) {
             networkDropped.note();
             return undefined;
           }

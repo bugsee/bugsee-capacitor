@@ -1119,7 +1119,15 @@ describe('XMLHttpRequest proxy', () => {
     const y = new XHR();
     y.open('POST', '/api/x');
     // Capacitor's open does not open the underlying request for a non-GET; the stand-in throws in send
-    (y as unknown as { send: AnyFn }).send = () => undefined;
+    const real = FakeXhr.prototype.send;
+    FakeXhr.prototype.send = function () {
+      throw new Error('relative non-GET');
+    };
+    try {
+      expect(() => y.send()).toThrow();
+    } finally {
+      FakeXhr.prototype.send = real;
+    }
     await settle();
     expect(events).toEqual([]);
   });
@@ -1377,6 +1385,42 @@ describe('Bugsee facade: network capture', () => {
     ]);
     expect(sent(mock)[0]!['url']).toBe('https://api.example.com/a?token=<redacted>');
     expect(sent(mock)[0]!['timestamp']).toBeUndefined();
+  });
+  it('an event that closes an admitted request is sent even when the outstanding cap is reached', async () => {
+    let release: (r: unknown) => void = () => undefined;
+    let calls = 0;
+    const host = makeHost({
+      fetch: vi.fn(() => {
+        calls += 1;
+        return calls === 1 ? new Promise((resolve) => (release = resolve)) : new Promise(() => undefined);
+      }) as never,
+    });
+    const { mock, bugsee } = make(host);
+    await up(bugsee, mock);
+    void (host.fetch as AnyFn)('https://api.example.com/first');
+    await settle();
+    expect(sent(mock).map((e) => e['stage'])).toEqual(['before']);
+    mock.hangs.add('channelNetworkEvent'); // from here every submit waits for an answer that never comes
+    for (let i = 0; i < 99; i += 1) void (host.fetch as AnyFn)(`https://api.example.com/other/${i}`);
+    open(host, 'wss://s.example/x').fire('open'); // the hundredth outstanding submit
+    await settle();
+    release(response('{}', { status: 200 }));
+    await settle();
+    expect(sent(mock).filter((e) => e['stage'] === 'complete')).toHaveLength(1);
+  });
+  it('a response from a redirect target that bodyUrls does not match records no body', async () => {
+    const host = makeHost({ fetch: vi.fn(async () => response('{"secret":1}', { status: 200, headers: { 'content-type': 'application/json' }, url: 'https://api.example.com/private' })) as never });
+    const { events } = install(host, { options: parseNetworkCaptureOptions({ bodyUrls: ['https://api.example.com/public'] })! });
+    await (host.fetch as AnyFn)('https://api.example.com/public');
+    await settle();
+    const complete = events.find((e) => e['stage'] === 'complete')!;
+    expect(complete['redirectedUrl']).toBe('https://api.example.com/private');
+    expect(complete['body']).toBeUndefined();
+    const same = makeHost({ fetch: vi.fn(async () => response('{"ok":1}', { status: 200, headers: { 'content-type': 'application/json' }, url: 'https://api.example.com/public' })) as never });
+    const again = install(same, { options: parseNetworkCaptureOptions({ bodyUrls: ['https://api.example.com/public'] })! });
+    await (same.fetch as AnyFn)('https://api.example.com/public');
+    await settle();
+    expect(again.events.find((e) => e['stage'] === 'complete')!['body']).toBe('{"ok":1}');
   });
   function open(host: NetworkHost, url: string): FakeSocket {
     return new (host.WebSocket as new (u: string) => FakeSocket)(url);

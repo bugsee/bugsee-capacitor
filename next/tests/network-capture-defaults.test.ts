@@ -99,4 +99,9 @@ describe('the wrapper-only WebView keys', () => {
       expect(Object.keys(splitWebviewOptions({ [typed]: false, captureNetwork: true }).rest as object)).toEqual(['captureNetwork']);
     }
   });
+  it('an own __proto__ key stays an own key of the remaining options', () => {
+    const { rest } = splitWebviewOptions(JSON.parse('{"captureWebviewNetwork":false,"__proto__":null}'));
+    expect(Object.keys(rest as object).sort()).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(rest)).toBe(Object.prototype);
+  });
 });

@@ -47,7 +47,7 @@ export function splitWebviewOptions(options: unknown): { readonly rest: unknown;
     }
     const entry = TABLE.find(([, typed, raw]) => typed === key || raw === key);
     if (!entry) {
-      rest[key] = value;
+      Object.defineProperty(rest, key, { value, enumerable: true, writable: true, configurable: true }); // `__proto__` stays an own key, as the validation expects
       continue;
     }
     const [name, typed, raw] = entry;

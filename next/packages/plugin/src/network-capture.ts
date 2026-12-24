@@ -655,13 +655,21 @@ function wrapFetch(ctx: Ctx): void {
   const entry: WrapperEntry = { live: true, original };
   let urlBranch = true; // Capacitor 6.2.4 has none; read from the source of the fetch Capacitor installed
   try {
-    urlBranch = /instanceof\s+URL/.test(Function.prototype.toString.call(ctx.unwrap(current)));
+    // Only Capacitor's own patched fetch can show the version: when the source is not Capacitor's (another wrapper sits on top), a URL object is
+    // recorded (a possible duplicate on 6.2.4, never a lost request).
+    const text = Function.prototype.toString.call(ctx.unwrap(current));
+    urlBranch = /instanceof\s+URL/.test(text) || !/CapacitorHttp/.test(text);
   } catch {
     // keep the default: an unknown fetch is recorded
   }
   const cfg = ctx.cfg;
+  // Reads what can be read twice: a `Headers`, an array of pairs or a plain object. A one-shot iterable (a Map iterator, a generator) is left alone, because
+  // reading it here would hand the original `fetch` an empty one.
   const headersOf = (value: unknown): unknown => {
     try {
+      if (toStringTag(value) === '[object Headers]') return value;
+      const proto = value !== null && typeof value === 'object' ? (Object.getPrototypeOf(value) as unknown) : undefined;
+      if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return undefined;
       const H = (globalThis as { Headers?: new (init?: unknown) => unknown }).Headers;
       return H ? new H(value) : undefined;
     } catch {
@@ -832,7 +840,7 @@ interface XhrRecord {
   readonly headers: HeaderBag;
   sent: boolean;
   ended: boolean;
-  outcome?: 'abort' | 'error' | 'timeout';
+  outcome?: 'load' | 'abort' | 'error' | 'timeout';
   record?: RequestRecord;
 }
 
@@ -879,7 +887,18 @@ function wrapXhr(ctx: Ctx): void {
       return { method, described, headers: new HeaderBag(ctx.options.headers), sent: false, ended: false };
     };
     define(xhr, 'open', function (this: unknown, ...args: unknown[]): unknown {
-      state = undefined; // a new `open` abandons the request before it
+      // A new `open` abandons the request before it; if that one never ended (an `open` inside `onreadystatechange` suppresses its `load`), it ends now.
+      const previous = state;
+      state = undefined;
+      try {
+        if (previous && previous.sent && !previous.ended) {
+          previous.ended = true;
+          previous.outcome = 'abort';
+          if (previous.record) finishXhr(previous);
+        }
+      } catch {
+        // observe only
+      }
       const result = apply(inherited('open'), this, args);
       try {
         if (entry.live && ctx.active()) state = prepare(args);
@@ -972,22 +991,21 @@ function wrapXhr(ctx: Ctx): void {
         // no listener for this event
       }
     };
-    for (const type of ['abort', 'error', 'timeout'] as const) {
+    // The record is read when the event fires, before the page's own handlers (ours was added at construction) can `open` the instance again: a handler
+    // that reuses the instance cannot take the outcome of the request that just ended. `loadend` is not used: it fires after those handlers.
+    for (const type of ['load', 'abort', 'error', 'timeout'] as const) {
       listen(type, () => {
-        const s = state;
-        if (s && s.sent && !s.ended && s.outcome === undefined) s.outcome = type;
+        try {
+          const s = state;
+          if (!s || !s.sent || s.ended) return;
+          s.ended = true;
+          s.outcome = type;
+          if (s.record) finishXhr(s);
+        } catch {
+          // observe only
+        }
       });
     }
-    listen('loadend', () => {
-      try {
-        const s = state;
-        if (!s || !s.sent || s.ended) return;
-        s.ended = true;
-        if (s.record) finishXhr(s);
-      } catch {
-        // observe only
-      }
-    });
   };
   const proxy: unknown = new Proxy(current as unknown as Ctor, {
     construct(target, args, newTarget) {
@@ -1166,7 +1184,8 @@ export function createNetworkCapture(env?: () => NetworkHost): NetworkCapture {
         try {
           if (cfg.platform === 'android') return host.CapacitorHttpAndroidInterface?.isEnabled?.() === true;
           if (cfg.platform === 'ios') {
-            if (host.CapacitorNativeConfig?.httpEnabled === true) return true;
+            // Capacitor 7 and later define the config object: its answer is final. Capacitor 6 does not define it.
+            if (host.CapacitorNativeConfig !== undefined && host.CapacitorNativeConfig !== null) return host.CapacitorNativeConfig.httpEnabled === true;
             // Capacitor 6 asks native through a synchronous prompt that cannot be repeated: it replaces BOTH fetch and XHR when enabled.
             // Decided once per JS runtime, at the first install, ignoring our own wrappers; when the two disagree: disabled.
             if (slot.iosHeuristic === undefined) {
@@ -1238,7 +1257,8 @@ export function createNetworkCapture(env?: () => NetworkHost): NetworkCapture {
             startedAt: monotonicNow(),
             page: epoch,
             before: sent.then(
-              (outcome) => outcome === 'submitted' || outcome === 'queued',
+              // A held `before` ('queued') has not met the customer's filter yet: its outcome could become an orphan, so the request ends there.
+              (outcome) => outcome === 'submitted',
               () => false,
             ),
             done: false,

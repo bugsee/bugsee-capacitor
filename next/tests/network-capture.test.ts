@@ -599,7 +599,7 @@ describe('fetch sequencing with the filter', () => {
     await settle();
     expect(rig.events).toEqual([]);
   });
-  it('a failed `before` submit drops the rest, and a held one lets it follow', async () => {
+  it('a failed `before` submit drops the rest, and so does a held one (the filter has not run on it yet)', async () => {
     const host = makeHost();
     const rig = makeSink();
     rig.outcome = (e) => (e['stage'] === 'before' ? 'dropped-failed' : 'submitted');
@@ -613,7 +613,7 @@ describe('fetch sequencing with the filter', () => {
     install(host2, {}, rig2);
     await (host2.fetch as AnyFn)('https://a.example/x');
     await settle();
-    expect(rig2.events).toHaveLength(2);
+    expect(rig2.events.map((e) => e['stage'])).toEqual(['before']);
   });
 });
 
@@ -769,6 +769,55 @@ describe('fetch bodies', () => {
 });
 
 // ---- XMLHttpRequest -----------------------------------------------------------------------------------------------------------
+
+describe('XMLHttpRequest reuse and one-shot headers', () => {
+  it('an instance reused from its own load handler keeps each request with its own outcome', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    FakeXhr.plan = { status: 200 };
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const xhr = new XHR();
+    let again = true;
+    xhr.addEventListener('load', () => {
+      if (!again) return;
+      again = false;
+      xhr.open('GET', 'https://r.example/second');
+      xhr.send();
+    });
+    xhr.open('GET', 'https://r.example/first');
+    xhr.send();
+    await settle();
+    const per = (url: string): unknown[] => {
+      const id = events.find((e) => e['url'] === url)!['id'];
+      return events.filter((e) => e['id'] === id).map((e) => [e['stage'], e['responseCode'] ?? '-']);
+    };
+    expect(events).toHaveLength(4);
+    expect(per('https://r.example/first')).toEqual([['before', '-'], ['complete', 200]]);
+    expect(per('https://r.example/second')).toEqual([['before', '-'], ['complete', 200]]);
+  });
+  it('an `open` that abandons a request in flight ends it as an abort', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    FakeXhr.plan = { outcome: 'abort' };
+    const xhr = new XHR();
+    xhr.open('GET', 'https://r.example/one');
+    xhr.send();
+    xhr.open('GET', 'https://r.example/two');
+    await settle();
+    expect(events.map((e) => e['stage'])).toEqual(['before', 'abort']);
+  });
+  it('a one-shot header iterable reaches the original fetch untouched', async () => {
+    const seen: unknown[] = [];
+    const host = makeHost({ fetch: vi.fn(async (_r: unknown, init?: { headers?: Iterable<[string, string]> }) => (seen.push([...(init!.headers as Iterable<[string, string]>)]), response('x'))) });
+    const { events } = install(host);
+    const entries = new Map([['x-a', '1']]).entries();
+    await (host.fetch as AnyFn)('https://h.example/x', { headers: entries });
+    await settle();
+    expect(seen).toEqual([[['x-a', '1']]]);
+    expect(events[0]!['headers']).toBeUndefined();
+  });
+});
 
 describe('XMLHttpRequest proxy', () => {
   const sendXhr = async (host: NetworkHost, method: string, url: string, body?: unknown, headers: Array<[string, string]> = []): Promise<InstanceType<typeof FakeXhr>> => {
@@ -1055,9 +1104,11 @@ describe('CapacitorHttp detection', () => {
     expect(JSON.stringify(e.events)).not.toContain('_capacitor_http_interceptor_');
   });
   it('the URL-object branch is read from the installed fetch source (6.2.4 has none)', async () => {
-    const without = async function capacitorFetch(resource: unknown): Promise<Response> { void resource; return response('x'); };
+    const without = async function capacitorFetch(resource: unknown): Promise<Response> { void resource; void 'CapacitorHttp'; return response('x'); };
     const withBranch = async function capacitorFetch(resource: unknown): Promise<Response> { if (resource instanceof URL) return response('x'); return response('y'); };
-    for (const [fn, expectedBefores] of [[without, 0], [withBranch, 1]] as Array<[AnyFn, number]>) {
+    // another wrapper on top hides the version: the request is recorded (a duplicate at worst, never a lost request)
+    const foreign = ((...a: unknown[]) => (without as AnyFn)(...a)) as AnyFn;
+    for (const [fn, expectedBefores] of [[without, 0], [withBranch, 1], [foreign, 1]] as Array<[AnyFn, number]>) {
       const host = makeHost({ fetch: fn, CapacitorHttpAndroidInterface: { isEnabled: () => true }, Capacitor: { getServerUrl: () => 'http://localhost' } });
       const { events } = install(host);
       // `data:` is not http(s): with the URL branch the WebView performs it, without one it goes native. (`data:` is also never recorded, so use a blob-free scheme: ws is not fetchable, use `ftp:`)

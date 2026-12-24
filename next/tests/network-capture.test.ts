@@ -1386,7 +1386,7 @@ describe('Bugsee facade: network capture', () => {
     expect(sent(mock)[0]!['url']).toBe('https://api.example.com/a?token=<redacted>');
     expect(sent(mock)[0]!['timestamp']).toBeUndefined();
   });
-  it('an event that closes an admitted request is sent even when the outstanding cap is reached', async () => {
+  async function closeRig() {
     let release: (r: unknown) => void = () => undefined;
     let calls = 0;
     const host = makeHost({
@@ -1400,14 +1400,34 @@ describe('Bugsee facade: network capture', () => {
     void (host.fetch as AnyFn)('https://api.example.com/first');
     await settle();
     expect(sent(mock).map((e) => e['stage'])).toEqual(['before']);
+    return { host, mock, bugsee, finish: async () => {
+      release(response('{}', { status: 200 }));
+      await settle();
+      return sent(mock).filter((e) => e['stage'] === 'complete').length;
+    } };
+  }
+  it('an event that closes an admitted request is sent past the half share of the filter budget (log filters hold the rest) and a quarter stays free', async () => {
+    const { bugsee, finish } = await closeRig();
+    bugsee.setLogFilter(() => new Promise(() => undefined)); // lines wait in the filter: they use the shared budget
+    for (let i = 0; i < 130; i += 1) void bugsee.log(`held ${i}`);
+    await settle();
+    expect(await finish()).toBe(1); // 130 waiting is past half (128), below three quarters (192)
+  });
+  it('an event that closes an admitted request is refused past three quarters of the filter budget', async () => {
+    const { bugsee, finish } = await closeRig();
+    bugsee.setLogFilter(() => new Promise(() => undefined));
+    for (let i = 0; i < 200; i += 1) void bugsee.log(`held ${i}`);
+    await settle();
+    expect(await finish()).toBe(0);
+  });
+  it('an event that closes an admitted request is sent even when the outstanding cap is reached', async () => {
+    const { host, bugsee, finish } = await closeRig();
     // from here every event of another request waits in the filter for an answer that never comes
     bugsee.setNetworkFilter((e) => (e['stage'] === 'complete' ? { drop: false, event: e } : new Promise(() => undefined)));
     for (let i = 0; i < 99; i += 1) void (host.fetch as AnyFn)(`https://api.example.com/other/${i}`);
-    for (let i = 0; i < 50; i += 1) open(host, `wss://s.example/${i}`).fire('open'); // past the half share of the filter budget, below the three quarters
+    open(host, 'wss://s.example/x').fire('open'); // the hundredth outstanding submit
     await settle();
-    release(response('{}', { status: 200 }));
-    await settle();
-    expect(sent(mock).filter((e) => e['stage'] === 'complete')).toHaveLength(1);
+    expect(await finish()).toBe(1);
   });
   it('a response from a denied or own-host redirect target records no body, for fetch and XMLHttpRequest', async () => {
     const options = parseNetworkCaptureOptions({ bodyUrls: [/./], denyUrls: ['https://private.example/'] })!;

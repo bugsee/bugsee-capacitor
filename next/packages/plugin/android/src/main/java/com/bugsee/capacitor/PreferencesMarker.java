@@ -25,7 +25,8 @@ final class PreferencesMarker implements ReportHandlerState.Marker {
 
     @Override
     public void save(final int phases) {
-        // commit, not apply: the flags are on disk before setReportHandler resolves (a failed write is logged, by class only), so a process that ends right after normally cannot lose them
+        // commit, not apply: the flags are normally on disk before setReportHandler resolves, so a process that ends right after does not lose them.
+        // Best effort: a write that fails (a full or unwritable disk) is only logged, by class, and setReportHandler still resolves.
         if (!prefs().edit().putInt(KEY, phases).commit()) {
             throw new IllegalStateException();
         }

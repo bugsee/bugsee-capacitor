@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>Whatever the path, a handler that cannot be run to its end (it threw or rejected, missed the deadline, JS could not be reached, the SDK
  * does not wait for the callback, the page that set it is gone) leaves the report uploaded with its video and attachments removed
- * ({@link #strip}): the report is kept and nothing the handler was meant to redact leaks. With no handler for the phase nothing is run and nothing
+ * ({@link #strip}): the report is kept with its video and attachments removed, as a best effort (text, attributes, screenshots, logs and events are not touched). With no handler for the phase nothing is run and nothing
  * is changed.
  *
  * <p>Every edit JS makes holds the delivery's monitor while it checks that the delivery is live and applies the change, and the deadline (or JS,

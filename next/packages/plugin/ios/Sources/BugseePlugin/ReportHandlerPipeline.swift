@@ -3,7 +3,7 @@
 //
 // Whatever the path, a handler that cannot be run to its end (it threw or rejected, missed the deadline, JS could not be reached, the SDK does
 // not wait for the callback, the page that set it is gone) leaves the report uploaded with its video and attachments removed (`strip`): the
-// report is kept and nothing the handler was meant to redact leaks. With no handler for the phase nothing is run and nothing is changed.
+// report is kept with its video and attachments removed, as a best effort (text, attributes, screenshots, logs and events are not touched). With no handler for the phase nothing is run and nothing is changed.
 //
 // Every edit JS makes holds the delivery's lock while it checks that the delivery is live and applies the change, and the deadline (or JS, or a
 // page start) flips `done` under the same lock, so an edit that was reported as applied landed before the SDK's completion ran. The lock covers

@@ -547,7 +547,7 @@ public class ReportHandlerTest {
                 saved[0] = phases;
             }
         });
-        fresh.clearUnless(1, fresh.setCount()); // gives up after the wait: what the file holds is not known yet
+        fresh.clearUnless(1, fresh.setCount()); // returns at once, clearing nothing: what the file holds is not known yet
         assertEquals(-1, saved[0]);
         release.countDown();
         assertTrue(readDone.await(5, TimeUnit.SECONDS));

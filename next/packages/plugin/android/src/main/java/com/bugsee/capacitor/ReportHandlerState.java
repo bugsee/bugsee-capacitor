@@ -102,8 +102,8 @@ final class ReportHandlerState {
      * @param setsAtLaunch {@link #setCount()} when the launch was made
      */
     void clearUnless(final int page, final int setsAtLaunch) {
-        if (!awaitLoaded()) {
-            return; // the file of the run before has not been read: what it holds is not known, so nothing is cleared
+        if (loaded.getCount() != 0) {
+            return; // the file of the run before is still being read: what it holds is not known, so nothing is cleared (and this thread, the shared timer, does not wait)
         }
         final Marker bound;
         synchronized (this) {

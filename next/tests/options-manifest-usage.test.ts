@@ -112,6 +112,19 @@ const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
   [`${PREFIX}reporting.defaults.bug-priority`]: { platforms: ['ios'], type: 'enum' },
 };
 
+/**
+ * Keys the wrapper knows and honours that are pending native support: the SDKs do not list them in their manifests yet. They are the ONE exception to the
+ * strict key check, kept here and nowhere else. While a manifest lacks one, nothing is checked for it on that platform; as soon as a manifest lists it, the
+ * type, the default and the public flag are enforced like any other key (no edit needed), so the exception cannot outlive the native support. Remove an
+ * entry once both manifests list it (the "still pending" test below says when) and declare it in HAND_WRITTEN if the sources name it.
+ */
+const PENDING_NATIVE: Record<string, { platforms: Platform[]; type: string; default: unknown }> = Object.fromEntries(
+  ['network', 'websocket', 'logs', 'breadcrumbs', 'view-hierarchy', 'errors'].map((n) => [
+    `${PREFIX}capture.webview.${n}`,
+    { platforms: ['android', 'ios'] as Platform[], type: 'boolean', default: true },
+  ]),
+);
+
 /** Internal options the wrapper sets by hand (the debug endpoint override), by suffix after `$$`: the platforms and the type it relies on. */
 const INTERNAL_HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
   ENDPOINT: { platforms: ['android', 'ios'], type: 'string' },
@@ -136,7 +149,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
   }
 
   it('every key found in the production sources is declared in HAND_WRITTEN (a new hand-written key needs its platforms and type here)', () => {
-    expect([...found.keys()].filter((k) => !(k in HAND_WRITTEN)).sort()).toEqual([]);
+    expect([...found.keys()].filter((k) => !(k in HAND_WRITTEN) && !(k in PENDING_NATIVE)).sort()).toEqual([]);
   });
 
   it('every declared key is still named in the sources (a stale entry is removed)', () => {
@@ -145,7 +158,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
 
   it('a key is only used on platforms its declaration lists (a key in an Android file is Android only, a key in the facade is both)', () => {
     for (const [key, where] of found) {
-      const declared = HAND_WRITTEN[key]?.platforms ?? [];
+      const declared = (HAND_WRITTEN[key] ?? PENDING_NATIVE[key])?.platforms ?? [];
       expect([...where.platforms].filter((p) => !declared.includes(p)), `${key} in ${where.files.join(', ')}`).toEqual([]);
     }
     for (const [key, declared] of Object.entries(HAND_WRITTEN)) {
@@ -170,6 +183,21 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
         expect(entry!.type).toBe(expected.type);
       });
     }
+  }
+
+  for (const [key, expected] of Object.entries(PENDING_NATIVE)) {
+    for (const platform of expected.platforms) {
+      it(`${key} (pending native support) is enforced on ${platform} as soon as its manifest lists it`, () => {
+        const entry = manifests[platform].get(key);
+        if (!entry) return; // pending: not published yet
+        expect(entry.hidden, 'public').toBe(false);
+        expect(entry.type).toBe(expected.type);
+        expect(entry.default).toBe(expected.default);
+      });
+    }
+    it(`${key}: the pending entry is not kept once both manifests list it (move it to HAND_WRITTEN or delete it)`, () => {
+      expect(expected.platforms.every((p) => manifests[p].has(key)), 'listed by every platform it names').toBe(false);
+    });
   }
 
   it('the only internal ($$) keys named by hand are the declared ones, used on the declared platforms', () => {

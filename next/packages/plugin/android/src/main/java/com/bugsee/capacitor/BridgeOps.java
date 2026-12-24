@@ -25,6 +25,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {@link Outcome}; nothing from an exception or from a user value is carried out.
  */
 final class BridgeOps {
+    /**
+     * The SDK call prepared on the caller's thread and run later on a lane. Not {@code java.util.function.Supplier}: that interface is
+     * API 24 and the plugin's minimum is 22.
+     */
+    interface LaneWork {
+        Outcome run();
+    }
+
     /** The SDK lifecycle entry points, as a seam. */
     interface SdkPort {
         void launch(Context context, String token, Map<String, Serializable> options, Callback1<Boolean> done);
@@ -767,7 +775,7 @@ final class BridgeOps {
      * Parses on the caller's thread and returns the SDK call to run later (on a lane), or null for a payload that is not the
      * documented shape (the caller answers {@code invalid} at once, without taking a lane slot).
      */
-    java.util.function.Supplier<Outcome> prepareLogException(final Object json) {
+    BridgeOps.LaneWork prepareLogException(final Object json) {
         final ErrorReport report = parseError(json);
         if (report == null) {
             return null;
@@ -784,7 +792,7 @@ final class BridgeOps {
     }
 
     /** domain and skipFrames have no counterpart on the SDK's unhandled variant and are ignored. */
-    java.util.function.Supplier<Outcome> prepareLogUnhandledException(final Object json) {
+    BridgeOps.LaneWork prepareLogUnhandledException(final Object json) {
         final ErrorReport report = parseError(json);
         if (report == null) {
             return null;
@@ -798,13 +806,13 @@ final class BridgeOps {
 
     /** Parse and call in one step, on the calling thread. */
     Outcome logException(final Object json) {
-        final java.util.function.Supplier<Outcome> call = prepareLogException(json);
-        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.get();
+        final BridgeOps.LaneWork call = prepareLogException(json);
+        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.run();
     }
 
     Outcome logUnhandledException(final Object json) {
-        final java.util.function.Supplier<Outcome> call = prepareLogUnhandledException(json);
-        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.get();
+        final BridgeOps.LaneWork call = prepareLogUnhandledException(json);
+        return call == null ? Outcome.fail(Outcome.Reason.INVALID) : call.run();
     }
 
     /**

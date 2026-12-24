@@ -93,7 +93,7 @@ function frameFrom(m: RegExpExecArray): Frame {
 
 /**
  * A script file name as it is sent (A43): everything from the first `?` or `#` removed, so a signed token, a dev-server stamp or a cache
- * buster in a script URL never leaves the app. Scheme, host and path stay (`capacitor://localhost/assets/app.js`). An encoded `%3F` or
+ * buster in a script URL never reaches an exception document (a stack that the app itself logs, or a URL inside a message, is not touched). Scheme, host and path stay (`capacitor://localhost/assets/app.js`). An encoded `%3F` or
  * `%23` is part of the path and stays. The rule is the same for every file name: a `blob:` URL (its query or fragment, if any) is cut like
  * the others, a `data:` URL is cut at its first `?` or `#` (so what follows is dropped, never kept), and `<anonymous>`, `[native code]`
  * and an empty name have neither and are unchanged. A V8 eval frame (`eval at f (https://h/a.js?v=1:1:1), <anonymous>`) is cut the same way

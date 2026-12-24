@@ -683,6 +683,16 @@ describe('query and fragment are stripped on every reporting path (#121)', () =>
     expect(files(mock, 'logUnhandledException')).toEqual([['https://localhost/assets/app.js']]);
     for (const c of [...mock.named('logException'), ...mock.named('logUnhandledException')]) expect((c.args as { json: string }).json).not.toContain('v=123');
   });
+  it('the duplicate throttle compares the stripped name: errors that differ only by a query are one error', async () => {
+    const mock = new MockBridge();
+    const win = new FakeWindow();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'ios', window: win, eventTarget: win, ready: () => Promise.resolve() });
+    await bugsee.launch(TOKEN);
+    win.fire('error', { error: errorWith('E', 'same', 'E\n    at a (https://localhost/app.js?v=1:1:5)') });
+    win.fire('error', { error: errorWith('E', 'same', 'E\n    at a (https://localhost/app.js?v=2:1:5)') });
+    await flush();
+    expect(mock.named('logException')).toHaveLength(1);
+  });
   it('a global crash capture sends the stripped name too', async () => {
     const mock = new MockBridge();
     const win = new FakeWindow();

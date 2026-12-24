@@ -288,8 +288,6 @@ export interface RoutingContext {
   readonly urlBranch?: boolean;
   /** `fetch` only. Default `string`. */
   readonly shape?: FetchShape;
-  /** The `iOS` GET interceptor path is not observed on a device yet: when false (the default) a request Capacitor would send through the interceptor is still recorded here, as a possible duplicate rather than a lost request. */
-  readonly iosInterceptorIsNative?: boolean;
   readonly platform?: string;
 }
 
@@ -335,13 +333,12 @@ export function routedNatively(kind: RouteKind, method: string, rawUrl: string, 
     if (shape === 'other') return true;
     if (shape === 'url' && ctx.urlBranch === false) return true;
     if (isRelativeOrProxyUrl(rawUrl)) return false; // left unchanged: the WebView performs it
-    return ctx.platform === 'ios' && ctx.iosInterceptorIsNative !== true ? false : true;
+    return true; // the GET interceptor path is performed (and recorded) natively on both platforms (seen on an iPhone and an Android device)
   }
   // XMLHttpRequest: the raw string given to `open`, no resolving and no server check (one test resolves it, for the interceptor).
   if (isInterceptorRequest(resolvedUrl, server)) return true;
   if (isRelativeOrProxyUrl(rawUrl)) return false;
-  if (upper === '' || GET_LIKE.has(upper)) return ctx.platform === 'ios' && ctx.iosInterceptorIsNative !== true ? false : true;
-  return true;
+  return true; // GET-like requests go through the native interceptor, the others through CapacitorHttp: both are native
 }
 
 // ---- environment --------------------------------------------------------------------------------------------------------------
@@ -390,8 +387,6 @@ export interface NetworkCaptureConfig {
   readonly bodySizeLimit: number;
   /** `captureNetworkBodyWithoutType`. */
   readonly bodyWithoutType: boolean;
-  /** Test knob: see `RoutingContext.iosInterceptorIsNative`. */
-  readonly iosInterceptorIsNative?: boolean;
 }
 
 /** The restore function of an install; `update` swaps the options in effect without touching the globals. */
@@ -1316,7 +1311,6 @@ export function createNetworkCapture(env?: () => NetworkHost): NetworkCapture {
             shape,
             urlBranch,
             platform: cfg.platform,
-            ...(cfg.iosInterceptorIsNative !== undefined ? { iosInterceptorIsNative: cfg.iosInterceptorIsNative } : {}),
           }),
         describe(raw, socket = false) {
           const parsed = parseUrl(raw, baseOf());

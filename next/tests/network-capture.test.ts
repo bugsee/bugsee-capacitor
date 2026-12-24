@@ -336,11 +336,12 @@ describe('Capacitor routing predicates', () => {
     expect(x('GET', '/_capacitor_http_interceptor_?u=x', 'http://localhost/_capacitor_http_interceptor_?u=x')).toBe(true);
     expect(x('GET', 'HTTPS://a.example/x', 'https://a.example/x')).toBe(false);
   });
-  it('iOS records a request Capacitor would send through the interceptor until the GET path is observed there', () => {
-    expect(fetchNative('GET', 'https://api.example.com/x', 'https://api.example.com/x', { platform: 'ios' })).toBe(false);
-    expect(fetchNative('GET', 'https://api.example.com/x', 'https://api.example.com/x', { platform: 'ios', iosInterceptorIsNative: true })).toBe(true);
-    expect(fetchNative('POST', 'https://api.example.com/x', 'https://api.example.com/x', { platform: 'ios' })).toBe(true);
-    expect(fetchNative('GET', 'http://localhost/_capacitor_http_interceptor_?u=x', undefined, { platform: 'ios' })).toBe(true); // an interceptor request stays skipped
+  it('iOS and Android agree: the GET interceptor path is native on both (an iPhone and an Android device recorded it natively)', () => {
+    for (const platform of ['ios', 'android']) {
+      expect(fetchNative('GET', 'https://api.example.com/x', 'https://api.example.com/x', { platform }), platform).toBe(true);
+      expect(fetchNative('POST', 'https://api.example.com/x', 'https://api.example.com/x', { platform }), platform).toBe(true);
+      expect(fetchNative('GET', '/relative', 'http://localhost/relative', { platform }), platform).toBe(false);
+    }
   });
   it('interceptor helpers', () => {
     expect(isInterceptorRequest('http://localhost/_capacitor_http_interceptor_?u=x', 'http://localhost')).toBe(true);
@@ -1269,7 +1270,7 @@ describe('WebSocket proxy', () => {
 describe('CapacitorHttp detection', () => {
   it('iOS 7 and 8 read the native config', async () => {
     const host = makeHost({ CapacitorNativeConfig: { httpEnabled: true }, Capacitor: { getServerUrl: () => 'capacitor://localhost' }, location: { href: 'capacitor://localhost/', origin: 'null' } });
-    const { events } = install(host, { platform: 'ios', iosInterceptorIsNative: true });
+    const { events } = install(host, { platform: 'ios' });
     await (host.fetch as AnyFn)('https://native.example/x', { method: 'POST' });
     await (host.fetch as AnyFn)('capacitor://localhost/asset.json');
     await settle();
@@ -1279,13 +1280,13 @@ describe('CapacitorHttp detection', () => {
     const webFetch = vi.fn(async () => response('x'));
     const webXhr = FakeXhr;
     const enabledHost = makeHost({ fetch: vi.fn(async () => response('x')), CapacitorWebFetch: webFetch, XMLHttpRequest: capacitorXhr(FakeXhr), CapacitorWebXMLHttpRequest: { fullObject: webXhr }, Capacitor: { getServerUrl: () => 'capacitor://localhost' } });
-    const first = install(enabledHost, { platform: 'ios', iosInterceptorIsNative: true });
+    const first = install(enabledHost, { platform: 'ios' });
     await (enabledHost.fetch as AnyFn)('https://native.example/x', { method: 'POST' });
     await settle();
     expect(first.events).toEqual([]); // enabled: the POST is native
     first.restore();
     // a relaunch in the same runtime reads the cached verdict (our own wrappers do not change it)
-    const second = install(enabledHost, { platform: 'ios', iosInterceptorIsNative: true });
+    const second = install(enabledHost, { platform: 'ios' });
     await (enabledHost.fetch as AnyFn)('https://native.example/y', { method: 'POST' });
     await settle();
     expect(second.events).toEqual([]);

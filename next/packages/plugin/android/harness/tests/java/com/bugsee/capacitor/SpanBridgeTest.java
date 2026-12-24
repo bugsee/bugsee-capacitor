@@ -39,6 +39,7 @@ public class SpanBridgeTest {
         boolean noChild;
         boolean childrenBornFinished;
         boolean throwOnGetter;
+        boolean throwOnIsFinished;
         boolean childrenThrowOnGetter;
         final String id;
         final boolean sampled;
@@ -89,7 +90,12 @@ public class SpanBridgeTest {
         @Override public String getOperation() { return "op"; }
         @Override public String getDescription() { return null; }
         @Override public Map<String, Object> getAttributes() { return attributes; }
-        @Override public boolean isFinished() { return finished; }
+        @Override public boolean isFinished() {
+            if (throwOnIsFinished) {
+                throw new IllegalStateException("native text /private/path");
+            }
+            return finished;
+        }
         @Override public void finish() { guard("finish"); end(null); }
         @Override public void finish(final SpanStatus s) { guard("finish:" + s); end(s); }
         private void end(final SpanStatus s) {
@@ -118,6 +124,7 @@ public class SpanBridgeTest {
     private boolean sdkSpanBornFinished;
     private boolean sdkThrows;
     private boolean sdkSpanGetterThrows;
+    private boolean sdkSpanIsFinishedThrows;
     private int nextId = 1;
     private final Object owner = new Object();
 
@@ -137,6 +144,7 @@ public class SpanBridgeTest {
             final FakeSpan span = new FakeSpan("s" + nextId++, true);
             span.finished = sdkSpanBornFinished;
             span.throwOnGetter = sdkSpanGetterThrows;
+            span.throwOnIsFinished = sdkSpanIsFinishedThrows;
             started.add(span);
             return span;
         }).when(sdk).startTransaction(anyString(), anyString(), any());
@@ -419,6 +427,14 @@ public class SpanBridgeTest {
         started.get(1).finished = true;
         assertReason(Outcome.Reason.STALE, spans.finish(h2, null));
         assertEquals(0, runtime.spans.size());
+    }
+
+    @Test
+    public void aSpanThatCannotSayWhetherItIsFinishedIsStillCancelledAndNotHeld() {
+        sdkSpanIsFinishedThrows = true;
+        assertReason(Outcome.Reason.FAILED, spans.startTransaction(owner, "n", "o", null));
+        assertEquals(0, runtime.spans.size());
+        assertTrue("the span is cancelled although isFinished throws", started.get(0).calls.contains("finish:CANCELLED"));
     }
 
     @Test

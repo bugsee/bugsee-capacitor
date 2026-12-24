@@ -90,10 +90,18 @@ final class SpanBridge {
     /** Cancels what is no longer held; one span the SDK refuses must not strand the others. Caller holds the lock. */
     private static void cancel(final List<SpanHandles.Entry> entries) {
         for (final SpanHandles.Entry entry : entries) {
+            // A span that cannot say whether it is finished is cancelled anyway: finishing a finished span is the SDK's own no-op.
+            boolean finished = false;
             try {
-                if (!entry.span.isFinished()) {
-                    entry.span.finish(SpanStatus.CANCELLED);
-                }
+                finished = entry.span.isFinished();
+            } catch (final Throwable t) {
+                Diag.failure("spanFinished", t.getClass());
+            }
+            if (finished) {
+                continue;
+            }
+            try {
+                entry.span.finish(SpanStatus.CANCELLED);
             } catch (final Throwable t) {
                 Diag.failure("cancelSpan", t.getClass());
             }

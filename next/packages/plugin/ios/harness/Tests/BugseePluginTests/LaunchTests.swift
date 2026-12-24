@@ -33,6 +33,19 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(rig.driver.launches.isEmpty)
     }
 
+    // as on Android: an integral number inside the 32-bit range (a whole Double is fine), nothing else
+    func testACrashMaskMustBeAnIntegerInsideTheInt32Range() {
+        let rig = Rig()
+        for bad in [1.5, 63.5, 2147483648.0, -2147483649.0, 1.0e300] {
+            XCTAssertFailure(launch(rig, options: [sig: bad]), "bugsee.launch.invalid", file: #filePath, line: #line)
+        }
+        XCTAssertTrue(rig.driver.launches.isEmpty)
+        XCTAssertSuccess(launch(rig, options: [sig: 63.0]))
+        XCTAssertSuccess(launch(rig, options: [sig: 2147483647]))
+        XCTAssertSuccess(launch(rig, options: [sig: -2147483648]))
+        XCTAssertEqual(rig.driver.launches.map { $0.options[sig] as? Int }, [63, 2147483647, -2147483648])
+    }
+
     // internal and non-namespaced keys must never come from customer input
     func testInternalAndNonNamespacedKeysAreNeverForwarded() {
         let rig = Rig()

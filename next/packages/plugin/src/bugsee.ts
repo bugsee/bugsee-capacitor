@@ -13,7 +13,7 @@ import type {
   NetworkEventData,
   SdkStatus,
 } from './core/index.js';
-import { OptionValueError, expandLaunchOptions, hasLoneSurrogate, toNativeOptions, validateOptionValues } from './privacy/index.js';
+import { OptionValueError, expandLaunchOptions, hasLoneSurrogate, toNativeOptions, validateOptionValues, valueVerdicts } from './privacy/index.js';
 import type { ViewportWindowLike } from './privacy/index.js';
 import type { AndroidLaunchOptions, IosLaunchOptions, SharedLaunchOptions } from './privacy/generated/launch-options.js';
 import {
@@ -224,9 +224,8 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * The crash-signal mask, `captureCrashSignals` (a number; the raw key is `com.bugsee.option.capture.crash-signals`), is optional: when it is
    * left out nothing is sent for it and each native SDK applies its own default.
    *
-   * On a platform without a native SDK (web) the options are still checked, against both platforms' tables: an object neither platform accepts
-   * (a typo, a value wrong for both platforms) rejects `bugsee.launch.invalid`, so most mistakes show up in a browser build too. A wrong value for a key only one platform
-   * has is not caught there (the other platform drops that key unchecked); a launch on a device rejects it.
+   * On a platform without a native SDK (web) the options are still checked, key by key, against the tables of the platforms that register the key: a typo, an internal key, or a
+   * value that no platform which has the key accepts (this includes a wrong value for a key only one platform has), or a set that no single platform takes in full, rejects `bugsee.launch.invalid`, so most mistakes show up in a browser build too.
    *
    * A debug build of the host app that is configured for a development endpoint never falls back to the default backend: an unusable value rejects `bugsee.launch.invalid`, a configuration native cannot read rejects `bugsee.launch.unavailable` (A44).
    *
@@ -253,7 +252,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * accepted of them can be inspected with `getHostLaunchOptions()` (a snapshot for reading, not a copy to pass back). `relaunch({})` is an explicit empty set: it launches with all SDK defaults. The options are validated before anything stops (typed names and sections are turned into raw keys first, as in `launch()`): any set `launch()` would refuse (for example a bad value, an internal key, a key outside
    * `com.bugsee.option.*` or one no platform registers, a typed-name conflict or malformed section, a throwing getter), a set that is not an object, and on iOS a string value with a lone surrogate (native refuses that text), all reject `bugsee.relaunch.invalid` and leave the running SDK alone; a key of the
    * other platform only is dropped, as in `launch()`.
-   * On a platform with no native SDK (web) `relaunch` only checks that its argument is an object (unlike `launch()`, which also checks the options).
+   * On a platform with no native SDK (web) `relaunch` checks its options exactly as `launch()` does there (see `launch()`; the code is `bugsee.relaunch.invalid`).
    *
    * A bare `relaunch()` replays the options of the last `launch()` or `relaunch()` as they were, including a set that had no crash-signals mask (none is sent then). While a launch is still in progress the relaunch queues behind it and replays the options that launch set.
    *
@@ -270,7 +269,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * the secure regions the app asked for are applied to the new runtime before its native launch, and an SDK blackout the app asked for is asked for again before the new native launch (the stop ends it in the SDK, and the facade asks again, as a native relaunch would; if that fails the relaunch rejects `bugsee.startBlackout.failed`; an app `stop()` of the launched SDK before the relaunch ended the blackout, so that relaunch starts without one). The native relaunch calls are not used: they would bypass
    * the wrapper's own start and stop (the wrapper channel, the Android startup hold, the page's secure regions).
    * The console capture is restored by the stop and patched again after the new launch succeeded (decided by the new set's `captureLogs` and level; the app's `setConsoleCapture` choice is kept).
-   * On a platform without a native SDK it checks that `options` is an object, then resolves and does nothing (the facade's one `unsupported` diagnostic, shared with `launch()`).
+   * On a platform without a native SDK it checks the options as `launch()` does, then resolves and does nothing (the facade's one `unsupported` diagnostic, shared with `launch()`).
    */
   relaunch(options?: LaunchOptions): Promise<void>;
   /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch() / relaunch()) tries again. On Android an error report (`logException`, `logUnhandledException`) still queued when the stop runs rejects `stale` and is not filed. */
@@ -284,19 +283,58 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
   getStatus(): SdkStatus | undefined;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Symbol and BigInt are callable, not constructible, but boxed values are `instanceof` them
+const EXOTIC: ReadonlyArray<Function> = [Map, Set, WeakMap, WeakSet, Date, RegExp, Promise, String, Number, Boolean, Symbol, BigInt];
+
+const SLOT_KEY = {};
+
+/**
+ * Probes for a built-in's internal slot, which a value from another realm (an iframe, a `vm` context) has too, unlike an `instanceof`. Each calls a prototype method
+ * on the value: that method reads only the slot, never a property, so a Proxy's `get` trap is not run (a Proxy has no slot and the call throws).
+ * Promise has no such probe, so it is left to the `instanceof` check.
+ */
+const SLOT_PROBES: ReadonlyArray<(v: object) => unknown> = [
+  (v) => Map.prototype.has.call(v, 0),
+  (v) => Set.prototype.has.call(v, 0),
+  (v) => WeakMap.prototype.has.call(v, SLOT_KEY),
+  (v) => WeakSet.prototype.has.call(v, SLOT_KEY),
+  (v) => Date.prototype.getTime.call(v),
+  (v) => Object.getOwnPropertyDescriptor(RegExp.prototype, 'global')!.get!.call(v), // returns undefined for RegExp.prototype itself, throws for a non-RegExp
+  (v) => String.prototype.valueOf.call(v),
+  (v) => Number.prototype.valueOf.call(v),
+  (v) => Boolean.prototype.valueOf.call(v),
+  (v) => Symbol.prototype.valueOf.call(v),
+  (v) => BigInt.prototype.valueOf.call(v),
+];
+
+function hasBuiltInSlot(options: object): boolean {
+  for (const probe of SLOT_PROBES) {
+    try {
+      probe(options);
+      return true;
+    } catch {
+      // not this kind
+    }
+  }
+  return false;
+}
+
 /**
  * True for a defined `options` that is not an object a customer writes as options: `null`, a primitive, a function, an array and the
  * built-in exotic objects (Map, Set, Date, RegExp, Promise, boxed primitives, including Symbol and BigInt), which the option gate would read as "no options" and start the SDK
  * on defaults. A class instance, a null-prototype object and a Proxy of an object pass (their own enumerable keys are read). Never throws.
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Symbol and BigInt are callable, not constructible, but boxed values are `instanceof` them
-const EXOTIC: ReadonlyArray<Function> = [Map, Set, WeakMap, WeakSet, Date, RegExp, Promise, String, Number, Boolean, Symbol, BigInt];
-
 function isNotAnOptionsObject(options: unknown): boolean {
   if (options === undefined) return false;
   try {
-    // No property of `options` is read here (an `instanceof` consults only the prototype), so a throwing getter or Proxy get trap is left to the gate, which names its key.
-    return options === null || typeof options !== 'object' || Array.isArray(options) || EXOTIC.some((c) => options instanceof c); // each throws for a revoked Proxy
+    // No property of `options` is read here (an `instanceof` consults only the prototype, a slot probe no property), so a throwing getter or Proxy get trap is left to the gate, which names its key.
+    return (
+      options === null ||
+      typeof options !== 'object' ||
+      Array.isArray(options) ||
+      hasBuiltInSlot(options) || // also a Map, Date, ... of another realm
+      EXOTIC.some((c) => options instanceof c) // each throws for a revoked Proxy
+    );
   } catch {
     return true;
   }
@@ -362,20 +400,52 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // same stop, so a launch() called during a later stop() starts again after it instead of returning the result that stop ends.
   let launchingAfter: Promise<void> | undefined;
   let warnedUnsupported = false;
-  // Web has no native SDK and so no platform to check against: the options are refused only when NEITHER platform's tables accept them (a typo,
-  // a value wrong for a key both platforms have, an internal key), so an object that is right for one platform passes. That also means a wrong value
-  // for a key only one platform has passes here (the other platform drops that key unchecked); a device launch catches it. Names the key (never the value) in a diagnostic.
-  const optionsAcceptedOnWeb = (options: unknown): boolean => {
-    let rejected: string | undefined;
-    for (const p of ['android', 'ios'] as const) {
+  // Web has no native SDK and so no platform to check against. Every key is checked against the platforms that register it, and refused when
+  // none of them accepts its value, or when no one platform accepts all of its keys (a typo, an internal key, a wrong value for a key both platforms have, a wrong value for a key only one platform has).
+  // So an object that is right for one platform passes, and a key one platform lacks is judged by the other. Names the key (never the value) in a diagnostic.
+  const optionsAcceptedOnWeb = (op: 'launch' | 'relaunch', options: unknown): boolean => {
+    const platforms = ['android', 'ios'] as const;
+    const keyOf = (caught: unknown): string | undefined => (caught instanceof OptionValueError ? caught.key : undefined);
+    const expanded: Partial<Record<(typeof platforms)[number], unknown>> = {};
+    let expandKey: string | undefined;
+    for (const p of platforms) {
       try {
-        validateOptionValues(p, expandLaunchOptions(p, options));
-        return true;
+        expanded[p] = expandLaunchOptions(p, options);
       } catch (caught) {
-        if (rejected === undefined && caught instanceof OptionValueError) rejected = caught.key;
+        expandKey ??= keyOf(caught);
       }
     }
-    if (rejected !== undefined) diag(sink, `launch.options rejected ${rejected}`);
+    const fallback = expanded.android ?? expanded.ios;
+    if (!expanded.android && !expanded.ios && options !== undefined) return rejectWeb(op, expandKey);
+    // A typed shared enum name one platform lacks (`Raw` on iOS) fails that platform's expansion only. That platform then judges the other's raw keys, so its own keys are still checked.
+    const verdicts = new Map<string, boolean>();
+    let refused = false;
+    let refusedKey: string | undefined;
+    let firstOwnBad: string | undefined;
+    let wholeSetFits = false; // some platform accepts every key it registers: the whole set is a launch that platform would take (a key of the other platform it drops)
+    for (const p of platforms) {
+      try {
+        const own = valueVerdicts(p, p in expanded ? expanded[p] : fallback);
+        for (const [key, ok] of own) verdicts.set(key, ok || verdicts.get(key) === true);
+        const ownBad = [...own].find(([, ok]) => !ok)?.[0];
+        if (ownBad === undefined) wholeSetFits = true;
+        else firstOwnBad ??= ownBad;
+      } catch (caught) {
+        refusedKey = keyOf(caught); // an internal or unregistered key, a throwing getter: the same on both platforms
+        refused = true;
+        break;
+      }
+    }
+    if (refused) return rejectWeb(op, refusedKey);
+    // Every key needs a platform that registers it and accepts its value (so a wrong value for a key only one platform has is caught), and one platform has to take all its keys
+    // together (a key only Android refuses beside a key only iOS refuses is no launch on either).
+    const bad = [...verdicts].find(([, ok]) => !ok)?.[0];
+    if (bad !== undefined) return rejectWeb(op, bad);
+    if (wholeSetFits) return true;
+    return rejectWeb(op, firstOwnBad);
+  };
+  const rejectWeb = (op: 'launch' | 'relaunch', key: string | undefined): false => {
+    if (key !== undefined) diag(sink, `${op}.options rejected ${key}`);
     return false;
   };
   // Blackout bookkeeping (contract A34). `blackoutWanted` is what the app asked for (set when a start or end call is MADE, so a call still
@@ -933,7 +1003,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (platform !== 'android' && platform !== 'ios') {
         if (!warnedUnsupported) diag(sink, `launch unsupported on ${platform}`);
         warnedUnsupported = true;
-        return optionsAcceptedOnWeb(options) ? Promise.resolve() : Promise.reject(new BugseeError('bugsee.launch.invalid'));
+        return optionsAcceptedOnWeb('launch', options) ? Promise.resolve() : Promise.reject(new BugseeError('bugsee.launch.invalid'));
       }
       return begin('launch', () => ({ token, options }));
     },
@@ -946,7 +1016,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (platform !== 'android' && platform !== 'ios') {
         if (!warnedUnsupported) diag(sink, `relaunch unsupported on ${platform}`);
         warnedUnsupported = true;
-        return Promise.resolve();
+        return optionsAcceptedOnWeb('relaunch', options) ? Promise.resolve() : Promise.reject(new BugseeError('bugsee.relaunch.invalid'));
       }
       // Checked and copied NOW, before anything is stopped: an invalid set must leave the running SDK alone, and a caller changing its
       // object while the stop runs changes nothing. (`launch` validates again when it starts, which cannot differ for the same copy.)

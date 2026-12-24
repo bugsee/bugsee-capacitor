@@ -103,6 +103,10 @@ describe('the generator refuses what it cannot vouch for', () => {
     expect(() => generate(dup)).toThrow(/duplicate key/);
     const typo = { ...ok, android: Buffer.from(JSON.stringify({ ...android, options: [{ ...android.options[0], tyep: 1 }, ...android.options.slice(1)] })) };
     expect(() => generate(typo)).toThrow(/unrecognised field/);
+    for (const entry of [null, [], 'key', 7]) {
+      const bad = { ...ok, android: Buffer.from(JSON.stringify({ ...android, options: [...android.options, entry] })) };
+      expect(() => generate(bad), JSON.stringify(entry)).toThrow(/^option tables: .*an options entry is not an object/);
+    }
     expect(() => generate({ ...ok, ios: Buffer.from('not json') })).toThrow(/not valid JSON/);
     expect(() => generate({ ...ok, ios: Buffer.from('null') })).toThrow(/not a JSON object/);
   });

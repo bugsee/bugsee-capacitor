@@ -149,9 +149,14 @@ final class BridgeCore {
         guard let token = token, !token.isEmpty, let dict = try? JSONPayload.object(optionsJson) else {
             completion(.failure(.invalid(op))); return
         }
-        // The crash-signals mask is optional: left out (or null), nothing is sent for it and the SDK applies its own default. One that is given must be a number.
-        if let signals = dict[WrapperConstants.crashSignalsOption], !(signals is NSNull), JSONPayload.isBool(signals) || !(signals is NSNumber) {
-            completion(.failure(.invalid(op))); return
+        // The crash-signals mask is optional: left out (or null), nothing is sent for it and the SDK applies its own default. One that is given must be
+        // an integral number inside the 32-bit range, as on Android (a fraction, a number outside the range, a Boolean or a text rejects the launch).
+        var crashSignals: Int32?
+        if JSONPayload.value(dict, WrapperConstants.crashSignalsOption) != nil {
+            guard let d = JSONPayload.number(dict, WrapperConstants.crashSignalsOption), let mask = Int32(exactly: d) else {
+                completion(.failure(.invalid(op))); return
+            }
+            crashSignals = mask
         }
         var options: [String: Any] = [:]
         for (key, value) in dict {
@@ -161,6 +166,7 @@ final class BridgeCore {
             if value is NSNull { continue }
             options[key] = value
         }
+        if let mask = crashSignals { options[WrapperConstants.crashSignalsOption] = NSNumber(value: mask) }
         // A44: a debug build of the host app may carry a development endpoint; a bad one refuses the launch (invalid), and so does one that cannot be read (unavailable).
         do {
             if let endpoint = try endpointSource() { options[DebugEndpoint.optionKey] = endpoint }

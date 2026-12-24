@@ -1037,7 +1037,8 @@ export class SecureRegionTracker<E = unknown> {
       this.once('measure', 'bugsee: secure region measurement failed (unusable result)');
       return;
     }
-    this.safely(() => this.registry.set(item.surface, item.display, item.id, rects));
+    const measured: readonly Rect[] = rects; // a const: TypeScript before 5.4 does not keep a `let`'s narrowing inside the closure
+    this.safely(() => this.registry.set(item.surface, item.display, item.id, measured));
   }
 
   private tick(): void {

@@ -1373,3 +1373,45 @@ describe('snapshot at production and clock timer hygiene', () => {
 
 afterEach(() => vi.useRealTimers());
 beforeEach(() => undefined);
+
+describe('FlushWatch: what a held event reports once a later flush submits it', () => {
+  const watcher = () => {
+    const events: string[] = [];
+    return { events, watch: { begin: () => events.push('begin'), settled: (o: string) => events.push(o) } as never };
+  };
+  it('reports begin and settled for a held log and breadcrumb that are submitted; the call itself still resolves queued', async () => {
+    const { channel, status } = await setup();
+    const a = watcher();
+    const b = watcher();
+    expect(await channel.log({ message: 'a', level: LOG_LEVEL.Info }, a.watch)).toBe('queued');
+    expect(await channel.breadcrumb({ message: 'b', level: 'info' }, b.watch)).toBe('queued');
+    expect(a.events).toEqual([]);
+    await status('Launching');
+    expect(a.events).toEqual(['begin', 'submitted']);
+    expect(b.events).toEqual(['begin', 'submitted']);
+  });
+  it('reports dropped-failed when the flush submit is rejected', async () => {
+    const { m, channel, status } = await setup();
+    const a = watcher();
+    await channel.log({ message: 'a', level: LOG_LEVEL.Info }, a.watch);
+    m.rejects['channelLog'] = new Error('native');
+    await status('Launching');
+    expect(a.events).toEqual(['begin', 'dropped-failed']);
+  });
+  it('says nothing for a direct submit, a filtered held event, or a throwing observer (the flush goes on)', async () => {
+    const { channel, status, filters, m } = await setup();
+    const direct = watcher();
+    await status('Launching');
+    expect(await channel.log({ message: 'd', level: LOG_LEVEL.Info }, direct.watch)).toBe('submitted');
+    expect(direct.events).toEqual([]);
+    await status('Stopping');
+    const dropped = watcher();
+    filters.set('log', ((e: { message: string }) => (e.message === 'x' ? { drop: true } : { drop: false, event: e })) as never);
+    await channel.log({ message: 'x', level: LOG_LEVEL.Info }, dropped.watch);
+    const boom = { begin: () => { throw new Error('x'); }, settled: () => { throw new Error('y'); } };
+    await channel.log({ message: 'y', level: LOG_LEVEL.Info }, boom);
+    await status('Launching');
+    expect(m.named('channelLog').map((c) => (c.args as LogArgs).message)).toContain('y');
+    expect(dropped.events).toEqual([]);
+  });
+});

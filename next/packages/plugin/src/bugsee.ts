@@ -8,6 +8,7 @@ import type {
   BugseeWrapperBridge,
   DiagnosticSink,
   EventFilter,
+  FlushWatch,
   LogEventData,
   NetworkEventData,
   SdkStatus,
@@ -26,6 +27,7 @@ import {
   createRateLimiter,
   monotonicNow,
 } from './console-capture.js';
+import type { FailureBreaker } from './console-capture.js';
 
 import { NAVIGATION_CATEGORY, createNavigationCapture } from './navigation-capture.js';
 import type { NavigationCaptureOptions, NavigationEnv } from './navigation-capture.js';
@@ -296,6 +298,47 @@ function isNotAnOptionsObject(options: unknown): boolean {
   }
 }
 
+/**
+ * Counts refused captures and names them (count only) in one `<what> dropped N` diagnostic: sent by a timer at most once a second after the
+ * first refusal, and at once on `flush()` (when the capture is removed), so a burst followed by silence is still reported.
+ */
+function createDroppedDiag(send: (count: number) => void): { note(): void; flush(): void } {
+  let skipped = 0;
+  let sentAt = -Infinity;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = (): void => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    if (skipped <= 0) return;
+    const count = skipped;
+    skipped = 0;
+    sentAt = monotonicNow();
+    send(count);
+  };
+  return {
+    note() {
+      skipped += 1;
+      if (timer !== undefined) return;
+      timer = setTimeout(flush, Math.max(0, DROPPED_DIAG_INTERVAL_MS - (monotonicNow() - sentAt)));
+      (timer as { unref?: () => void }).unref?.();
+    },
+    flush,
+  };
+}
+
+/** What a held line or breadcrumb does to the failure breaker and the outstanding-submit count once a later flush submits it. */
+function flushWatch(breaker: FailureBreaker, outstanding: { count: number }): FlushWatch {
+  return {
+    begin: () => {
+      outstanding.count += 1;
+    },
+    settled: (outcome) => {
+      outstanding.count -= 1;
+      breaker.record(outcome === 'dropped-failed');
+    },
+  };
+}
+
 export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const platform = deps.platform ?? Capacitor.getPlatform();
   // Console capture (A39). `suppress` keeps the customer's own sink and log filter, which run on our async paths, from feeding the capture.
@@ -374,8 +417,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let consoleBreaker = createFailureBreaker();
   let consoleLimiter = createRateLimiter();
   let consoleSevereLimiter = createRateLimiter(undefined, RATE_BURST_SEVERE, RATE_PER_SECOND_SEVERE);
-  let consoleSkipped = 0;
-  let consoleDiagAt = -Infinity;
+  const consoleDropped = createDroppedDiag((count) => diag(sink, `consoleCapture dropped ${count}`));
   let consoleOutstanding = { count: 0 }; // submits not yet answered (a new object per launch, so a late answer of an old launch is not counted); a native call that never answers must not pile lines up without bound
   let removeConsole: (() => void) | undefined;
   const syncConsole = (): void => {
@@ -385,15 +427,10 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       const [breaker, limiter, severeLimiter, maxLevel, outstanding] = [consoleBreaker, consoleLimiter, consoleSevereLimiter, consoleMaxLevelValue, consoleOutstanding];
       removeConsole = consoleCapture.install(
         (message, level) => {
-          // Lines refused by the breaker or a rate limiter are counted, and named (count only) when a later line gets through, at most once a second.
-          if (consoleSkipped > 0 && monotonicNow() - consoleDiagAt >= DROPPED_DIAG_INTERVAL_MS) {
-            diag(sink, `consoleCapture dropped ${consoleSkipped}`);
-            consoleSkipped = 0;
-            consoleDiagAt = monotonicNow();
-          }
-          // The channel never rejects; its outcome tells a failed submit from a held or filtered line.
+          // The channel never rejects; its outcome tells a failed submit from a held or filtered line. A held line reports its later flush
+          // through `flushWatch` (it then counts for the breaker and for the cap like a direct one).
           outstanding.count += 1;
-          void rt.channel.log({ message, level, tag: CONSOLE_TAG, source: LOG_SOURCE.WebView }).then(
+          void rt.channel.log({ message, level, tag: CONSOLE_TAG, source: LOG_SOURCE.WebView }, flushWatch(breaker, outstanding)).then(
             (outcome) => {
               outstanding.count -= 1;
               if (outcome === 'dropped-failed') breaker.record(true);
@@ -413,13 +450,14 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
           const share = severe ? 0.75 : 0.5;
           const room = rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * share && rt.channel.stats().queued.log < DEFAULT_MAX_QUEUE * share;
           if (room && outstanding.count < CONSOLE_MAX_OUTSTANDING && breaker.allow() && (severe ? severeLimiter : limiter).take()) return true;
-          consoleSkipped += 1;
+          consoleDropped.note(); // refused by the breaker, a limiter or the budgets: named by the timer or at removal
           return false;
         },
       );
-    } else {
-      removeConsole?.();
+    } else if (removeConsole) {
+      removeConsole();
       removeConsole = undefined;
+      consoleDropped.flush(); // after the capture is removed: the app's sink may call back into the switch
     }
   };
   const endConsole = (): void => {
@@ -437,28 +475,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let navigationBreaker = createFailureBreaker();
   let navigationOutstanding = { count: 0 };
   let navigationLimiter = createRateLimiter(undefined, NAVIGATION_BURST, NAVIGATION_PER_SECOND);
-  let navigationSkipped = 0;
-  let navigationDiagAt = -Infinity;
-  let navigationDiagTimer: ReturnType<typeof setTimeout> | undefined;
+  const navigationDropped = createDroppedDiag((count) => diag(sink, `navigationCapture dropped ${count}`));
   let removeNavigation: (() => void) | undefined;
-  // Names the refused navigations (count only). Sent on a timer, at most once a second, and when the capture is removed, so a burst followed by
-  // silence is still reported.
-  const flushNavigationDiag = (): void => {
-    if (navigationDiagTimer !== undefined) clearTimeout(navigationDiagTimer);
-    navigationDiagTimer = undefined;
-    if (navigationSkipped <= 0) return;
-    const count = navigationSkipped;
-    navigationSkipped = 0;
-    navigationDiagAt = monotonicNow();
-    diag(sink, `navigationCapture dropped ${count}`);
-  };
-  const noteNavigationSkipped = (): void => {
-    navigationSkipped += 1;
-    if (navigationDiagTimer !== undefined) return;
-    const wait = Math.max(0, DROPPED_DIAG_INTERVAL_MS - (monotonicNow() - navigationDiagAt));
-    navigationDiagTimer = setTimeout(flushNavigationDiag, wait);
-    (navigationDiagTimer as { unref?: () => void }).unref?.();
-  };
   const syncNavigation = (): void => {
     // The dropped-count diagnostic goes to the app's sink, which may call back into the switch: it is sent only after this sync has finished
     // (installed or not), so a nested call sees the final state and cannot leave an installation this one then overwrites.
@@ -470,7 +488,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     try {
       installNavigation();
     } finally {
-      if (removed) flushNavigationDiag();
+      if (removed) navigationDropped.flush();
     }
   };
   const installNavigation = (): void => {
@@ -480,9 +498,9 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     removeNavigation = navigationCapture.install(
       navigationChoice.options,
       ({ from, to, method }) => {
-        // The channel never rejects; its outcome tells a failed submit from a held or filtered breadcrumb.
+        // The channel never rejects; its outcome tells a failed submit from a held or filtered breadcrumb (a held one reports its later flush through the watch).
         outstanding.count += 1;
-        void rt.channel.breadcrumb({ message: to, level: 'info', category: NAVIGATION_CATEGORY, type: NAVIGATION_CATEGORY, data: { from, to, method } }).then(
+        void rt.channel.breadcrumb({ message: to, level: 'info', category: NAVIGATION_CATEGORY, type: NAVIGATION_CATEGORY, data: { from, to, method } }, flushWatch(breaker, outstanding)).then(
           (outcome) => {
             outstanding.count -= 1;
             if (outcome === 'dropped-failed') breaker.record(true);
@@ -496,7 +514,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       () => {
         const room = rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * 0.5 && rt.channel.stats().queued.breadcrumb < DEFAULT_MAX_QUEUE * 0.5;
         if (room && outstanding.count < NAVIGATION_MAX_OUTSTANDING && breaker.allow() && limiter.take()) return true;
-        noteNavigationSkipped();
+        navigationDropped.note();
         return false;
       },
     );
@@ -599,16 +617,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       consoleBreaker = createFailureBreaker();
       consoleLimiter = createRateLimiter();
       consoleSevereLimiter = createRateLimiter(undefined, RATE_BURST_SEVERE, RATE_PER_SECOND_SEVERE);
-      consoleSkipped = 0;
-      consoleDiagAt = -Infinity;
       consoleOutstanding = { count: 0 };
       consoleRuntime = rt;
       syncConsole();
       navigationLimiter = createRateLimiter(undefined, NAVIGATION_BURST, NAVIGATION_PER_SECOND);
       navigationBreaker = createFailureBreaker();
       navigationOutstanding = { count: 0 };
-      navigationSkipped = 0;
-      navigationDiagAt = -Infinity;
       navigationRuntime = rt;
       syncNavigation();
       // A48: one read of what the build recorded, after everything else, so it can neither delay nor fail the launch.

@@ -22,8 +22,8 @@ public class MinSdkCompatibilityTest {
     private static final Pattern CONSTRUCTOR_CALL = Pattern.compile("\\b(?:super|new\\s+[\\w.]*(?:Exception|Throwable|Error))\\s*\\(");
     /** java.util.function is API 24 (and is not desugared without the host opting in). */
     private static final Pattern FUNCTION_PACKAGE = Pattern.compile("java\\.util\\.function\\.");
-    /** Owned by the debug-endpoint change (#176); the lint baseline holds its one known finding until that lands. */
-    private static final List<String> NOT_SCANNED = Arrays.asList("DebugEndpoint.java");
+    /** Files the textual scan skips: none. */
+    private static final List<String> NOT_SCANNED = Arrays.asList();
 
     @Test
     public void shippedSourcesUseNoApi24Shapes() {

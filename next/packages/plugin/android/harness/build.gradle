@@ -46,12 +46,11 @@ project(':bugsee-plugin') {
             }
             // Android Lint NewApi at the plugin's own minSdk: a call above it (an API 24 Exception constructor, java.util.function) is a
             // NoSuchMethodError or NoClassDefFoundError on Android 5.1/6.0. Lint never ran before, which is how both got in. Nothing else is
-            // checked here. The baseline holds findings owned by another change; an entry that no longer matches is harmless.
+            // checked here.
             lint {
                 checkOnly 'NewApi'
                 abortOnError true
                 warningsAsErrors true
-                baseline = new File(rootProject.projectDir, 'lint-baseline.xml')
             }
         }
         dependencies {

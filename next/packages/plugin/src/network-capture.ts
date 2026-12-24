@@ -411,6 +411,8 @@ interface WrapperEntry {
 interface Slot {
   readonly wrappers: WeakMap<object, WrapperEntry>;
   iosHeuristic?: boolean;
+  /** The live install's way to instrument an XMLHttpRequest instance (an instance made under an earlier install is handed to it at its next `open`). */
+  instrumentXhr?: (xhr: object) => void;
 }
 
 function slotOf(host: NetworkHost): Slot {
@@ -892,6 +894,7 @@ function wrapXhr(ctx: Ctx): void {
   const define = (target: object, name: string, value: unknown): void => {
     Object.defineProperty(target, name, { value, configurable: true, writable: true, enumerable: false });
   };
+  const rebind = (xhr: object): void => instrument(xhr);
   const instrument = (xhr: object): void => {
     let state: XhrRecord | undefined;
     // A request the page abandoned (by `open`, from `onreadystatechange`) while it was DONE with no response: the browser still fires its own `error`,
@@ -921,6 +924,18 @@ function wrapXhr(ctx: Ctx): void {
       return { method, described, headers: new HeaderBag(ctx.options.headers), sent: false, ended: false };
     };
     define(xhr, 'open', function (this: unknown, ...args: unknown[]): unknown {
+      if (!entry.live) {
+        // An instance made under an install that ended (stop and launch, relaunch, capture switched off and on): the live install takes it over.
+        const next = ctx.slot.instrumentXhr;
+        if (next !== undefined && next !== rebind) {
+          try {
+            next(xhr);
+          } catch {
+            return apply(inherited('open'), this, args);
+          }
+          return apply((xhr as { open: Fn }).open, this, args);
+        }
+      }
       const previous = state;
       const pending = previous !== undefined && previous.sent && !previous.ended;
       const abandonedDone = pending && previous.done === true;
@@ -1096,8 +1111,10 @@ function wrapXhr(ctx: Ctx): void {
   });
   ctx.host.XMLHttpRequest = proxy;
   ctx.slot.wrappers.set(proxy as object, entry);
+  ctx.slot.instrumentXhr = rebind;
   ctx.restores.push(() => {
     entry.live = false;
+    if (ctx.slot.instrumentXhr === rebind) ctx.slot.instrumentXhr = undefined;
     try {
       if (ctx.host.XMLHttpRequest === proxy) ctx.host.XMLHttpRequest = current;
     } catch {

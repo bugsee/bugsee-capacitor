@@ -52,9 +52,14 @@ class FakeXhr {
   response: unknown = '';
   private plan = FakeXhr.plan;
   private opened = false;
+  readyState = 0;
+  private generation = 0;
   open(method: string, url: string): void {
+    if (method === 'CONNECT') throw new Error('SecurityError'); // a real `open` checks its arguments before it ends the request in flight
     FakeXhr.log.push(`open ${method} ${url}`);
     this.opened = true;
+    this.generation += 1;
+    this.readyState = 1;
   }
   setRequestHeader(name: string, value: string): void {
     FakeXhr.log.push(`header ${name}: ${value}`);
@@ -82,6 +87,7 @@ class FakeXhr {
     for (const fn of this.listeners.get(type) ?? []) fn();
   }
   private finish(): void {
+    const generation = this.generation;
     const outcome = this.plan.outcome ?? 'load';
     if (outcome === 'load') {
       this.status = this.plan.status ?? 200;
@@ -89,6 +95,9 @@ class FakeXhr {
       this.responseText = this.plan.text ?? '';
       this.responseURL = this.plan.url ?? '';
     }
+    this.readyState = 4;
+    this.dispatch('readystatechange');
+    if (generation !== this.generation) return; // reopened from `onreadystatechange`: the browser fires no `load` and no `loadend`
     this.dispatch(outcome);
     this.dispatch('loadend');
   }
@@ -794,6 +803,37 @@ describe('XMLHttpRequest reuse and one-shot headers', () => {
     expect(events).toHaveLength(4);
     expect(per('https://r.example/first')).toEqual([['before', '-'], ['complete', 200]]);
     expect(per('https://r.example/second')).toEqual([['before', '-'], ['complete', 200]]);
+  });
+  it('an instance reused from onreadystatechange at readyState 4 ends the first request with its response', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    FakeXhr.plan = { status: 200 };
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const xhr = new XHR();
+    let again = true;
+    xhr.addEventListener('readystatechange', () => {
+      if (!again) return;
+      again = false;
+      xhr.open('GET', 'https://r.example/second');
+      xhr.send();
+    });
+    xhr.open('GET', 'https://r.example/first');
+    xhr.send();
+    await settle();
+    const first = events.find((e) => e['url'] === 'https://r.example/first')!['id'];
+    expect(events.filter((e) => e['id'] === first).map((e) => [e['stage'], e['responseCode'] ?? '-'])).toEqual([['before', '-'], ['complete', 200]]);
+  });
+  it('an `open` that throws leaves the request in flight alone', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    FakeXhr.plan = { status: 200 };
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const xhr = new XHR();
+    xhr.open('GET', 'https://r.example/first');
+    xhr.send();
+    expect(() => xhr.open('CONNECT', 'https://r.example/x')).toThrow();
+    await settle();
+    expect(events.map((e) => [e['stage'], e['responseCode'] ?? '-'])).toEqual([['before', '-'], ['complete', 200]]);
   });
   it('an `open` that abandons a request in flight ends it as an abort', async () => {
     const host = makeHost();

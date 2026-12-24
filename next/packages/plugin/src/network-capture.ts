@@ -891,20 +891,29 @@ function wrapXhr(ctx: Ctx): void {
       return { method, described, headers: new HeaderBag(ctx.options.headers), sent: false, ended: false };
     };
     define(xhr, 'open', function (this: unknown, ...args: unknown[]): unknown {
-      // A new `open` abandons the request before it; if that one never ended (an `open` inside `onreadystatechange` suppresses its `load`), it ends now.
       const previous = state;
+      const pending = previous !== undefined && previous.sent && !previous.ended;
+      // A request whose response already arrived (`readyState` 4) and is abandoned from `onreadystatechange`: `load` will not fire, so it ends now, read before
+      // the real `open` resets the instance.
+      if (pending && readProp('readyState') === 4) {
+        try {
+          previous.ended = true;
+          previous.outcome = 'load';
+          if (previous.record) finishXhr(previous);
+        } catch {
+          // observe only
+        }
+      }
+      // A real `open` checks its arguments first: when it throws, the request in flight carries on and keeps its own events.
+      const result = apply(inherited('open'), this, args);
       state = undefined;
       try {
-        if (previous && previous.sent && !previous.ended) {
+        // Still in flight: the new `open` abandons it (no event of its own follows).
+        if (pending && !previous.ended) {
           previous.ended = true;
           previous.outcome = 'abort';
           if (previous.record) finishXhr(previous);
         }
-      } catch {
-        // observe only
-      }
-      const result = apply(inherited('open'), this, args);
-      try {
         if (entry.live && ctx.active()) state = prepare(args);
       } catch {
         state = undefined;

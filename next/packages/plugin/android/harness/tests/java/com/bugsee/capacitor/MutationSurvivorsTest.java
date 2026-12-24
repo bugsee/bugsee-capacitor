@@ -282,6 +282,7 @@ public class MutationSurvivorsTest {
             }
 
         });
+        ops.endpointSource = c -> null;
         final List<Outcome> answers = new ArrayList<>();
         ops.launch(org.mockito.Mockito.mock(android.content.Context.class), "token", "{\"com.bugsee.option.capture.crash-signals\":1}", answers::add);
         assertEquals(1, answers.size());

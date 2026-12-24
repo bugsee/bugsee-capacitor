@@ -13,6 +13,10 @@ enum DebugEndpoint {
     /// The configuration is present but not usable: the launch is refused rather than sent to the default backend.
     struct Invalid: Error {}
 
+    /// The app's Info.plist could not be read in a DEBUG build (no dictionary), so whether a development endpoint is configured is unknown:
+    /// the launch is refused rather than sent to the default backend.
+    struct Unreadable: Error {}
+
     /// Where the launch reads the endpoint from.
     typealias Source = () throws -> String?
 
@@ -30,9 +34,12 @@ enum DebugEndpoint {
         try configured(info: Bundle.main.infoDictionary, isDebug: isDebugBuild)
     }
 
-    /// The pure rule: a release build gives nil whatever the entry holds; otherwise the normalised entry.
+    /// The pure rule: a release build gives nil whatever the entry holds; a DEBUG build with no readable Info.plist throws `Unreadable`;
+    /// otherwise the normalised entry.
     static func configured(info: [String: Any]?, isDebug: Bool) throws -> String? {
-        guard isDebug, let raw = info?[infoKey] else { return nil }
+        guard isDebug else { return nil }
+        guard let info = info else { throw Unreadable() }
+        guard let raw = info[infoKey] else { return nil }
         guard let text = raw as? String else { throw Invalid() }
         return try normalize(text)
     }

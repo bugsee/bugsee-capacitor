@@ -93,6 +93,14 @@ describe('patchAndroidDebugEndpoint', () => {
     expect(https.match(/DEBUG_ENDPOINT/g)).toHaveLength(1);
     expect(https).not.toContain('10.0.2.2');
   });
+  it('removes only the cleartext setting it wrote, never one that was already in the project', () => {
+    const own = MANIFEST.replace('<application ', '<application android:usesCleartextTraffic="true" ');
+    expect(patchAndroidDebugEndpoint(patchAndroidDebugEndpoint(own, 'https://staging.example.invalid'), '')).toBe(own);
+    const http = patchAndroidDebugEndpoint(own, 'http://10.0.2.2:8080');
+    expect(http.match(/usesCleartextTraffic/g)).toHaveLength(1);
+    expect(patchAndroidDebugEndpoint(http, '')).toBe(own);
+    expect(patchAndroidDebugEndpoint(patchAndroidDebugEndpoint(MANIFEST, 'http://10.0.2.2:8080'), 'http://10.0.2.2:8080').match(/usesCleartextTraffic/g)).toHaveLength(1);
+  });
   it('adds nothing without a value and throws on a bad file or value', () => {
     expect(patchAndroidDebugEndpoint(MANIFEST, '')).toBe(MANIFEST);
     expect(() => patchAndroidDebugEndpoint('<x/>', 'https://a.example.invalid')).toThrow();
@@ -113,6 +121,15 @@ describe('patchIosDebugEndpoint', () => {
     expect(http).toContain('NSAllowsLocalNetworking');
     expect(patchIosDebugEndpoint(http, 'https://staging.example.invalid')).not.toContain('NSAppTransportSecurity');
     expect(patchIosDebugEndpoint(http, '')).toBe(PLIST);
+  });
+  it('removes only the local-networking setting it wrote, never one that was already in the project', () => {
+    const ATS = '\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSAllowsLocalNetworking</key>\n\t\t<true/>\n\t</dict>\n';
+    const own = PLIST.replace('</dict>', `${ATS}</dict>`);
+    expect(patchIosDebugEndpoint(patchIosDebugEndpoint(own, 'http://localhost:8080'), '')).toBe(own);
+    expect(patchIosDebugEndpoint(own, '')).toBe(own);
+    const second = patchIosDebugEndpoint(patchIosDebugEndpoint(PLIST, 'http://localhost:8080'), 'http://localhost:9090');
+    expect(second.match(/NSAppTransportSecurity/g)).toHaveLength(1);
+    expect(patchIosDebugEndpoint(second, '')).toBe(PLIST);
   });
   it('escapes the value and throws on a bad file', () => {
     expect(patchIosDebugEndpoint(PLIST, 'https://a.example.invalid/p&q')).toContain('p&amp;q');

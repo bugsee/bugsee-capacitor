@@ -1039,6 +1039,7 @@ public class ReportHandlerTest {
         final WrapperRuntime runtime = TestSupport.runtime(new FakeEnv(), sdk);
         final BridgeOps.SdkPort port = mock(BridgeOps.SdkPort.class);
         final BridgeOps ops = new BridgeOps(runtime, null, port);
+        ops.endpointSource = c -> null; // the mock Context cannot be read, which refuses a launch (fail closed, A44)
         runtime.reportHandlers.state().attach(saving(new int[] {3}));
         assertEquals(3, runtime.reportHandlers.state().phases());
         final String options = "{\"com.bugsee.option.capture.crash-signals\":3}";

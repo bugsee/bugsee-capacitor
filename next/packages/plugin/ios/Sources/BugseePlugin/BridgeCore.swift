@@ -161,10 +161,15 @@ final class BridgeCore {
             if value is NSNull { continue }
             options[key] = value
         }
-        // A44: a debug build of the host app may carry a development endpoint; a bad one refuses the launch.
+        // A44: a debug build of the host app may carry a development endpoint; a bad one refuses the launch (invalid), and so does one that cannot be read (unavailable).
         do {
             if let endpoint = try endpointSource() { options[DebugEndpoint.optionKey] = endpoint }
-        } catch { completion(.failure(.invalid(op))); return }
+        } catch is DebugEndpoint.Invalid {
+            completion(.failure(.invalid(op))); return
+        } catch {
+            // Fail closed: whether an override is configured is unknown (an unreadable Info.plist), so nothing may go to the default backend.
+            completion(.failure(.unavailable(op))); return
+        }
         state.reportHandlers.jsLaunch()   // A52: a handler the page did not set before this launch is not wanted
         let identity = state.registry.currentIdentity ?? .initial
         // Identify the wrapper in the launch options.

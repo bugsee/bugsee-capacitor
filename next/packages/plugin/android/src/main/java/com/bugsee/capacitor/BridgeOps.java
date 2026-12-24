@@ -149,7 +149,7 @@ final class BridgeOps {
     private final SpanBridge spans;
     /** Where the development endpoint comes from (A44); a seam for the harness. */
     interface EndpointSource {
-        String endpoint(Context context) throws DebugEndpoint.Invalid;
+        String endpoint(Context context) throws DebugEndpoint.Invalid, DebugEndpoint.Unreadable;
     }
 
     volatile EndpointSource endpointSource = DebugEndpoint::configured;
@@ -311,7 +311,8 @@ final class BridgeOps {
             return;
         }
         runtime.reportHandlers.jsLaunch(); // A52: a handler kept from the run before is dropped if the page does not set one soon
-        // A44: a debuggable host app may carry a development endpoint in its manifest; a bad one refuses the launch.
+        // A44: a debuggable host app may carry a development endpoint in its manifest; a bad one refuses the launch (invalid), and so does one
+        // that cannot be read (unavailable).
         try {
             final String endpoint = endpointSource.endpoint(context);
             if (endpoint != null) {
@@ -319,6 +320,14 @@ final class BridgeOps {
             }
         } catch (final DebugEndpoint.Invalid bad) {
             done.done(Outcome.fail(Outcome.Reason.INVALID));
+            return;
+        } catch (final DebugEndpoint.Unreadable unknown) {
+            // Fail closed: whether an override is configured is unknown, so nothing may go to the default backend (already logged).
+            done.done(Outcome.fail(Outcome.Reason.UNAVAILABLE));
+            return;
+        } catch (final Throwable t) {
+            Diag.failure("launch.endpoint", t.getClass());
+            done.done(Outcome.fail(Outcome.Reason.UNAVAILABLE));
             return;
         }
         // A27: only a refusal the SDK makes synchronously (inside sdk.launch) rejects. A completion that

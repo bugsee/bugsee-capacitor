@@ -45,13 +45,18 @@ async function fetchManifest(url) {
   throw new Error(`cannot fetch ${url}: ${failure}`);
 }
 
-try {
+async function main() {
   const pins = readPins();
   // Fetch and validate everything first; only then touch the fixtures, so a failure leaves them as they were.
   const fetched = [];
+  const failures = [];
   for (const platform of ['android', 'ios']) {
-    const bytes = await fetchManifest(`${BASE}/${platform}/${pins[platform]}.json`);
-    fetched.push([platform, bytes]);
+    try {
+      fetched.push([platform, await fetchManifest(`${BASE}/${platform}/${pins[platform]}.json`)]);
+    } catch (e) {
+      if (!check) throw e;
+      failures.push(e instanceof Error ? e.message : String(e)); // --check reports every platform, not only the first failure
+    }
   }
   if (check) {
     // Compare first: a manifest that differs is reported as a difference whatever else is wrong with it. Nothing is written.
@@ -62,11 +67,12 @@ try {
       console.log(`${platform} ${pins[platform]}: ${same ? 'the committed copy matches the published manifest' : 'DIFFERS from the published manifest'}`);
       if (!same) differing.push(`${platform}/${pins[platform]}.json`);
     }
+    for (const f of failures) console.error(`refresh-fixtures: ${f}`);
     if (differing.length > 0) {
       console.error(`refresh-fixtures: ${differing.join(', ')} differ from the published manifests; run node tools/options/refresh-fixtures.mjs and review the diff`);
-      process.exit(1);
     }
-    process.exit(0);
+    process.exitCode = differing.length > 0 || failures.length > 0 ? 1 : 0;
+    return;
   }
   // The full generator rules (identity, schema, option rules, rendering) on the downloads, before anything is written.
   generate(Object.fromEntries(fetched));
@@ -81,7 +87,11 @@ try {
   }
   writeFileSync(join(FIXTURES, 'checksums.json'), JSON.stringify(sums, null, 2) + '\n');
   execFileSync(process.execPath, [join(NEXT, 'tools/options/generate.mjs')], { stdio: 'inherit' });
+}
+
+try {
+  await main();
 } catch (e) {
   console.error(`refresh-fixtures: ${e instanceof Error ? e.message : String(e)}`);
-  process.exit(1);
+  process.exitCode = 1;
 }

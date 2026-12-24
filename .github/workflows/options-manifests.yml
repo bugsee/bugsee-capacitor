@@ -1,6 +1,6 @@
 name: option manifests
 
-# Weekly check that the committed copies of the SDKs' published option manifests (next/tools/options/fixtures) are byte for byte what is
+# Check, weekly, after a push to main that moves a pin or a vendored copy, and on demand, that the committed copies of the SDKs' published option manifests (next/tools/options/fixtures) are byte for byte what is
 # published for the versions next/versions.json pins. The network lives here only, never in pull-request CI, so an outage of the download
 # host cannot block a pull request; the offline checks (generated tables equal a fresh generation, fixtures match checksums.json) run in
 # next CI. Read-only: no secrets, no writes. A published manifest is immutable, so a failure means a pin moved without a refresh, a copy
@@ -14,6 +14,8 @@ on:
     paths:
       - "next/versions.json"
       - "next/tools/options/fixtures/**"
+      - "next/tools/options/refresh-fixtures.mjs"
+      - "next/tools/options/generate.mjs"
       - ".github/workflows/options-manifests.yml"
   workflow_dispatch:
 

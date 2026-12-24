@@ -10,7 +10,7 @@
 // (`KEY_PREFIX + "x.y"`); the internal debug-endpoint key is found by its `$$` marker. A suffix named alone in a comment is not a key and is not
 // scanned. The Playground and the docs prose are outside the scan (the docs' default statements are checked below).
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { LOG_LEVEL } from '../packages/plugin/src/core/index';
 // @ts-expect-error plain ES module without declarations
@@ -37,21 +37,24 @@ const PREFIX = 'com.bugsee.option.';
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
+    const st = lstatSync(p);
+    if (st.isSymbolicLink()) continue;
+    if (st.isDirectory()) walk(p, out);
     else out.push(p);
   }
   return out;
 }
 
-const ROOTS = { src: 'src', android: 'android/src/main', ios: 'ios/Sources' } as const;
+/** Scan roots with the fewest files each must hold (a vacuous scan must not pass). The customer-facing CLI and scripts are scanned as well. */
+const ROOTS: Record<string, number> = { src: 10, 'android/src/main': 10, 'ios/Sources': 10, setup: 3, bin: 1, scripts: 1 };
 
 /** Every file of the production sources that may name an option key by hand (any extension): the facade, the Android plugin and the iOS plugin, minus the generated tables. */
 function handWrittenSources(): string[] {
   const generated = (f: string): boolean => f.includes(join('src', 'privacy', 'generated')) || /GeneratedOptions\.(java|swift)$/.test(f);
   const files: string[] = [];
-  for (const dir of Object.values(ROOTS)) {
+  for (const [dir, least] of Object.entries(ROOTS)) {
     const found = walk(join(plugin, dir)).filter((f) => !generated(f));
-    if (found.length < 10) throw new Error(`only ${found.length} files under ${dir}: the scan root moved`); // a vacuous scan must not pass
+    if (found.length < least) throw new Error(`only ${found.length} files under ${dir}: the scan root moved`);
     files.push(...found);
   }
   return files;
@@ -81,7 +84,7 @@ const SDK_CONSTANTS: Record<string, string> = {
  * `${PREFIX}x.y`, `\(optionPrefix)x.y`), or named through an SDK constant. A key ends at its last letter, digit or underscore.
  */
 function namedKeys(text: string): string[] {
-  const full = [...text.matchAll(new RegExp(`com\\.bugsee\\.option\\.${SUFFIX}`, 'g'))].map((m) => m[0]);
+  const full = [...text.matchAll(new RegExp(`com\\.bugsee\\.option\\.${SUFFIX}(?![a-z0-9_.-])`, 'g'))].map((m) => m[0]);
   const joined = [...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(["'\`])(${SUFFIX})\\1`, 'g'))].map((m) => PREFIX + (m[2] as string));
   const interpolated = [...text.matchAll(new RegExp(`(?:\\$\\{|\\\\\\()(?:\\w+\\.)?${PREFIX_NAMES}\\}?\\)?(${SUFFIX})`, 'g'))].map((m) => PREFIX + (m[1] as string));
   const constants = [...text.matchAll(/\bBugseeOption[A-Z]\w*\b/g)].map((m) => {
@@ -89,6 +92,9 @@ function namedKeys(text: string): string[] {
     if (suffix === undefined) throw new Error(`SDK option constant ${m[0]} is not in SDK_CONSTANTS`);
     return PREFIX + suffix;
   });
+  // An Android SDK option constant (`Bugsee.Option.X`, `Options.X`) would name a key invisibly: none is used today, so any use must be added to the scan.
+  const androidConstants = [...text.matchAll(/\b(?:Bugsee\.)?Options?\.[A-Z][A-Z0-9_]+\b/g)].map((m) => m[0]);
+  if (androidConstants.length > 0) throw new Error(`Android SDK option constant ${androidConstants[0]}: map it to its key in the scan first`);
   return [...full, ...joined, ...interpolated, ...constants];
 }
 
@@ -97,9 +103,19 @@ function internalSuffixes(text: string): string[] {
   return [...text.matchAll(/(?:["']\$\$|HIDDEN_MARKER\s*\+\s*["'])([A-Z][A-Za-z_]*)["']/g)].map((m) => m[1] as string);
 }
 
-/** Joins of the option prefix with something that is not a literal suffix (a variable): a key the scan cannot read. The registry's own `OPTION_PREFIX + suffix` lookup is skipped by name: it only ever returns a key its tables hold. */
-function unreadableJoins(text: string): string[] {
-  return [...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(?!["'\`]|(?:\\w+\\.)?HIDDEN_MARKER\\b|suffix\\b)\\S+`, 'g'))].map((m) => m[0]);
+/**
+ * Keys the scan cannot read: the option prefix joined or interpolated with something that is not a literal suffix. The registry's own
+ * `OPTION_PREFIX + suffix` lookup (that file only) is skipped: it returns only a key its generated tables hold. The type
+ * `com.bugsee.option.${string}` of the facade is a template type, not a key.
+ */
+function unreadableJoins(text: string, file: string): string[] {
+  const found = [
+    ...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(?!["'\`]|(?:\\w+\\.)?HIDDEN_MARKER\\b|suffix\\b)\\S+`, 'g')),
+    ...text.matchAll(/com\.bugsee\.option\.["'`]?\s*\+\s*\S+/g),
+    ...text.matchAll(/com\.bugsee\.option\.(?:\$\{(?!string\})|\\\()[^\n]*/g),
+    ...text.matchAll(new RegExp(`(?:\\$\\{|\\\\\\()(?:\\w+\\.)?${PREFIX_NAMES}\\}?\\)?(?:\\$\\{|\\\\\\()[^\\n]*`, 'g')),
+  ].map((m) => m[0]);
+  return file.endsWith(join('src', 'privacy', 'options-registry.ts')) ? found.filter((j) => !/^OPTION_PREFIX \+ suffix\b/.test(j)) : found;
 }
 
 /** The keys the wrapper names by hand, with what it relies on: the platforms it emits or reads them on and the option's type. */
@@ -169,7 +185,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
   it('no source builds a key from the option prefix with a variable (the scan could not read it; the registry\'s own `OPTION_PREFIX + suffix` lookup is validated against the tables)', () => {
     const unreadable: string[] = [];
     for (const file of handWrittenSources()) {
-      for (const j of unreadableJoins(readFileSync(file, 'utf8'))) unreadable.push(`${relative(root, file)}: ${j}`);
+      for (const j of unreadableJoins(readFileSync(file, 'utf8'), file)) unreadable.push(`${relative(root, file)}: ${j}`);
     }
     expect(unreadable).toEqual([]);
   });
@@ -293,7 +309,10 @@ describe('defaults the wrapper states agree with the manifest of the platform th
   it('default bug priority (iOS): the values 1 to 5 and the High default the plugin states are the iOS manifest enum', () => {
     const entry = manifests.ios.get(`${PREFIX}reporting.defaults.bug-priority`)!;
     const values = Object.values(entry.enum!.values) as number[];
-    expect([Math.min(...values), Math.max(...values)]).toEqual([1, 5]);
+    expect([...values].sort(), 'iOS severity values').toEqual([1, 2, 3, 4, 5]);
+    const android = Object.values(manifests.android.get(`${PREFIX}reporting.defaults.bug-priority`)!.enum!.values) as number[];
+    expect([...android].sort(), 'Android severity values').toEqual([1, 2, 3, 4, 5]);
+    expect(claim('docs/bridge-contract.md', /or an integer from (\d+) to 5, the range both SDKs share/)).toBe('1');
     const code = Number(claim('packages/plugin/ios/Sources/BugseePlugin/SDKSeams.swift', /static let highSeverity: UInt = (\d+)/));
     const doc = Number(claim('docs/bridge-contract.md', /else High \((\d+)\)/));
     expect(entry.default).toBe('High');

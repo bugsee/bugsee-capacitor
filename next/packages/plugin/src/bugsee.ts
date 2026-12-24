@@ -147,7 +147,7 @@ export interface CaptureApi {
    */
   setNavigationCapture(enabled: boolean, options?: NavigationCaptureOptions): void;
   /**
-   * Chooses how the global error capture files what it catches (contract A50): window `error` events and unhandled promise rejections,
+   * Chooses how the global error capture files what it catches (contract A51): window `error` events and unhandled promise rejections,
    * after a successful launch and unless the launch option `com.bugsee.option.detect.crash` is `false`. Default `false`: they are filed as
    * ERROR reports (`logException`), so crash-free statistics stay meaningful and (the owner's reason) the iOS SDK's single stored crash report is not used up
    * by a page error. `true` files them as CRASH reports (`logUnhandledException`), as `reportAsCrash: true` does in the Flutter wrapper.
@@ -361,7 +361,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // The clean-up stop of a failed launch, while it runs (it is not a stop() call, so it is not in `stopping`).
   let cleaning: Promise<void> | undefined;
   let removeCapture: (() => void) | undefined;
-  // The app's choice (A50), read when a captured error is reported, so a change applies to a launch already running.
+  // The app's choice (A51), read when a captured error is reported, so a change applies to a launch already running.
   let globalErrorsAsCrash = false;
   // Console capture: the runtime of the running launch (undefined: none), whether that launch allows it (`captureLogs` not false), the
   // app's switch, and the restore function while patched.

@@ -302,7 +302,7 @@ export interface ErrorApi {
    */
   logException(error: unknown, options?: ExceptionOptions): Promise<void>;
   /**
-   * Files an unhandled exception, as a crash report (what the global handlers use only after `setGlobalErrorsAsCrash(true)`, A50; by default they file error reports through `logException`). On Android it has its own thread and queue, so it is not held up by
+   * Files an unhandled exception, as a crash report (what the global handlers use only after `setGlobalErrorsAsCrash(true)`, A51; by default they file error reports through `logException`). On Android it has its own thread and queue, so it is not held up by
    * handled reports, and the same ordering caveat as `logException` applies (await it to order it); a full queue rejects
    * `bugsee.logUnhandledException.failed`, and a report still queued when the wrapper stops the SDK (`stop()`, the stop inside `relaunch()`, or the one `launch()` runs to retry a failed stop or to clean up after a failed launch; whether or not the stop succeeds) rejects `bugsee.logUnhandledException.stale`. iOS runs it in call order.
    */
@@ -312,7 +312,7 @@ export interface ErrorApi {
   /**
    * Throws an uncaught `Error` from a fresh task (a zero-delay timer), to check the JavaScript crash path end to end. It returns at once;
    * the error is thrown after the caller has returned, so it cannot be caught by the caller's own `try` / `catch`.
-   * After `launch()` the global capture reports it once (an error report, or a crash report after `setGlobalErrorsAsCrash(true)`, A50), unless the `com.bugsee.option.detect.crash` launch
+   * After `launch()` the global capture reports it once (an error report, or a crash report after `setGlobalErrorsAsCrash(true)`, A51), unless the `com.bugsee.option.detect.crash` launch
    * option is `false`. Before launch, after `stop()` and on the web nothing is capturing, so the error only reaches the page's own handlers
    * (it is still thrown, so the app's handlers are tested too).
    */
@@ -392,7 +392,7 @@ function captureKey(thrown: unknown): string {
 }
 
 /**
- * Reports window `error` events and unhandled promise rejections through `report` (which decides error or crash, A50), until the returned function is called.
+ * Reports window `error` events and unhandled promise rejections through `report` (which decides error or crash, A51), until the returned function is called.
  * A failing report is swallowed here: the capture path must never create an error of its own.
  *
  * Throttled so a loop that throws every frame cannot flood native: an identical error within CAPTURE_DUPLICATE_MS of the last time it

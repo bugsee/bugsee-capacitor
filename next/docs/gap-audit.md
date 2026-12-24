@@ -33,9 +33,9 @@ both platforms (one contract amendment, then Android and iOS tests first).
 | Capture | `setLogFilter`, `setNetworkFilter`, `setBreadcrumbFilter` | J | filters run in JS (phase 1 filters); the log filter does not reach a copy the native SDK records itself (Android `Capacitor/Console` logcat line, #158; A39) |
 | Capture | navigation breadcrumbs (`setNavigationCapture`) | J | done (contract A47): opt-in wrapper of `history.pushState` / `replaceState` plus `popstate` and `hashchange`, path only by default, through `channelBreadcrumb`; no peer wrapper has it |
 | Capture | console capture (`setConsoleCapture`, launch option `captureLogs`) | J | done (contract A39): patch after launch through `channelLog`; native echo duplicates documented, not removable (no wrapper-owned native filter slot); the native copy bypasses `setLogFilter` (#158, needs an owner decision) |
-| Errors | window `error` and `unhandledrejection` capture, `setGlobalErrorsAsCrash` | J | done (contract A30, A50): error reports (`logException`) by default, crash reports (`logUnhandledException`) on opt-in; same error once per 30 s, 10 per 60 s, dropped count in a diagnostic |
+| Errors | window `error` and `unhandledrejection` capture, `setGlobalErrorsAsCrash` | J | done (contract A30, A51): error reports (`logException`) by default, crash reports (`logUnhandledException`) on opt-in; same error once per 30 s, 10 per 60 s, dropped count in a diagnostic |
 | Errors | `logException`, `logUnhandledException` | N | done (contract A43): one JS-built document (name, message, frames with column, causes, stable signature, debug ids) forwarded verbatim under the `CapacitorWebException` marker on both platforms |
-| Errors | `testJsCrash` | J | done: throws an uncaught `Error` from a zero-delay timer; global capture reports it once, as an error report by default (contract A30, A50) |
+| Errors | `testJsCrash` | J | done: throws an uncaught `Error` from a zero-delay timer; global capture reports it once, as an error report by default (contract A30, A51) |
 | Errors | `testNativeCrash` | N | |
 | Data | `setUserIdentifier`, `getUserIdentifier`, `clearUserIdentifier` | N | |
 | Data | attributes (set, get, getAll, clear, clearAll) | N | `setAttribute` reads the value back and rejects `failed` when the SDK silently dropped it (contract A45) |

@@ -718,7 +718,8 @@ function wrapFetch(ctx: Ctx): void {
       if (arg === undefined && shape === 'request') arg = (resource as { body?: unknown }).body === null ? undefined : { stream: true }; // a Request's own body is a stream: never read
       body = describeRequestBody(arg, headerValue(source, 'content-type'), cfg.bodySizeLimit, cfg.bodyWithoutType);
     }
-    const signal = init !== null && typeof init === 'object' && init.signal !== undefined && init.signal !== null ? init.signal : isRequest ? (resource as { signal?: unknown }).signal : undefined;
+    // An explicit `signal: null` in the init means no signal (the Request's own is then not used).
+    const signal = init !== null && typeof init === 'object' && init.signal !== undefined ? init.signal : isRequest ? (resource as { signal?: unknown }).signal : undefined;
     return { before: beforeEvent(nextId(), MECHANISM_FETCH, method, described.url, bag, body), described, signal };
   };
   const complete = (record: RequestRecord, p: FetchPrepared, response: unknown): void => {
@@ -774,7 +775,8 @@ function wrapFetch(ctx: Ctx): void {
     } catch {
       aborted = false;
     }
-    const name = aborted ? 'AbortError' : errorName(error);
+    const base = errorName(error);
+    const name = aborted && base !== 'TimeoutError' ? 'AbortError' : base;
     ctx.finish(record, outcomeEvent(record, MECHANISM_FETCH, name === 'AbortError' ? 'abort' : 'error', name));
   };
   const wrapper = function (this: unknown, ...args: unknown[]): unknown {
@@ -890,6 +892,9 @@ function wrapXhr(ctx: Ctx): void {
   };
   const instrument = (xhr: object): void => {
     let state: XhrRecord | undefined;
+    // A request the page abandoned (by `open`, from `onreadystatechange`) while it was DONE with no response: the browser still fires its own `error`,
+    // `timeout` or `abort` right after the handlers return, in the same task. That event belongs to it, not to the request opened since.
+    let lingering: XhrRecord | undefined;
     // The method the instance's prototype chain has at call time (Capacitor reassigns them on every construction), called on the instance.
     const inherited = (name: string): Fn => {
       const f = Reflect.get(Object.getPrototypeOf(xhr) as object, name, xhr) as unknown;
@@ -915,23 +920,19 @@ function wrapXhr(ctx: Ctx): void {
     define(xhr, 'open', function (this: unknown, ...args: unknown[]): unknown {
       const previous = state;
       const pending = previous !== undefined && previous.sent && !previous.ended;
-      // A request at `readyState` 4 that the page abandons from `onreadystatechange` and that has no response (a response was taken at the state change): its own
-      // `error`, `timeout` or `abort` will not fire, so it ends now as a network error.
-      if (pending && readProp('readyState') === 4) {
-        try {
-          previous.ended = true;
-          previous.outcome = 'error';
-          if (previous.record) finishXhr(previous);
-        } catch {
-          // observe only
-        }
-      }
+      const abandonedDone = pending && readProp('readyState') === 4;
       // A real `open` checks its arguments first: when it throws, the request in flight carries on and keeps its own events.
       const result = apply(inherited('open'), this, args);
       state = undefined;
       try {
-        // Still in flight: the new `open` abandons it (no event of its own follows).
-        if (pending && !previous.ended) {
+        if (abandonedDone) {
+          // Its own failure event is about to fire (same task): it is applied to this record. The timer only ends the wait if none does.
+          lingering = previous;
+          setTimeout(() => {
+            if (lingering === previous) lingering = undefined;
+          }, 0);
+        } else if (pending && !previous.ended) {
+          // Still in flight: the new `open` abandons it (no event of its own follows).
           previous.ended = true;
           previous.outcome = 'abort';
           if (previous.record) finishXhr(previous);
@@ -1044,7 +1045,8 @@ function wrapXhr(ctx: Ctx): void {
     for (const type of ['load', 'abort', 'error', 'timeout'] as const) {
       listen(type, () => {
         try {
-          const s = state;
+          const s = lingering ?? state;
+          lingering = undefined;
           if (!s || !s.sent || s.ended) return;
           s.ended = true;
           s.outcome = type;

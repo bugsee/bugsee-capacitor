@@ -97,7 +97,8 @@ class FakeXhr {
     }
     this.readyState = 4;
     this.dispatch('readystatechange');
-    if (generation !== this.generation) return; // reopened from `onreadystatechange`: the browser fires no `load` and no `loadend`
+    // reopened from `onreadystatechange`: a success fires no `load` and no `loadend`; a failure still fires its own event
+    if (generation !== this.generation && outcome === 'load') return;
     this.dispatch(outcome);
     this.dispatch('loadend');
   }
@@ -860,13 +861,21 @@ describe('XMLHttpRequest reuse and one-shot headers', () => {
       FakeXhr.plan = { outcome };
       const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
       const xhr = new XHR();
+      let retried = false;
       xhr.addEventListener('readystatechange', () => {
+        if (retried || xhr.readyState !== 4) return;
+        retried = true;
         xhr.open('GET', 'https://r.example/retry');
+        xhr.send();
       });
       xhr.open('GET', 'https://r.example/first');
       xhr.send();
       await settle();
-      expect(events.map((e) => e['stage']), outcome).toEqual(['before', 'error']);
+      // each request keeps its own failure: the first one's own event is not applied to the retry
+      const byId = new Map<unknown, string[]>();
+      for (const e of events) byId.set(e['id'], [...(byId.get(e['id']) ?? []), `${String(e['stage'])}:${String(e['errorShortMessage'] ?? '')}`]);
+      const name = outcome === 'timeout' ? 'TimeoutError' : 'NetworkError';
+      expect([...byId.values()], outcome).toEqual([[`before:`, `error:${name}`], [`before:`, `error:${name}`]]);
     }
   });
   it('a page that aborts the instance at readyState 4 does not take the response from the record', async () => {

@@ -109,7 +109,7 @@ const PBX_PODS = PBX.replace('/* Begin PBXSourcesBuildPhase section */', `/* Beg
 /* Begin PBXSourcesBuildPhase section */`).replace('504EC3021FED79650016851F /* Resources */,\n', '504EC3021FED79650016851F /* Resources */,\n\t\t\t\t9592DBEFFC6D2A0C8D5DEB22 /* [CP] Embed Pods Frameworks */,\n');
 
 
-type Wanted = { phase: boolean; skip: boolean };
+type Wanted = { phase: boolean; skip: boolean; post?: boolean };
 /** Runs the project patch the way the command does: the only application target, the release configurations by name. */
 function run(pbx: string, wanted: Wanted, extra: { recorded?: any[]; configurations?: string[]; packagePath?: string; target?: string } = {}) {
   const target = selectTarget(pbx, extra.target);
@@ -120,6 +120,7 @@ function run(pbx: string, wanted: Wanted, extra: { recorded?: any[]; configurati
 const PHASE: Wanted = { phase: true, skip: false };
 const BOTH: Wanted = { phase: true, skip: true };
 const NONE: Wanted = { phase: false, skip: false };
+const POST: Wanted = { phase: false, skip: false, post: true };
 const phases = (text: string) => /buildPhases = \(\n([\s\S]*?)\t\t\t\);/.exec(text)![1]!.trim().split('\n').map((l) => l.trim());
 const settingsOf = (text: string, id: string) => new RegExp(`${id} /\\* \\w+ \\*/ = \\{[\\s\\S]*?\\n\\t\\t\\};`).exec(text)![0];
 
@@ -222,6 +223,46 @@ describe('the dSYM phase', () => {
     expect(out.notes.join(' ')).toMatch(/phase of its own/);
     expect(out.text.match(/isa = PBXShellScriptBuildPhase;/g)).toHaveLength(1);
     expect(out.text).not.toContain('B5EE0D5E00000000000A0001');
+  });
+
+  it('with only the post-action it says the launch-time token check needs the phase, or that a phase of the project\'s own uploads twice', () => {
+    const plain = run(PBX, POST).notes.join(' ');
+    expect(plain).toMatch(/stays silent on iOS; it needs the dSYM Run Script phase \(--ios-mode dsym-phase or both/);
+    // with a phase on the project's own the check works, and an archive uploads from both
+    const own = run(PBX, PHASE).text.replace(/B5EE0D5E00000000000A0001/g, 'AAAAAAAAAAAAAAAAAAAAAAAA');
+    const notes = run(own, POST).notes.join(' ');
+    expect(notes).toMatch(/phase of its own, next to the post-action, so an archive uploads its dSYMs from both/);
+    expect(notes).toContain('BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES');
+    expect(notes).not.toContain('stays silent');
+    // no advice once the Release configuration already leaves archives to the post-action
+    const skipping = own.replace(/(ENABLE_USER_SCRIPT_SANDBOXING = NO;\n)/g, '$1\t\t\t\tBUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE = YES;\n');
+    expect(run(skipping, POST).notes).toEqual([]);
+    // the setting an earlier --ios-mode both run recorded is taken back by this run, so the advice is due again
+    const both = run(own, { phase: true, skip: true, post: true });
+    expect(both.notes.join(' ')).toContain('phase of its own');
+    expect(run(both.text, POST, { recorded: both.recorded }).notes.join(' ')).toContain('uploads its dSYMs from both');
+    // neither note when the phase is wanted or the post-action is not
+    expect(run(PBX, PHASE).notes).toEqual([]);
+    expect(run(PBX, NONE).notes).toEqual([]);
+  });
+
+  it('judges a phase of the project\'s own by the target it is on', () => {
+    const own = run(PBX, PHASE).text.replace(/B5EE0D5E00000000000A0001/g, 'AAAAAAAAAAAAAAAAAAAAAAAA');
+    // the phase is no longer in the app target's list: it is on nobody's, and the helper text is still in the file
+    const elsewhere = own.replace(/^\t\t\t\tAAAAAAAAAAAAAAAAAAAAAAAA [^\n]*\n/m, '');
+    const notes = run(elsewhere, POST).notes.join(' ');
+    expect(notes).toContain('stays silent on iOS');
+    expect(notes).not.toContain('uploads its dSYMs from both');
+  });
+
+  it('says that a removed phase can leave its token fingerprint in the build folder, and only when it removes one', () => {
+    const done = run(PBX, PHASE);
+    expect(run(done.text, NONE, { recorded: done.recorded }).notes.join(' ')).toMatch(/phase was removed; .*BugseeBuildTokenFingerprint.*Clean Build Folder/);
+    expect(run(done.text, POST, { recorded: done.recorded }).notes.join(' ')).toContain('phase was removed');
+    expect(run(PBX, POST).notes.join(' ')).not.toContain('was removed');
+    // a phase of the project's own is not ours to take out
+    const own = done.text.replace(/B5EE0D5E00000000000A0001/g, 'AAAAAAAAAAAAAAAAAAAAAAAA');
+    expect(run(own, NONE).notes).toEqual([]);
   });
 
   it('refuses a file that is not an application project, instead of writing garbage', () => {

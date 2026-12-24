@@ -21,11 +21,56 @@ export const failureKind = (value) => `${value?.constructor?.name ?? 'Error'}${v
 export const eolOf = (text) => (text.includes('\r\n') ? '\r\n' : '\n');
 export const withEol = (text, eol) => (eol === '\n' ? text : text.replace(/\n/g, eol));
 
+// The lines of a text; a last line without a newline carries NO_EOL, so that a file that only gains or loses its final newline differs.
+const NO_EOL = '\n'; // a line holds no newline, so no line can end in it already
 const splitLines = (text) => {
   const lines = text.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
+  const last = lines.pop();
+  if (last !== '') lines.push(last + NO_EOL);
   return lines;
 };
+// The shortest edit script (Myers) takes memory in proportion to the square of the number of changed lines, not to the size of the file; past
+// this many changed lines the whole differing middle is shown as removed and added instead.
+const MAX_EDITS = 2000;
+
+/** The edit script turning lines `a` into lines `b`, as [op, line] with op ' ', '-' or '+'; null when it needs more than MAX_EDITS changes. */
+function editScript(a, b) {
+  const n = a.length;
+  const m = b.length;
+  const off = n + m + 1;
+  const v = new Int32Array(2 * off + 2);
+  const trace = [];
+  let found = -1;
+  for (let d = 0; d <= Math.min(n + m, MAX_EDITS) && found < 0; d++) {
+    for (let k = -d; k <= d; k += 2) {
+      let x = d === 0 ? 0 : k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) { x++; y++; }
+      v[off + k] = x;
+      if (x >= n && y >= m) found = d;
+    }
+    trace.push(v.slice(off - d, off + d + 1));
+  }
+  if (found < 0) return null;
+  const ops = [];
+  let x = n;
+  let y = m;
+  for (let d = found; d >= 0; d--) {
+    const k = x - y;
+    if (d === 0) {
+      while (x > 0) { x--; y--; ops.push([' ', a[x]]); }
+      break;
+    }
+    const prev = trace[d - 1];
+    const at = (kk) => prev[kk + d - 1];
+    const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
+    const prevX = at(down ? k + 1 : k - 1);
+    const midX = down ? prevX : prevX + 1;
+    while (x > midX) { x--; y--; ops.push([' ', a[x]]); }
+    if (down) { y--; ops.push(['+', b[y]]); } else { x--; ops.push(['-', a[x]]); }
+  }
+  return ops.reverse();
+}
 
 /** A unified diff of one file (`before` or `after` null: the file does not exist). Three lines of context. */
 export function unifiedDiff(label, before, after) {
@@ -38,20 +83,10 @@ export function unifiedDiff(label, before, after) {
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   const ma = a.slice(head, a.length - tail);
   const mb = b.slice(head, b.length - tail);
-  // Longest common subsequence of the differing middle.
-  const n = ma.length;
-  const m = mb.length;
-  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = ma[i] === mb[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  const middle = editScript(ma, mb) ?? [...ma.map((l) => ['-', l]), ...mb.map((l) => ['+', l])];
   const ops = [];
   for (let i = 0; i < head; i++) ops.push([' ', a[i]]);
-  let i = 0;
-  let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && ma[i] === mb[j]) { ops.push([' ', ma[i]]); i++; j++; }
-    else if (i < n && (j === m || lcs[i + 1][j] >= lcs[i][j + 1])) { ops.push(['-', ma[i]]); i++; }
-    else { ops.push(['+', mb[j]]); j++; }
-  }
+  for (const op of middle) ops.push(op);
   for (let k = a.length - tail; k < a.length; k++) ops.push([' ', a[k]]);
 
   const CONTEXT = 3;
@@ -71,7 +106,10 @@ export function unifiedDiff(label, before, after) {
     const oldLen = slice.filter((o) => o[0] !== '+').length;
     const newLen = slice.filter((o) => o[0] !== '-').length;
     out.push(`@@ -${oldLen === 0 ? oldStart - 1 : oldStart},${oldLen} +${newLen === 0 ? newStart - 1 : newStart},${newLen} @@`);
-    for (const [op, line] of slice) out.push(op + line);
+    for (const [op, line] of slice) {
+      out.push(op + (line.endsWith(NO_EOL) ? line.slice(0, -NO_EOL.length) : line));
+      if (line.endsWith(NO_EOL)) out.push('\\ No newline at end of file');
+    }
   }
   return out.join('\n') + '\n';
 }

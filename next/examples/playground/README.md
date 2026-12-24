@@ -1,6 +1,6 @@
 # Bugsee Playground
 
-A sample app and the device-verification tool for the Bugsee Capacitor SDK. It runs against the workspace source, never a registry copy.
+A sample app and the device-verification tool for the Bugsee Capacitor SDK. It runs against the workspace source, never a registry copy. The web bundle carries exactly one `@capacitor/core` (the app's, as in a customer app): `vite.config.ts` dedupes it and fails the build if a second copy is bundled.
 
 ## Run it
 

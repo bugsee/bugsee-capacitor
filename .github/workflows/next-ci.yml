@@ -122,7 +122,8 @@ jobs:
         run: npx vitest run
       # The Playground build with the Bugsee Vite plugin and a dummy token. The endpoint refuses connections, so nothing is uploaded (and the maps stay,
       # as after any failed upload); what is checked is that every bundle and map is stamped with a debug id and carries the registration stub.
-      - name: Playground build is stamped with debug ids (nothing uploaded)
+      # The same build fails if the bundle carries more than one @capacitor/core (singleCorePlugin in vite.config.ts, #155).
+      - name: "Playground build: debug ids (nothing uploaded) and a single @capacitor/core"
         working-directory: next/examples/playground
         env:
           BUGSEE_APP_TOKEN: ci-dummy-token

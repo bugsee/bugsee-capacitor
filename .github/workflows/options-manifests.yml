@@ -8,6 +8,13 @@ name: option manifests
 on:
   schedule:
     - cron: "41 6 * * 1"
+  # After a merge that moves a pin or a vendored copy, so a wrong copy is found at once and not at the next weekly run (a push to main is not pull-request CI).
+  push:
+    branches: [main]
+    paths:
+      - "next/versions.json"
+      - "next/tools/options/fixtures/**"
+      - ".github/workflows/options-manifests.yml"
   workflow_dispatch:
 
 permissions:

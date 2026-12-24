@@ -45,17 +45,13 @@ function walk(dir: string, out: string[] = []): string[] {
 
 const ROOTS = { src: 'src', android: 'android/src/main', ios: 'ios/Sources' } as const;
 
-/** Production sources that may name an option key by hand: the facade, the Android plugin and the iOS plugin, minus the generated tables. */
+/** Every file of the production sources that may name an option key by hand (any extension): the facade, the Android plugin and the iOS plugin, minus the generated tables. */
 function handWrittenSources(): string[] {
-  const filter: Record<keyof typeof ROOTS, (f: string) => boolean> = {
-    src: (f) => f.endsWith('.ts') && !f.includes(join('src', 'privacy', 'generated')),
-    android: (f) => f.endsWith('.java') && !f.endsWith('GeneratedOptions.java'),
-    ios: (f) => f.endsWith('.swift') && !f.endsWith('GeneratedOptions.swift'),
-  };
+  const generated = (f: string): boolean => f.includes(join('src', 'privacy', 'generated')) || /GeneratedOptions\.(java|swift)$/.test(f);
   const files: string[] = [];
-  for (const [name, dir] of Object.entries(ROOTS) as Array<[keyof typeof ROOTS, string]>) {
-    const found = walk(join(plugin, dir)).filter(filter[name]);
-    if (found.length < 10) throw new Error(`only ${found.length} sources under ${dir}: the scan root moved`); // a vacuous scan must not pass
+  for (const dir of Object.values(ROOTS)) {
+    const found = walk(join(plugin, dir)).filter((f) => !generated(f));
+    if (found.length < 10) throw new Error(`only ${found.length} files under ${dir}: the scan root moved`); // a vacuous scan must not pass
     files.push(...found);
   }
   return files;
@@ -69,16 +65,41 @@ function platformsOf(file: string): Platform[] {
   return ['android', 'ios'];
 }
 
-/** Every full option key named in `text` (code or comment), and every key built from the option prefix with a literal suffix. A key ends at its last letter, digit or underscore. */
+const PREFIX_NAMES = '(?:KEY_PREFIX|optionPrefix|OPTION_PREFIX)';
+const SUFFIX = '[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*';
+
+/**
+ * The iOS SDK's own constants for option keys, by the suffix of the key each names. The plugin reads the key through the constant, so the
+ * constant is a hand-written name of that key. A constant not listed here fails the scan: add it with its suffix.
+ */
+const SDK_CONSTANTS: Record<string, string> = {
+  BugseeOptionReportingDefaultBugPriority: 'reporting.defaults.bug-priority',
+};
+
+/**
+ * Every option key named in `text`: written in full (code or comment), built from the option prefix with a literal suffix (`PREFIX + "x.y"`,
+ * `${PREFIX}x.y`, `\(optionPrefix)x.y`), or named through an SDK constant. A key ends at its last letter, digit or underscore.
+ */
 function namedKeys(text: string): string[] {
-  const full = [...text.matchAll(/com\.bugsee\.option\.[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*/g)].map((m) => m[0]);
-  const built = [...text.matchAll(/\b(?:KEY_PREFIX|optionPrefix|OPTION_PREFIX)\s*\+\s*(["'`])([a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*)\1/g)].map((m) => PREFIX + (m[2] as string));
-  return [...full, ...built];
+  const full = [...text.matchAll(new RegExp(`com\\.bugsee\\.option\\.${SUFFIX}`, 'g'))].map((m) => m[0]);
+  const joined = [...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(["'\`])(${SUFFIX})\\1`, 'g'))].map((m) => PREFIX + (m[2] as string));
+  const interpolated = [...text.matchAll(new RegExp(`(?:\\$\\{|\\\\\\()(?:\\w+\\.)?${PREFIX_NAMES}\\}?\\)?(${SUFFIX})`, 'g'))].map((m) => PREFIX + (m[1] as string));
+  const constants = [...text.matchAll(/\bBugseeOption[A-Z]\w*\b/g)].map((m) => {
+    const suffix = SDK_CONSTANTS[m[0]];
+    if (suffix === undefined) throw new Error(`SDK option constant ${m[0]} is not in SDK_CONSTANTS`);
+    return PREFIX + suffix;
+  });
+  return [...full, ...joined, ...interpolated, ...constants];
 }
 
 /** Internal (`$$`) key suffixes written by hand: `"$$ENDPOINT"` or `HIDDEN_MARKER + "ENDPOINT"`. */
 function internalSuffixes(text: string): string[] {
-  return [...text.matchAll(/(?:"\$\$|HIDDEN_MARKER\s*\+\s*")([A-Z][A-Za-z_]*)"/g)].map((m) => m[1] as string);
+  return [...text.matchAll(/(?:["']\$\$|HIDDEN_MARKER\s*\+\s*["'])([A-Z][A-Za-z_]*)["']/g)].map((m) => m[1] as string);
+}
+
+/** Joins of the option prefix with something that is not a literal suffix (a variable): a key the scan cannot read. The registry's own `OPTION_PREFIX + suffix` lookup is skipped by name: it only ever returns a key its tables hold. */
+function unreadableJoins(text: string): string[] {
+  return [...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(?!["'\`]|(?:\\w+\\.)?HIDDEN_MARKER\\b|suffix\\b)\\S+`, 'g'))].map((m) => m[0]);
 }
 
 /** The keys the wrapper names by hand, with what it relies on: the platforms it emits or reads them on and the option's type. */
@@ -88,6 +109,7 @@ const HAND_WRITTEN: Record<string, { platforms: Platform[]; type: string }> = {
   [`${PREFIX}capture.logs.level`]: { platforms: ['android', 'ios'], type: 'enum' },
   [`${PREFIX}config.report-handler-callback-timeout`]: { platforms: ['android'], type: 'int' },
   [`${PREFIX}detect.crash`]: { platforms: ['android', 'ios'], type: 'boolean' },
+  [`${PREFIX}reporting.defaults.bug-priority`]: { platforms: ['ios'], type: 'enum' },
 };
 
 /** Internal options the wrapper sets by hand (the debug endpoint override), by suffix after `$$`: the platforms and the type it relies on. */
@@ -113,8 +135,6 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     }
   }
 
-  it('the scan finds every declared key', () => expect([...found.keys()].sort()).toEqual(Object.keys(HAND_WRITTEN).sort()));
-
   it('every key found in the production sources is declared in HAND_WRITTEN (a new hand-written key needs its platforms and type here)', () => {
     expect([...found.keys()].filter((k) => !(k in HAND_WRITTEN)).sort()).toEqual([]);
   });
@@ -128,6 +148,17 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
       const declared = HAND_WRITTEN[key]?.platforms ?? [];
       expect([...where.platforms].filter((p) => !declared.includes(p)), `${key} in ${where.files.join(', ')}`).toEqual([]);
     }
+    for (const [key, declared] of Object.entries(HAND_WRITTEN)) {
+      expect(declared.platforms.filter((p) => !found.get(key)?.platforms.has(p)), `${key} is declared for a platform whose sources do not name it`).toEqual([]);
+    }
+  });
+
+  it('no source builds a key from the option prefix with a variable (the scan could not read it; the registry\'s own `OPTION_PREFIX + suffix` lookup is validated against the tables)', () => {
+    const unreadable: string[] = [];
+    for (const file of handWrittenSources()) {
+      for (const j of unreadableJoins(readFileSync(file, 'utf8'))) unreadable.push(`${relative(root, file)}: ${j}`);
+    }
+    expect(unreadable).toEqual([]);
   });
 
   for (const [key, expected] of Object.entries(HAND_WRITTEN)) {
@@ -175,10 +206,12 @@ describe('defaults the wrapper states agree with the manifest of the platform th
     return e.default;
   };
   const text = (p: string): string => readFileSync(join(root, p), 'utf8');
+  /** The captured value of EVERY occurrence of the statement (it must occur at least once); all of them must be the same. */
   const claim = (file: string, re: RegExp): string => {
-    const m = re.exec(text(file));
-    if (!m || m[1] === undefined) throw new Error(`statement not found in ${file}: ${re.source}`);
-    return m[1];
+    const all = [...text(file).matchAll(new RegExp(re.source, 'g'))].map((m) => m[1]);
+    if (all.length === 0 || all.some((v) => v === undefined)) throw new Error(`statement not found in ${file}: ${re.source}`);
+    expect(new Set(all).size, `${file} states different values: ${all.join(', ')}`).toBe(1);
+    return all[0] as string;
   };
 
   it('crash-signals: the docs say 128, the default of both SDKs', () => {
@@ -192,14 +225,18 @@ describe('defaults the wrapper states agree with the manifest of the platform th
 
   it('report handler timeout: the docs say 30 s, the Android default (iOS has no such option)', () => {
     const said = Number(claim('docs/bridge-contract.md', /`config\.report-handler-callback-timeout` seconds \(Android option, default (\d+)/));
+    const code = Number(claim('packages/plugin/android/src/main/java/com/bugsee/capacitor/ReportHandlerPipeline.java', /SDK_DEFAULT_TIMEOUT_MS = (\d+)_000L;/));
+    const doc = Number(claim('packages/plugin/src/report-handler.ts', /\(20 s of the default (\d+) s;/));
     expect(def('android', 'config.report-handler-callback-timeout')).toBe(said);
+    expect(def('android', 'config.report-handler-callback-timeout')).toBe(code);
+    expect(def('android', 'config.report-handler-callback-timeout')).toBe(doc);
     expect(manifests.ios.has(`${PREFIX}config.report-handler-callback-timeout`)).toBe(false);
   });
 
   it('log level: the facade starts at, and falls back to, the manifest default on both platforms', () => {
     const source = 'packages/plugin/src/bugsee.ts';
     const start = claim(source, /let consoleMaxLevelValue: number = LOG_LEVEL\.(\w+);/);
-    const fallback = claim(source, /function consoleMaxLevel\([^)]*\): number \{[\s\S]*?\n  return LOG_LEVEL\.(\w+);\n\}/);
+    const fallback = claim(source, /function consoleMaxLevel\([^)]*\): number \{(?:(?!\n\}\n)[\s\S])*?\n  return LOG_LEVEL\.(\w+);\n\}/);
     for (const p of PLATFORMS) {
       expect(def(p, 'capture.logs.level'), p).toBe(start);
       expect(def(p, 'capture.logs.level'), p).toBe(fallback);
@@ -220,8 +257,19 @@ describe('defaults the wrapper states agree with the manifest of the platform th
   it('an option the facade reads with `!== false` (unset means on) is on by default on both platforms', () => {
     const source = text('packages/plugin/src/bugsee.ts');
     for (const suffix of ['detect.crash', 'capture.logs']) {
-      expect(source, suffix).toContain(`['${PREFIX}${suffix}'] !== false`);
+      expect(source, suffix).toMatch(new RegExp(`\\[['"]${PREFIX.replace(/\./g, '\\.')}${suffix.replace(/\./g, '\\.')}['"]\\] !== false`));
       for (const p of PLATFORMS) expect(def(p, suffix), `${p} ${suffix}`).toBe(true);
     }
+  });
+
+  it('default bug priority (iOS): the values 1 to 5 and the High default the plugin states are the iOS manifest enum', () => {
+    const entry = manifests.ios.get(`${PREFIX}reporting.defaults.bug-priority`)!;
+    const values = Object.values(entry.enum!.values) as number[];
+    expect([Math.min(...values), Math.max(...values)]).toEqual([1, 5]);
+    const code = Number(claim('packages/plugin/ios/Sources/BugseePlugin/SDKSeams.swift', /static let highSeverity: UInt = (\d+)/));
+    const doc = Number(claim('docs/bridge-contract.md', /else High \((\d+)\)/));
+    expect(entry.default).toBe('High');
+    expect(entry.enum!.values[entry.default as string]).toBe(code);
+    expect(code).toBe(doc);
   });
 });

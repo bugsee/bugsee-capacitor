@@ -175,6 +175,19 @@ describe('refresh-fixtures.mjs', () => {
     }, 30_000);
   }
 
+  it('--check names both platforms when both differ', async () => {
+    const ok = published();
+    const s = await serve((u) => ({ status: 200, body: `${ok(u).body} ` }));
+    try {
+      const r = await run(s.base, ['--check']);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/android .*DIFFERS/);
+      expect(r.out).toMatch(/ios .*DIFFERS/);
+    } finally {
+      s.close();
+    }
+  }, 30_000);
+
   it('--check reports a difference even when the published manifest also breaks the generator rules', async () => {
     const ok = published();
     const s = await serve((u) => (u.startsWith('/ios/') ? { status: 200, body: '{"manifestVersion": 99}' } : ok(u)));

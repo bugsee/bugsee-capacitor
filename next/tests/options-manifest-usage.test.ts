@@ -121,6 +121,8 @@ function unreadableJoins(text: string, file: string): string[] {
     ...text.matchAll(/com\.bugsee\.option\.[^"'`\s]*["'`]\s*\+[^\n]*/g),
     ...text.matchAll(new RegExp(`\\b${PREFIX_NAMES}\\s*\\+\\s*(?:(?:\\w+\\.)?HIDDEN_MARKER\\s*\\+\\s*)?(["'\`])[^"'\`\\n]*\\1\\s*\\+[^\\n]*`, 'g')),
     ...text.matchAll(/com\.bugsee\.option\.(?:\$\{(?!string\})|\\\()[^\n]*/g),
+    // A literal-suffix interpolation closed and then concatenated with a variable: `${PREFIX}capture.logs` + suffix.
+    ...text.matchAll(new RegExp(`(?:\\$\\{(?:\\w+\\.)?${PREFIX_NAMES}\\}|\\\\\\((?:\\w+\\.)?${PREFIX_NAMES}\\))${SUFFIX}[.-]?["'\`]\\s*\\+[^\\n]*`, 'g')),
     // A variable after a literal suffix: `${PREFIX}capture.logs${suffix}`, `\(optionPrefix)capture.logs\(suffix)`.
     ...text.matchAll(new RegExp(`(?:\\$\\{(?:\\w+\\.)?${PREFIX_NAMES}\\}|\\\\\\((?:\\w+\\.)?${PREFIX_NAMES}\\))${SUFFIX}[.-]?(?:\\$\\{|\\\\\\()[^\\n]*`, 'g')),
     ...text.matchAll(new RegExp(`(?:\\$\\{|\\\\\\()(?:\\w+\\.)?${PREFIX_NAMES}\\}?\\)?(?:\\$\\{|\\\\\\()[^\\n]*`, 'g')),
@@ -299,7 +301,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
 
   it('unreadableJoins flags a variable after the prefix or after the hidden marker', () => {
     expect(unreadableJoins('KEY_PREFIX + name', 'x.java')).toHaveLength(1);
-    for (const t of ['`${OPTION_PREFIX}capture.logs.${x}`', '"\\(optionPrefix)capture.logs-\\(x)"', '`${OPTION_PREFIX}capture.logs${suffix}`', '"\\(WrapperConstants.optionPrefix)capture.logs\\(suffix)"']) {
+    for (const t of ['`${OPTION_PREFIX}capture.logs` + suffix', '"\\(optionPrefix)capture.logs" + suffix', '`${OPTION_PREFIX}capture.logs.${x}`', '"\\(optionPrefix)capture.logs-\\(x)"', '`${OPTION_PREFIX}capture.logs${suffix}`', '"\\(WrapperConstants.optionPrefix)capture.logs\\(suffix)"']) {
       expect(unreadableJoins(t, 'x.ts'), t).not.toEqual([]);
     }
     expect(unreadableJoins('`${OPTION_PREFIX}capture.logs`', 'x.ts')).toEqual([]);

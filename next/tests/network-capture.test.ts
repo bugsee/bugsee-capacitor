@@ -1408,6 +1408,27 @@ describe('Bugsee facade: network capture', () => {
     await settle();
     expect(sent(mock).filter((e) => e['stage'] === 'complete')).toHaveLength(1);
   });
+  it('a response from a denied or own-host redirect target records no body, for fetch and XMLHttpRequest', async () => {
+    const options = parseNetworkCaptureOptions({ bodyUrls: [/./], denyUrls: ['https://private.example/'] })!;
+    for (const target of ['https://private.example/x', 'https://bugsee.com/x']) {
+      const host = makeHost({ fetch: vi.fn(async () => response('{"secret":1}', { status: 200, headers: { 'content-type': 'application/json' }, url: target })) as never });
+      const { events } = install(host, { options });
+      await (host.fetch as AnyFn)('https://api.example.com/public');
+      await settle();
+      const complete = events.find((e) => e['stage'] === 'complete')!;
+      expect(complete['body'], target).toBeUndefined();
+      expect(JSON.stringify(complete)).not.toContain('secret');
+      FakeXhr.plan = { headers: 'Content-Type: application/json\r\n', text: '{"secret":1}', url: target };
+      const xhrHost = makeHost();
+      const x = install(xhrHost, { options });
+      const xhr = new (xhrHost.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>)();
+      xhr.open('GET', 'https://api.example.com/public');
+      xhr.send();
+      await settle();
+      expect(x.events.some((e) => e['stage'] === 'complete'), target).toBe(true);
+      expect(JSON.stringify(x.events), target).not.toContain('secret');
+    }
+  });
   it('an XMLHttpRequest opened before the options change is checked against the rules in effect at send', async () => {
     const host = makeHost();
     const { events, restore } = install(host, { options: parseNetworkCaptureOptions({ bodyUrls: ['https://body.example/'] })! });

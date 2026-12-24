@@ -722,7 +722,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
           if (networkRuntime !== rt || rt.hub.status !== 'launched') return undefined;
           // An event that closes a request whose `before` was admitted is not refused for room: that would leave the request without an end.
           const closes = event['stage'] === 'complete' || event['stage'] === 'abort' || event['stage'] === 'error';
-          if (!closes && (outstanding.count >= NETWORK_MAX_OUTSTANDING || !room())) {
+          // (still bounded: twice the cap, since closing events only follow requests this launch admitted)
+          if (closes ? outstanding.count >= NETWORK_MAX_OUTSTANDING * 2 : outstanding.count >= NETWORK_MAX_OUTSTANDING || !room()) {
             networkDropped.note();
             return undefined;
           }

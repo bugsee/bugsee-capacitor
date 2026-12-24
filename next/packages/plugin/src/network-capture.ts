@@ -728,7 +728,7 @@ function wrapFetch(ctx: Ctx): void {
     const redirect = redirectedUrl(ctx, p.described.resolved, r.url);
     if (redirect !== undefined) event['redirectedUrl'] = redirect;
     // The body policy applies to the URL the response came from too: a redirect to a URL that is not allowed (or is denied) records no body.
-    if (!p.described.bodiesAllowed || (redirect !== undefined && !finalAllowsBodies(ctx, r.url))) return ctx.finish(record, event);
+    if (!p.described.bodiesAllowed || !finalAllowsBodies(ctx, p.described.resolved, r.url)) return ctx.finish(record, event);
     const send = (info: BodyInfo): void => {
       Object.assign(event, info);
       ctx.finish(record, event);
@@ -848,10 +848,13 @@ function wrapFetch(ctx: Ctx): void {
   });
 }
 
-/** Whether the URL a response came from may have its body recorded (not denied, and matched by `bodyUrls`). */
-function finalAllowsBodies(ctx: Ctx, responseUrl: unknown): boolean {
+/** Whether the body of a response may be recorded, given the URL it came from: a response from another URL than the one requested needs that URL to be allowed (not denied, not our own host) and matched by `bodyUrls`. */
+function finalAllowsBodies(ctx: Ctx, requestedResolved: string, responseUrl: unknown): boolean {
   try {
-    if (typeof responseUrl !== 'string') return false;
+    if (typeof responseUrl !== 'string' || responseUrl === '') return true; // no response URL: the requested one
+    const final = parseUrl(responseUrl, ctx.base());
+    if (!final) return false;
+    if (stripFragment(final.href) === stripFragment(requestedResolved)) return true;
     const d = ctx.describe(responseUrl);
     return d !== undefined && d.bodiesAllowed;
   } catch {
@@ -1035,7 +1038,7 @@ function wrapXhr(ctx: Ctx): void {
       if (length !== undefined && Number.isSafeInteger(length) && length <= MAX_INT) event['size'] = length;
       const redirect = redirectedUrl(ctx, s.described.resolved, readProp('responseURL'));
       if (redirect !== undefined) event['redirectedUrl'] = redirect;
-      if (s.described.bodiesAllowed && (redirect === undefined || finalAllowsBodies(ctx, readProp('responseURL')))) Object.assign(event, xhrBody(xhr, bag, length));
+      if (s.described.bodiesAllowed && finalAllowsBodies(ctx, s.described.resolved, readProp('responseURL'))) Object.assign(event, xhrBody(xhr, bag, length));
       ctx.finish(record, event);
     };
     const xhrBody = (target: object, bag: HeaderBag, length: number | undefined): BodyInfo => {

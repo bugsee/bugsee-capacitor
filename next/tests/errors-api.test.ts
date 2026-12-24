@@ -1,6 +1,6 @@
 // Customer error reporting (phase 2, P2-2): stack parsing, payloads, logException, global capture.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildDocument, buildPayload, installGlobalCapture, MAX_DOCUMENT, MAX_FRAMES, parseStack, stableFile } from '../packages/plugin/src/errors';
+import { buildDocument, buildPayload, installGlobalCapture, MAX_DOCUMENT, MAX_FRAMES, parseStack, stableFile, stripQuery } from '../packages/plugin/src/errors';
 import { sha1Hex } from '../packages/plugin/src/sha1';
 import { createBugsee } from '../packages/plugin/src/bugsee';
 import { MockBridge } from '../packages/plugin/test/core/mock-bridge';
@@ -266,6 +266,95 @@ describe('document signature', () => {
   });
 });
 
+describe('script file names are sent without query or fragment (A43, #121)', () => {
+  const registry = (globalThis as { _bugseeDebugIds?: unknown });
+  afterEach(() => {
+    delete registry._bugseeDebugIds;
+  });
+  const fileOf = (stack: string) => parseStack(stack).map((f) => f.file);
+
+  it('stripQuery cuts at the first ? or #, whichever comes first, and keeps scheme, host and path', () => {
+    expect(stripQuery('capacitor://localhost/assets/app.js?v=123')).toBe('capacitor://localhost/assets/app.js');
+    expect(stripQuery('https://localhost/assets/app.js#hash')).toBe('https://localhost/assets/app.js');
+    expect(stripQuery('http://192.168.1.5:5173/src/a.ts?t=1700000000#frag')).toBe('http://192.168.1.5:5173/src/a.ts');
+    expect(stripQuery('https://localhost/a.js#x?y=1')).toBe('https://localhost/a.js');
+    expect(stripQuery('https://localhost/a.js?x=1#y?z')).toBe('https://localhost/a.js');
+    expect(stripQuery('https://localhost/a.js?')).toBe('https://localhost/a.js');
+    expect(stripQuery('https://localhost/a.js#')).toBe('https://localhost/a.js');
+    expect(stripQuery('https://localhost/a.js')).toBe('https://localhost/a.js');
+    expect(stripQuery('?v=1')).toBe('');
+    expect(stripQuery('')).toBe('');
+  });
+  it('keeps encoded characters: %3F and %23 are part of the path, not delimiters', () => {
+    expect(stripQuery('https://localhost/a%3Fb%23c.js?token=%2Fsecret')).toBe('https://localhost/a%3Fb%23c.js');
+    expect(stripQuery('https://localhost/caf%C3%A9/\u00fc.js?x=%C3%A9')).toBe('https://localhost/caf%C3%A9/\u00fc.js');
+    expect(stripQuery('https://localhost/a%3Fb.js')).toBe('https://localhost/a%3Fb.js');
+  });
+  it('blob: and data: URLs follow the same rule: cut at the first ? or #, nothing kept after it', () => {
+    expect(stripQuery('blob:https://localhost/5f2c1d9e-1b2a-4c3d-8e9f-0a1b2c3d4e5f')).toBe('blob:https://localhost/5f2c1d9e-1b2a-4c3d-8e9f-0a1b2c3d4e5f');
+    expect(stripQuery('blob:https://localhost/5f2c1d9e#frag')).toBe('blob:https://localhost/5f2c1d9e');
+    expect(stripQuery('data:text/javascript;base64,AAAA')).toBe('data:text/javascript;base64,AAAA');
+    expect(stripQuery('data:text/javascript,alert(1)//?secret#x')).toBe('data:text/javascript,alert(1)//');
+  });
+  it('leaves anonymous and native frames alone', () => {
+    expect(stripQuery('<anonymous>')).toBe('<anonymous>');
+    expect(stripQuery('[native code]')).toBe('[native code]');
+    expect(fileOf('E\n    at f (<anonymous>:1:2)\n    at g (native)\n    at <anonymous>:3:4')).toEqual(['<anonymous>', '<anonymous>']);
+    expect(fileOf('f@<anonymous>:1:2\ng@https://localhost/a.js?v=1:3:4')).toEqual(['<anonymous>', 'https://localhost/a.js']);
+  });
+  it('removes the query of a V8 eval frame together with its tail, never keeping any of the query', () => {
+    expect(fileOf('E\n    at eval (eval at run (https://localhost/a.js?sig=SECRET:1:1), <anonymous>:1:1)')).toEqual(['eval at run (https://localhost/a.js']);
+  });
+  it('parseStack handles ?v=123, #hash and both together in V8 and JavaScriptCore stacks', () => {
+    expect(fileOf('E\n    at a (https://localhost/assets/app.js?v=123:10:5)\n    at b (capacitor://localhost/assets/app.js#hash:1:2)\n    at c (http://localhost:5173/src/m.ts?t=9#x:3:4)')).toEqual([
+      'https://localhost/assets/app.js', 'capacitor://localhost/assets/app.js', 'http://localhost:5173/src/m.ts',
+    ]);
+    expect(fileOf('a@capacitor://localhost/assets/app.js?v=123:10:5\nb@https://localhost/x.js#h:1:2\nhttps://localhost/y.js?q=1#h:3:3')).toEqual([
+      'capacitor://localhost/assets/app.js', 'https://localhost/x.js', 'https://localhost/y.js',
+    ]);
+    // line and column are untouched
+    expect(parseStack('E\n    at a (https://localhost/a.js?v=1:10:5)')).toEqual([{ function: 'a', file: 'https://localhost/a.js', line: 10, column: 5 }]);
+  });
+  it('a document carries no query or fragment in any frame file, cause included, and keeps the signature of the plain file', () => {
+    const d = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/assets/app.js?v=123#h:1:5)', errorWith('C', 'c', 'C\n    at b (capacitor://localhost/x.js?sig=SECRET:2:2)')), true);
+    expect(d.frames[0]?.file).toBe('https://localhost/assets/app.js');
+    expect(d.cause?.frames[0]?.file).toBe('capacitor://localhost/x.js');
+    const plain = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/assets/app.js:1:5)', errorWith('C', 'c', 'C\n    at b (capacitor://localhost/x.js:2:2)')), true);
+    expect(d.signature).toBe(plain.signature);
+  });
+  it('never puts a query token into the payload text, also when the file name is cut at 512 characters', () => {
+    const long = `https://localhost/${'p'.repeat(100)}.js?token=SECRET${'x'.repeat(600)}`;
+    const text = buildPayload(errorWith('E', 'm', `E\n    at a (${long}:1:5)\n    at b (https://localhost/b.js#SECRET2:1:1)`), true).document;
+    expect(text).not.toContain('SECRET');
+    expect(JSON.parse(text).frames[0].file).toBe(`https://localhost/${'p'.repeat(100)}.js`);
+  });
+  it('debug ids: each frame keeps its exact id; debug_ids is keyed by the sent name, the first id read wins a collision', () => {
+    registry._bugseeDebugIds = {
+      'Error\n    at x (https://localhost/assets/app.js?v=1:1:1)': 'id-v1',
+      'Error\n    at x (https://localhost/assets/app.js?v=2:1:1)': 'id-v2',
+    };
+    const d = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/assets/app.js?v=2:1:5)\n    at b (https://localhost/assets/app.js?v=1:2:5)'), true);
+    expect(d.frames.map((f) => [f.file, f.debug_id])).toEqual([['https://localhost/assets/app.js', 'id-v2'], ['https://localhost/assets/app.js', 'id-v1']]);
+    expect(d.debug_ids).toEqual({ 'https://localhost/assets/app.js': 'id-v2' });
+    // every key of debug_ids names a frame file as sent
+    for (const key of Object.keys(d.debug_ids ?? {})) expect(d.frames.some((f) => f.file === key)).toBe(true);
+  });
+  it('debug ids: a registration key with a fragment or query still matches, and its file is not sent anywhere', () => {
+    registry._bugseeDebugIds = { 'Error\n    at x (capacitor://localhost/a.js?sig=SECRET#h:1:1)': 'id-a' };
+    const text = buildPayload(errorWith('E', 'm', 'E\n    at a (capacitor://localhost/a.js:1:5)'), true).document;
+    expect(JSON.parse(text).debug_ids).toEqual({ 'capacitor://localhost/a.js': 'id-a' });
+    expect(text).not.toContain('SECRET');
+  });
+  it('a frame whose file is only a query becomes an empty file name', () => {
+    expect(fileOf('E\n    at a (?v=1:1:2)')).toEqual(['']);
+  });
+  it('the stable signature is unchanged by the stripping', () => {
+    expect(stableFile('https://localhost/assets/app.js?v=3#x')).toBe('/assets/app.js');
+    expect(buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/a.js?v=1:1:5)'), true).signature)
+      .toBe(buildDocument(errorWith('E', 'm', 'E\n    at a (capacitor://other/a.js#h:1:5)'), true).signature);
+  });
+});
+
 describe('debug ids', () => {
   const registry = (globalThis as { _bugseeDebugIds?: unknown });
   afterEach(() => {
@@ -282,7 +371,7 @@ describe('debug ids', () => {
     const d = buildDocument(e, true);
     expect(d.frames.map((f) => f.debug_id)).toEqual(['id-main', 'id-other', undefined]);
     expect(d.cause?.frames[0]?.debug_id).toBe('id-main');
-    expect(d.debug_ids).toEqual({ 'https://localhost/assets/index-DxK3a9Zq.js': 'id-main', 'https://localhost/assets/other.js?x=2': 'id-other' });
+    expect(d.debug_ids).toEqual({ 'https://localhost/assets/index-DxK3a9Zq.js': 'id-main', 'https://localhost/assets/other.js': 'id-other' });
   });
   it('finds the id of a file registered after the first sixty-four registrations', () => {
     const reg: Record<string, string> = {};
@@ -315,7 +404,8 @@ describe('debug ids', () => {
     const at = (q: string) => `E\n    at a (https://localhost/assets/app.js${q}:1:5)`;
     const d2 = buildDocument(errorWith('E', 'm', at('?v=2')), true);
     expect(d2.frames[0]?.debug_id).toBe('id-v2');
-    expect(d2.debug_ids).toEqual({ 'https://localhost/assets/app.js?v=2': 'id-v2' });
+    expect(d2.debug_ids).toEqual({ 'https://localhost/assets/app.js': 'id-v2' });
+    expect(d2.frames[0]?.file).toBe('https://localhost/assets/app.js');
     expect(buildDocument(errorWith('E', 'm', at('?v=1')), true).frames[0]?.debug_id).toBe('id-v1');
     // no registration for this query: the first one for the path
     expect(buildDocument(errorWith('E', 'm', at('?v=3')), true).frames[0]?.debug_id).toBe('id-v1');
@@ -573,6 +663,37 @@ class FakeWindow {
   fire(type: string, event: unknown): void { for (const f of [...(this.handlers[type] ?? [])]) f(event); }
   count(): number { return Object.values(this.handlers).reduce((n, l) => n + l.length, 0); }
 }
+
+describe('query and fragment are stripped on every reporting path (#121)', () => {
+  const STACK = 'E\n    at a (https://localhost/assets/app.js?v=123#h:1:5)';
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const files = (mock: MockBridge, method: string) =>
+    mock.named(method).map((c) => (JSON.parse(JSON.parse((c.args as { json: string }).json).document) as { frames: Array<{ file: string }> }).frames.map((f) => f.file));
+  it('logException, logUnhandledException, window errors and unhandled rejections', async () => {
+    const mock = new MockBridge();
+    const win = new FakeWindow();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'ios', window: win, eventTarget: win, ready: () => Promise.resolve() });
+    await bugsee.launch(TOKEN);
+    await bugsee.logException(errorWith('E', 'handled', STACK));
+    await bugsee.logUnhandledException(errorWith('E', 'unhandled', STACK));
+    win.fire('error', { error: errorWith('E', 'window', STACK) });
+    win.fire('unhandledrejection', { reason: errorWith('E', 'rejection', STACK) });
+    await flush();
+    expect(files(mock, 'logException')).toEqual([['https://localhost/assets/app.js'], ['https://localhost/assets/app.js'], ['https://localhost/assets/app.js']]);
+    expect(files(mock, 'logUnhandledException')).toEqual([['https://localhost/assets/app.js']]);
+    for (const c of [...mock.named('logException'), ...mock.named('logUnhandledException')]) expect((c.args as { json: string }).json).not.toContain('v=123');
+  });
+  it('a global crash capture sends the stripped name too', async () => {
+    const mock = new MockBridge();
+    const win = new FakeWindow();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', window: win, eventTarget: win, ready: () => Promise.resolve() });
+    await bugsee.launch(TOKEN);
+    bugsee.setGlobalErrorsAsCrash(true);
+    win.fire('unhandledrejection', { reason: errorWith('E', 'x', 'E\n    at a (capacitor://localhost/m.js#only-a-fragment:1:1)') });
+    await flush();
+    expect(files(mock, 'logUnhandledException')).toEqual([['capacitor://localhost/m.js']]);
+  });
+});
 
 describe('global error capture', () => {
   function withWindow() {

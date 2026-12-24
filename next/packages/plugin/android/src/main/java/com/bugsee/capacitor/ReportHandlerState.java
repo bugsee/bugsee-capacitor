@@ -102,6 +102,9 @@ final class ReportHandlerState {
      * @param setsAtLaunch {@link #setCount()} when the launch was made
      */
     void clearUnless(final int page, final int setsAtLaunch) {
+        if (!awaitLoaded()) {
+            return; // the file of the run before has not been read: what it holds is not known, so nothing is cleared
+        }
         final Marker bound;
         synchronized (this) {
             touched = true;
@@ -118,18 +121,32 @@ final class ReportHandlerState {
         return setCount;
     }
 
-    int phases() {
+    /** Waits for the read of the preferences, at most {@link #LOAD_WAIT_MS}; false when it has not finished. */
+    private boolean awaitLoaded() {
         try {
-            if (!loaded.await(LOAD_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                return BEFORE | AFTER; // the file did not answer in time: a handler may exist, so the report is not passed through
-            }
+            return loaded.await(LOAD_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
-            return BEFORE | AFTER;
+            return false;
+        }
+    }
+
+    int phases() {
+        synchronized (this) {
+            if (touched) {
+                return phases; // JS has spoken: the read of the run before can no longer change it, so nothing is waited for
+            }
+        }
+        if (!awaitLoaded()) {
+            return BEFORE | AFTER; // the file did not answer in time: a handler may exist, so the report is not passed through
         }
         synchronized (this) {
             return phases;
         }
+    }
+
+    private synchronized int current() {
+        return phases;
     }
 
     /** Whether the handler was set by the page that is current now. */
@@ -150,7 +167,7 @@ final class ReportHandlerState {
     private void write(final Marker bound) {
         synchronized (writeLock) {
             try {
-                bound.save(phases());
+                bound.save(current());
             } catch (final Throwable t) {
                 Diag.failure("reportHandler.marker", t.getClass());
             }

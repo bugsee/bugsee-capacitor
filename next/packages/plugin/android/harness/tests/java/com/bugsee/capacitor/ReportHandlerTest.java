@@ -512,11 +512,44 @@ public class ReportHandlerTest {
         final int[] saved = {3};
         final ReportHandlerState fresh = new ReportHandlerState();
         fresh.attach(saving(saved));
+        assertEquals(3, fresh.phases()); // the read of the run before has finished
         final ReportHandlerPipeline refusing = new ReportHandlerPipeline(fresh, () -> 1, (h, p, r, t, d) -> true, (task, delayMs) -> {
             throw new IllegalStateException("x");
         });
         refusing.jsLaunch();
         assertEquals(0, fresh.phases());
+        assertEquals(0, saved[0]); // and the clearing was written
+    }
+
+    @Test(timeout = 20_000)
+    public void aSetMadeWhileTheFileIsBeingReadIsFinalAndIsWhatIsSaved() throws Exception {
+        final CountDownLatch release = new CountDownLatch(1);
+        final int[] saved = {-1};
+        final ReportHandlerState fresh = new ReportHandlerState();
+        fresh.attach(new ReportHandlerState.Marker() {
+            @Override
+            public int load() {
+                try {
+                    release.await();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return ReportHandlerState.BEFORE | ReportHandlerState.AFTER;
+            }
+
+            @Override
+            public void save(final int phases) {
+                saved[0] = phases;
+            }
+        });
+        final long start = System.nanoTime();
+        fresh.set(ReportHandlerState.BEFORE, 1);
+        assertEquals(ReportHandlerState.BEFORE, fresh.phases()); // JS has spoken: no wait, no safe-side guess
+        assertEquals(ReportHandlerState.BEFORE, saved[0]);
+        assertTrue((System.nanoTime() - start) / 1_000_000L < ReportHandlerState.LOAD_WAIT_MS);
+        release.countDown();
+        Thread.sleep(100);
+        assertEquals(ReportHandlerState.BEFORE, fresh.phases()); // the late read does not overwrite it
     }
 
     @Test(timeout = 20_000)

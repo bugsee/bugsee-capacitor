@@ -221,7 +221,8 @@ final class ReportHandlerPipeline {
     private void route(final boolean after, final Report report, final boolean isTerminating, final Runnable completion, final String threadName) {
         final int wanted = after ? ReportHandlerState.AFTER : ReportHandlerState.BEFORE;
         // Nothing is read from the report while no handler is set: the report is the SDK's, and untouched.
-        if (report == null || (state.phases() == 0 && !hasMemory())) {
+        final int phases = state.phases(); // one reading per callback: it may wait for the file of the run before
+        if (report == null || (phases == 0 && !hasMemory())) {
             completion.run();
             return;
         }
@@ -232,7 +233,7 @@ final class ReportHandlerPipeline {
             completion.run();
             return;
         }
-        if ((state.phases() & wanted) == 0) {
+        if ((phases & wanted) == 0) {
             completion.run(); // no handler for this phase: pass through
             return;
         }

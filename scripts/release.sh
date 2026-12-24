@@ -13,7 +13,7 @@ NEW_VERSION="$1"
 
 # 0. The vendored option manifests must equal the published ones (a failed download fails the release; nothing is tagged)
 # The check reads the working tree, the release commits the index: both must be exactly the committed pins and fixtures (untracked files count).
-if [[ -n "$(git status --porcelain --untracked-files=all -- next/tools/options/fixtures next/versions.json)" ]]; then
+if [[ -n "$(git status --porcelain --untracked-files=all -- ':/next/tools/options/fixtures' ':/next/versions.json')" ]]; then
   echo "Uncommitted changes to the option manifests or the pins: commit them first"
   exit 1
 fi

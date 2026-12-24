@@ -400,6 +400,23 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertEqual(done, 2)
     }
 
+    func testAPageThatStartsBetweenTheCheckAndThePublicationEndsTheDeliveryStripped() {
+        let fresh = ReportHandlerState(marker: NoReportHandlerMarker())
+        fresh.set(ReportHandlerState.before | ReportHandlerState.after, page: 1)
+        var reads = 0
+        // the first reading of the page is the one the registration is checked against; any later one finds the page started
+        let racing = ReportHandlerPipeline(state: fresh, page: { reads += 1; return reads == 1 ? 1 : 2 }, scheduler: manual.scheduler)
+        var emitted = 0
+        racing.setEmitter { _, _, _, _, _ in emitted += 1; return true }
+        let report = HandlerFake("race")
+        var done = 0
+        racing.dispatch(after: false, report: report, isTerminating: false, awaited: true) { done += 1 }
+        XCTAssertEqual(done, 1)
+        XCTAssertEqual(emitted, 0)
+        XCTAssertTrue(report.stripped)
+        XCTAssertEqual(racing.pendingCount, 0)
+    }
+
     func testARealPageStartThroughTheStateEndsTheDeliveries() {
         let rig = Rig(reportHandlerScheduler: manual.scheduler)
         rig.state.reportHandlers.setPhases(before: true, after: true)

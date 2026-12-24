@@ -25,6 +25,9 @@ final class PreferencesMarker implements ReportHandlerState.Marker {
 
     @Override
     public void save(final int phases) {
-        prefs().edit().putInt(KEY, phases).apply();
+        // commit, not apply: setReportHandler resolves only once the flags are on disk, so a process that ends right after cannot lose them
+        if (!prefs().edit().putInt(KEY, phases).commit()) {
+            throw new IllegalStateException();
+        }
     }
 }

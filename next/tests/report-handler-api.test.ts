@@ -217,7 +217,7 @@ describe('a delivery', () => {
     await flushMicrotasks();
     expect(completions(mock)).toEqual([{ handle: 'rh-1', failed: true }]);
   });
-  it('lets the report go on untouched when the handler was removed meanwhile, or has no function for the phase', async () => {
+  it('fails the delivery (the report is stripped) when the handler was removed or replaced meanwhile and has no function for the phase', async () => {
     const { mock, bugsee } = make();
     await bugsee.setReportHandler({ onBeforeReportCreated: vi.fn() });
     mock.emitReportHandler(event({ handle: 'rh-2', phase: 'after' })); // no after function
@@ -225,8 +225,8 @@ describe('a delivery', () => {
     mock.emitReportHandler(event({ handle: 'rh-3' }));
     await flushMicrotasks();
     expect(completions(mock)).toEqual([
-      { handle: 'rh-2', failed: false },
-      { handle: 'rh-3', failed: false },
+      { handle: 'rh-2', failed: true },
+      { handle: 'rh-3', failed: true },
     ]);
   });
   it('treats a malformed event: no handle is ignored, a bad phase, report id or deadline is failed', async () => {

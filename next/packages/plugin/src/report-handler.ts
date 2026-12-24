@@ -111,9 +111,9 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
       return;
     }
     if (run === undefined) {
-      // The handler was removed (or has no function for this phase) after native asked: nothing was asked of it, so the report goes on as it is.
-      // A phase that is neither is a malformed event: native strips.
-      complete(bridge, handleId, phase !== 'before' && phase !== 'after');
+      // Native asked for a phase this handler no longer has (it was removed, or replaced by one without that function, while the offer was out):
+      // nobody can say the redaction it was asked for was done, so the report is kept, stripped.
+      complete(bridge, handleId, true);
       return;
     }
     if (typeof event.reportId !== 'string' || !(typeof deadlineMs === 'number' && Number.isFinite(deadlineMs) && deadlineMs > 0)) {

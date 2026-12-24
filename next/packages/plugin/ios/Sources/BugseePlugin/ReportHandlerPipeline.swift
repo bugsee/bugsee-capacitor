@@ -208,7 +208,8 @@ final class ReportHandlerPipeline {
             return
         }
         if state.phases & wanted == 0 { guarded(); return }   // no handler for this phase: pass through
-        if isTerminating || !awaited || !state.registeredOn(page: page()) {
+        let admittedPage = page()   // read before the registration is checked: a page start after this is seen below
+        if isTerminating || !awaited || !state.registeredOn(page: admittedPage) {
             stripAndRemember(report, reportId)
             guarded()
             return
@@ -232,6 +233,12 @@ final class ReportHandlerPipeline {
         }
         let handle = Handle(id: id, reportId: reportId, report: report, completion: guarded)
         lock.lock(); handles[id] = handle; lock.unlock()
+        if page() != admittedPage {
+            // The page started between the check and the publication: the sweep of that page start may have missed this handle. The bump
+            // precedes the sweep, so either the sweep saw the handle or this does see the bump.
+            finish(handle, failed: true)
+            return
+        }
         let cancel = scheduler(window) { [weak self] in self?.finish(handle, failed: true) }
         handle.lock.lock()
         let ended = handle.done

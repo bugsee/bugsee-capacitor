@@ -237,7 +237,8 @@ final class ReportHandlerPipeline {
             completion.run(); // no handler for this phase: pass through
             return;
         }
-        if (isTerminating || !LIVE_HANDLER_THREAD.equals(threadName) || !state.registeredOn(page.current())) {
+        final int admittedPage = page.current(); // read before the registration is checked: a page start after this is seen below
+        if (isTerminating || !LIVE_HANDLER_THREAD.equals(threadName) || !state.registeredOn(admittedPage)) {
             stripAndRemember(report, reportId);
             completion.run();
             return;
@@ -251,6 +252,12 @@ final class ReportHandlerPipeline {
         final String id = HANDLE_PREFIX + counter.incrementAndGet();
         final Handle handle = new Handle(id, reportId, report, completion);
         handles.put(id, handle);
+        if (page.current() != admittedPage) {
+            // The page started between the check and the publication: the sweep of that page start may have missed this handle, and the page
+            // that would answer is a different one. The bump precedes the sweep, so either the sweep saw the handle or this does see the bump.
+            finish(handle, true);
+            return;
+        }
         try {
             handle.cancelTimer = scheduler.schedule(() -> finish(handle, true), deadlineMs);
         } catch (final Throwable t) {

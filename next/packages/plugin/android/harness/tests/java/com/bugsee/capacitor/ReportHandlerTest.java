@@ -763,6 +763,27 @@ public class ReportHandlerTest {
         assertEquals(2, done.get());
     }
 
+    @Test
+    public void aPageThatStartsBetweenTheCheckAndThePublicationEndsTheDeliveryStripped() {
+        final ReportHandlerState fresh = new ReportHandlerState();
+        fresh.set(ReportHandlerState.BEFORE | ReportHandlerState.AFTER, 1);
+        final AtomicInteger reads = new AtomicInteger();
+        final AtomicInteger emitted = new AtomicInteger();
+        // the first reading of the page is the one the registration is checked against; any later one finds the page started
+        final ReportHandlerPipeline racing = new ReportHandlerPipeline(fresh, () -> reads.getAndIncrement() == 0 ? 1 : 2, (h, p, r, t, d) -> {
+            emitted.incrementAndGet();
+            return true;
+        }, (task, delayMs) -> () -> {
+        });
+        final Report report = report("race", IssueType.Bug);
+        final AtomicInteger done = new AtomicInteger();
+        racing.dispatch(false, report, false, done::incrementAndGet, LIVE);
+        assertEquals(1, done.get());
+        assertEquals(0, emitted.get());
+        assertStripped(report);
+        assertEquals(0, racing.pendingCount());
+    }
+
     // ---- the strip -------------------------------------------------------------------------------------
 
     @Test

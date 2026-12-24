@@ -254,7 +254,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     }
   }
 
-  it('the pending-key check enforces type, default and visibility once an entry exists, and passes while there is none', () => {
+  it('the pending-key check enforces type, default, visibility and deprecation once an entry exists, and passes while there is none', () => {
     const want = { platforms: ['android'] as Platform[], type: 'boolean', default: true };
     const entry: ManifestOption = { key: 'k', type: 'boolean', default: true, hidden: false };
     expect(pendingProblems(undefined, want)).toEqual([]);
@@ -262,6 +262,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     expect(pendingProblems({ ...entry, hidden: true }, want)).toHaveLength(1);
     expect(pendingProblems({ ...entry, type: 'int' }, want)).toHaveLength(1);
     expect(pendingProblems({ ...entry, default: false }, want)).toHaveLength(1);
+    expect(pendingProblems({ ...entry, deprecated: '7.8.0' }, want)).toHaveLength(1);
   });
 
   it('namedKeys reads keys written in full (also at the end of a sentence or in backticks), built with the prefix, or interpolated', () => {

@@ -1013,7 +1013,9 @@ function wrapXhr(ctx: Ctx): void {
       }
       const result = apply(inherited('send'), this, args); // a throw records nothing
       try {
-        // A synchronous request finished inside `send` (its `loadend` already ran): its record starts now, then ends at once.
+        // A synchronous request finished inside `send` (its `loadend` already ran): its record starts now, then ends at once. When the page reopened the
+        // instance from its own handler meanwhile, the response is gone (the instance now holds another request's): nothing is recorded for this one.
+        if (s.ended && state !== s) return result;
         s.record = ctx.begin(beforeEvent(nextId(), MECHANISM_XHR, s.method, s.described.url, s.headers, body), startedAt);
         if (s.record && s.ended) finishXhr(s);
       } catch {

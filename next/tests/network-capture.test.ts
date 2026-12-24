@@ -1486,6 +1486,25 @@ describe('Bugsee facade: network capture', () => {
     }
     await settle();
   });
+  it('a synchronous request whose own DONE handler reopens the instance records nothing rather than the other request\'s response', async () => {
+    const host = makeHost();
+    const { events } = install(host, { options: parseNetworkCaptureOptions({ denyUrls: ['https://private.example/'] })! });
+    FakeXhr.plan = { status: 200, text: 'one', sync: true };
+    const xhr = new (host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>)();
+    xhr.open('GET', 'https://a.example/one');
+    let reopened = false;
+    xhr.addEventListener('readystatechange', () => {
+      if (reopened || xhr.readyState !== 4) return;
+      reopened = true;
+      FakeXhr.plan = { status: 401, text: 'SECRET', sync: true };
+      xhr.open('GET', 'https://private.example/two');
+      xhr.send();
+    });
+    xhr.send();
+    await settle();
+    // the instance holds the other request's response by now: the outer request is not recorded (the denied one never is)
+    expect(events).toEqual([]);
+  });
   it('an XMLHttpRequest URL is the one resolved at open, also when the page address changes before send', async () => {
     const host = makeHost();
     const { events } = install(host, { options: parseNetworkCaptureOptions({ denyUrls: ['http://localhost/deep/'] })! });

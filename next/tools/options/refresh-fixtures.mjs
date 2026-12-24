@@ -5,15 +5,25 @@
 // the generator's full rules (a trial generation in memory) before any fixture is replaced: a manifest that cannot be fetched, identified
 // or accepted leaves the tree as it was.
 //
-//   node tools/options/refresh-fixtures.mjs
+//   node tools/options/refresh-fixtures.mjs           download and replace the committed copies, then regenerate the tables
+//   node tools/options/refresh-fixtures.mjs --check   download and compare with the committed copies, byte for byte; write nothing,
+//                                                     exit 1 on a difference or a failed download (a published manifest is immutable,
+//                                                     so a difference means the pin moved without a refresh or a copy was edited)
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { FIXTURES, NEXT, generate, readPins } from './generate.mjs';
 
 const BASE = (process.env.BUGSEE_OPTIONS_MANIFEST_BASE ?? 'https://download.bugsee.com/sdk/options').replace(/\/+$/, '');
 const pins = readPins();
+const args = process.argv.slice(2);
+const check = args.includes('--check');
+const unknown = args.filter((a) => a !== '--check');
+if (unknown.length > 0) {
+  console.error(`refresh-fixtures: unknown argument ${unknown.join(' ')} (only --check is accepted)`);
+  process.exit(2);
+}
 
 async function fetchManifest(url) {
   let failure = '';
@@ -40,6 +50,20 @@ for (const platform of ['android', 'ios']) {
 }
 // The full generator rules (identity, schema, option rules, rendering) on the downloads, before anything is written.
 generate(Object.fromEntries(fetched));
+if (check) {
+  const differing = [];
+  for (const [platform, bytes] of fetched) {
+    const file = join(FIXTURES, platform, `${pins[platform]}.json`);
+    const same = existsSync(file) && Buffer.compare(readFileSync(file), bytes) === 0;
+    console.log(`${platform} ${pins[platform]}: ${same ? 'the committed copy matches the published manifest' : 'DIFFERS from the published manifest'}`);
+    if (!same) differing.push(`${platform}/${pins[platform]}.json`);
+  }
+  if (differing.length > 0) {
+    console.error(`refresh-fixtures: ${differing.join(', ')} differ from the published manifests; run node tools/options/refresh-fixtures.mjs and review the diff`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 const sums = {};
 for (const [platform, bytes] of fetched) {
   const dir = join(FIXTURES, platform);

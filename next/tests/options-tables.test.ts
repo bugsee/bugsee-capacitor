@@ -113,10 +113,10 @@ describe('the generator refuses what it cannot vouch for', () => {
 });
 
 describe('refresh-fixtures.mjs', () => {
-  const run = (base: string): Promise<{ code: number | null; ms: number; out: string }> =>
+  const run = (base: string, args: string[] = []): Promise<{ code: number | null; ms: number; out: string }> =>
     new Promise((done) => {
       const t0 = Date.now();
-      execFile(process.execPath, [join(NEXT as string, 'tools/options/refresh-fixtures.mjs')], { env: { ...process.env, BUGSEE_OPTIONS_MANIFEST_BASE: base } }, (err, stdout, stderr) =>
+      execFile(process.execPath, [join(NEXT as string, 'tools/options/refresh-fixtures.mjs'), ...args], { env: { ...process.env, BUGSEE_OPTIONS_MANIFEST_BASE: base } }, (err, stdout, stderr) =>
         done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, ms: Date.now() - t0, out: `${stdout}${stderr}` }),
       );
     });
@@ -132,6 +132,62 @@ describe('refresh-fixtures.mjs', () => {
   };
   const snapshot = (): string => [...readdirSync(join(FIXTURES as string, 'android')), ...readdirSync(join(FIXTURES as string, 'ios'))].join() + readFileSync(join(FIXTURES as string, 'checksums.json'), 'utf8');
   const bytesOf = (): string => [`android/${pins.android.sdk}.json`, `ios/${pins.ios.sdk}.json`].map((r) => readFileSync(join(FIXTURES as string, r), 'utf8')).join('\u0000');
+
+  const published = (): ((u: string) => { status: number; body: string }) => (u) => ({
+    status: 200,
+    body: readFileSync(join(FIXTURES as string, u.startsWith('/ios/') ? 'ios' : 'android', `${u.startsWith('/ios/') ? pins.ios.sdk : pins.android.sdk}.json`), 'utf8'),
+  });
+
+  it('--check passes, and writes nothing, when the published manifests are the committed bytes', async () => {
+    const before = [snapshot(), bytesOf()];
+    const s = await serve(published());
+    try {
+      const r = await run(s.base, ['--check']);
+      expect(r.out).toMatch(/android .*matches/);
+      expect(r.out).toMatch(/ios .*matches/);
+      expect(r.code).toBe(0);
+    } finally {
+      s.close();
+    }
+    expect([snapshot(), bytesOf()]).toEqual(before);
+  }, 30_000);
+
+  it('--check fails, and writes nothing, when a published manifest differs from the committed copy by one byte', async () => {
+    const before = [snapshot(), bytesOf()];
+    const ok = published();
+    const s = await serve((u) => (u.startsWith('/ios/') ? { status: 200, body: `${ok(u).body} ` } : ok(u)));
+    try {
+      const r = await run(s.base, ['--check']);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/ios .*DIFFERS/);
+      expect(r.out).not.toMatch(/android .*DIFFERS/);
+    } finally {
+      s.close();
+    }
+    expect([snapshot(), bytesOf()]).toEqual(before);
+  }, 30_000);
+
+  it('--check fails when a pinned manifest is not published (no waiting on a 404)', async () => {
+    const s = await serve(() => ({ status: 404, body: '' }));
+    try {
+      const r = await run(s.base, ['--check']);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toMatch(/HTTP 404/);
+    } finally {
+      s.close();
+    }
+  }, 30_000);
+
+  it('an unknown argument is refused before anything is fetched', async () => {
+    const s = await serve(published());
+    try {
+      const r = await run(s.base, ['--chek']);
+      expect(r.code).toBe(2);
+      expect(r.out).toMatch(/unknown argument --chek/);
+    } finally {
+      s.close();
+    }
+  }, 30_000);
 
   it('leaves the committed fixtures alone when a download breaks the generator rules', async () => {
     const before = [snapshot(), bytesOf()];

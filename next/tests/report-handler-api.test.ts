@@ -77,6 +77,16 @@ describe('where there is no native SDK', () => {
     expect(lines.filter((l) => l === 'bugsee: setReportHandler unsupported on this platform')).toHaveLength(2);
     expect(await rejection(bugsee.setReportHandler({} as never))).toBe('bugsee.setReportHandler.invalid');
   });
+  it('reads both phase accessors on every platform: a getter that throws rejects on web too', async () => {
+    const { bugsee } = make('web');
+    const bad = {
+      onBeforeReportCreated: () => undefined,
+      get onAfterReportCreated(): () => void {
+        throw new Error('x');
+      },
+    };
+    expect(await rejection(bugsee.setReportHandler(bad as never))).toBe('bugsee.setReportHandler.invalid');
+  });
 });
 
 describe('telling native', () => {
@@ -417,6 +427,28 @@ describe('a delivery', () => {
       expect(await rejection(kept!.setSummary('late'))).toBe('bugsee.updateReport.stale');
       expect(await rejection(kept!.read())).toBe('bugsee.readReport.stale');
       expect(mock.named('updateReport')).toHaveLength(0);
+    });
+    it('refuses a new call as soon as the callback has returned, while a call it already made is still drained', async () => {
+      const { mock, bugsee } = make();
+      const gate = deferred<void>();
+      mock.holds['updateReport'] = gate.promise; // the call the callback made has not crossed yet
+      let kept: HandlerReport | undefined;
+      let first: Promise<void> | undefined;
+      await bugsee.setReportHandler({
+        onBeforeReportCreated: (r) => {
+          kept = r;
+          first = r.setSummary('first'); // not awaited
+        },
+      });
+      mock.emitReportHandler(event());
+      await flushMicrotasks();
+      expect(completions(mock)).toEqual([]); // still draining
+      expect(await rejection(kept!.setSummary('second'))).toBe('bugsee.updateReport.stale'); // before the drain has finished
+      gate.resolve();
+      await first;
+      await flushMicrotasks();
+      expect(mock.named('updateReport')).toHaveLength(1);
+      expect(completions(mock)).toEqual([{ handle: 'rh-1', failed: false }]);
     });
     it('is stale from the deadline on, and a callback that settles after it answers nothing (native already uploaded)', async () => {
       vi.useFakeTimers();

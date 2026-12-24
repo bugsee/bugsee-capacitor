@@ -113,6 +113,7 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
     if (run === undefined) {
       // Native asked for a phase this handler no longer has (it was removed, or replaced by one without that function, while the offer was out):
       // nobody can say the redaction it was asked for was done, so the report is kept, stripped.
+      say('reportHandler no function for the phase');
       complete(bridge, handleId, true);
       return;
     }
@@ -122,10 +123,11 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
       return;
     }
     let dead = false;
+    let settled = false; // the callback has returned: calls already made are still drained, a new call is refused
     const timer = setTimeout(() => {
       dead = true;
     }, deadlineMs);
-    const created = createHandle({ bridge: deps.bridge, platform: deps.platform, say, expired: () => dead }, handleId);
+    const created = createHandle({ bridge: deps.bridge, platform: deps.platform, say, expired: () => dead || settled }, handleId);
     // Edits on a handle cross one after another, so a handler that does not await them returns before they have crossed. The report is not
     // released until every call the handler made has settled (or the deadline has passed), so none of them lands as `stale`.
     const issued: Promise<unknown>[] = [];
@@ -169,6 +171,9 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
       .catch((caught: unknown) => {
         failed = true;
         say(`reportHandler.${phase} threw ${errorClass(caught)}`);
+      })
+      .then(() => {
+        settled = true;
       })
       .then(drain)
       .then(() => {
@@ -223,10 +228,18 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
 
   return {
     setReportHandler(handler) {
+      let before = false;
+      let after = false;
       if (handler !== null) {
         let ok = false;
         try {
-          ok = typeof handler === 'object' && !Array.isArray(handler) && PHASES.some((name) => typeof (handler as ReportHandler)[name] === 'function');
+          ok = typeof handler === 'object' && !Array.isArray(handler);
+          if (ok) {
+            // both are read once, here, so a throwing getter of either rejects on every platform, web included
+            before = typeof handler.onBeforeReportCreated === 'function';
+            after = typeof handler.onAfterReportCreated === 'function';
+            ok = before || after;
+          }
         } catch {
           ok = false; // a throwing getter: its error is never read
         }
@@ -238,15 +251,6 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
       if (!deps.supported) {
         say('setReportHandler unsupported on this platform');
         return Promise.resolve();
-      }
-      let before = false;
-      let after = false;
-      try {
-        before = handler !== null && typeof handler.onBeforeReportCreated === 'function';
-        after = handler !== null && typeof handler.onAfterReportCreated === 'function';
-      } catch {
-        say('setReportHandler invalid handler');
-        return Promise.reject(new BugseeError('bugsee.setReportHandler.invalid'));
       }
       const attempt = tail.then(async () => {
         const previous = current;

@@ -3,6 +3,7 @@
 import { Capacitor } from '@capacitor/core';
 import { BREADCRUMB_LEVELS, BugseeError, DEFAULT_MAX_IN_FLIGHT_FILTERS, DEFAULT_MAX_QUEUE, LOG_LEVEL, LOG_SOURCE, codeOf, isNetworkEvent, nativeBridge } from './core/index.js';
 import type {
+  Outcome,
   BreadcrumbEventData,
   BreadcrumbInput,
   BugseeWrapperBridge,
@@ -14,6 +15,7 @@ import type {
   SdkStatus,
 } from './core/index.js';
 import { OptionValueError, expandLaunchOptions, hasLoneSurrogate, toNativeOptions, validateOptionValues, valueVerdicts } from './privacy/index.js';
+import { typedOptionNames } from './privacy/generated/launch-options.js';
 import type { ViewportWindowLike } from './privacy/index.js';
 import type { AndroidLaunchOptions, IosLaunchOptions, SharedLaunchOptions } from './privacy/generated/launch-options.js';
 import {
@@ -31,6 +33,10 @@ import type { FailureBreaker } from './console-capture.js';
 
 import { NAVIGATION_CATEGORY, createNavigationCapture } from './navigation-capture.js';
 import type { NavigationCaptureOptions, NavigationEnv } from './navigation-capture.js';
+import { MAX_BODY_SIZE, NO_NETWORK_OPTIONS, createNetworkCapture, parseNetworkCaptureOptions } from './network-capture.js';
+import type { NetworkCaptureOptions, NetworkHost, ResolvedNetworkOptions } from './network-capture.js';
+import { splitWebviewOptions, webviewOn } from './webview-options.js';
+import type { WebviewKeys } from './webview-options.js';
 import { createErrorApi, installGlobalCapture } from './errors.js';
 import type { ErrorApi, EventTargetLike } from './errors.js';
 import { createDataApi } from './data.js';
@@ -62,6 +68,15 @@ const NAVIGATION_BURST = 50;
 const NAVIGATION_PER_SECOND = 10;
 /** Navigation submits of one launch that may be waiting for an answer at once (console capture: 512; the bucket here allows 50, then 10 a second). */
 const NAVIGATION_MAX_OUTSTANDING = 100;
+/** Network capture: HTTP requests (one unit for a request and its later events) in a burst, then per second; WebSocket events have a bucket of their own. */
+const NETWORK_BURST = 100;
+const NETWORK_PER_SECOND = 20;
+const SOCKET_BURST = 50;
+const SOCKET_PER_SECOND = 10;
+/** Network submits of one launch that may be waiting for an answer at once (the number the navigation capture uses). */
+const NETWORK_MAX_OUTSTANDING = 100;
+/** The share of the shared filter budget (and of the held network queue) network capture may use. */
+const NETWORK_BUDGET_SHARE = 0.5;
 
 /**
  * The launch options. Three ways to say the same thing, mixable in one object:
@@ -78,6 +93,25 @@ const NAVIGATION_MAX_OUTSTANDING = 100;
  * `captureCrashSignals` is optional: left out, each native SDK applies its own default mask (128 on both platforms at the pinned versions).
  */
 export interface LaunchOptions extends SharedLaunchOptions {
+  /**
+   * Wrapper-only WebView capture keys (contract A53; boolean, default true, also accepted as the raw `com.bugsee.option.capture.webview.<source>` keys). The effective
+   * capture of a source is the global option AND its WebView key, so a WebView key can only narrow capture (`captureNetwork: false` wins over
+   * `captureWebviewNetwork: true`). They are read and removed by the wrapper and not forwarded to the SDK (until the SDK's option list has them).
+   * `captureWebviewNetwork` stops the wrapper's own `fetch` and `XMLHttpRequest` capture; `captureWebviewWebsocket` the WebSocket capture (connection metadata only).
+   * A false value stops ONLY the wrapper's capture: while the native SDK's own in-page capture is active (Android today) the page's requests are still recorded by it, so these keys are not a privacy opt-out for the page's
+   * requests; the off switch for all network capture is `captureNetwork: false`. The wrapper logs one diagnostic per launch for that case.
+   */
+  captureWebviewNetwork?: boolean;
+  /** See `captureWebviewNetwork`. WebSocket capture is also gated by `captureNetwork` and, on iOS, by `ios.captureWebsocket`. */
+  captureWebviewWebsocket?: boolean;
+  /** Accepted and ignored for now: the console capture does not read it yet (it follows `captureLogs`). Not an opt-out. */
+  captureWebviewLogs?: boolean;
+  /** Accepted and ignored for now: the navigation breadcrumbs do not read it yet. Not an opt-out. */
+  captureWebviewBreadcrumbs?: boolean;
+  /** Accepted and ignored: the DOM is captured by the native SDK only, never by the wrapper. */
+  captureWebviewViewHierarchy?: boolean;
+  /** Accepted and ignored for now: the page error capture does not read it yet. Not an opt-out. */
+  captureWebviewErrors?: boolean;
   /** Options only the iOS SDK has. On Android the section is read and checked for names, counts in the typed-versus-raw conflict check, then is dropped. */
   ios?: IosLaunchOptions;
   /** Options only the Android SDK has. On iOS the section is read and checked for names, counts in the typed-versus-raw conflict check, then is dropped. */
@@ -151,6 +185,33 @@ export interface CaptureApi {
    */
   setNavigationCapture(enabled: boolean, options?: NavigationCaptureOptions): void;
   /**
+   * Records the requests the page makes through `fetch`, `XMLHttpRequest` and `WebSocket` (contract A53). ON by default: after a successful launch the three
+   * globals are wrapped (the original runs first and its result or error is untouched) and each request is sent through the same channel as
+   * `addNetworkEvent`, so your network filter (`setNetworkFilter`) sees every event and may drop or rewrite it. This method is a runtime narrowing:
+   * effective capture = the launch option `captureNetwork` AND `captureWebviewNetwork` (or `captureWebviewWebsocket` for WebSockets) AND this switch, so it
+   * can turn capture off and on again while the app runs but never on against a launch option that is false. Pass `undefined` as `enabled` to set the
+   * options and keep the switch. Calling it again replaces the options (`setNetworkCapture(true)` clears earlier ones) and takes effect at once;
+   * the choice is remembered across stop and relaunch, not across app restarts. Turning it off stops recording NEW requests; requests already recorded still send their end event.
+   *
+   * What is recorded, and what is not:
+   *  - Bodies are OFF: a request or response body is recorded only for a URL that matches `bodyUrls`, only text types, at most `captureNetworkBodySizeLimit` bytes (never above 20480).
+   *    An allowed body can reach the session and, in a debug build, the device log (Capacitor logs plugin payloads): redact it with the filter.
+   *  - Headers: only `content-type`, `content-length`, `accept` and the names in `headers`; a name that looks like a credential (authorization, cookie, anything with token,
+   *    secret, session, password, apikey, credential, signature, csrf or xsrf in it) is never recorded, even when named.
+   *  - URLs lose credentials and the fragment, and the VALUE of a query key that looks sensitive (token, secret, password, session, key, code, sig, auth, state, ...) becomes `<redacted>`.
+   *    A secret in the URL PATH (`/reset/<token>`) or in another query key is not found: cover it with the filter or `denyUrls`. `denyUrls` is tested against the redacted absolute URL.
+   *  - WebSocket: connection metadata only (URL, open, close with its code, error); never a frame.
+   *  - Requests to `bugsee.com` and its subdomains are never recorded.
+   *  - Not seen: requests the native layer performs (CapacitorHttp calls, other plugins' native HTTP; the native SDK records those itself and its filter, not yours, applies), `navigator.sendBeacon`, `EventSource`, iframes and workers,
+   *    and references to `fetch` or `XMLHttpRequest` taken before launch. The wrapper never reports Capacitor's `/_capacitor_http_interceptor_` proxy URL.
+   *  - While the native SDK's own WebView capture is active (Android today) the page's requests are ALSO recorded by it, so a request can appear twice (with the SDK's copy not passing through your filter). That is a known limitation, tracked with the native SDK teams.
+   *  - Event times are the times the events reached the SDK (not the moments the page made them); a request's duration is sent separately (`timings.duration`, milliseconds; best effort on Android, absent on iOS).
+   * Do not call `fetch` from an asynchronous network filter or diagnostic sink: after an `await` it is captured again (it is only rate limited).
+   * Throws `bugsee.setNetworkCapture.invalid` (synchronously) for an `enabled` that is not a boolean or `undefined`, or `options` that are not an object with only `denyUrls`, `bodyUrls` (arrays of strings or RegExps) and `headers` (an array of strings).
+   * On a platform without a native SDK nothing is patched.
+   */
+  setNetworkCapture(enabled: boolean | undefined, options?: NetworkCaptureOptions): void;
+  /**
    * Chooses how the global error capture files what it catches (contract A51): window `error` events and unhandled promise rejections,
    * after a successful launch and unless the launch option `com.bugsee.option.detect.crash` is `false`. Default `false`: they are filed as
    * ERROR reports (`logException`), so crash-free statistics stay meaningful and (the owner's reason) the iOS SDK's single stored crash report is not used up
@@ -183,6 +244,8 @@ export interface BugseeDeps {
   readonly dom?: SecureDom;
   /** What the navigation breadcrumbs wrap and listen to (history, location, window). Default: `globalThis`, read when the capture is installed. Tests inject fakes. */
   readonly navigation?: () => NavigationEnv;
+  /** What the network capture wraps (`fetch`, `XMLHttpRequest`, `WebSocket`, `Capacitor`). Default: `globalThis`, read when the capture is installed. Tests inject fakes. */
+  readonly network?: () => NetworkHost;
   /** Runs a callback in a fresh task, for `testJsCrash`. Default: `setTimeout(fn, 0)`. Tests inject it to observe the throw. */
   readonly schedule?: (task: () => void) => void;
 }
@@ -386,9 +449,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const platform = deps.platform ?? Capacitor.getPlatform();
   // Console capture (A39). `suppress` keeps the customer's own sink and log filter, which run on our async paths, from feeding the capture.
   const consoleCapture = createConsoleCapture();
+  // Network capture (A53): the customer's own sink and network filter run on our async paths, and a request they make (the synchronous part) must not be captured.
+  const networkCapture = createNetworkCapture(deps.network);
   const customerSink = deps.sink;
-  const sink: DiagnosticSink | undefined = customerSink ? (line) => consoleCapture.suppress(() => customerSink(line)) : undefined;
+  const sink: DiagnosticSink | undefined = customerSink ? (line) => consoleCapture.suppress(() => networkCapture.suppress(() => customerSink(line))) : undefined;
   const guardLogFilter = (filter: LogFilter | null): LogFilter | null => (typeof filter === 'function' ? (event) => consoleCapture.suppress(() => filter(event)) : null);
+  const guardNetworkFilter = (filter: NetworkFilter | null): NetworkFilter | null => (typeof filter === 'function' ? (event) => networkCapture.suppress(() => filter(event)) : null);
   const ready = deps.ready ?? domSettled;
   let runtime: Runtime | undefined;
   let launching: Promise<void> | undefined;
@@ -448,6 +514,15 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const rejectWeb = (op: 'launch' | 'relaunch', key: string | undefined): false => {
     if (key !== undefined) diag(sink, `${op}.options rejected ${key}`);
     return false;
+  };
+  // The wrapper-only WebView keys (A53) are checked and taken out before the platform tables see the options, on the web path too.
+  const webOptionsAccepted = (op: 'launch' | 'relaunch', options: unknown): boolean => {
+    try {
+      return optionsAcceptedOnWeb(op, splitWebviewOptions(options).rest);
+    } catch (caught) {
+      const key = caught instanceof OptionValueError ? caught.key : undefined;
+      return rejectWeb(op, key);
+    }
   };
   // Blackout bookkeeping (contract A34). `blackoutWanted` is what the app asked for (set when a start or end call is MADE, so a call still
   // in flight counts); `blackoutNative` is what native last confirmed. The SDK ends a blackout when it stops, so launch() re-asserts a
@@ -598,6 +673,79 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     navigationRuntime = undefined;
     syncNavigation();
   };
+  // Network capture (A53): `fetch`, `XMLHttpRequest` and `WebSocket` of the page. On by default. The runtime of the running launch (events are sent only while it is
+  // the current one and its status is `launched`), what the launch options allow (the AND rule: global option AND WebView key), the app's switch and options (kept across
+  // relaunch), and the restore function while wrapped. Per launch: the circuit breaker and the count of submits not yet answered; the buckets are also renewed by every `setNetworkCapture` call.
+  let networkRuntime: Runtime | undefined;
+  let networkAllow = { http: false, websocket: false, bodySizeLimit: MAX_BODY_SIZE, bodyWithoutType: false };
+  let networkChoice: { readonly on: boolean; readonly options: ResolvedNetworkOptions } = { on: true, options: NO_NETWORK_OPTIONS };
+  let networkBreaker = createFailureBreaker();
+  let networkOutstanding = { count: 0 };
+  let networkLimiter = createRateLimiter(undefined, NETWORK_BURST, NETWORK_PER_SECOND);
+  let networkSocketLimiter = createRateLimiter(undefined, SOCKET_BURST, SOCKET_PER_SECOND);
+  const networkDropped = createDroppedDiag((count) => diag(sink, `networkCapture dropped ${count}`));
+  let removeNetwork: (() => void) | undefined;
+  const syncNetwork = (): void => {
+    // As for the navigation capture: the dropped-count diagnostic goes to the app's sink after this sync has finished.
+    const removed = removeNetwork !== undefined;
+    if (removeNetwork) {
+      removeNetwork();
+      removeNetwork = undefined;
+    }
+    try {
+      installNetwork();
+    } finally {
+      if (removed) networkDropped.flush();
+    }
+  };
+  const installNetwork = (): void => {
+    const rt = networkRuntime;
+    const allow = networkAllow;
+    if (!rt || !networkChoice.on || !(allow.http || allow.websocket)) return;
+    const [breaker, outstanding, limiter, socketLimiter] = [networkBreaker, networkOutstanding, networkLimiter, networkSocketLimiter];
+    const room = (): boolean => rt.filters.pending < DEFAULT_MAX_IN_FLIGHT_FILTERS * NETWORK_BUDGET_SHARE && rt.channel.stats().queued.network < DEFAULT_MAX_QUEUE * NETWORK_BUDGET_SHARE;
+    removeNetwork = networkCapture.install(
+      { platform, http: allow.http, websocket: allow.websocket, options: networkChoice.options, bodySizeLimit: allow.bodySizeLimit, bodyWithoutType: allow.bodyWithoutType },
+      {
+        admitRequest: () => {
+          if (room() && breaker.allow() && limiter.take()) return true;
+          networkDropped.note();
+          return false;
+        },
+        admitSocket: () => {
+          if (room() && breaker.allow() && socketLimiter.take()) return true;
+          networkDropped.note();
+          return false;
+        },
+        send: (event) => {
+          // Only while this launch is the current one and the SDK says `launched`: the channel holds events raised in other states and would flush them into the next launch.
+          if (networkRuntime !== rt || rt.hub.status !== 'launched') return undefined;
+          if (outstanding.count >= NETWORK_MAX_OUTSTANDING || !room()) {
+            networkDropped.note();
+            return undefined;
+          }
+          outstanding.count += 1;
+          // The channel never rejects; its outcome tells a failed submit from a filtered or held event.
+          return rt.channel.networkEvent(event).then(
+            (outcome) => {
+              outstanding.count -= 1;
+              if (outcome === 'dropped-failed') breaker.record(true);
+              else if (outcome === 'submitted') breaker.record(false);
+              return outcome;
+            },
+            (): Outcome => {
+              outstanding.count -= 1;
+              return 'dropped-failed';
+            },
+          );
+        },
+      },
+    );
+  };
+  const endNetwork = (): void => {
+    networkRuntime = undefined;
+    syncNetwork();
+  };
   // Detaches the current runtime's hub from the customer's lifecycle listeners (after that runtime is stopped).
   let detachLifecycle: (() => void) | undefined;
   // Detaches the current runtime from the secure-region requests (after that runtime is stopped); the requests themselves stay on the facade.
@@ -605,20 +753,32 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
 
   // The token and (a private copy of) the options of the most recent launch that passed option validation: what a bare relaunch() replays.
-  let lastLaunch: { readonly token: string; readonly options: LaunchOptions | undefined } | undefined;
+  let lastLaunch: { readonly token: string; readonly options: LaunchOptions | undefined; readonly webview: WebviewKeys } | undefined;
 
   // `source` is read when the launch starts (after any stop it was queued behind), so a bare relaunch() replays what the launches before it set.
   // `dropped`: keys of the other platform a relaunch already removed from its copy; named in the same diagnostic line as the rest.
-  type LaunchSource = () => { token: string; options: LaunchOptions | undefined; dropped?: readonly string[] };
+  // `webview`: the WebView keys a relaunch already took out of its copy (undefined: `options` is what the app passed and still holds them).
+  type LaunchSource = () => { token: string; options: LaunchOptions | undefined; dropped?: readonly string[]; webview?: WebviewKeys };
   const run = async (op: 'launch' | 'relaunch', source: LaunchSource): Promise<void> => {
     const native = platform as 'android' | 'ios';
-    const { token, options, dropped } = source();
+    const { token, options: given, dropped, webview: kept } = source();
     // Decided now, from the same options native gets, so a caller changing its object during launch changes nothing.
     let jsCrash: boolean;
     let raw: unknown;
     let gated: ReturnType<typeof validateOptionValues>;
     let nativeOptions: Record<string, unknown>;
+    let webview: WebviewKeys;
+    let options: LaunchOptions | undefined;
     try {
+      // The wrapper-only WebView keys (A53) are taken out first: the typed-option expansion and the gate refuse keys the SDK does not list.
+      if (kept !== undefined) {
+        webview = kept;
+        options = given;
+      } else {
+        const split = splitWebviewOptions(given);
+        webview = split.webview;
+        options = split.rest as LaunchOptions | undefined;
+      }
       raw = expandLaunchOptions(native, options);
       jsCrash = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.detect.crash'] !== false;
       gated = validateOptionValues(native, raw);
@@ -627,7 +787,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       // The copy is what a bare relaunch replays later, so it is checked too: a JSON round trip can change a value's type (a Date in a map option).
       const replay = options === undefined ? undefined : (JSON.parse(JSON.stringify(gated.accepted)) as LaunchOptions);
       if (replay !== undefined) validateOptionValues(native, replay);
-      lastLaunch = { token, options: replay };
+      lastLaunch = { token, options: replay, webview };
     } catch (caught) {
       // A rejected option (unregistered or internal key, wrong type, an enum name the platform lacks, a malformed section, a typed-versus-raw conflict): a BugseeError with the code only; the key (never the value) goes to the diagnostic.
       // Anything thrown while reading the options (a throwing getter or Proxy) is the same code-only launch rejection.
@@ -639,6 +799,25 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     }
     const notForwarded = [...(dropped ?? []), ...gated.droppedKeys, ...gated.unsupportedKeys];
     if (notForwarded.length > 0) diag(sink, `${op}.options dropped ${notForwarded.join(',')}`);
+    // Network capture (A53): decided now, from the options native gets. Effective = the global option AND the WebView key (a WebView key only narrows). WebSocket is also gated by
+    // the iOS `capture.websocket` where the platform has it (on Android an absent global counts as true). Defaults: both true.
+    const rawMap = (raw ?? {}) as Record<string, unknown>;
+    const globalNetwork = rawMap[typedOptionNames.shared.captureNetwork] !== false;
+    const globalSocket = native !== 'ios' || rawMap[typedOptionNames.ios.captureWebsocket] !== false;
+    const allowHttp = globalNetwork && webviewOn(webview, 'network');
+    const allowSocket = globalNetwork && globalSocket && webviewOn(webview, 'websocket');
+    const sizeLimit = rawMap[typedOptionNames.shared.captureNetworkBodySizeLimit];
+    const allow = {
+      http: allowHttp,
+      websocket: allowSocket,
+      bodySizeLimit: typeof sizeLimit === 'number' && Number.isFinite(sizeLimit) && sizeLimit >= 0 ? Math.min(MAX_BODY_SIZE, Math.floor(sizeLimit)) : MAX_BODY_SIZE,
+      bodyWithoutType: rawMap[typedOptionNames.shared.captureNetworkBodyWithoutType] === true,
+    };
+    // A false WebView key stops only the wrapper's capture: where the SDK's own in-page capture is active (Android today) the page's requests are still recorded by it.
+    if (native === 'android' && globalNetwork && rawMap[typedOptionNames.shared.captureWebviewAdvanced] !== false) {
+      const off = [...(webview.network === false ? ['captureWebviewNetwork'] : []), ...(webview.websocket === false ? ['captureWebviewWebsocket'] : [])];
+      if (off.length > 0) diag(sink, `${op}.options ${off.join(',')} false stops only the wrapper's capture: the SDK's own WebView capture still records the page's requests (use captureNetwork false to stop all network capture)`);
+    }
     const optionsJson = JSON.stringify(nativeOptions);
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
@@ -647,7 +826,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     rt.dataRequests.setHandler('vh', viewHierarchyHandler);
     let launchCalled = false;
     rt.filters.set('log', guardLogFilter(filterChoice.log));
-    rt.filters.set('network', filterChoice.network);
+    rt.filters.set('network', guardNetworkFilter(filterChoice.network));
     rt.filters.set('breadcrumb', filterChoice.breadcrumb);
     const detach = lifecycle.attach(rt.hub);
     detachLifecycle = detach;
@@ -700,14 +879,22 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       navigationOutstanding = { count: 0 };
       navigationRuntime = rt;
       syncNavigation();
+      networkAllow = allow;
+      networkBreaker = createFailureBreaker();
+      networkOutstanding = { count: 0 };
+      networkLimiter = createRateLimiter(undefined, NETWORK_BURST, NETWORK_PER_SECOND);
+      networkSocketLimiter = createRateLimiter(undefined, SOCKET_BURST, SOCKET_PER_SECOND);
+      networkRuntime = rt;
+      syncNetwork();
       // A48: one read of what the build recorded, after everything else, so it can neither delay nor fail the launch.
       void checkBuildToken({ bridge: () => bridge, ...(sink ? { sink } : {}) }, token);
     } catch (caught) {
       runtime = undefined;
       removeCapture?.();
       removeCapture = undefined;
-      endConsole(); // defensive: the console and navigation captures are armed by the last statements of the try block that can fail (the fingerprint check after them is not awaited and cannot throw), so nothing can fail after them
+      endConsole(); // defensive: the console, navigation and network captures are armed by the last statements of the try block that can fail (the fingerprint check after them is not awaited and cannot throw), so nothing can fail after them
       endNavigation();
+      endNetwork();
       await rt.stop().catch(() => undefined);
       detach();
       if (detachLifecycle === detach) detachLifecycle = undefined;
@@ -851,6 +1038,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       removeCapture = undefined;
       endConsole();
       endNavigation();
+      endNetwork();
       const rt = runtime;
       const detach = detachLifecycle;
       detachLifecycle = undefined;
@@ -987,7 +1175,15 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     },
     setNetworkFilter(filter) {
       filterChoice.network = filter;
-      runtime?.filters.set('network', filter);
+      runtime?.filters.set('network', guardNetworkFilter(filter));
+    },
+    setNetworkCapture(enabled, options) {
+      const parsed = enabled === undefined || typeof enabled === 'boolean' ? parseNetworkCaptureOptions(options) : undefined;
+      if (!parsed) throw invalid('setNetworkCapture');
+      networkChoice = { on: enabled ?? networkChoice.on, options: parsed };
+      networkLimiter = createRateLimiter(undefined, NETWORK_BURST, NETWORK_PER_SECOND); // fresh buckets for every call
+      networkSocketLimiter = createRateLimiter(undefined, SOCKET_BURST, SOCKET_PER_SECOND);
+      syncNetwork();
     },
     setBreadcrumbFilter(filter) {
       filterChoice.breadcrumb = filter;
@@ -1004,7 +1200,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (platform !== 'android' && platform !== 'ios') {
         if (!warnedUnsupported) diag(sink, `launch unsupported on ${platform}`);
         warnedUnsupported = true;
-        return optionsAcceptedOnWeb('launch', options) ? Promise.resolve() : Promise.reject(new BugseeError('bugsee.launch.invalid'));
+        return webOptionsAccepted('launch', options) ? Promise.resolve() : Promise.reject(new BugseeError('bugsee.launch.invalid'));
       }
       return begin('launch', () => ({ token, options }));
     },
@@ -1017,16 +1213,19 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (platform !== 'android' && platform !== 'ios') {
         if (!warnedUnsupported) diag(sink, `relaunch unsupported on ${platform}`);
         warnedUnsupported = true;
-        return optionsAcceptedOnWeb('relaunch', options) ? Promise.resolve() : Promise.reject(new BugseeError('bugsee.relaunch.invalid'));
+        return webOptionsAccepted('relaunch', options) ? Promise.resolve() : Promise.reject(new BugseeError('bugsee.relaunch.invalid'));
       }
       // Checked and copied NOW, before anything is stopped: an invalid set must leave the running SDK alone, and a caller changing its
       // object while the stop runs changes nothing. (`launch` validates again when it starts, which cannot differ for the same copy.)
       let copy: LaunchOptions | undefined;
+      let copyWebview: WebviewKeys = {};
       let dropped: readonly string[] = [];
       try {
         if (options !== undefined) {
-          // Typed names and sections are turned into raw keys first, exactly as launch does.
-          const gated = validateOptionValues(platform, expandLaunchOptions(platform, options));
+          // The wrapper-only WebView keys come out first (they are not forwarded), then typed names and sections are turned into raw keys, exactly as launch does.
+          const split = splitWebviewOptions(options);
+          copyWebview = split.webview;
+          const gated = validateOptionValues(platform, expandLaunchOptions(platform, split.rest));
           const accepted = gated.accepted;
           // Named by the launch that follows, in one line with the keys the native list lacks (nothing is logged for a relaunch that is then refused).
           dropped = gated.droppedKeys;
@@ -1059,7 +1258,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
           diag(sink, 'relaunch skipped: no earlier launch');
           throw new BugseeError('bugsee.relaunch.unavailable');
         }
-        return options === undefined ? last : { token: last.token, options: copy, dropped };
+        return options === undefined ? last : { token: last.token, options: copy, dropped, webview: copyWebview };
       });
     },
     stop: () => stop(),

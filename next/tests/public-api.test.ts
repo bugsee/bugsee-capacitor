@@ -68,6 +68,7 @@ const ROOT_TYPES = [
   'LogLevelValue',
   'NetworkEventData',
   'NavigationCaptureOptions',
+  'NetworkCaptureOptions',
   'NetworkFilter',
   'NotifyOptions',
   'ReportApi',
@@ -153,6 +154,10 @@ describe('public API surface', () => {
   it('the facade instance carries setNavigationCapture', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     expect(typeof facade.setNavigationCapture).toBe('function');
+  });
+  it('the facade instance carries setNetworkCapture', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.setNetworkCapture).toBe('function');
   });
   it('the facade instance carries setGlobalErrorsAsCrash', () => {
     const facade = testing.createBugsee({ platform: 'web' });

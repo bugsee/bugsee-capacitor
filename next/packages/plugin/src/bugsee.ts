@@ -158,6 +158,7 @@ export interface CaptureApi {
    * It takes effect at once, also for a launch already running, and is remembered across stop and relaunch, but not across app restarts (call it at each start, ideally before `launch()`). Your own `logException` and
    * `logUnhandledException` calls are not affected. The capture drops the same error (name, message, top frame) for 30 s after it was
    * sent and sends at most 10 reports per 60 s (contract A30; both per launch: stop and relaunch start from zero); the count of dropped ones goes to the diagnostic sink. A report that is sent and fails still counts against both limits.
+   * With `true`, on iOS only the LAST crash report filed in a run (by this capture or by your own `logUnhandledException`) becomes a report: the SDK keeps one stored crash report per run (observed on a device, iOS SDK 7.2.0; the wrapper passes every call through). With the default every distinct error is sent as its own error report (within the limits above); the customer's own `logException` calls each became a report on the same device.
    * Throws `bugsee.setGlobalErrorsAsCrash.invalid` (synchronously) for a non-boolean.
    */
   setGlobalErrorsAsCrash(enabled: boolean): void;

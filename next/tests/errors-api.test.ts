@@ -613,6 +613,29 @@ describe('global error capture', () => {
     expect(mock.named('logException')).toHaveLength(1);
     expect(mock.named('logUnhandledException')).toHaveLength(3);
   });
+  it('several distinct unhandled errors in one run each reach native, in both modes (a native that keeps one crash per run is not the wrapper\'s doing, #162)', async () => {
+    const { mock, win, bugsee } = withWindow();
+    await bugsee.launch(TOKEN);
+    const fire = () => {
+      win.fire('error', { error: new Error('U1') });
+      win.fire('error', { error: new Error('U2') });
+      win.fire('unhandledrejection', { reason: new Error('U3') });
+      win.fire('error', { error: new Error('U4') });
+    };
+    const messages = (method: string) => mock.named(method).map((c) => JSON.parse(JSON.parse((c.args as { json: string }).json).document).message);
+    fire();
+    await flush();
+    expect(messages('logException')).toEqual(['U1', 'U2', 'U3', 'U4']);
+    expect(mock.named('logUnhandledException')).toHaveLength(0);
+    bugsee.setGlobalErrorsAsCrash(true);
+    win.fire('error', { error: new Error('C1') });
+    win.fire('error', { error: new Error('C2') });
+    win.fire('unhandledrejection', { reason: new Error('C3') });
+    win.fire('error', { error: new Error('C4') });
+    await flush();
+    expect(messages('logUnhandledException')).toEqual(['C1', 'C2', 'C3', 'C4']);
+    expect(messages('logException')).toEqual(['U1', 'U2', 'U3', 'U4']);
+  });
   it('setGlobalErrorsAsCrash rejects a non-boolean synchronously and changes nothing', async () => {
     const { mock, win, bugsee } = withWindow();
     for (const bad of [undefined, null, 1, 'true', {}]) {

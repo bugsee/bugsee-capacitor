@@ -305,6 +305,7 @@ export interface ErrorApi {
    * Files an unhandled exception, as a crash report (what the global handlers use only after `setGlobalErrorsAsCrash(true)`, A51; by default they file error reports through `logException`). On Android it has its own thread and queue, so it is not held up by
    * handled reports, and the same ordering caveat as `logException` applies (await it to order it); a full queue rejects
    * `bugsee.logUnhandledException.failed`, and a report still queued when the wrapper stops the SDK (`stop()`, the stop inside `relaunch()`, or the one `launch()` runs to retry a failed stop or to clean up after a failed launch; whether or not the stop succeeds) rejects `bugsee.logUnhandledException.stale`. iOS runs it in call order.
+   * iOS keeps ONE stored crash report per run: when you call this several times in one run only the LAST one becomes a report (observed on a device, iOS SDK 7.2.0); each call still resolves. Use `logException` for reports that must each survive.
    */
   logUnhandledException(error: unknown): Promise<void>;
   /** Crashes the app through the SDK, to check crash reporting. */

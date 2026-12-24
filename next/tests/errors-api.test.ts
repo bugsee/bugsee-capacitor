@@ -487,16 +487,26 @@ describe('Bugsee.testJsCrash', () => {
     expect(thrown[0]).toBeInstanceOf(Error);
     expect((thrown[0] as Error).message).toBe('Bugsee test JS crash');
   });
-  it('after launch the global capture reports it exactly once, as an unhandled exception with frames', async () => {
+  it('after launch the global capture reports it exactly once, as an error report (not a crash) with frames', async () => {
     const { mock, bugsee, runTasks } = rig();
     await bugsee.launch(TOKEN);
     bugsee.testJsCrash();
     runTasks();
     await flush();
-    const sent = mock.named('logUnhandledException').map((c) => JSON.parse((JSON.parse((c.args as { json: string }).json) as { document: string }).document) as { name: string; message: string; frames: unknown[] });
+    const sent = mock.named('logException').map((c) => JSON.parse((JSON.parse((c.args as { json: string }).json) as { document: string }).document) as { name: string; message: string; frames: unknown[] });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ name: 'Error', message: 'Bugsee test JS crash' });
     expect(sent[0]!.frames.length).toBeGreaterThan(0);
+    expect(mock.named('logUnhandledException')).toHaveLength(0);
+  });
+  it('after setGlobalErrorsAsCrash(true) the same path files a crash report instead', async () => {
+    const { mock, bugsee, runTasks } = rig();
+    bugsee.setGlobalErrorsAsCrash(true);
+    await bugsee.launch(TOKEN);
+    bugsee.testJsCrash();
+    runTasks();
+    await flush();
+    expect(mock.named('logUnhandledException')).toHaveLength(1);
     expect(mock.named('logException')).toHaveLength(0);
   });
   it('two calls within the duplicate window are reported once', async () => {
@@ -506,7 +516,7 @@ describe('Bugsee.testJsCrash', () => {
     bugsee.testJsCrash();
     expect(runTasks()).toHaveLength(2);
     await flush();
-    expect(mock.named('logUnhandledException')).toHaveLength(1);
+    expect(mock.named('logException')).toHaveLength(1);
   });
   it('is thrown but not reported before launch, after stop, and when crash detection is off', async () => {
     const early = rig();
@@ -514,6 +524,7 @@ describe('Bugsee.testJsCrash', () => {
     expect(early.runTasks()).toHaveLength(1);
     await flush();
     expect(early.mock.named('logUnhandledException')).toHaveLength(0);
+    expect(early.mock.named('logException')).toHaveLength(0);
 
     const off = rig();
     await off.bugsee.launch(TOKEN, { 'com.bugsee.option.detect.crash': false });
@@ -521,6 +532,7 @@ describe('Bugsee.testJsCrash', () => {
     expect(off.runTasks()).toHaveLength(1);
     await flush();
     expect(off.mock.named('logUnhandledException')).toHaveLength(0);
+    expect(off.mock.named('logException')).toHaveLength(0);
 
     const stopped = rig();
     await stopped.bugsee.launch(TOKEN);
@@ -529,6 +541,7 @@ describe('Bugsee.testJsCrash', () => {
     expect(stopped.runTasks()).toHaveLength(1);
     await flush();
     expect(stopped.mock.named('logUnhandledException')).toHaveLength(0);
+    expect(stopped.mock.named('logException')).toHaveLength(0);
   });
   it('on a platform without a native SDK it still throws and never touches the bridge', () => {
     const mock = new MockBridge();
@@ -570,14 +583,51 @@ describe('global error capture', () => {
   }
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
-  it('reports window errors and unhandled rejections as unhandled exceptions after launch', async () => {
+  it('reports window errors and unhandled rejections as error reports (logException) after launch', async () => {
     const { mock, win, bugsee } = withWindow();
     await bugsee.launch(TOKEN);
     win.fire('error', { error: new Error('from window'), message: 'from window' });
     win.fire('unhandledrejection', { reason: new Error('from promise') });
     await flush();
-    const sent = mock.named('logUnhandledException').map((c) => JSON.parse(JSON.parse((c.args as { json: string }).json).document).message);
+    const sent = mock.named('logException').map((c) => JSON.parse(JSON.parse((c.args as { json: string }).json).document).message);
     expect(sent).toEqual(['from window', 'from promise']);
+    expect(mock.named('logUnhandledException')).toHaveLength(0);
+  });
+  it('setGlobalErrorsAsCrash files window errors and rejections as crash reports; the choice applies to a running launch, to a relaunch, and can be undone', async () => {
+    const { mock, win, bugsee } = withWindow();
+    await bugsee.launch(TOKEN);
+    bugsee.setGlobalErrorsAsCrash(true);
+    win.fire('error', { error: new Error('a crash') });
+    win.fire('unhandledrejection', { reason: new Error('a rejected crash') });
+    await flush();
+    expect(mock.named('logUnhandledException')).toHaveLength(2);
+    expect(mock.named('logException')).toHaveLength(0);
+    await bugsee.stop();
+    await bugsee.launch(TOKEN);
+    win.fire('error', { error: new Error('after relaunch') });
+    await flush();
+    expect(mock.named('logUnhandledException')).toHaveLength(3);
+    bugsee.setGlobalErrorsAsCrash(false);
+    win.fire('error', { error: new Error('an error again') });
+    await flush();
+    expect(mock.named('logException')).toHaveLength(1);
+    expect(mock.named('logUnhandledException')).toHaveLength(3);
+  });
+  it('setGlobalErrorsAsCrash rejects a non-boolean synchronously and changes nothing', async () => {
+    const { mock, win, bugsee } = withWindow();
+    for (const bad of [undefined, null, 1, 'true', {}]) {
+      expect(() => bugsee.setGlobalErrorsAsCrash(bad as never)).toThrowError(expect.objectContaining({ code: 'bugsee.setGlobalErrorsAsCrash.invalid' }));
+    }
+    await bugsee.launch(TOKEN);
+    win.fire('error', { error: new Error('still an error report') });
+    await flush();
+    expect(mock.named('logException')).toHaveLength(1);
+    bugsee.setGlobalErrorsAsCrash(true);
+    for (const bad of [undefined, null, 0, 'false']) expect(() => bugsee.setGlobalErrorsAsCrash(bad as never)).toThrow();
+    win.fire('error', { error: new Error('still a crash report') });
+    await flush();
+    expect(mock.named('logUnhandledException')).toHaveLength(1);
+    expect(mock.named('logException')).toHaveLength(1);
   });
   it('captures nothing before launch and nothing after stop', async () => {
     const { mock, win, bugsee } = withWindow();
@@ -587,6 +637,7 @@ describe('global error capture', () => {
     win.fire('error', { error: new Error('late') });
     await flush();
     expect(mock.named('logUnhandledException')).toHaveLength(0);
+    expect(mock.named('logException')).toHaveLength(0);
     expect(win.count()).toBe(0);
   });
   it('does not capture when crash detection is turned off in the launch options', async () => {
@@ -595,13 +646,14 @@ describe('global error capture', () => {
     win.fire('error', { error: new Error('ignored') });
     await flush();
     expect(mock.named('logUnhandledException')).toHaveLength(0);
+    expect(mock.named('logException')).toHaveLength(0);
   });
   it('a cross-origin script error without details is still reported, as the message it has', async () => {
     const { mock, win, bugsee } = withWindow();
     await bugsee.launch(TOKEN);
     win.fire('error', { message: 'Script error.', error: null });
     await flush();
-    expect(JSON.parse(JSON.parse((mock.named('logUnhandledException')[0]!.args as { json: string }).json).document).message).toBe('Script error.');
+    expect(JSON.parse(JSON.parse((mock.named('logException')[0]!.args as { json: string }).json).document).message).toBe('Script error.');
   });
   it('one launch installs one set of listeners, and a relaunch does not double them', async () => {
     const { win, bugsee } = withWindow();
@@ -621,13 +673,22 @@ describe('global error capture', () => {
     expect(win.count()).toBe(first);
     win.fire('error', { error: new Error('after relaunch'), message: 'after relaunch' });
     await flush();
-    expect(mock.named('logUnhandledException')).toHaveLength(1);
+    expect(mock.named('logException')).toHaveLength(1);
     mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
     await expect(bugsee.relaunch()).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
     expect(win.count()).toBe(0);
   });
   it('a failing native report never becomes an unhandled rejection of its own', async () => {
     const { mock, win, bugsee } = withWindow();
+    await bugsee.launch(TOKEN);
+    mock.rejects['logException'] = { code: 'bugsee.logException.failed' };
+    win.fire('error', { error: new Error('x') });
+    await flush();
+    expect(true).toBe(true);
+  });
+  it('a failing native crash report (opt-in) never becomes an unhandled rejection of its own', async () => {
+    const { mock, win, bugsee } = withWindow();
+    bugsee.setGlobalErrorsAsCrash(true);
     await bugsee.launch(TOKEN);
     mock.rejects['logUnhandledException'] = { code: 'bugsee.logUnhandledException.failed' };
     win.fire('error', { error: new Error('x') });
@@ -662,11 +723,11 @@ describe('global error capture is throttled', () => {
     expect(reported).toHaveLength(1);
   });
 
-  it('an identical error is reported again once two seconds have passed since it was last reported', () => {
+  it('an identical error is reported again once 30 seconds have passed since it was last reported', () => {
     const clock = { t: 1000 };
     const { win, reported } = captured(clock);
     win.fire('error', { error: loopError() });
-    clock.t += 1999;
+    clock.t += 29_999;
     win.fire('error', { error: loopError() });
     expect(reported).toHaveLength(1);
     clock.t += 1;
@@ -684,15 +745,15 @@ describe('global error capture is throttled', () => {
     expect(reported).toHaveLength(2);
   });
 
-  it('50 distinct errors in one burst send 10; after the window more are allowed', () => {
+  it('50 distinct errors in one burst send 10; after the 60 s window more are allowed', () => {
     const clock = { t: 1000 };
     const { win, reported } = captured(clock);
     for (let i = 0; i < 50; i += 1) win.fire('error', { error: new Error(`distinct ${i}`) });
     expect(reported).toHaveLength(10);
-    clock.t += 500;
+    clock.t += 59_999;
     win.fire('unhandledrejection', { reason: new Error('still inside the window') });
     expect(reported).toHaveLength(10);
-    clock.t += 500;
+    clock.t += 1;
     for (let i = 0; i < 5; i += 1) win.fire('error', { error: new Error(`later ${i}`) });
     expect(reported).toHaveLength(15);
   });
@@ -703,13 +764,58 @@ describe('global error capture is throttled', () => {
     const { win, lines } = captured(clock);
     for (let i = 0; i < 30; i += 1) win.fire('error', { error: new Error(`secret text ${i}`) });
     expect(lines).toEqual([]);
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(59_999);
+    expect(lines).toEqual([]);
+    vi.advanceTimersByTime(1);
     expect(lines).toEqual(['bugsee: globalCapture dropped 20']);
-    clock.t += 1000;
+    clock.t += 60_000;
     for (let i = 0; i < 12; i += 1) win.fire('error', { error: new Error(`again ${i}`) });
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(60_000);
     expect(lines).toEqual(['bugsee: globalCapture dropped 20', 'bugsee: globalCapture dropped 2']);
     expect(lines.join('\n')).not.toContain('secret');
+  });
+
+  it('a dropped duplicate stays dropped for the whole 30 s, and the cap counts duplicates and overflow together in one diagnostic', () => {
+    vi.useFakeTimers();
+    const clock = { t: 0 };
+    const { win, reported, lines } = captured(clock);
+    win.fire('error', { error: loopError() });
+    clock.t = 20_000;
+    win.fire('error', { error: loopError() }); // duplicate: dropped, and does not restart the 30 s
+    clock.t = 30_000;
+    win.fire('error', { error: loopError() }); // 30 s after it was SENT: allowed
+    expect(reported).toHaveLength(2);
+    for (let i = 0; i < 20; i += 1) win.fire('error', { error: new Error(`overflow ${i}`) });
+    expect(reported).toHaveLength(10);
+    vi.advanceTimersByTime(60_000);
+    expect(lines).toEqual(['bugsee: globalCapture dropped 13']);
+  });
+
+  it('a report that is sent and then fails still counts against the duplicate window and the cap', async () => {
+    const clock = { t: 0 };
+    const win = new FakeWindow();
+    const attempts: unknown[] = [];
+    installGlobalCapture(win, (thrown) => (attempts.push(thrown), Promise.reject(new Error('native refused'))), { now: () => clock.t });
+    win.fire('error', { error: loopError() });
+    await Promise.resolve();
+    clock.t = 29_999;
+    win.fire('error', { error: loopError() });
+    expect(attempts).toHaveLength(1);
+    for (let i = 0; i < 20; i += 1) win.fire('error', { error: new Error(`distinct ${i}`) });
+    expect(attempts).toHaveLength(10);
+  });
+
+  it('a stop and a new launch start the limits from zero', async () => {
+    const mock = new MockBridge();
+    const win = new FakeWindow();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', window: win, eventTarget: win, ready: () => Promise.resolve() });
+    await bugsee.launch(TOKEN);
+    win.fire('error', { error: loopError() });
+    await bugsee.stop();
+    await bugsee.launch(TOKEN);
+    win.fire('error', { error: loopError() });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mock.named('logException')).toHaveLength(2);
   });
 
   it('removing the capture reports what was dropped so far and cancels the timer', () => {
@@ -731,7 +837,7 @@ describe('global error capture is throttled', () => {
     for (let i = 0; i < 100; i += 1) win.fire('error', { error: loopError() });
     for (let i = 0; i < 30; i += 1) await bugsee.logException(loopError());
     for (let i = 0; i < 30; i += 1) await bugsee.logUnhandledException(loopError());
-    expect(mock.named('logException')).toHaveLength(30);
-    expect(mock.named('logUnhandledException')).toHaveLength(31);
+    expect(mock.named('logException')).toHaveLength(31);
+    expect(mock.named('logUnhandledException')).toHaveLength(30);
   });
 });

@@ -47,10 +47,12 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 |---|---|---|
 | 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists) |
 | 20 | Log a thrown string | A report for a `CapacitorWebException` whose document carries the string as its `message`, with no frames |
-| 21 | Log an unhandled exception | A crash-type report |
-| 22 | Throw an uncaught JavaScript error | App keeps running; a report for `Uncaught demo error` |
-| 23 | Reject a promise nobody handles | App keeps running; a report for `Unhandled rejection demo` |
-| 23a | Test the JavaScript crash path (tap once) | App keeps running; exactly one report for `Bugsee test JS crash` |
+| 21 | Log an unhandled exception | A crash-type report (always, whatever the choice in 23b) |
+| 22 | Throw an uncaught JavaScript error | App keeps running; an ERROR report (not a crash) for `Uncaught demo error`; the crash-free statistics do not count it |
+| 23 | Reject a promise nobody handles | App keeps running; an ERROR report for `Unhandled rejection demo` |
+| 23a | Test the JavaScript crash path (tap once; tap again within 30 s) | App keeps running; exactly one ERROR report for `Bugsee test JS crash`, the second tap adds nothing |
+| 23b | Wait 30 s after row 23a (the same error is dropped before that), tap "Report global errors as crashes", repeat 22 and 23 | Each is now a CRASH report; app keeps running. Tap "Report global errors as errors (default)" and 22 is an error report again (the same error is dropped within 30 s of its last report: wait, or Stop and Launch again, which starts the limits from zero) |
+| 23c | Throw 15 distinct uncaught errors within a minute (for example a `setTimeout` throw loop added to the app; code typed into DevTools may not reach the window handler) | At most 10 reports reach the dashboard (the Playground sets no diagnostic sink, so the dropped count is not shown there; it is covered by unit tests) |
 | 24 | Untick Crash detection in Setup, Stop, Launch, repeat 22, 23 and 23a | No report |
 | 25 | Crash the app (a native crash on iOS; confirm dialog first) | App closes; after the next launch (auto-launch on) a crash report appears: a native one on iOS, a Java-exception one on Android (see the Android section at the end for a real native crash) |
 

@@ -9,6 +9,7 @@ function fake() {
     logUnhandledException: (...a) => (calls.push(['logUnhandledException', ...a]), Promise.resolve()),
     testNativeCrash: () => (calls.push(['testNativeCrash']), Promise.resolve()),
     testJsCrash: () => void calls.push(['testJsCrash']),
+    setGlobalErrorsAsCrash: (on) => void calls.push(['setGlobalErrorsAsCrash', on]),
     throwLater: () => void calls.push(['throwLater']),
     rejectLater: () => void calls.push(['rejectLater']),
   };
@@ -39,6 +40,12 @@ describe('error actions', () => {
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).stack).toBeTruthy();
     expect(options).toEqual({ domain: 'playground' });
+  });
+  it('the two global-capture choice actions set the switch to true and false', async () => {
+    const { api, calls } = fake();
+    await byId('global-as-crash').run(api);
+    await byId('global-as-error').run(api);
+    expect(calls).toEqual([['setGlobalErrorsAsCrash', true], ['setGlobalErrorsAsCrash', false]]);
   });
   it('the native crash action is marked as crashing the app, so the screen can ask first', () => {
     expect(byId('native-crash').destructive).toBe(true);

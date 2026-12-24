@@ -146,6 +146,10 @@ describe('public API surface', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     expect(typeof facade.setNavigationCapture).toBe('function');
   });
+  it('the facade instance carries setGlobalErrorsAsCrash', () => {
+    const facade = testing.createBugsee({ platform: 'web' });
+    expect(typeof facade.setGlobalErrorsAsCrash).toBe('function');
+  });
   it('the facade instance carries the launch-option methods', () => {
     const facade = testing.createBugsee({ platform: 'web' });
     for (const name of ['relaunch', 'getLaunchOptions', 'getHostLaunchOptions'] as const) expect(typeof facade[name], name).toBe('function');

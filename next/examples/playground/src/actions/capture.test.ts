@@ -14,6 +14,7 @@ function fake() {
     setBreadcrumbFilter: () => undefined,
     setConsoleCapture: (on) => void calls.push(['setConsoleCapture', on]),
     setNavigationCapture: (on) => void calls.push(['setNavigationCapture', on]),
+    setGlobalErrorsAsCrash: () => undefined,
     history: { pushState: (...a) => void calls.push(['pushState', ...a]), back: () => void calls.push(['back']) },
     console: { log: (...a) => void calls.push(['console.log', ...a]), error: (...a) => void calls.push(['console.error', ...a]) },
     fetchDemo: () => (calls.push(['fetchDemo']), Promise.resolve(200)),

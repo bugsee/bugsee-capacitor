@@ -4,7 +4,8 @@ name: option manifests
 # published for the versions next/versions.json pins, so a drifted copy can never be merged or shipped. It is a blocking check:
 #   - on every pull request (no path filter, and not behind the native path filter of next CI), so it is a required-check candidate;
 #   - in the merge queue (merge_group) and on every push to main;
-#   - as a reusable workflow (workflow_call): the release workflow calls it and its publish job `needs` it;
+#   - as a reusable workflow (workflow_call): a release workflow (issue #20, not written yet) calls it and its publish job must `needs` it;
+#     until then scripts/release.sh runs the same check;
 #   - on demand.
 # The download retries a failed request a few times with growing waits (a missing manifest, HTTP 403 or 404, is not retried); a failed
 # download after the retries fails the job. It never passes without having compared both manifests. Read-only: no secrets, no writes.
@@ -21,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: option-manifests-${{ github.workflow }}-${{ github.ref }}
+  group: option-manifests-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

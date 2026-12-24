@@ -303,13 +303,14 @@ describe('the fetched-against-vendored check is a blocking check (issue 190)', (
     expect(workflow).not.toMatch(/^\s*- cron:/m);
   });
   it('runs the --check script, which fails the job on a failed download', () => {
-    expect(workflow).toContain('node tools/options/refresh-fixtures.mjs --check');
+    expect(workflow).toMatch(/^ {8}working-directory: next\n {8}run: node tools\/options\/refresh-fixtures\.mjs --check$/m);
     expect(workflow).not.toMatch(/continue-on-error|\|\| true/);
   });
   it('the release script runs the check before it changes or tags anything', () => {
     const release = readFileSync(join(root, 'scripts/release.sh'), 'utf8');
-    const check = release.indexOf('refresh-fixtures.mjs" --check');
-    expect(check).toBeGreaterThan(0);
+    const m = /^node "\$\(dirname "\$0"\)\/\.\.\/next\/tools\/options\/refresh-fixtures\.mjs" --check$/m.exec(release);
+    expect(m, 'an uncommented check line').not.toBeNull();
+    const check = m!.index;
     expect(check).toBeLessThan(release.indexOf('# 1. Update version.txt'));
     expect(release).toMatch(/set -euo pipefail/);
   });

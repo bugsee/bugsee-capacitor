@@ -12,6 +12,10 @@ NEW_VERSION="$1"
 
 
 # 0. The vendored option manifests must equal the published ones (a failed download fails the release; nothing is tagged)
+if ! git diff --quiet HEAD -- next/tools/options/fixtures next/versions.json; then
+  echo "Uncommitted changes to the option manifests or the pins: commit them first"
+  exit 1
+fi
 node "$(dirname "$0")/../next/tools/options/refresh-fixtures.mjs" --check
 
 

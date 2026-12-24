@@ -51,11 +51,42 @@ final class CreatedReportBridge {
     /** The file system as the platform gives it; a seam for the JVM tests. */
     volatile FileAccess files = FileAccess.PLATFORM;
 
+    /** The live report-handler deliveries (A52): their handles (rh-N) take the same read, update and attach calls; null where there are none. */
+    private final ReportHandlerPipeline handlers;
+
     CreatedReportBridge(final CreatedReports registry, final BridgeOps.SdkPort sdk, final BridgeOps.Scheduler scheduler) {
+        this(registry, sdk, scheduler, null);
+    }
+
+    CreatedReportBridge(final CreatedReports registry, final BridgeOps.SdkPort sdk, final BridgeOps.Scheduler scheduler,
+            final ReportHandlerPipeline handlers) {
+        this.handlers = handlers;
         this.registry = registry;
         this.lock = registry.opLock;
         this.sdk = sdk;
         this.scheduler = scheduler;
+    }
+
+    /**
+     * Runs {@code work} on the report {@code id} names: a created report under {@link #lock}, or the live report of a handler delivery (A52) under
+     * the delivery's own monitor. {@code stale} when the handle names no live report.
+     */
+    private Outcome withReport(final String id, final ReportHandlerPipeline.Work work) {
+        if (ReportHandlerPipeline.isHandle(id)) {
+            final Outcome outcome = handlers == null ? null : handlers.apply(id, work);
+            return outcome == null ? Outcome.fail(Outcome.Reason.STALE) : outcome;
+        }
+        synchronized (lock) {
+            final Report report = registry.get(id);
+            if (report == null) {
+                return Outcome.fail(Outcome.Reason.STALE);
+            }
+            return work.run(report);
+        }
+    }
+
+    private boolean exists(final String id) {
+        return ReportHandlerPipeline.isHandle(id) ? handlers != null && handlers.isLive(id) : registry.get(id) != null;
     }
 
     private static String handleArg(final Object handle) {
@@ -132,13 +163,7 @@ final class CreatedReportBridge {
         if (id == null) {
             return Outcome.fail(Outcome.Reason.INVALID);
         }
-        synchronized (lock) {
-            final Report report = registry.get(id);
-            if (report == null) {
-                return Outcome.fail(Outcome.Reason.STALE);
-            }
-            return BridgeOps.guarded("readReport", () -> Outcome.with("json", snapshotJson(report)));
-        }
+        return withReport(id, report -> BridgeOps.guarded("readReport", () -> Outcome.with("json", snapshotJson(report))));
     }
 
     /** The fields of one {@code updateReport}; a null (or false) field is absent. */
@@ -253,39 +278,33 @@ final class CreatedReportBridge {
         if (patch == null) {
             return Outcome.fail(Outcome.Reason.INVALID);
         }
-        synchronized (lock) {
-            final Report report = registry.get(id);
-            if (report == null) {
-                return Outcome.fail(Outcome.Reason.STALE);
+        return withReport(id, report -> BridgeOps.guarded("updateReport", () -> {
+            if (patch.hasSummary) {
+                report.setSummary(patch.summary);
             }
-            return BridgeOps.guarded("updateReport", () -> {
-                if (patch.hasSummary) {
-                    report.setSummary(patch.summary);
-                }
-                if (patch.hasDescription) {
-                    report.setDescription(patch.description);
-                }
-                if (patch.severity != null) {
-                    report.setSeverity(com.bugsee.library.contracts.options.IssueSeverity.fromIntValue(patch.severity));
-                }
-                if (patch.labels != null) {
-                    report.setLabels(patch.labels);
-                }
-                if (patch.videoIncluded != null) {
-                    report.setVideoIncluded(patch.videoIncluded);
-                }
-                if (patch.clearAttributes) {
-                    report.clearAllAttributes();
-                }
-                if (patch.attributeName != null) {
-                    report.setAttribute(patch.attributeName, (java.io.Serializable) patch.attributeValue);
-                }
-                if (patch.removeAttribute != null) {
-                    report.removeAttribute(patch.removeAttribute);
-                }
-                return Outcome.ok();
-            });
-        }
+            if (patch.hasDescription) {
+                report.setDescription(patch.description);
+            }
+            if (patch.severity != null) {
+                report.setSeverity(com.bugsee.library.contracts.options.IssueSeverity.fromIntValue(patch.severity));
+            }
+            if (patch.labels != null) {
+                report.setLabels(patch.labels);
+            }
+            if (patch.videoIncluded != null) {
+                report.setVideoIncluded(patch.videoIncluded);
+            }
+            if (patch.clearAttributes) {
+                report.clearAllAttributes();
+            }
+            if (patch.attributeName != null) {
+                report.setAttribute(patch.attributeName, (java.io.Serializable) patch.attributeValue);
+            }
+            if (patch.removeAttribute != null) {
+                report.removeAttribute(patch.removeAttribute);
+            }
+            return Outcome.ok();
+        }));
     }
 
     /** {@code name}: 1 to 255 units, no control character. {@code data} (base64) or {@code path} (absolute): exactly one is a string, the other null. */
@@ -305,7 +324,7 @@ final class CreatedReportBridge {
         } else if (!validPath((String) path)) {
             return Outcome.fail(Outcome.Reason.INVALID);
         }
-        if (registry.get(id) == null) {
+        if (!exists(id)) {
             return Outcome.fail(Outcome.Reason.STALE);
         }
         // The file is read before the lock is taken, so that an expiry, a discard or an upload waiting for running operations never waits behind file I/O. It is opened without blocking and must be a regular file, so a pipe swapped in for it is refused.
@@ -320,19 +339,13 @@ final class CreatedReportBridge {
             }
             payload = read[0];
         }
-        synchronized (lock) {
-            final Report report = registry.get(id);
-            if (report == null) {
-                return Outcome.fail(Outcome.Reason.STALE);
+        return withReport(id, report -> BridgeOps.guarded("addAttachment", () -> {
+            final List<Attachment> held = report.getAttachments();
+            if (held != null && held.size() >= MAX_ATTACHMENTS) {
+                return Outcome.fail(Outcome.Reason.INVALID);
             }
-            return BridgeOps.guarded("addAttachment", () -> {
-                final List<Attachment> held = report.getAttachments();
-                if (held != null && held.size() >= MAX_ATTACHMENTS) {
-                    return Outcome.fail(Outcome.Reason.INVALID);
-                }
-                return report.addAttachment(payload, (String) name, null) == null ? Outcome.fail(Outcome.Reason.FAILED) : Outcome.ok();
-            });
-        }
+            return report.addAttachment(payload, (String) name, null) == null ? Outcome.fail(Outcome.Reason.FAILED) : Outcome.ok();
+        }));
     }
 
     private static boolean absentOrText(final Object value) {

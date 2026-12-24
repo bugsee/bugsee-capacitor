@@ -5,6 +5,7 @@ export type {
   Empty,
   LifecycleEventPayload,
   PageChangedPayload,
+  ReportHandlerPayload,
   ListenerHandle,
 } from './bridge.js';
 export { PLUGIN_NAME } from './bridge.js';

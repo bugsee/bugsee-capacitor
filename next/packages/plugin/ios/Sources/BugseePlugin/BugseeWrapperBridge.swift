@@ -58,6 +58,8 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "startChildSpan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateSpan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "finishSpan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setReportHandler", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "completeReportHandler", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "captureViewHierarchy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setAppearance", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getAppearance", returnType: CAPPluginReturnPromise),
@@ -95,6 +97,12 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
                            guard let self = self, reg.has("pageChanged") else { return }
                            self.emit("pageChanged", ["page": page])
                        })
+        runtime.state.reportHandlers.setEmitter { [weak self] handle, phase, reportId, type, deadlineMs in
+            // false = nobody is listening: the SDK's callback is completed with the report stripped
+            guard let self = self, reg.has("reportHandler") else { return false }
+            self.emit("reportHandler", ["handle": handle, "phase": phase, "reportId": reportId, "type": type, "deadlineMs": deadlineMs])
+            return true
+        }
         runtime.registerEarly()
     }
 
@@ -250,6 +258,14 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         core.reports.create(timeToLiveMs: call.getValue("timeToLiveMs")) { r in Self.finish(call, r) }
     }
 
+    @objc func setReportHandler(_ call: CAPPluginCall) {
+        finish(call, core.setReportHandler(before: call.getValue("before"), after: call.getValue("after")))
+    }
+
+    @objc func completeReportHandler(_ call: CAPPluginCall) {
+        finish(call, core.completeReportHandler(handle: call.getValue("handle"), failed: call.getValue("failed")))
+    }
+
     @objc func readReport(_ call: CAPPluginCall) {
         finish(call, core.reports.read(handle: call.getValue("handle")))
     }
@@ -351,7 +367,8 @@ final class BridgeRuntime {
     /// The production state. A41: the web view is placed from a fresh main-thread sample of `source` (a request from another thread is
     /// answered nil). A separate function so a test can build it over a fake source.
     static func makeState(registrar: WrapperRegistrar, source: SurfaceGeometrySource) -> BridgeState {
-        BridgeState(registrar: registrar, rectangleSource: source, dataRequests: DataRequestBroker.placed(by: source))
+        BridgeState(registrar: registrar, rectangleSource: source, dataRequests: DataRequestBroker.placed(by: source),
+                    reportHandlerMarker: DefaultsReportHandlerMarker())
     }
 
     private init() {

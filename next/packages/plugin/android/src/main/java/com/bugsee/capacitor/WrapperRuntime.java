@@ -17,6 +17,8 @@ final class WrapperRuntime {
     final CreatedReports createdReports = new CreatedReports();
     /** The open spans (A40) this process holds; outside the plugin instance for the same reason. */
     final SpanHandles spans = new SpanHandles();
+    /** The app's JS report handler (A52): the phases it has and the deliveries in flight; outside the plugin instance, like the registry above. */
+    final ReportHandlerPipeline reportHandlers;
     /**
      * The SDK run the queued error reports belong to (A30): a {@code stop} through any plugin instance bumps it. Process-wide because the lanes are
      * process-wide and a destroyed instance's queued reports are still filed, into the same SDK that a later instance stops.
@@ -28,6 +30,7 @@ final class WrapperRuntime {
         this.hub = new EmitterHub();
         this.data = new DataRequestBroker(hub, DataRequestBroker.mainSurface(environment));
         this.secure = new SecureRectangleStore(environment);
+        this.reportHandlers = new ReportHandlerPipeline(new ReportHandlerState(), () -> secure.page(), hub::reportHandler, BridgeOps.deadlineScheduler());
         this.registry = new WrapperRegistry(sink, identity -> new CapacitorWrapper(identity, this));
     }
 

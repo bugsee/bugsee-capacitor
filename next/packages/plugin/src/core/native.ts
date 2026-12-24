@@ -49,6 +49,8 @@ export function createUnavailableBridge(): BugseeWrapperBridge {
     getLaunchOptions: unavailable('getLaunchOptions'),
     getHostLaunchOptions: unavailable('getHostLaunchOptions'),
     getBuildTokenFingerprint: unavailable('getBuildTokenFingerprint'),
+    setReportHandler: unavailable('setReportHandler'),
+    completeReportHandler: unavailable('completeReportHandler'),
     channelLog: unavailable('channelLog'),
     channelNetworkEvent: unavailable('channelNetworkEvent'),
     channelBreadcrumb: unavailable('channelBreadcrumb'),

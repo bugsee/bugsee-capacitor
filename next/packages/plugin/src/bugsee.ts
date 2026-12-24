@@ -42,6 +42,8 @@ import type { DataApi } from './data.js';
 import { createApmApi } from './apm.js';
 import type { ApmApi } from './apm.js';
 import { createReportApi } from './reports.js';
+import { createReportHandlerApi } from './report-handler.js';
+import type { ReportHandlerApi } from './report-handler.js';
 import type { ReportApi } from './reports.js';
 import { checkBuildToken } from './build-token.js';
 import { createAppearanceApi } from './appearance.js';
@@ -207,7 +209,7 @@ export interface DeleteOptions {
   readonly includingBundles?: boolean;
 }
 
-export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi, LaunchOptionsApi, ViewHierarchyApi, AppearanceApi {
+export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, ReportHandlerApi, ApmApi, LifecycleApi, BlackoutApi, SecureApi, LaunchOptionsApi, ViewHierarchyApi, AppearanceApi {
   /**
    * Starts the SDK. Rejects with a `BugseeError` carrying a code only. On a platform without a native SDK it checks the options (below), then resolves and does nothing.
    *
@@ -719,6 +721,13 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...(sink ? { sink } : {}),
   });
 
+  const reportHandler = createReportHandlerApi({
+    bridge: () => deps.bridge ?? nativeBridge(),
+    supported: platform === 'android' || platform === 'ios',
+    platform,
+    ...(sink ? { sink } : {}),
+  });
+
   const apm = createApmApi({
     bridge: () => deps.bridge ?? nativeBridge(),
     supported: platform === 'android' || platform === 'ios',
@@ -842,6 +851,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     ...data,
     ...errors,
     ...reports,
+    ...reportHandler,
     ...apm,
     ...launchOptions,
     onLifecycleEvent: lifecycle.onLifecycleEvent,

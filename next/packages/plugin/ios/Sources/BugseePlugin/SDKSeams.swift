@@ -374,3 +374,54 @@ final class LaunchBox {
         return refused
     }
 }
+
+/// The report a report handler is handed (A52), behind the plugin's seam. Only the SDK's public contract is used.
+final class ContractReport: HandlerReport {
+    /// `var`: the contract is a protocol that is not class-bound, so a setter needs a mutable reference.
+    private var report: BGSReportContract
+    init(_ report: BGSReportContract) { self.report = report }
+
+    var reportId: String { report.reportId }
+    var kind: String {
+        switch report.type {
+        case "bug", "crash", "error": return report.type
+        default: return "unknown"
+        }
+    }
+    var summary: String? { report.summary }
+    var reportDescription: String? { report.reportDescription }
+    var severity: Int { Int(report.severity.rawValue) }
+    var labels: [String] { (report.labels as? [String]) ?? [] }
+    var attributes: [String: Any] { (report.attributes as? [String: Any]) ?? [:] }
+    var attachmentNames: [String] { report.attachments.compactMap { ($0 as? BGSAttachmentContract)?.name } }
+    /// The SDK reads it as YES when the report has no such property.
+    private var supportsVideoFlag: Bool { (report as AnyObject).responds(to: #selector(setter: BGSReportContract.videoIncluded)) }
+    var videoIncluded: Bool { supportsVideoFlag ? (report.videoIncluded ?? true) : true }
+    func isSame(as other: ReportModel) -> Bool { (other as? ContractReport).map { $0.report === report } ?? false }
+    func setSummary(_ value: String?) { report.summary = value }
+    func setDescription(_ value: String?) { report.reportDescription = value }
+    func setSeverity(_ value: Int) { report.severity = BugseeSeverityLevel(rawValue: UInt(value)) }
+    func setLabels(_ value: [String]) { report.replaceLabels(value) }
+    /// An optional property of an Objective-C protocol cannot be assigned from Swift; key-value coding reaches the setter the check above found.
+    func setVideoIncluded(_ value: Bool) { if supportsVideoFlag { (report as AnyObject).setValue(value, forKey: "videoIncluded") } }
+    func setAttribute(_ name: String, value: Any) { report.setAttribute(value, forName: name) }
+    func clearAttribute(_ name: String) { report.removeAttribute(forName: name) }
+    func clearAllAttributes() { report.clearAllAttributes() }
+    func addAttachment(name: String, data: Data) -> Bool {
+        report.addAttachment(data: data, name: name, mimeType: nil) != nil
+    }
+    func clearAllAttachments() { report.clearAttachments() }
+
+    func strip() -> Bool {
+        var held = true
+        if supportsVideoFlag {
+            setVideoIncluded(false)
+            if report.videoIncluded ?? true { held = false }
+        } else {
+            held = false
+        }
+        report.clearAttachments()
+        if report.attachments.count > 0 { held = false }
+        return held
+    }
+}

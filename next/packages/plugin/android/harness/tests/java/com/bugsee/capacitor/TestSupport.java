@@ -60,6 +60,8 @@ final class TestSupport {
         /** One per request: {@code emittedAt} and the placement the event carried. */
         final List<Long> emittedAt = new ArrayList<>();
         final List<DataRequestBroker.Placement> placements = new ArrayList<>();
+        /** One per report-handler delivery (A52): handle, phase, report id, type, then the deadline as text. */
+        final List<String[]> handlerEvents = new ArrayList<>();
         boolean listening = true;
         boolean throwOnRequest;
 
@@ -77,6 +79,14 @@ final class TestSupport {
             requests.add(new String[] {id, type});
             emittedAt.add(at);
             placements.add(placement);
+        }
+
+        @Override
+        public void emitReportHandler(final String handle, final String phase, final String reportId, final String type, final long deadlineMs) {
+            if (throwOnRequest) {
+                throw new IllegalStateException("x");
+            }
+            handlerEvents.add(new String[] {handle, phase, reportId, type, Long.toString(deadlineMs)});
         }
 
         @Override

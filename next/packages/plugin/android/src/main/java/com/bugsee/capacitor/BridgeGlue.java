@@ -137,6 +137,9 @@ final class BridgeGlue implements EventEmitter {
         final int page = runtime.secure.startNewPage();
         // The JS that was to say ready belongs to the page that is gone; main is unknown now, so the release masks the whole display.
         runtime.abandonStartupHold(false);
+        // A52: the page that was asked to run the handler is gone: its deliveries end stripped. After the bump, so a callback that comes in
+        // from here on finds the handler not set on the new page and is not asked.
+        runtime.reportHandlers.pageStarted();
         emitPageChanged(page);
     }
 
@@ -266,6 +269,17 @@ final class BridgeGlue implements EventEmitter {
         payload.put("tolerance", placement.tolerance);
         payload.put("decimals", placement.decimals);
         host.notifyListeners(EmitterHub.EVENT_DATA_REQUEST, payload);
+    }
+
+    @Override
+    public void emitReportHandler(final String handle, final String phase, final String reportId, final String type, final long deadlineMs) {
+        final Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("handle", handle);
+        payload.put("phase", phase);
+        payload.put("reportId", reportId);
+        payload.put("type", type);
+        payload.put("deadlineMs", deadlineMs);
+        host.notifyListeners(EmitterHub.EVENT_REPORT_HANDLER, payload);
     }
 
     @Override
@@ -510,6 +524,16 @@ final class BridgeGlue implements EventEmitter {
 
     void discardReport(final Call call) {
         respond(call, "discardReport", ops.reports().discard(call.opt("handle")));
+    }
+
+    // ---- report handler (A52) -----------------------------------------------------------------------
+
+    void setReportHandler(final Call call) {
+        respond(call, "setReportHandler", ops.setReportHandler(call.opt("before"), call.opt("after")));
+    }
+
+    void completeReportHandler(final Call call) {
+        respond(call, "completeReportHandler", ops.completeReportHandler(call.opt("handle"), call.opt("failed")));
     }
 
     // ---- performance spans (A40) --------------------------------------------------------------------

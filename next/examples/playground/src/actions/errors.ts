@@ -1,7 +1,7 @@
-import type { ErrorApi } from 'bugsee-capacitor';
+import type { BugseeApi, ErrorApi } from 'bugsee-capacitor';
 import type { Action } from './types';
 
-export interface ErrorsApi extends ErrorApi {
+export interface ErrorsApi extends ErrorApi, Pick<BugseeApi, 'setGlobalErrorsAsCrash'> {
   /** Throws an uncaught error from a timer, so the global handler (not the caller) sees it. */
   throwLater(): void;
   /** Rejects a promise nobody handles. */
@@ -29,29 +29,43 @@ export const errorActions: ReadonlyArray<Action<ErrorsApi>> = [
     id: 'unhandled',
     title: 'Log an unhandled exception',
     call: "Bugsee.logUnhandledException(new Error('Unhandled demo error'))",
-    expect: 'A report appears marked as a crash-type report with the error.',
+    expect: 'A report appears marked as a crash-type report with the error (always, whatever the global capture choice).',
     run: async (api) => (await api.logUnhandledException(new Error('Unhandled demo error')), done()),
   },
   {
     id: 'js-uncaught',
     title: 'Throw an uncaught JavaScript error',
     call: "setTimeout(() => { throw new Error('Uncaught demo error') })  // reported by the global handler",
-    expect: 'The app keeps running; a report appears for "Uncaught demo error" (not when crash detection is off).',
+    expect: 'The app keeps running; an ERROR report (not a crash) appears for "Uncaught demo error" (not when crash detection is off). After "Report global errors as crashes" it is a crash report.',
     run: async (api) => (api.throwLater(), 'thrown'),
   },
   {
     id: 'js-test-crash',
     title: 'Test the JavaScript crash path',
     call: 'Bugsee.testJsCrash()  // throws an uncaught error from a fresh task',
-    expect: 'The app keeps running; one report appears for "Bugsee test JS crash" (not when crash detection is off or before launch).',
+    expect: 'The app keeps running; one ERROR report (a crash report after "Report global errors as crashes") appears for "Bugsee test JS crash" (not when crash detection is off or before launch). A second tap within 30 s adds nothing.',
     run: async (api) => (api.testJsCrash(), 'thrown'),
   },
   {
     id: 'js-rejection',
     title: 'Reject a promise nobody handles',
     call: "Promise.reject(new Error('Unhandled rejection demo'))  // reported by the global handler",
-    expect: 'The app keeps running; a report appears for "Unhandled rejection demo".',
+    expect: 'The app keeps running; an ERROR report (a crash report after "Report global errors as crashes") appears for "Unhandled rejection demo".',
     run: async (api) => (api.rejectLater(), 'rejected'),
+  },
+  {
+    id: 'global-as-crash',
+    title: 'Report global errors as crashes',
+    call: 'Bugsee.setGlobalErrorsAsCrash(true)',
+    expect: 'Uncaught errors and unhandled rejections thrown after this are filed as crash reports (takes effect at once, kept across stop and relaunch).',
+    run: async (api) => (api.setGlobalErrorsAsCrash(true), done()),
+  },
+  {
+    id: 'global-as-error',
+    title: 'Report global errors as errors (default)',
+    call: 'Bugsee.setGlobalErrorsAsCrash(false)',
+    expect: 'Uncaught errors and unhandled rejections thrown after this are filed as error reports again.',
+    run: async (api) => (api.setGlobalErrorsAsCrash(false), done()),
   },
   {
     id: 'native-crash',

@@ -146,6 +146,17 @@ export interface CaptureApi {
    * (synchronously) for a non-boolean `enabled`, or `options` that is not an object with only boolean `includeQuery` and `includeFragment`.
    */
   setNavigationCapture(enabled: boolean, options?: NavigationCaptureOptions): void;
+  /**
+   * Chooses how the global error capture files what it catches (contract A51): window `error` events and unhandled promise rejections,
+   * after a successful launch and unless the launch option `com.bugsee.option.detect.crash` is `false`. Default `false`: they are filed as
+   * ERROR reports (`logException`), so crash-free statistics stay meaningful and (the owner's reason) the iOS SDK's single stored crash report is not used up
+   * by a page error. `true` files them as CRASH reports (`logUnhandledException`), as `reportAsCrash: true` does in the Flutter wrapper.
+   * It takes effect at once, also for a launch already running, and is remembered across stop and relaunch, but not across app restarts (call it at each start, ideally before `launch()`). Your own `logException` and
+   * `logUnhandledException` calls are not affected. The capture drops the same error (name, message, top frame) for 30 s after it was
+   * sent and sends at most 10 reports per 60 s (contract A30; both per launch: stop and relaunch start from zero); the count of dropped ones goes to the diagnostic sink. A report that is sent and fails still counts against both limits.
+   * Throws `bugsee.setGlobalErrorsAsCrash.invalid` (synchronously) for a non-boolean.
+   */
+  setGlobalErrorsAsCrash(enabled: boolean): void;
 }
 
 export interface BugseeDeps {
@@ -350,6 +361,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // The clean-up stop of a failed launch, while it runs (it is not a stop() call, so it is not in `stopping`).
   let cleaning: Promise<void> | undefined;
   let removeCapture: (() => void) | undefined;
+  // The app's choice (A51), read when a captured error is reported, so a change applies to a launch already running.
+  let globalErrorsAsCrash = false;
   // Console capture: the runtime of the running launch (undefined: none), whether that launch allows it (`captureLogs` not false), the
   // app's switch, and the restore function while patched.
   let consoleRuntime: Runtime | undefined;
@@ -578,7 +591,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (jsCrash) {
         const target = deps.eventTarget ?? (typeof (globalThis as { addEventListener?: unknown }).addEventListener === 'function' ? (globalThis as unknown as EventTargetLike) : undefined);
         removeCapture?.();
-        removeCapture = target ? installGlobalCapture(target, (thrown) => errors.logUnhandledException(thrown), sink ? { sink } : {}) : undefined;
+        removeCapture = target ? installGlobalCapture(target, (thrown) => (globalErrorsAsCrash ? errors.logUnhandledException(thrown) : errors.logException(thrown)), sink ? { sink } : {}) : undefined;
       }
       // After launch, like the other captures: lines printed before it are not recorded. A line printed before the SDK reports its first status is held.
       consoleAllowed = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.capture.logs'] !== false;
@@ -843,6 +856,10 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (typeof enabled !== 'boolean') throw invalid('setConsoleCapture');
       consoleChoice = enabled;
       syncConsole();
+    },
+    setGlobalErrorsAsCrash(enabled) {
+      if (typeof enabled !== 'boolean') throw invalid('setGlobalErrorsAsCrash');
+      globalErrorsAsCrash = enabled;
     },
     setNavigationCapture(enabled, options) {
       const given = options === undefined ? {} : options;

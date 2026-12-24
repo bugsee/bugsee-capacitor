@@ -5,9 +5,9 @@
 // Per the manifest contract: keys and types are strict per platform; defaults are compared against the manifest of the platform the statement is
 // about, and a difference between the two platforms is information (`defaultDivergences()` in the option registry lists it), not a failure.
 //
-// Scope: the production sources of packages/plugin (the TypeScript facade, the Android plugin, the iOS plugin) minus the generated tables. A key is
-// found when it is written in full (`com.bugsee.option.x.y`, in code or in a comment) or built from the option prefix with a literal suffix
-// (`KEY_PREFIX + "x.y"`); the internal debug-endpoint key is found by its `$$` marker. A suffix named alone in a comment, or a wildcard such as `capture.webview.*`, is not a key and is not
+// Scope: the production sources of packages/plugin (the TypeScript facade, the Android plugin, the iOS plugin and the customer-facing setup, bin and scripts)
+// minus the generated tables. A key is found when it is written in full (`com.bugsee.option.x.y`, in code or in a comment), built from the option prefix with
+// a literal suffix (`KEY_PREFIX + "x.y"`), interpolated with the prefix, or named through an SDK constant listed in SDK_CONSTANTS; the internal debug-endpoint key is found by its `$$` marker. A suffix named alone in a comment, or a wildcard such as `capture.webview.*`, is not a key and is not
 // scanned. The Playground and the docs prose are outside the scan (the docs' default statements are checked below).
 import { describe, expect, it } from 'vitest';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
@@ -49,7 +49,7 @@ function walk(dir: string, out: string[] = []): string[] {
 /** Scan roots with the fewest files each must hold (a vacuous scan must not pass). The customer-facing CLI and scripts are scanned as well. */
 const ROOTS: Record<string, number> = { src: 10, 'android/src/main': 10, 'ios/Sources': 10, setup: 3, bin: 1, scripts: 1 };
 
-/** Every file of the production sources that may name an option key by hand (any extension): the facade, the Android plugin and the iOS plugin, minus the generated tables. */
+/** Every file of the production sources that may name an option key by hand (any extension): the facade, the Android plugin, the iOS plugin and the setup, bin and scripts, minus the generated tables. */
 function handWrittenSources(): string[] {
   const generated = (f: string): boolean => f.includes(join('src', 'privacy', 'generated')) || /GeneratedOptions\.(java|swift)$/.test(f);
   const files: string[] = [];
@@ -211,7 +211,7 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     expect(Object.keys(HAND_WRITTEN).filter((k) => !inCode.has(k)).sort(), 'a key only a comment names is not used').toEqual([]);
   });
 
-  it('a pending-native key that the code names is also declared in HAND_WRITTEN (its platforms and defaults are then checked)', () => {
+  it('a pending-native key that the code names is also declared in HAND_WRITTEN (its platforms and type are then checked; its default comes from PENDING_NATIVE)', () => {
     expect([...inCode.keys()].filter((k) => k in PENDING_NATIVE && !(k in HAND_WRITTEN))).toEqual([]);
   });
 

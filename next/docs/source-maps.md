@@ -233,7 +233,8 @@ When the page loads a stamped bundle, its stub registers the id in `globalThis._
 `logException`, `logUnhandledException` or the global error capture build the error document, the plugin reads that registry:
 
 - Each frame whose file has an id carries `debug_id`, and the document has a `debug_ids` map from file to id (contract A43). This was already in place.
-- A frame is matched to the registration of its exact file first (query string included), and otherwise to the first registration of the same path without
+- The file names in the report carry no query string or fragment (contract A43): `https://localhost/assets/app.js?v=2` is sent as `https://localhost/assets/app.js`. Source maps are found by debug id, never by file name, so uploads and matching are not affected, and the `sources` and `file` fields of a map do not have to agree with the URL the page loaded.
+- A frame is matched, before the query is removed, to the registration of its exact file first (query string included), and otherwise to the first registration of the same path without
   query or fragment. So a bundle served as `app.js?v=2` after `app.js?v=1` was loaded keeps its own id (contract A46).
 - The parsed registrations are cached, so an error does not parse every registration again. The registry itself is read on every error, so a chunk loaded
   later is seen (contract A46).

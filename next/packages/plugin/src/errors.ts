@@ -7,6 +7,7 @@ import { sha1Hex } from './sha1.js';
 
 export interface Frame {
   readonly function: string;
+  /** The script URL or path without its query string and fragment (`stripQuery`, A43): scheme, host and path as the engine wrote them. */
   readonly file: string;
   readonly line: number;
   readonly column: number;
@@ -25,7 +26,7 @@ export interface ExceptionNode {
 export interface ExceptionDocument extends ExceptionNode {
   /** Stable across rebuilds (origin and bundler content hashes removed); different for handled and unhandled. */
   readonly signature: string;
-  /** File (as written in `frames`) to debug id, for the files named by a frame. Absent when there are none. */
+  /** File (as sent in `frames`, query and fragment removed) to debug id, for the files named by a frame. Absent when there are none. */
   readonly debug_ids?: Readonly<Record<string, string>>;
 }
 
@@ -90,8 +91,21 @@ function frameFrom(m: RegExpExecArray): Frame {
   return { function: cut(m[1] ?? '', MAX_FRAME_TEXT), file: cut(m[2] ?? '', MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
 }
 
-/** Frames of a V8 (`at f (file:1:2)`) or JavaScriptCore / SpiderMonkey (`f@file:1:2`) stack, at most MAX_FRAMES. Never throws. */
-export function parseStack(stack: unknown): Frame[] {
+/**
+ * A script file name as it is sent (A43): everything from the first `?` or `#` removed, so a signed token, a dev-server stamp or a cache
+ * buster in a script URL never reaches an exception document (a stack that the app itself logs, or a URL inside a message, is not touched). Scheme, host and path stay (`capacitor://localhost/assets/app.js`). An encoded `%3F` or
+ * `%23` is part of the path and stays. The rule is the same for every file name: a `blob:` URL (its query or fragment, if any) is cut like
+ * the others, a `data:` URL is cut at its first `?` or `#` (so what follows is dropped, never kept), and `<anonymous>`, `[native code]`
+ * and an empty name have neither and are unchanged. A V8 eval frame (`eval at f (https://h/a.js?v=1:1:1), <anonymous>`) is cut the same way
+ * and so loses its tail. A name that is only a query or a fragment becomes empty.
+ */
+export function stripQuery(file: string): string {
+  const q = file.search(/[?#]/);
+  return q >= 0 ? file.slice(0, q) : file;
+}
+
+/** Frames of a V8 (`at f (file:1:2)`) or JavaScriptCore / SpiderMonkey (`f@file:1:2`) stack, at most MAX_FRAMES, with the file as written (query included). Never throws. */
+function parseFrames(stack: unknown): Frame[] {
   if (typeof stack !== 'string' || stack === '') return [];
   const lines = (stack.length > MAX_STACK_TEXT ? stack.slice(0, MAX_STACK_TEXT) : stack).split('\n').filter((l) => l.length <= MAX_FRAME_LINE);
   const v8 = lines.some((l) => /^\s*at /.test(l));
@@ -103,6 +117,11 @@ export function parseStack(stack: unknown): Frame[] {
     if (m) out.push(frameFrom(m));
   }
   return out;
+}
+
+/** Frames of a stack as they are sent: the same as `parseFrames`, with the query and fragment of every file name removed (`stripQuery`). */
+export function parseStack(stack: unknown): Frame[] {
+  return parseFrames(stack).map((f) => ({ ...f, file: stripQuery(f.file) }));
 }
 
 function read(get: () => unknown): unknown {
@@ -129,9 +148,7 @@ const WEBPACK_HASH = /[-.]([0-9a-f]{8,32})((?:\.chunk)?\.[cm]?js)$/;
 
 /** A file without its origin, query, fragment and bundler content hash, so one error groups across builds and hosts. */
 export function stableFile(file: string): string {
-  let f = file.replace(ORIGIN, '');
-  const q = f.search(/[?#]/);
-  if (q >= 0) f = f.slice(0, q);
+  const f = stripQuery(file.replace(ORIGIN, ''));
   const slash = f.lastIndexOf('/') + 1;
   let base = f.slice(slash);
   base = base.replace(VITE_HASH, (all, hash: string, ext: string) => (/[0-9A-Z]/.test(hash) ? ext : all));
@@ -159,7 +176,7 @@ const registrationFiles = new Map<string, string | null>();
 function registrationFile(stack: string): string | null {
   const known = registrationFiles.get(stack);
   if (known !== undefined) return known;
-  const file = parseStack(stack)[0]?.file ?? null;
+  const file = parseFrames(stack)[0]?.file ?? null;
   if (registrationFiles.size >= MAX_DEBUG_ID_ENTRIES) registrationFiles.clear();
   registrationFiles.set(stack, file);
   return file;
@@ -184,11 +201,11 @@ function readDebugIds(wanted: ReadonlySet<string>): DebugIds {
     get size() {
       return exact.size + byPath.size;
     },
-    get: (file) => exact.get(file) ?? byPath.get(withoutQuery(file)),
+    get: (file) => exact.get(file) ?? byPath.get(stripQuery(file)),
   };
   if (wanted.size === 0) return reader;
   const paths = new Set<string>();
-  for (const file of wanted) paths.add(withoutQuery(file));
+  for (const file of wanted) paths.add(stripQuery(file));
   try {
     const registration = (globalThis as { _bugseeDebugIds?: unknown })._bugseeDebugIds;
     if (registration === null || typeof registration !== 'object') return reader;
@@ -200,18 +217,13 @@ function readDebugIds(wanted: ReadonlySet<string>): DebugIds {
       const file = registrationFile(stack);
       if (file === null) continue;
       if (wanted.has(file) && !exact.has(file)) exact.set(file, id);
-      const path = withoutQuery(file);
+      const path = stripQuery(file);
       if (paths.has(path) && !byPath.has(path)) byPath.set(path, id);
     }
   } catch {
     // an unreadable registration means no debug ids
   }
   return reader;
-}
-
-function withoutQuery(file: string): string {
-  const q = file.search(/[?#]/);
-  return q >= 0 ? file.slice(0, q) : file;
 }
 
 // ---- the document -------------------------------------------------------------------------------------------
@@ -227,7 +239,7 @@ function nodeOf(subject: unknown, budget: { frames: number }, seen: Set<unknown>
   // `instanceof` runs the value's own prototype lookup, which a revoked Proxy makes throw: such a value is described like any other non-Error
   const isError = read(() => subject instanceof Error) === true;
   const message = text(isError ? read(() => (subject as Error).message) : subject, MAX_MESSAGE);
-  const all = isObject ? parseStack(read(() => (subject as { stack?: unknown }).stack)) : [];
+  const all = isObject ? parseFrames(read(() => (subject as { stack?: unknown }).stack)) : [];
   const frames = all.slice(0, Math.max(0, budget.frames));
   budget.frames -= frames.length;
   const node = { name: nameOf(subject), message, frames };
@@ -238,14 +250,20 @@ function nodeOf(subject: unknown, budget: { frames: number }, seen: Set<unknown>
   return { ...node, cause: nodeOf(cause, budget, seen, depth + 1) };
 }
 
-function withDebugIds(node: ExceptionNode, ids: DebugIds, used: Record<string, string>): ExceptionNode {
+/**
+ * The node as it is sent: every frame's file without its query and fragment (A43), and its `debug_id` when the exact file as written
+ * (query included, so the id stays exact per frame) has one. `used` maps the SENT file name to an id; two files that differ only by a
+ * query share one key, which keeps the first id in frame order.
+ */
+function publish(node: ExceptionNode, ids: DebugIds, used: Record<string, string>): ExceptionNode {
   const frames = node.frames.map((f): Frame => {
-    const id = ids.get(f.file);
-    if (id === undefined) return f;
-    used[f.file] = id;
-    return { ...f, debug_id: id };
+    const file = stripQuery(f.file);
+    const id = ids.size > 0 ? ids.get(f.file) : undefined;
+    if (id === undefined) return file === f.file ? f : { ...f, file };
+    if (!(file in used)) used[file] = id;
+    return { ...f, file, debug_id: id };
   });
-  return { name: node.name, message: node.message, frames, ...(node.cause ? { cause: withDebugIds(node.cause, ids, used) } : {}) };
+  return { name: node.name, message: node.message, frames, ...(node.cause ? { cause: publish(node.cause, ids, used) } : {}) };
 }
 
 function frameFiles(node: ExceptionNode | undefined, into: Set<string>): Set<string> {
@@ -259,8 +277,8 @@ export function buildDocument(subject: unknown, handled: boolean, skipFrames = 0
   const ids = readDebugIds(frameFiles(node, new Set()));
   // no prototype: a frame file named `__proto__` is an ordinary key, not the object's prototype
   const used: Record<string, string> = Object.create(null) as Record<string, string>;
-  const root = ids.size > 0 ? withDebugIds(node, ids, used) : node;
-  return { ...root, signature: signatureOf(node, handled, skipFrames), ...(Object.keys(used).length > 0 ? { debug_ids: used } : {}) };
+  const root = publish(node, ids, used);
+  return { ...root, signature: signatureOf(root, handled, skipFrames), ...(Object.keys(used).length > 0 ? { debug_ids: used } : {}) };
 }
 
 /**
@@ -389,7 +407,7 @@ export interface CaptureOptions {
 function captureKey(thrown: unknown): string {
   const n = nodeOf(thrown, { frames: 1 }, new Set(), MAX_CAUSE_DEPTH); // name, message and top frame only: no causes, no hashing
   const top = n.frames[0];
-  return JSON.stringify([n.name, n.message, top ? [top.function, top.file, top.line, top.column] : null]);
+  return JSON.stringify([n.name, n.message, top ? [top.function, stripQuery(top.file), top.line, top.column] : null]);
 }
 
 /**

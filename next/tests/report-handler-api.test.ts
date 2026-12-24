@@ -228,7 +228,7 @@ describe('a delivery', () => {
     expect(completions(mock)).toEqual([{ handle: 'rh-1', failed: true }]);
   });
   it('fails the delivery (the report is stripped) when the handler was removed or replaced meanwhile and has no function for the phase', async () => {
-    const { mock, bugsee } = make();
+    const { mock, bugsee, lines } = make();
     await bugsee.setReportHandler({ onBeforeReportCreated: vi.fn() });
     mock.emitReportHandler(event({ handle: 'rh-2', phase: 'after' })); // no after function
     await bugsee.setReportHandler(null);
@@ -238,6 +238,7 @@ describe('a delivery', () => {
       { handle: 'rh-2', failed: true },
       { handle: 'rh-3', failed: true },
     ]);
+    expect(lines.filter((l) => l === 'bugsee: reportHandler no function for the phase')).toHaveLength(2);
   });
   it('treats a malformed event: no handle is ignored, a bad phase, report id or deadline is failed', async () => {
     const { mock, bugsee, lines } = make();
@@ -448,7 +449,20 @@ describe('a delivery', () => {
       await first;
       await flushMicrotasks();
       expect(mock.named('updateReport')).toHaveLength(1);
-      expect(completions(mock)).toEqual([{ handle: 'rh-1', failed: false }]);
+      // a call refused while native still waits cannot be said to have landed: the report is kept, stripped
+      expect(completions(mock)).toEqual([{ handle: 'rh-1', failed: true }]);
+    });
+    it('strips instead of uploading as is when an edit is made after the callback returned', async () => {
+      const { mock, bugsee } = make();
+      await bugsee.setReportHandler({
+        onBeforeReportCreated: (r) => {
+          void r.read().then(() => r.setVideoIncluded(false)).catch(() => undefined); // made after the callback returned (and refused)
+        },
+      });
+      mock.emitReportHandler(event());
+      await flushMicrotasks();
+      expect(mock.named('updateReport')).toHaveLength(0);
+      expect(completions(mock)).toEqual([{ handle: 'rh-1', failed: true }]); // the redaction did not cross: stripped, not uploaded as is
     });
     it('is stale from the deadline on, and a callback that settles after it answers nothing (native already uploaded)', async () => {
       vi.useFakeTimers();

@@ -113,7 +113,7 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
     if (run === undefined) {
       // Native asked for a phase this handler no longer has (it was removed, or replaced by one without that function, while the offer was out):
       // nobody can say the redaction it was asked for was done, so the report is kept, stripped.
-      say('reportHandler no function for the phase');
+      say(phase === 'before' || phase === 'after' ? 'reportHandler no function for the phase' : 'reportHandler invalid event');
       complete(bridge, handleId, true);
       return;
     }
@@ -135,6 +135,7 @@ export function createReportHandlerApi(deps: ReportHandlerDeps): ReportHandlerAp
     const track =
       <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
       (...args: A): Promise<R> => {
+        if (settled && !dead) refused = true; // an edit made after the callback returned while native still waits is dropped: it cannot be said to have landed
         const result = call(...args);
         issued.push(
           result.then(noop, (caught: unknown) => {

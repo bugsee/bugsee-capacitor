@@ -7,7 +7,7 @@
 //
 //   node tools/options/refresh-fixtures.mjs           download and replace the committed copies, then regenerate the tables
 //   node tools/options/refresh-fixtures.mjs --check   download and compare with the committed copies, byte for byte; write nothing,
-//                                                     exit 1 on a difference or a failed download (a published manifest is immutable,
+//                                                     exit 1 on a difference or a failed download, 2 on an unknown argument (a published manifest is immutable,
 //                                                     so a difference means the pin moved without a refresh or a copy was edited)
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

@@ -800,13 +800,14 @@ function wrapFetch(ctx: Ctx): void {
       throw thrown;
     }
     if (prepared) {
+      const known = prepared; // a const keeps the narrowing inside the callbacks (TypeScript 5.0)
       try {
-        const record = ctx.begin(prepared.before);
+        const record = ctx.begin(known.before);
         const then = (result as { then?: unknown } | null | undefined)?.then;
         if (record && typeof then === 'function') {
           const onOk = (response: unknown): unknown => {
             try {
-              complete(record, prepared, response);
+              complete(record, known, response);
             } catch {
               // dropped
             }
@@ -814,7 +815,7 @@ function wrapFetch(ctx: Ctx): void {
           };
           const onErr = (error: unknown): never => {
             try {
-              failure(record, error, prepared.signal);
+              failure(record, error, known.signal);
             } catch {
               // dropped
             }

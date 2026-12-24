@@ -1284,7 +1284,16 @@ export function createNetworkCapture(env?: () => NetworkHost): NetworkCapture {
             if (slot.iosHeuristic === undefined) {
               const webFetch = host.CapacitorWebFetch;
               const webXhr = host.CapacitorWebXMLHttpRequest?.fullObject;
-              slot.iosHeuristic = typeof webFetch === 'function' && webXhr !== undefined && unwrap(host.fetch) !== webFetch && unwrap(host.XMLHttpRequest) !== webXhr;
+              // A page library that replaced both globals before launch also makes them differ: the fetch Capacitor installs for CapacitorHttp names it in its
+            // source, so a replacement that does not is taken as "not enabled" (a possible duplicate, never a lost request).
+            const current = unwrap(host.fetch);
+            let named = false;
+            try {
+              named = typeof current === 'function' && /CapacitorHttp/.test(Function.prototype.toString.call(current));
+            } catch {
+              named = false;
+            }
+            slot.iosHeuristic = typeof webFetch === 'function' && webXhr !== undefined && current !== webFetch && unwrap(host.XMLHttpRequest) !== webXhr && named;
             }
             return slot.iosHeuristic;
           }

@@ -1287,7 +1287,9 @@ describe('CapacitorHttp detection', () => {
   it('iOS 6 is judged by both globals having been replaced, once per runtime, seeing through our own wrappers', async () => {
     const webFetch = vi.fn(async () => response('x'));
     const webXhr = FakeXhr;
-    const enabledHost = makeHost({ fetch: vi.fn(async () => response('x')), CapacitorWebFetch: webFetch, XMLHttpRequest: capacitorXhr(FakeXhr), CapacitorWebXMLHttpRequest: { fullObject: webXhr }, Capacitor: { getServerUrl: () => 'capacitor://localhost' } });
+    // what Capacitor installs for CapacitorHttp names it in its source
+    const capacitorFetch = async (_resource: unknown, _options?: unknown): Promise<unknown> => (globalThis as { CapacitorHttp?: { request(): unknown } }).CapacitorHttp?.request() ?? response('x');
+    const enabledHost = makeHost({ fetch: capacitorFetch as never, CapacitorWebFetch: webFetch, XMLHttpRequest: capacitorXhr(FakeXhr), CapacitorWebXMLHttpRequest: { fullObject: webXhr }, Capacitor: { getServerUrl: () => 'capacitor://localhost' } });
     const first = install(enabledHost, { platform: 'ios' });
     await (enabledHost.fetch as AnyFn)('https://native.example/x', { method: 'POST' });
     await settle();
@@ -1298,6 +1300,12 @@ describe('CapacitorHttp detection', () => {
     await (enabledHost.fetch as AnyFn)('https://native.example/y', { method: 'POST' });
     await settle();
     expect(second.events).toEqual([]);
+    // both globals replaced by a page library (no CapacitorHttp in the source): treated as disabled, never a lost request
+    const library = makeHost({ fetch: vi.fn(async () => response('x')), CapacitorWebFetch: webFetch, XMLHttpRequest: capacitorXhr(FakeXhr), CapacitorWebXMLHttpRequest: { fullObject: webXhr } });
+    const lib = install(library, { platform: 'ios' });
+    await (library.fetch as AnyFn)('https://native.example/x', { method: 'POST' });
+    await settle();
+    expect(lib.events).toHaveLength(2);
     // only fetch replaced: treated as disabled (a duplicate, never a lost request)
     const partial = makeHost({ fetch: vi.fn(async () => response('x')), CapacitorWebFetch: webFetch, XMLHttpRequest: webXhr, CapacitorWebXMLHttpRequest: { fullObject: webXhr } });
     const p = install(partial, { platform: 'ios' });

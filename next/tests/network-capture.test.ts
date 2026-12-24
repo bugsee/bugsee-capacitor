@@ -1458,6 +1458,34 @@ describe('Bugsee facade: network capture', () => {
       expect(JSON.stringify(x.events), target).not.toContain('secret');
     }
   });
+  it('an option change during a request stops its body: the rules in effect when the response arrives apply', async () => {
+    let release: (r: unknown) => void = () => undefined;
+    const host = makeHost({ fetch: vi.fn(() => new Promise((resolve) => (release = resolve))) as never });
+    const { events, restore } = install(host, { options: parseNetworkCaptureOptions({ bodyUrls: ['https://api.example.com/'] })! });
+    const pending = (host.fetch as AnyFn)('https://api.example.com/x');
+    await settle();
+    restore.update(parseNetworkCaptureOptions({})!); // bodyUrls dropped while the request is in flight
+    release(response('{"secret":1}', { status: 200, headers: { 'content-type': 'application/json' }, url: 'https://api.example.com/x' }));
+    await pending;
+    await settle();
+    expect(JSON.stringify(events)).not.toContain('secret');
+    expect(events.some((e) => e['stage'] === 'complete')).toBe(true);
+  });
+  it('a throwing performance clock never fails an XMLHttpRequest send', async () => {
+    const host = makeHost();
+    install(host);
+    const xhr = new (host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>)();
+    xhr.open('GET', 'https://a.example/x');
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => {
+      throw new Error('clock');
+    });
+    try {
+      expect(() => xhr.send()).not.toThrow();
+    } finally {
+      spy.mockRestore();
+    }
+    await settle();
+  });
   it('an XMLHttpRequest URL is the one resolved at open, also when the page address changes before send', async () => {
     const host = makeHost();
     const { events } = install(host, { options: parseNetworkCaptureOptions({ denyUrls: ['http://localhost/deep/'] })! });

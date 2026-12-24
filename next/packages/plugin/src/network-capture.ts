@@ -851,11 +851,15 @@ function wrapFetch(ctx: Ctx): void {
 /** Whether the body of a response may be recorded, given the URL it came from: a response from another URL than the one requested needs that URL to be allowed (not denied, not our own host) and matched by `bodyUrls`. */
 function finalAllowsBodies(ctx: Ctx, requestedResolved: string, responseUrl: unknown): boolean {
   try {
-    if (typeof responseUrl !== 'string' || responseUrl === '') return true; // no response URL: the requested one
-    const final = parseUrl(responseUrl, ctx.base());
-    if (!final) return false;
-    if (stripFragment(final.href) === stripFragment(requestedResolved)) return true;
-    const d = ctx.describe(responseUrl);
+    // The rules in effect now, on the URL the response came from (the requested one when the response names none or the same): an option change during the
+    // request (`setNetworkCapture`) that denies the URL or drops it from `bodyUrls` stops the body.
+    let target = requestedResolved;
+    if (typeof responseUrl === 'string' && responseUrl !== '') {
+      const final = parseUrl(responseUrl, ctx.base());
+      if (!final) return false;
+      if (stripFragment(final.href) !== stripFragment(requestedResolved)) target = responseUrl;
+    }
+    const d = ctx.describe(target);
     return d !== undefined && d.bodiesAllowed;
   } catch {
     return false;
@@ -1001,7 +1005,12 @@ function wrapXhr(ctx: Ctx): void {
       } catch {
         body = undefined;
       }
-      const startedAt = monotonicNow(); // a synchronous request finishes inside `send`: its duration runs from here
+      let startedAt: number | undefined;
+      try {
+        startedAt = monotonicNow(); // a synchronous request finishes inside `send`: its duration runs from here
+      } catch {
+        startedAt = undefined; // `begin` reads the clock inside its own guard
+      }
       const result = apply(inherited('send'), this, args); // a throw records nothing
       try {
         // A synchronous request finished inside `send` (its `loadend` already ran): its record starts now, then ends at once.

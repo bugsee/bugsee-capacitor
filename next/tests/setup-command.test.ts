@@ -905,6 +905,18 @@ export default config;
     }
   });
 
+  it('uses the last of a repeated ios or path key, as JavaScript does', () => {
+    for (const cfg of ["module.exports = { ios: { path: 'native/stale' }, ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\n", "export default { ios: { path: 'native/stale', path: 'native/ios' }, android: { path: 'native/droid' } };\n"]) {
+      const root = moved('capacitor.config.js', cfg);
+      expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('reads a division after an identifier named like a keyword as a division', () => {
+    const root = moved('capacitor.config.js', "const of = 4, input = 2;\nconst ratio = of / 2 + input / 1;\nmodule.exports = { ios: { path: 'native/ios' }, android: { path: 'native/droid' } };\n");
+    expect(planSetup({ root }).changes.length).toBeGreaterThan(0);
+  });
+
   it('does not refuse a config with no path because a plugin has its own ios or android option', () => {
     const cfg = "let config: CapacitorConfig;\nconst base: CapacitorConfig = { appId: 'x', plugins: { Foo: { android: false, ios: { path: 'db' } } } };\nswitch (process.env.ENV) { case 'qa': config = { ...base, appName: 'QA' }; break; default: config = { ...base }; }\nexport default config;\n";
     const root = project('capacitor8');

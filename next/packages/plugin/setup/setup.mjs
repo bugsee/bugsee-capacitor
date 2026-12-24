@@ -41,7 +41,7 @@ function masked(text) {
       const stop = end < 0 ? text.length : end + 2;
       out += text.slice(i, stop).replace(/[^\n]/g, ' ');
       i = stop;
-    } else if (c === '/' && /(?:^|[(,=:[!&|?{};>]|\b(?:return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await))\s*$/.test(out)) {
+    } else if (c === '/' && /(?:^|[(,=:[!&|?{};>]|(?<![.$\w])(?:return|typeof|case|delete|void|throw|new|else|do|yield|await))\s*$/.test(out)) {
       // A regular expression literal (a slash where a value may start): blanked like a string, so that a quote in it opens nothing.
       let j = i + 1;
       for (let cls = false; j < text.length && text[j] !== '\n' && (cls || text[j] !== '/'); j++) {
@@ -109,14 +109,15 @@ function sourcePath(file, text, platform) {
   return undefined;
   function pathIn(top) {
     const level = depthAt(hid, top.index + top[0].length - 1) + 1;
-    // A property of the object at depth `at` (preceded by `{` or `,`, so not the branch of a conditional): the position of its value.
+    // A property of the object at depth `at` (preceded by `{` or `,`, so not the branch of a conditional): the position of its value; a repeated key is read as JavaScript does, the last one wins.
     const keyed = (name, from, to, at) => {
       const re = new RegExp(`['"]?${name}['"]?\\s*:\\s*`, 'g');
       re.lastIndex = from;
+      let last = null;
       for (let m = re.exec(hid); m !== null && m.index < to; m = re.exec(hid)) {
-        if (depthAt(hid, m.index) === at && /[{,]\s*$/.test(hid.slice(0, m.index))) return m.index + m[0].length;
+        if (depthAt(hid, m.index) === at && /[{,]\s*$/.test(hid.slice(0, m.index))) last = m.index + m[0].length;
       }
-      return null;
+      return last;
     };
     let close = top.index + top[0].length;
     for (let depth = 1; close < hid.length && depth > 0; close++) depth += hid[close] === '{' ? 1 : hid[close] === '}' ? -1 : 0;

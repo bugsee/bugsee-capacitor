@@ -313,5 +313,8 @@ describe('the fetched-against-vendored check is a blocking check (issue 190)', (
     const check = m!.index;
     expect(check).toBeLessThan(release.indexOf('# 1. Update version.txt'));
     expect(release).toMatch(/set -euo pipefail/);
+    expect(release).toMatch(/git status --porcelain --untracked-files=all -- next\/tools\/options\/fixtures next\/versions\.json/);
+    expect(release.indexOf('unset BUGSEE_OPTIONS_MANIFEST_BASE')).toBeGreaterThan(0);
+    expect(release.indexOf('unset BUGSEE_OPTIONS_MANIFEST_BASE')).toBeLessThan(check);
   });
 });

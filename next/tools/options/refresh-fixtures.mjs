@@ -49,6 +49,7 @@ async function main() {
     return;
   }
   const pins = readPins();
+  if (check) console.log(`refresh-fixtures: comparing with ${BASE}`);
   // Fetch and validate everything first; only then touch the fixtures, so a failure leaves them as they were.
   const fetched = [];
   const failures = [];

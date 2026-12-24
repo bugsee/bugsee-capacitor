@@ -650,6 +650,8 @@ function statusOf(value: unknown): number {
 interface FetchPrepared {
   readonly before: NetworkEventData;
   readonly described: Described;
+  /** The request's `AbortSignal`, when it has one: an abort with a custom reason rejects with that reason, not an `AbortError`. */
+  readonly signal: unknown;
 }
 
 function wrapFetch(ctx: Ctx): void {
@@ -682,7 +684,7 @@ function wrapFetch(ctx: Ctx): void {
   };
   const prepare = (args: unknown[]): FetchPrepared | undefined => {
     const resource = args[0];
-    const init = args[1] as { method?: unknown; headers?: unknown; body?: unknown } | undefined | null;
+    const init = args[1] as { method?: unknown; headers?: unknown; body?: unknown; signal?: unknown } | undefined | null;
     const isRequest = resource !== null && typeof resource === 'object' && typeof (resource as { url?: unknown }).url === 'string' && typeof (resource as { method?: unknown }).method === 'string';
     let shape: FetchShape;
     let raw: string;
@@ -716,7 +718,8 @@ function wrapFetch(ctx: Ctx): void {
       if (arg === undefined && shape === 'request') arg = (resource as { body?: unknown }).body === null ? undefined : { stream: true }; // a Request's own body is a stream: never read
       body = describeRequestBody(arg, headerValue(source, 'content-type'), cfg.bodySizeLimit, cfg.bodyWithoutType);
     }
-    return { before: beforeEvent(nextId(), MECHANISM_FETCH, method, described.url, bag, body), described };
+    const signal = init !== null && typeof init === 'object' && init.signal !== undefined && init.signal !== null ? init.signal : isRequest ? (resource as { signal?: unknown }).signal : undefined;
+    return { before: beforeEvent(nextId(), MECHANISM_FETCH, method, described.url, bag, body), described, signal };
   };
   const complete = (record: RequestRecord, p: FetchPrepared, response: unknown): void => {
     const r = response as { status?: unknown; statusText?: unknown; headers?: unknown; url?: unknown; type?: unknown; clone?: unknown; bodyUsed?: unknown };
@@ -764,8 +767,14 @@ function wrapFetch(ctx: Ctx): void {
       },
     );
   };
-  const failure = (record: RequestRecord, error: unknown): void => {
-    const name = errorName(error);
+  const failure = (record: RequestRecord, error: unknown, signal?: unknown): void => {
+    let aborted = false;
+    try {
+      aborted = (signal as { aborted?: unknown } | undefined | null)?.aborted === true;
+    } catch {
+      aborted = false;
+    }
+    const name = aborted ? 'AbortError' : errorName(error);
     ctx.finish(record, outcomeEvent(record, MECHANISM_FETCH, name === 'AbortError' ? 'abort' : 'error', name));
   };
   const wrapper = function (this: unknown, ...args: unknown[]): unknown {
@@ -782,7 +791,7 @@ function wrapFetch(ctx: Ctx): void {
     } catch (thrown) {
       try {
         const record = prepared ? ctx.begin(prepared.before) : undefined;
-        if (record) failure(record, thrown);
+        if (record) failure(record, thrown, prepared?.signal);
       } catch {
         // observe only
       }
@@ -793,21 +802,26 @@ function wrapFetch(ctx: Ctx): void {
         const record = ctx.begin(prepared.before);
         const then = (result as { then?: unknown } | null | undefined)?.then;
         if (record && typeof then === 'function') {
-          const onOk = (response: unknown): void => {
+          const onOk = (response: unknown): unknown => {
             try {
               complete(record, prepared, response);
             } catch {
               // dropped
             }
+            return response;
           };
-          const onErr = (error: unknown): void => {
+          const onErr = (error: unknown): never => {
             try {
-              failure(record, error);
+              failure(record, error, prepared.signal);
             } catch {
               // dropped
             }
+            throw error;
           };
-          apply(then as Fn, result, [onOk, onErr]);
+          // The page gets the derived promise: the same Response or the same rejection, and a rejection nobody handles is still an
+          // `unhandledrejection` (a side branch would mark the original handled and hide it).
+          const derived = apply(then as Fn, result, [onOk, onErr]);
+          if (derived !== null && typeof derived === 'object' && typeof (derived as { then?: unknown }).then === 'function') return derived;
         }
       } catch {
         // observe only
@@ -815,6 +829,14 @@ function wrapFetch(ctx: Ctx): void {
     }
     return result;
   };
+  // Looks like the function it wraps (name, length, source text).
+  try {
+    Object.defineProperty(wrapper, 'name', { value: (original as { name?: unknown }).name, configurable: true });
+    Object.defineProperty(wrapper, 'length', { value: (original as { length?: unknown }).length, configurable: true });
+    Object.defineProperty(wrapper, 'toString', { value: () => Function.prototype.toString.call(original), configurable: true, writable: true });
+  } catch {
+    // the defaults stay
+  }
   ctx.host.fetch = wrapper;
   ctx.slot.wrappers.set(wrapper, entry);
   ctx.restores.push(() => {
@@ -893,12 +915,12 @@ function wrapXhr(ctx: Ctx): void {
     define(xhr, 'open', function (this: unknown, ...args: unknown[]): unknown {
       const previous = state;
       const pending = previous !== undefined && previous.sent && !previous.ended;
-      // A request whose response already arrived (`readyState` 4) and is abandoned from `onreadystatechange`: `load` will not fire, so it ends now, read before
-      // the real `open` resets the instance.
+      // A request at `readyState` 4 that the page abandons from `onreadystatechange` and that has no response (a response was taken at the state change): its own
+      // `error`, `timeout` or `abort` will not fire, so it ends now as a network error.
       if (pending && readProp('readyState') === 4) {
         try {
           previous.ended = true;
-          previous.outcome = 'load';
+          previous.outcome = 'error';
           if (previous.record) finishXhr(previous);
         } catch {
           // observe only
@@ -1006,6 +1028,19 @@ function wrapXhr(ctx: Ctx): void {
     };
     // The record is read when the event fires, before the page's own handlers (ours was added at construction) can `open` the instance again: a handler
     // that reuses the instance cannot take the outcome of the request that just ended. `loadend` is not used: it fires after those handlers.
+    // The response is taken at the state change to DONE, before any handler of the page runs (the page may reuse or abort the instance there, which resets
+    // status and headers and suppresses `load`). A status of 0 is a failure: its own event (or the page's `open`) ends it.
+    listen('readystatechange', () => {
+      try {
+        const s = state;
+        if (!s || !s.sent || s.ended || readProp('readyState') !== 4 || statusOf(readProp('status')) === 0) return;
+        s.ended = true;
+        s.outcome = 'load';
+        if (s.record) finishXhr(s);
+      } catch {
+        // observe only
+      }
+    });
     for (const type of ['load', 'abort', 'error', 'timeout'] as const) {
       listen(type, () => {
         try {

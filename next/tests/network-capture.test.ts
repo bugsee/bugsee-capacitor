@@ -388,6 +388,36 @@ describe('fetch wrapper', () => {
     expect(events[1]).toMatchObject({ errorShortMessage: 'TypeError', errorDescription: 'TypeError' });
     expect(JSON.stringify(events)).not.toContain('secret page text');
   });
+  it('a rejection nobody handles is still an unhandledrejection (the page keeps its own error tracking)', async () => {
+    const boom = new TypeError('x');
+    const host = makeHost({ fetch: vi.fn(() => Promise.reject(boom)) });
+    install(host);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => void unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      void (host.fetch as AnyFn)('https://api.example.com/x');
+      await settle();
+      await new Promise((r) => setTimeout(r, 10));
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+    expect(unhandled).toEqual([boom]);
+  });
+  it('an abort with a custom reason is an abort; the wrapper keeps the name, length and source text of the fetch', async () => {
+    const controller = new AbortController();
+    const host = makeHost({ fetch: vi.fn((_r: unknown, init?: { signal?: AbortSignal }) => new Promise((_ok, no) => init!.signal!.addEventListener('abort', () => no(init!.signal!.reason)))) });
+    const original = host.fetch as AnyFn;
+    const { events } = install(host);
+    const p = (host.fetch as AnyFn)('https://api.example.com/x', { signal: controller.signal });
+    controller.abort('user cancelled');
+    await expect(p).rejects.toBe('user cancelled');
+    await settle();
+    expect(events.map((e) => e['stage'])).toEqual(['before', 'abort']);
+    expect((host.fetch as AnyFn).name).toBe(original.name);
+    expect((host.fetch as AnyFn).length).toBe(original.length);
+    expect(String(host.fetch)).toBe(String(original));
+  });
   it('an AbortError is an abort, not an error', async () => {
     const host = makeHost({ fetch: vi.fn(() => Promise.reject(new DOMException('aborted', 'AbortError'))) });
     const { events } = install(host);
@@ -822,6 +852,36 @@ describe('XMLHttpRequest reuse and one-shot headers', () => {
     await settle();
     const first = events.find((e) => e['url'] === 'https://r.example/first')!['id'];
     expect(events.filter((e) => e['id'] === first).map((e) => [e['stage'], e['responseCode'] ?? '-'])).toEqual([['before', '-'], ['complete', 200]]);
+  });
+  it('a failed request reopened from onreadystatechange is an error, not a response with code 0', async () => {
+    for (const outcome of ['error', 'timeout'] as const) {
+      const host = makeHost();
+      const { events } = install(host);
+      FakeXhr.plan = { outcome };
+      const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+      const xhr = new XHR();
+      xhr.addEventListener('readystatechange', () => {
+        xhr.open('GET', 'https://r.example/retry');
+      });
+      xhr.open('GET', 'https://r.example/first');
+      xhr.send();
+      await settle();
+      expect(events.map((e) => e['stage']), outcome).toEqual(['before', 'error']);
+    }
+  });
+  it('a page that aborts the instance at readyState 4 does not take the response from the record', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    FakeXhr.plan = { status: 200, headers: 'Content-Type: text/plain\r\n' };
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    const xhr = new XHR();
+    xhr.addEventListener('readystatechange', () => {
+      xhr.status = 0; // `abort()` resets the instance
+    });
+    xhr.open('GET', 'https://r.example/first');
+    xhr.send();
+    await settle();
+    expect(events[1]).toMatchObject({ stage: 'complete', responseCode: 200, headers: { 'content-type': 'text/plain' } });
   });
   it('an `open` that throws leaves the request in flight alone', async () => {
     const host = makeHost();

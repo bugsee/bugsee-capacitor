@@ -290,6 +290,7 @@ data-request callback arrives on. Android calls the SDK on the plugin thread for
 - Whether Android `JSObject.has` vs `isNull` behaves differently for null members (only `opt` was logged).
 - iOS device build/signing (simulator only, `CODE_SIGNING_ALLOWED=NO`); release builds (debug builds only).
 - Capacitor 7.x.
+- The Android startup hold's give-up (contract A15 addendum): that `onRenderProcessGone`, a page commit and `handleOnDestroy` arrive while the hold is in force and in what order against the SDK's own start, and what the SDK's capture shows after the release with `main` unknown. Built and unit-tested on a JVM; not run on an emulator or device.
 - Large payload sizes; the logcat/os_log line length limits were not an issue here but no payload over ~4 KB was sent.
 
 ## Measured vs inferred

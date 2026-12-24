@@ -118,6 +118,15 @@ final class PluginTests: XCTestCase {
         XCTAssertNotNil(ok)
     }
 
+    func testWrapperReadyFailedResolvesAndDoesNothingOnIos() {
+        // Contract A15 addendum: Android gives its startup hold up on `failed: true`; iOS has no hold and ignores the payload.
+        for payload in [["failed": true], ["failed": false], ["failed": "x"]] as [[String: Any]] {
+            let (ok, err) = call(BugseeWrapperBridge(), "wrapperReady", payload)
+            XCTAssertNil(err)
+            XCTAssertNotNil(ok)
+        }
+    }
+
     func testIntegralNumbersArriveAsEitherIntOrDouble() {
         let plugin = BugseeWrapperBridge()
         plugin.load()

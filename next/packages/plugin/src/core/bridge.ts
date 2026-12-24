@@ -176,7 +176,8 @@ export interface BugseeWrapperBridge {
 
   publishSecureRectangles(options: { json: string }): Promise<Empty>;
   releaseSecureSurface(options: { surface: string; page?: number }): Promise<Empty>;
-  wrapperReady(options: Record<string, never>): Promise<Empty>;
+  /** `{}`: the secure set is published, lift the Android hold. `{ failed: true }` (A15): the JS launch failed and the SDK could not be stopped, so give the hold up (main stays masked). iOS has no hold: resolves, does nothing. */
+  wrapperReady(options: { failed?: true }): Promise<Empty>;
 
   dataReply(options: { id: string; hasPayload: boolean; payload: string }): Promise<Empty>;
 

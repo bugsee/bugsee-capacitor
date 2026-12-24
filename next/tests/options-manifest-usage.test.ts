@@ -192,8 +192,19 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     }
   }
 
-  it('every key found in the production sources is declared in HAND_WRITTEN (a new hand-written key needs its platforms and type here)', () => {
-    expect([...found.keys()].filter((k) => !(k in HAND_WRITTEN) && !(k in PENDING_NATIVE)).sort()).toEqual([]);
+  it('every key the code names is declared in HAND_WRITTEN (a new hand-written key needs its platforms and type here)', () => {
+    expect([...inCode.keys()].filter((k) => !(k in HAND_WRITTEN) && !(k in PENDING_NATIVE)).sort()).toEqual([]);
+  });
+
+  it('a key only a comment names needs no declaration, but must be a public option of every platform the commented file runs on', () => {
+    for (const [key, where] of found) {
+      if (inCode.has(key) || key in HAND_WRITTEN || key in PENDING_NATIVE) continue;
+      for (const platform of where.platforms) {
+        const entry = manifests[platform].get(key);
+        expect(entry, `${key} (mentioned in ${where.files.join(', ')}) is listed on ${platform}`).toBeDefined();
+        expect(entry!.hidden, `${key} is public on ${platform}`).toBe(false);
+      }
+    }
   });
 
   it('every declared key is still named in the sources (a stale entry is removed)', () => {
@@ -270,6 +281,13 @@ describe('option keys the wrapper names by hand exist in the manifest of the pla
     expect(namedKeys('"com.bugsee.option.Capture.Logs"')).toEqual([`${PREFIX}Capture.Logs`]);
     expect(namedKeys('"com.bugsee.option.capture.logsX"')).toEqual([`${PREFIX}capture.logsX`]);
     expect(namedKeys('${OPTION_PREFIX)x')).toEqual([]);
+  });
+
+  it('every SDK constant the scan maps to a key is asserted equal to that key in the iOS harness', () => {
+    const swiftTests = readFileSync(join(plugin, 'ios/harness/Tests/BugseePluginTests/LaunchTests.swift'), 'utf8');
+    for (const [name, suffix] of Object.entries(SDK_CONSTANTS)) {
+      expect(swiftTests, name).toContain(`XCTAssertEqual(${name}, "${PREFIX}${suffix}")`);
+    }
   });
 
   it('withoutComments drops the comments but keeps a URL in a string', () => {

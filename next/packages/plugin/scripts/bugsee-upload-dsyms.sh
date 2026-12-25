@@ -20,6 +20,8 @@ warn() { echo "warning: Bugsee: $*"; }
 
 # Trim the token (a stray newline in a copied value is a common cause of a rejected token); nothing left means "no token".
 token=$(printf '%s' "${BUGSEE_APP_TOKEN:-}" | tr -d '[:space:]')
+# The template placeholder token counts as no token (an upload with it can never succeed, and a fingerprint of it would make the app warn once it runs with the real token).
+[ "$token" = "00000000-0000-4000-8000-000000000000" ] && token=""
 
 # A48: keep the Info.plist entry in step with the token. `fp` is empty when nothing is to be recorded.
 fp=""

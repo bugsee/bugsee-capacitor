@@ -126,6 +126,8 @@ trap '
 ' HUP INT TERM
 
 token=$(printf '%s' "${BUGSEE_APP_TOKEN:-}" | tr -d '[:space:]')
+# The template placeholder token counts as no token (an upload with it can never succeed, and a fingerprint of it would make the app warn once it runs with the real token).
+[ "$token" = "00000000-0000-4000-8000-000000000000" ] && token=""
 # The token goes to the CLI alone (set in its own subshell below): not to the watchdog, `ps`, `awk` or `sleep` that this script starts.
 unset BUGSEE_APP_TOKEN
 if [ -z "$token" ]; then

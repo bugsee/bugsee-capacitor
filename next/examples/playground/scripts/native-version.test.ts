@@ -95,6 +95,10 @@ describe('androidVersion', () => {
     expect(() => rel('buildConfigField("String", "A", "\\"" + delegate."versionNameSuffix"("-x") + "\\"")')).toThrow(/appears inside a string|versionNameSuffix/);
     expect(() => rel('buildConfigField "String", "A", "B" + (it."versionCode" = 9)')).toThrow(/appears inside a string/);
   });
+  it('refuses a hidden key on a line with a slash or a semicolon, since a multi-line slashy string could close there', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            def s = /abc\n            buildConfigField "S/; versionNameSuffix \'-x\' //", "x"\n        } }'))).toThrow(/appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        archivesBaseName = "out/${versionName}"'))).toThrow(/appears inside a string/);
+  });
   it('refuses a unicode escape anywhere, since Groovy may expand it before parsing', () => {
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            buildConfigField "String", "A\\u0022; versionCode 9; def z = \\u0022"\n        } }'))).toThrow(/unicode escape/);
   });

@@ -147,10 +147,10 @@ export function androidVersion(gradleText, where = 'build.gradle') {
     const readForm = /\$\{\s*(?:[A-Za-z_]\w*\.)*$/;
     const read = readForm.test(prefix) && /^\s*\}/.test(text.slice(k.index + k[0].length));
     const others = (read ? prefix.replace(readForm, '') : prefix).replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*\s*\}/g, '');
-    // Either a read-only interpolation on a line with no second statement and no slashy string (no `;`, no `/`), or the key is in a buildConfigField or
+    // The raw line (strings included) has no `;` and no `/`, so no second statement and no slashy string can open or close on it. Then either a read-only interpolation, or the key is in a buildConfigField or
     // resValue call whose arguments are nothing but string literals (no `+`, no method call, no backticked name next to it).
     const call = /^\s*(?:buildConfigField|resValue)\s*\(?\s*(?:"\s*"|'\s*')(?:\s*,\s*(?:"\s*"|'\s*'))*\s*\)?\s*$/.test(maskedLine);
-    if (others.includes('${') || !((read && !/[;/]/.test(maskedLine)) || call)) fail(`${where}: ${k[0]} appears inside a string, and not in the plain string arguments of a buildConfigField or resValue call alone on its line, nor in a read-only \${...}, which this helper does not read. ${HAND}`);
+    if (others.includes('${') || /[;/]/.test(line) || !(read || call)) fail(`${where}: ${k[0]} appears inside a string, and not in the plain string arguments of a buildConfigField or resValue call alone on its line, nor in a read-only \${...}, which this helper does not read. ${HAND}`);
   }
   // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.

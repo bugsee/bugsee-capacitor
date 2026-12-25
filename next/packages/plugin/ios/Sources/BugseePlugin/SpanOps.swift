@@ -65,7 +65,7 @@ final class SpanOps {
         guard let handle = added.handle else { Self.cancel([SpanHandles.Entry(handle: "", span: span, stop: 0, owner: owner)]); return .failure(child ? .stale(op) : .failed(op)) }
         // Cancelling an evicted parent cancels the children still open under it (the span being made may be one of them): their handles go too.
         _ = table.removeFinished()
-        if table.get(handle) == nil { return .failure(.stale(op)) } // its parent was the span evicted for it
+        if table.get(handle) == nil { return .failure(child ? .stale(op) : .failed(op)) } // a transaction: its owner went meanwhile; a child: its parent was the span evicted for it
         var result: [String: Any] = ["handle": handle, "spanId": span.spanId, "traceId": span.traceId]
         if let sampled = span.sampled { result["sampled"] = sampled }
         return .success(result)
@@ -199,6 +199,7 @@ final class SpanOps {
 
     /// The plugin instance `owner` is deallocated: its open spans (and no one else's) are cancelled on main, and a start of its still queued is refused.
     func releaseOwned(by owner: Int) {
+        guard owner != 0 else { return }
         let gone = table.removeOwned(by: owner)
         if !gone.isEmpty { BridgeCore.onMain { Self.cancel(gone) } }
     }

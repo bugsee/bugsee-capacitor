@@ -110,6 +110,7 @@ final class SpanHandles {
 
     /// The plugin instance `owner` is deallocated: its spans (and no one else's) are removed, and it can add no more.
     func removeOwned(by owner: Int) -> [Entry] {
+        guard owner != 0 else { return [] }
         lock.lock(); defer { lock.unlock() }
         releasedOwners.insert(owner)
         return removeLocked { $0.owner == owner }

@@ -372,12 +372,15 @@ final class SpanTests: XCTestCase {
         XCTAssertEqual(log.started[0].children[0].status, 3, "so is its child")
         XCTAssertFailure(update(mine, "{}"), "bugsee.updateSpan.stale")
         XCTAssertFailure(update(kid, "{}"), "bugsee.updateSpan.stale")
+        XCTAssertFailure(child(mine), "bugsee.startChildSpan.stale")
         XCTAssertSuccess(update(theirs, "{}"))
         XCTAssertSuccess(update(none, "{}"))
         XCTAssertEqual(rig.state.spanHandles.count, 2)
         XCTAssertFalse(log.started[1].isFinished)
         XCTAssertFalse(log.started[2].isFinished)
         ops.releaseOwned(by: 901) // repeated: harmless
+        ops.releaseOwned(by: 0) // no owner: nothing is swept
+        XCTAssertEqual(rig.state.spanHandles.count, 2)
         drainMain()
     }
 
@@ -398,7 +401,7 @@ final class SpanTests: XCTestCase {
         XCTAssertEqual(log.started[0].calls, ["finish:0"])
     }
 
-    func testAStartQueuedForAnOwnerThatWasReleasedIsCancelledAndRefused() {
+    func testAStartQueuedForAnOwnerThatWasReleasedIsRefusedWithoutAskingTheSdk() {
         let exp = expectation(description: "answer")
         var out: BridgeResult?
         // The start is queued for main from another thread, and the owner is released before main gets to it (main is held meanwhile).

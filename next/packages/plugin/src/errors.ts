@@ -91,17 +91,18 @@ function frameFrom(m: RegExpExecArray): Frame {
   return { function: cut(m[1] ?? '', MAX_FRAME_TEXT), file: cut(m[2] ?? '', MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
 }
 
+/** A scheme and `//`, matched at `lastIndex` (sticky: no slice of a long line per `@`): where a file starts after a function name that holds an `@`. */
+const SCHEME_AT = /(?:blob:)?[a-z][a-z0-9+.-]*:\/\//iy;
 /**
- * What a script location starts with: any `scheme://` (`https://`, `capacitor://`, `webpack-internal:///`, also behind `blob:`), or an absolute or
- * protocol-relative path (a `/` that does not start SpiderMonkey's `/<` anonymous-function marker, or `//<`). A function name can too (JavaScriptCore names a
- * function after its object key, `'/home': () => {}` is `/home@file:1:2`), which `locationFrame` tells apart.
+ * A script location, matched at `lastIndex`: a `scheme://` (`https://`, `capacitor://`, `webpack-internal:///`, also behind `blob:`) or an
+ * absolute or protocol-relative path (a `/` that does not start SpiderMonkey's `/<` anonymous-function marker, or `//<`).
  */
-const LOCATION_START = /^(?:(?:blob:)?[a-z][a-z0-9+.-]*:\/\/|\/(?!\/?<))/i;
+const LOCATION_AT = /(?:(?:blob:)?[a-z][a-z0-9+.-]*:\/\/|\/(?!\/?<))/iy;
 
-/** A scheme and `//`: where a file starts after a function name that holds an `@` or a path. */
-const SCHEME_START = /^(?:blob:)?[a-z][a-z0-9+.-]*:\/\//i;
-/** A `?` or `#`: what a script URL carries and a function name usually does not. */
-const QUERY_OR_FRAGMENT = /[?#]/;
+function matchesAt(pattern: RegExp, text: string, at: number): boolean {
+  pattern.lastIndex = at;
+  return pattern.test(text);
+}
 
 /**
  * A JavaScriptCore / SpiderMonkey frame line (#188). The first `@` normally separates the function from the file, but a function name
@@ -126,11 +127,11 @@ function locationFrame(line: string): Frame | undefined {
   if (fn === undefined) return frameFrom(m);
   const text = `${fn}@${m[2] ?? ''}`;
   const cutAt = (at: number): Frame => ({ function: cut(text.slice(0, at), MAX_FRAME_TEXT), file: cut(text.slice(at + 1), MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) });
-  for (let i = text.indexOf('@'); i >= 0; i = text.indexOf('@', i + 1)) if (SCHEME_START.test(text.slice(i + 1))) return cutAt(i);
-  for (let i = text.indexOf('@'); i >= 0; i = text.indexOf('@', i + 1)) {
-    if (LOCATION_START.test(text.slice(i + 1)) && !QUERY_OR_FRAGMENT.test(text.slice(0, i))) return cutAt(i);
-  }
-  if (!SCHEME_START.test(text)) return frameFrom(m);
+  for (let i = text.indexOf('@'); i >= 0; i = text.indexOf('@', i + 1)) if (matchesAt(SCHEME_AT, text, i + 1)) return cutAt(i);
+  // a query or fragment may hold `@/`: a `/` path counts only before the first `?` or `#`
+  const queryAt = text.search(/[?#]/);
+  for (let i = text.indexOf('@'); i >= 0 && (queryAt < 0 || i < queryAt); i = text.indexOf('@', i + 1)) if (matchesAt(LOCATION_AT, text, i + 1)) return cutAt(i);
+  if (!matchesAt(SCHEME_AT, text, 0)) return frameFrom(m);
   return { function: '', file: cut(text, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
 }
 

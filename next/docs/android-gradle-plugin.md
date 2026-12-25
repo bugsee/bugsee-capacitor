@@ -94,7 +94,7 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
      }
      ```
 
-   A value set in the `bugsee { }` block wins over `bugsee.properties`. **With no token the plugin does nothing at upload time and the build passes**
+   A value set in the `bugsee { }` block wins over `bugsee.properties`. When neither gives a token, the plugin falls back, at upload time, to a `<meta-data android:name="com.bugsee.android.APP_TOKEN" android:value="..."/>` entry (or a `@string/...` reference, looked up only in the main source set's resources, `src/main/res` by default; flavor, build-type and library resources are not searched) of the merged manifest. This package never writes that entry and the setup command does not either; avoid it for a Capacitor app: it is one more place to keep the token in step with the one `launch()` gets, and the build token check (below) cannot see it (see [`build-token-check.md`](build-token-check.md)). If one is present, the plugin uses it. **With no token the plugin does nothing at upload time and the build passes**
    (the log says it skipped the upload). For debuggable build types the native symbols and the build information are not uploaded unless you set the `allBuildTypes` switches (see [Testing against another backend](#testing-against-another-backend)); the mapping is.
 
    **Token check.** This package records a fingerprint (never the token) of the token in `bugsee.properties` (`app_token`) in release builds, and `launch()` warns in your diagnostic sink when it is given another token. See [`build-token-check.md`](build-token-check.md) for what it can and cannot see.
@@ -149,6 +149,10 @@ bugsee {
 Capacitor's templates build release with `minifyEnabled false`, so there is no mapping to upload until you turn R8 on. When you do, the mapping is uploaded
 by the same plugin with no further setting. Check your keep rules for the Capacitor bridge and your own plugins before shipping a minified build.
 
+CI builds a minified release of the Playground with a placeholder token and `BUGSEE_ENDPOINT` set to an address nothing listens on: it checks that R8 writes
+`mapping.txt`, that the plugin's `uploadBugsee<Variant>Mapping` task runs and reaches for the endpoint (the connection is refused, so nothing is stored).
+The native-symbol and build-registration tasks must try the endpoint too, and no Bugsee host other than `download.bugsee.com` (where the CLI comes from) may appear in the log. It does not check that the backend accepts the mapping.
+
 ## What the plugin changes in your manifest
 
 The plugin rewrites the merged manifest (it adds a fallback `com.bugsee.android.BUILD_UUID` meta-data and removes the providers of the Bugsee extension
@@ -191,7 +195,9 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 ## Verifying your setup
 
 - `./gradlew :app:tasks --all | grep -i bugsee` lists the `createBugsee...`, `resolveBugsee...`, `injectBugsee...` and `uploadBugsee...` tasks of every variant.
-- After `assembleRelease`, `unzip -l app/build/outputs/apk/release/*.apk | grep bugsee_build_id` shows `assets/bugsee_build_id.properties`.
+- After `assembleRelease`, `assets/bugsee_build_id.properties` is in the APK. A build can produce several APKs (ABI or density splits, product flavors), and `unzip -l` takes only one archive, so check each (this works in bash and zsh, with or without flavors):
+  `find app/build/outputs/apk -iname '*release*.apk' -o -path '*/release/*.apk' | while read -r apk; do if unzip -l "$apk" | grep bugsee_build_id >/dev/null; then echo "ok       $apk"; else echo "MISSING  $apk"; fi; done`
+  (every APK should print `ok`, and no output at all means no APK was found, which is a failure too (wrong folder, or the build made only a bundle); run it after a clean build, or it also lists APKs left by earlier builds; an app bundle is checked the same way with `find app/build/outputs/bundle -ipath '*release*' -name '*.aab'`).
 - `./gradlew :app:processReleaseManifest`, then look for `WrapperEarlyRegistrationProvider` in
   `app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml`.
 - `./gradlew :app:dependencies --configuration releaseRuntimeClasspath | grep bugsee` shows a single version of each Bugsee artefact.
@@ -200,11 +206,13 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 
 `next/examples/playground/scripts/prepare-native.mjs` applies the plugin to the generated Android project with the setup command's own code (`next/packages/plugin/setup`), with the version from `versions.json`, the Kotlin
 Gradle plugin and `ndk { enabled = true }`. It writes no token or endpoint: set `BUGSEE_APP_TOKEN` (or create `android/bugsee.properties`; `BUGSEE_ENDPOINT` points the uploads at another backend) when you build a release to upload.
-Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping.
+Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping (CI turns R8 on for one build, see [R8 mapping](#r8-mapping)).
 
 ## Not verified
 
-The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and rests on the published plugin's `endpoint` property; no Gradle build has run with it yet.
+The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and by the CI build of a minified release (above). In a local run of that build (2026-12-25, a dummy token, `BUGSEE_ENDPOINT=http://127.0.0.1:9`) the three upload tasks were refused (the build-registration task names `127.0.0.1:9` in its message; the two that run the CLI print only the refused connection).
+
+Capacitor 7 was not built with the plugin.
 
 A real upload to the Bugsee backend and a symbolicated crash report were not run: the checks above ran with no token, and the token path only against a stand-in
 `bugsee-cli` that recorded its arguments. Not run, with or without the plugin: an upload of the crash bundle, a crash that is symbolicated after a real upload, a native crash on a physical device (the run above was on an emulator), a native crash before `Bugsee.launch`, a fault raised inside native code (the run sent a signal to the app from outside), Android versions other than API 35, ABIs other than arm64, crash-signal masks other than 63, a build with `ndk { enabled = false }` (the Playground sets it to true), and non-default NDK launch options other than `detectCrashNdk: false`.

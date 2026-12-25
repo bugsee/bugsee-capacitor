@@ -289,6 +289,50 @@ describe('bugsee-post-action.sh', () => {
       expect(log).not.toContain(SECRET);
     }, 30_000);
 
+    it('does not hang when it is stopped while it tears the watchdog down (a slow process table)', async () => {
+      const s = setup();
+      // A `ps` that takes a while makes the teardown after the CLI's end long enough to signal inside it.
+      writeFileSync(join(s.bin, 'ps'), '#!/bin/sh\n/bin/sleep 1.5\nexec /bin/ps "$@"\n', { mode: 0o755 });
+      stub(join(s.bin, 'bugsee-cli'), 'echo finished > "$STUB_LOG.finished"');
+      const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log };
+      const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
+      const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
+      for (let i = 0; i < 200 && !existsSync(`${s.log}.finished`); i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 300));
+      child.kill('SIGTERM');
+      child.kill('SIGTERM'); // a second one while the first is handled changes nothing
+      expect(await exited).toBe(0);
+      for (const w of s.sleepPids()) expect(gone(w)).toBe(true);
+      expect(s.leftovers()).toEqual([]);
+      const log = readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8');
+      expect(log.match(/the build registration was stopped before it finished/g) ?? []).toHaveLength(0); // the CLI had finished
+    }, 40_000);
+
+    it('lets the CLI run on when the script itself is killed, and the watchdog then does not stop a pid that is no longer the script\'s', async () => {
+      const s = setup();
+      const tmp = join(dirname(s.temp), 'tmp');
+      stub(join(s.bin, 'bugsee-cli'), 'echo $$ > "$STUB_LOG.pid"\n/bin/sleep 4');
+      const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: tmp, BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log, BUGSEE_POST_ACTION_TIMEOUT: '1' };
+      const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
+      const exited = new Promise<number | null>((done) => child.on('exit', (code, signal) => done(signal === 'SIGKILL' ? -9 : code)));
+      for (let i = 0; i < 200 && !existsSync(`${s.log}.pid`); i++) await new Promise((r) => setTimeout(r, 20));
+      const cli = Number(readFileSync(`${s.log}.pid`, 'utf8'));
+      child.kill('SIGKILL');
+      expect(await exited).toBe(-9);
+      await new Promise((r) => setTimeout(r, 2500)); // past the 1 s limit, which the orphaned watchdog has seen
+      try {
+        expect(alive(cli)).toBe(true); // not stopped
+        expect(readdirSync(tmp).some((d) => existsSync(join(tmp, d, 'timeout')))).toBe(false);
+      } finally {
+        try {
+          process.kill(cli, 'SIGKILL');
+        } catch {
+          /* already gone */
+        }
+        for (const d of readdirSync(tmp)) rmSync(join(tmp, d), { recursive: true, force: true });
+      }
+    }, 30_000);
+
     it('has no watchdog with BUGSEE_POST_ACTION_TIMEOUT=0, the default of 900 seconds otherwise, and a value that is not a number falls back to it with a warning', () => {
       // The stub CLI waits until the script's watchdog has started its sleep (the shim logs it), so that the run is not decided by a race.
       const waitForSleep = '/bin/sleep 0.2\ni=0\nuntil grep -q "^sleep " "$STUB_LOG" || [ "$i" -ge 100 ]; do /bin/sleep 0.1; i=$((i+1)); done';

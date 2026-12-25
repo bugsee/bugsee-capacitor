@@ -70,7 +70,7 @@ work=""
 pid=""
 watchdog=""
 output=""
-emitted="" # set once the CLI's output is in the log
+emitted="" # set when the CLI's output is being written to the log
 stage="" # "running" while the CLI is started and not yet reaped
 cleanup() { if [ -n "$work" ]; then rm -rf "$work"; fi; }
 # Prints the CLI's output the way it is logged: its `error:` lines rewritten to `warning:`, like the dSYM phase does, so that Xcode does not
@@ -80,6 +80,8 @@ trap cleanup EXIT
 # Xcode's Stop or a CI job's cancellation (HUP, INT, TERM): take the CLI down with this script instead of leaving it (and its token) running,
 # keep what it had written in the log, and exit 0.
 trap '
+  # One stop is handled once: further signals (a CI job sends several) wait for it to end, and it is only ever logged once.
+  trap "" HUP INT TERM
   # A watchdog that is already stopping the CLI is left to finish its grace period first: it ignores signals from here on, and the
   # processes that ignored its request are forced when it is done.
   if [ -n "$work" ] && [ -e "$work/timeout" ] && [ -n "$watchdog" ]; then wait "$watchdog" 2>/dev/null || true; fi
@@ -89,8 +91,9 @@ trap '
   kill -KILL $(descendants "$$") 2>/dev/null || true
   # The record: what the CLI had printed and why the run ended. A run whose CLI was already reaped (the grace period of a timeout) has no
   # "stopped before it finished"; its timeout is what is told.
+  # (An output that was being written when the signal came is not written again: a log that ends early is better than one that repeats itself.)
   if [ -z "$emitted" ] && [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
-  if [ -n "$work" ] && [ -e "$work/timeout" ]; then warn "bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT and was being stopped when the script itself received a stop signal."; fi
+  if [ -n "$work" ] && [ -e "$work/timeout" ]; then warn "bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT (${limit}s) and was being stopped when the script itself received a stop signal."; fi
   if [ "$stage" = running ]; then warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."; fi
   cleanup
   exit 0
@@ -155,7 +158,7 @@ if [ "$limit" -gt 0 ]; then
     trap '' HUP INT TERM
     # The run must still be this script's: when the script was killed (no trap ran) or the CLI is gone, its pid may belong to someone else now.
     [ "$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d '[:space:]')" = "$$" ] || exit 0
-    : > "$work/timeout" || exit 0 # the script's work folder is gone: this run is over
+    true > "$work/timeout" || exit 0 # the script's work folder is gone: this run is over
     stop_tree "$pid" 2
   ) >/dev/null 2>&1 &
   watchdog=$!
@@ -181,8 +184,8 @@ if [ -n "$watchdog" ]; then
   watchdog="" # reaped: its number may be reused now
 fi
 output=$(cat "$out_file" 2>/dev/null)
-if [ -n "$output" ]; then emit "$output"; fi
 emitted=1
+if [ -n "$output" ]; then emit "$output"; fi
 # The CLI exits 0 when the network is down and ends the run with a one-line JSON summary (build_registered, dsym_uploaded, ...); a false in it is
 # a warning too. A run the CLI gates out (a Debug configuration, for example) prints no summary and gets no warning.
 case "$output" in

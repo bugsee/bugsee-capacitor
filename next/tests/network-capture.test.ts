@@ -1804,7 +1804,7 @@ describe('WebView launch keys (A53)', () => {
     await bugsee.launch(TOKEN, options as never);
     expect(Object.keys(forwarded(mock)).filter((k) => k.includes('capture.webview.') && ALL.some((n) => k.endsWith(`.${n}`)))).toEqual([]);
   });
-  it('the typed names are accepted too, undefined means not set, and logs, breadcrumbs and errors have no effect on those captures', async () => {
+  it('the typed names are accepted too, undefined means not set, and logs, breadcrumbs and errors are not forwarded and do not affect network capture', async () => {
     const { mock, bugsee, host } = make();
     await bugsee.launch(TOKEN, { captureWebviewLogs: false, captureWebviewBreadcrumbs: false, captureWebviewErrors: false, captureWebviewViewHierarchy: false, captureWebviewNetwork: undefined });
     mock.emitLifecycle({ name: 'Launched', data: null });

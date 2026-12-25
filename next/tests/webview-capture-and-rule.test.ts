@@ -117,6 +117,12 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
       expect(await (await up(platform, { captureWebviewBreadcrumbs: false }, true)).crumb()).toBe(0);
       expect(await (await up(platform, { [`${RAW}capture.webview.breadcrumbs`]: false }, true)).crumb()).toBe(0);
     });
+    it('the raw global key false forbids it; a bare relaunch replays the keys', async () => {
+      expect(await (await up(platform, { [`${RAW}capture.breadcrumbs`]: false }, true)).crumb()).toBe(0);
+      const r = await up(platform, { captureWebviewBreadcrumbs: false }, true);
+      await r.bugsee.relaunch();
+      expect(await r.crumb()).toBe(0);
+    });
     it('an explicit global false forbids it even with the WebView key true; setNavigationCapture(true) cannot override', async () => {
       const r = await up(platform, { captureBreadcrumbs: false, captureWebviewBreadcrumbs: true }, true);
       r.bugsee.setNavigationCapture(true);
@@ -135,6 +141,12 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
     });
     it('the global false wins over the WebView key true', async () => {
       expect(await (await up(platform, { detectCrash: false, captureWebviewErrors: true }, false)).error()).toBe(0);
+    });
+    it('a bare relaunch replays the key; setGlobalErrorsAsCrash does not enable a capture', async () => {
+      const r = await up(platform, { captureWebviewErrors: false }, false);
+      r.bugsee.setGlobalErrorsAsCrash(true);
+      await r.bugsee.relaunch();
+      expect(await r.error()).toBe(0);
     });
     it('the explicit logException call is not affected', async () => {
       const r = await up(platform, { captureWebviewErrors: false }, false);

@@ -164,8 +164,8 @@ export interface CaptureApi {
    * option `captureLogsLevel` are not added. Lines printed before launch, or through a reference to `console.log` taken before launch,
    * are not recorded. Object arguments are printed with their property VALUES (up to 3 levels, 20 entries each), so what an application
    * logs is sent: redact with `setLogFilter`, or turn this off (a copy the native SDK records itself is not seen by `setLogFilter`, and `setConsoleCapture(false)` does not remove it: set Capacitor's `loggingBehavior` to `none` (also `android.loggingBehavior` or `ios.loggingBehavior`, which win over the top-level key; read from its sources, not device-checked), or use `captureLogs: false`, which is not verified on a device). Stop restores the console (a failed launch never patches it).
-   * The launch option `captureLogs: false` turns it off for that launch; this switch is remembered across relaunch (default true) and
-   * cannot turn the capture on for a launch made with `captureLogs: false`. It takes effect at once. The WebView's console lines can ALSO be recorded by the native
+   * The launch option `captureLogs: false` or `captureWebviewLogs: false` turns it off for that launch (effective = both on, contract A53); this switch is remembered across relaunch (default true) and
+   * cannot turn the capture on for a launch made with either of them false. It takes effect at once. The WebView's console lines can ALSO be recorded by the native
    * SDK itself, so a line may appear twice: see A39 in the repository's bridge-contract.md for how to avoid that.
    * Do not print to the console from an asynchronous log filter or diagnostic sink: the lines it prints after an `await` are captured
    * again (they are only rate limited). Throws `bugsee.setConsoleCapture.invalid` (synchronously) for a non-boolean.
@@ -182,6 +182,7 @@ export interface CaptureApi {
    * the state object, or a query change while the query is left out, adds nothing). A hash-routed app needs `includeFragment`.
    * A router's own `pushState` that calls `replaceState` (or dispatches `popstate`) inside it counts as one navigation, reported under the outer method.
    * Addresses are cut at 512 characters. Navigations made before launch are not recorded. The choice is remembered across stop and relaunch;
+   * a launch made with `captureBreadcrumbs: false` or `captureWebviewBreadcrumbs: false` records none whatever this says (contract A53; an absent `captureBreadcrumbs` does not block it, although its native default is false);
    * calling it again replaces the options (and gives the rate limiter a fresh bucket). Stop restores `history`. The Navigation API (`window.navigation`) is not used. Throws `bugsee.setNavigationCapture.invalid`
    * (synchronously) for a non-boolean `enabled`, or `options` that is not an object with only boolean `includeQuery` and `includeFragment`.
    */
@@ -222,6 +223,7 @@ export interface CaptureApi {
    * `logUnhandledException` calls are not affected. The capture drops the same error (name, message, top frame) for 30 s after it was
    * sent and sends at most 10 reports per 60 s (contract A30; both per launch: stop and relaunch start from zero); the count of dropped ones goes to the diagnostic sink. A report that is sent and fails still counts against both limits.
    * With `true`, on iOS only the LAST crash report filed in a run (by this capture or by your own `logUnhandledException`) becomes a report: the SDK keeps one stored crash report per run (observed on a device, iOS SDK 7.2.0; the wrapper passes every call through). With the default every distinct error is sent as its own error report (within the limits above); the customer's own `logException` calls each became a report on the same device.
+   * The capture itself is off for a launch made with `detectCrash: false` or `captureWebviewErrors: false` (contract A53); this switch only decides crash versus error report.
    * Throws `bugsee.setGlobalErrorsAsCrash.invalid` (synchronously) for a non-boolean.
    */
   setGlobalErrorsAsCrash(enabled: boolean): void;

@@ -68,9 +68,9 @@ The plugin declares `com.bugsee:bugsee-android` and `com.bugsee:bugsee-android-n
 
 ## Set up the build integrations
 
-Run the command from your app's root, after `npm install @bugsee/capacitor`. The package has one binary, named `bugsee-capacitor`, and `npx @bugsee/capacitor` runs it, so the
-command names the scoped package and never the unscoped name `bugsee-capacitor` (which is not this package and would be looked up on the registry when it is not installed locally).
-With the package installed, `npx bugsee-capacitor setup` runs the same command.
+Run the command from your app's root, after `npm install @bugsee/capacitor`. The package has one binary, named `bugsee-capacitor`, and `npx @bugsee/capacitor` runs it: use this form,
+because the unscoped name `bugsee-capacitor` is not this package and `npx` would look it up on the registry when the package is not installed locally.
+(With the package installed, `npx bugsee-capacitor setup` runs the same binary.)
 
 ```sh
 npx @bugsee/capacitor setup --dry-run   # prints a diff of what it would change, writes nothing

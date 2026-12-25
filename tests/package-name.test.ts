@@ -23,6 +23,7 @@ describe('the scoped package name', () => {
     expect(pkg.name).toBe('@bugsee/capacitor');
     expect(Object.keys(pkg.bin)).toEqual(['bugsee-capacitor']);
   });
+  const cliGradle = join(root, 'examples/playground/node_modules/@capacitor/cli/dist/android/update.js');
   it('derives the native names the plugin files declare (podspec, Swift package and product, Gradle project)', () => {
     expect(nativeName(pkg.name)).toBe('BugseeCapacitor');
     expect(text('packages/plugin/BugseeCapacitor.podspec')).toContain(`s.name = '${nativeName(pkg.name)}'`);
@@ -30,6 +31,7 @@ describe('the scoped package name', () => {
     expect(swift).toContain(`name: "${nativeName(pkg.name)}",\n    platforms`);
     expect(swift).toContain(`.library(name: "${nativeName(pkg.name)}"`);
     expect(gradleProject(pkg.name)).toBe('bugsee-capacitor');
+    if (existsSync(cliGradle)) expect(readFileSync(cliGradle, 'utf8')).toContain("return id.replace('@', '').replace('/', '-');");
     expect(text('README.md')).toContain(`the Gradle project is \`:${gradleProject(pkg.name)}\``);
   });
   // The Playground's dependencies hold the Capacitor CLI the app is synced with (CI installs them before the suite runs).
@@ -53,7 +55,14 @@ describe('the scoped package name', () => {
     const files = execFileSync('git', ['ls-files', '--', '*.ts', '*.tsx', '*.mjs', '*.md', '*.sh', '*.yml', '*.json', '*.gradle', '*.swift', '*.podspec'], { cwd: root, encoding: 'utf8' })
       .split('\n').filter((f) => f !== '' && !f.endsWith('package-lock.json'));
     // A module specifier in either quote style (import, require, alias and paths keys, a dependency key), a node_modules path, an npm command.
-    const stale = /(?:from |import\(|require\()\s*['"]bugsee-capacitor|find: \/\^bugsee-capacitor|['"]bugsee-capacitor['"]\s*:\s*(?:\[|['"]file:|fileURLToPath)|node_modules\/bugsee-capacitor|npm (?:install|view) bugsee-capacitor/;
+    const stale = new RegExp([
+      String.raw`(?:from |import\(|require\(|import |mock\()\s*['"]bugsee-capacitor`, // module specifiers, either quote style
+      String.raw`find: \/\^bugsee-capacitor`, // a vitest alias regex
+      String.raw`['"]bugsee-capacitor['"]\s*:\s*(?:\[|['"](?:file:|[\^~]?\d)|fileURLToPath)`, // a paths key, a dependency, an alias key
+      String.raw`node_modules\/bugsee-capacitor`,
+      String.raw`['"]node_modules['"],\s*['"]bugsee-capacitor['"]`, // a path joined in segments
+      String.raw`npm (?:install|i|view) bugsee-capacitor`,
+    ].join('|'));
     const hits = files.filter((f) => f !== 'tests/package-name.test.ts' && stale.test(readFileSync(join(root, f), 'utf8')));
     expect(hits).toEqual([]);
   });

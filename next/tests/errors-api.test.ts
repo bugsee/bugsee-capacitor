@@ -366,6 +366,8 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('/home@capacitor://localhost/assets/index-abc.js:1:50')).toEqual([{ function: '/home', file: 'capacitor://localhost/assets/index-abc.js', line: 1, column: 50 }]);
     expect(parseStack('/api/:id@https://h/a.js:1:2')[0]).toEqual({ function: '/api/:id', file: 'https://h/a.js', line: 1, column: 2 });
     expect(parseStack('https://api/x@https://h/a.js:1:2')[0]).toEqual({ function: 'https://api/x', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('/users/@me@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/users/@me', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('/@:user@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/@:user', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
     expect(parseStack('//cdn@https://h/a.js:1:2')[0]).toEqual({ function: '//cdn', file: 'https://h/a.js', line: 1, column: 2 });
     expect(parseStack('/users/:id?@capacitor://localhost/a.js:1:51')[0]).toEqual({ function: '/users/:id?', file: 'capacitor://localhost/a.js', line: 1, column: 51 });
     expect(parseStack('/s#t@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/s#t', file: 'capacitor://localhost/a.js', line: 1, column: 2 });

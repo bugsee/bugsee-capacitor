@@ -47,6 +47,21 @@ final class AttributeTests: XCTestCase {
         }
     }
 
+    func testTheKindHelperTellsAFloatFromADouble() {
+        // The fake's `kind` must not call a 32-bit float a double, so a narrowing to Float is caught by the kind assertion itself, not only by a value mismatch.
+        XCTAssertEqual(kind(NSNumber(value: Float(0.1))), "float")
+        XCTAssertEqual(kind(NSNumber(value: Double(0.1))), "double")
+        XCTAssertEqual(kind(NSNumber(value: Int64(1))), "int")
+        XCTAssertEqual(kind(NSNumber(value: Int32(1))), "int")
+        // Plain Swift values handed over as Any (the form the real code uses for a Double or an Int64).
+        XCTAssertEqual(kind(Float(0.1) as Any), "float")
+        XCTAssertEqual(kind(0.1 as Any), "double")
+        XCTAssertEqual(kind(Int64(1) as Any), "int")
+        XCTAssertEqual(kind("s" as Any), "string")
+        XCTAssertEqual(kind(NSNumber(value: UInt64.max)), "other") // a UInt64 above Int64.max ("Q") is not one of the kinds the code hands over
+        XCTAssertEqual(kind(NSNumber(value: true)), "bool")
+    }
+
     func testABooleanIsNeverAnIntegerAndANumberIsNeverABoolean() {
         let rig = Rig()
         _ = set(rig, "b", "true"); _ = set(rig, "n", "1")

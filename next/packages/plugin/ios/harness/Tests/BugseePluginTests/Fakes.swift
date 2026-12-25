@@ -310,15 +310,17 @@ final class ErrorCallLog {
     func crash() { lock.lock(); crashes += 1; lock.unlock() }
 }
 
-/// The wire kind of a value handed to the SDK: string, bool, int (64-bit) or double.
+/// The wire kind of a value handed to the SDK: string, bool, int (an integer that fits in Int64: the width is not told apart), double or float (a 32-bit float is its own kind, so a test that
+/// expects "double" fails when the code hands the SDK a Float).
 func kind(_ v: Any) -> String {
     if v is String { return "string" }
     guard let n = v as? NSNumber else { return "other" }
     if JSONPayload.isBool(n) { return "bool" }
     switch String(cString: n.objCType) {
     case "q", "i", "l", "s", "c": return "int"
-    case "d", "f": return "double"
-    default: return "other"
+    case "d": return "double"
+    case "f": return "float"
+    default: return "other" // unsigned encodings such as "Q" (a UInt64 above Int64.max): not kinds the code hands over
     }
 }
 

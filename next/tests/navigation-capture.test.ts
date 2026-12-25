@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_URL_LENGTH, createNavigationCapture, describeLocation } from '../packages/plugin/src/navigation-capture';
 import type { NavigationEnv, NavigationRecord } from '../packages/plugin/src/navigation-capture';
-import { createBugsee } from '../packages/plugin/src/bugsee';
+import { NAVIGATION_MAX_OUTSTANDING, createBugsee } from '../packages/plugin/src/bugsee';
 import { MockBridge, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 
 const TOKEN = '00000000-0000-4000-8000-000000000000';
@@ -557,6 +557,30 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       vi.useRealTimers();
     }
   });
+  it('a relaunch does not carry the dropped count of the earlier launch into the new one', async () => {
+    // The count does not survive into the next launch (today it is cleared when the stop reports it). Only the stop path is covered here.
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const lines: string[] = [];
+      const { mock, bugsee } = make(host, { sink: (l) => lines.push(l) });
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/a${i}`); // 5 refused
+      await bugsee.stop(); // names them
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 5']);
+      await vi.advanceTimersByTimeAsync(1500); // past the one-second window; it refills only 15 of the bucket's 50 tokens, so the 5 below relies on the new launch renewing it
+      expect(drops(lines)).toHaveLength(1); // nothing is left pending after the stop
+      await up(bugsee, mock);
+      for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/b${i}`); // 5 refused in the new launch, not 10
+      await vi.advanceTimersByTimeAsync(0);
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 5', 'bugsee: navigationCapture dropped 5']);
+      await bugsee.stop();
+      expect(drops(lines)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('the timer diagnostic goes out at most once a second', async () => {
     fakeTimers();
     try {
@@ -765,6 +789,43 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
         host.history.pushState(null, '', '/resumed');
         await flushMicrotasks();
         expect(mock.named('channelBreadcrumb')).toHaveLength(6);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('held breadcrumbs put back by a status that closes mid-flush give back their outstanding count once they are sent (the full cap is available afterwards)', async () => {
+      // Begin and settled stay balanced here; that each is reported exactly once is asserted in the channel tests (FlushWatch).
+      fakeTimers();
+      try {
+        const host = fakeHost();
+        const { mock, bugsee } = make(host);
+        bugsee.setNavigationCapture(true);
+        await bugsee.launch(TOKEN, { captureCrashSignals: 128 });
+        let slow = true;
+        const late: Array<() => void> = [];
+        bugsee.setBreadcrumbFilter(((e: unknown) => (slow ? new Promise((resolve) => late.push(() => resolve({ drop: false, event: e }))) : { drop: false, event: e })) as never);
+        for (let i = 0; i < 3; i++) host.history.pushState(null, '', `/held${i}`);
+        await flushMicrotasks();
+        mock.emitLifecycle({ name: 'Launching', data: null });
+        await flushMicrotasks(50);
+        expect(late).toHaveLength(3); // all three filters have started
+        slow = false;
+        mock.emitLifecycle({ name: 'Stopping', data: null }); // closes while all three decisions are pending
+        await flushMicrotasks(20);
+        for (const release of late) release();
+        await flushMicrotasks(50);
+        expect(mock.named('channelBreadcrumb')).toHaveLength(0);
+        mock.emitLifecycle({ name: 'Stopped', data: null });
+        await open(mock);
+        await flushMicrotasks(100);
+        expect(mock.named('channelBreadcrumb')).toHaveLength(3); // each once
+        // The cap is exact only if every held crumb gave its count back.
+        mock.hangs.add('channelBreadcrumb');
+        for (let batch = 0; batch < 8; batch++) {
+          for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/h${batch}-${i}`);
+          await vi.advanceTimersByTimeAsync(6000);
+        }
+        expect(mock.named('channelBreadcrumb')).toHaveLength(3 + NAVIGATION_MAX_OUTSTANDING); // 3 held, then the cap while the native answers hang
       } finally {
         vi.useRealTimers();
       }

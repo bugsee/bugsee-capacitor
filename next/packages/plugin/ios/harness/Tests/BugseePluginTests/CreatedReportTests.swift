@@ -531,9 +531,9 @@ final class CreatedReportTests: XCTestCase {
         let i = r.attributes["i"] as? NSNumber
         let d = r.attributes["d"] as? NSNumber
         XCTAssertEqual(i?.intValue, 7)
-        XCTAssertFalse(i.map { CFNumberIsFloatType($0) } ?? true, "an integer reaches the SDK as an integer")
+        XCTAssertEqual(i.map { kind($0) }, "int", "an integer reaches the SDK as an integer")
         XCTAssertEqual(d?.doubleValue, 7.5)
-        XCTAssertTrue(d.map { CFNumberIsFloatType($0) } ?? false, "a fraction reaches the SDK as a double")
+        XCTAssertEqual(d.map { kind($0) }, "double", "a fraction reaches the SDK as a double, not a 32-bit float")
         XCTAssertEqual((r.attributes["b"] as? NSNumber)?.boolValue, true)
     }
 

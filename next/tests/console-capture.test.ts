@@ -834,7 +834,7 @@ describe('Bugsee console capture (facade)', () => {
       vi.useRealTimers();
     }
   });
-  it('names the dropped lines when the capture is switched off and at stop, and starts a new launch with no count', async () => {
+  it('names the dropped lines when the capture is switched off and at stop', async () => {
     fakeTimers();
     try {
       quietConsole();
@@ -852,6 +852,29 @@ describe('Bugsee console capture (facade)', () => {
       const n = drops(lines).length;
       await vi.advanceTimersByTimeAsync(5000);
       expect(drops(lines)).toHaveLength(n); // the timer was cleared by the removal
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a relaunch does not carry the dropped count of the earlier launch into the new one', async () => {
+    // The count does not survive into the next launch (today it is cleared when the stop reports it). Only the stop path is covered here: a count still pending without the capture being removed is not.
+    fakeTimers();
+    try {
+      quietConsole();
+      const lines: string[] = [];
+      const { mock, bugsee } = make({ sink: (l) => lines.push(l) });
+      await up(bugsee, mock);
+      for (let i = 0; i < 210; i += 1) console.log(`a ${i}`); // 10 dropped
+      await bugsee.stop(); // names them, and leaves no diagnostic timer pending
+      expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10']);
+      await vi.advanceTimersByTimeAsync(1500); // longer than the diagnostic's one-second window; it refills only 150 of the limiter's 200 tokens, so the 5 below relies on the new launch renewing the limiter
+      expect(drops(lines)).toHaveLength(1); // nothing is left pending after the stop
+      await up(bugsee, mock);
+      for (let i = 0; i < 205; i += 1) console.log(`b ${i}`); // 5 dropped in the new launch, not 15
+      await vi.advanceTimersByTimeAsync(0); // the window of the stop's report is long over: the first notice is not delayed
+      expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10', 'bugsee: consoleCapture dropped 5']);
+      await bugsee.stop();
+      expect(drops(lines)).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }
@@ -1449,6 +1472,46 @@ describe('Bugsee console capture (facade)', () => {
         console.log('resumed');
         await flushMicrotasks();
         expect(mock.named('channelLog')).toHaveLength(6);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('held lines put back by a status that closes mid-flush give back their outstanding count once they are sent (the full cap is available afterwards)', async () => {
+      // Begin and settled stay balanced here; that each is reported exactly once is asserted in the channel tests (FlushWatch).
+      fakeTimers();
+      try {
+        quietConsole();
+        const { mock, bugsee } = make();
+        await launchHeld(bugsee);
+        let slow = true;
+        const late: Array<() => void> = [];
+        bugsee.setLogFilter(((e: unknown) => (slow ? new Promise((resolve) => late.push(() => resolve({ drop: false, event: e }))) : { drop: false, event: e })) as never);
+        for (let i = 0; i < 3; i += 1) console.log(`held ${i}`);
+        await flushMicrotasks();
+        mock.emitLifecycle({ name: 'Launching', data: null });
+        await flushMicrotasks(50);
+        expect(late).toHaveLength(3); // all three filters have started
+        slow = false;
+        mock.emitLifecycle({ name: 'Stopping', data: null }); // closes while all three decisions are pending
+        await flushMicrotasks(20);
+        for (const release of late) release();
+        await flushMicrotasks(50);
+        expect(mock.named('channelLog')).toHaveLength(0);
+        mock.emitLifecycle({ name: 'Stopped', data: null });
+        await open(mock);
+        await flushMicrotasks(100);
+        expect(sent(mock).map((l) => l.message)).toEqual(['held 0', 'held 1', 'held 2']); // each once
+        // The cap is exact only if every held line gave its count back: a leaked one would stop the capture short of it.
+        const before = mock.named('channelLog').length;
+        mock.hangs.add('channelLog');
+        for (let batch = 0; batch < 8; batch += 1) {
+          for (let i = 0; i < 100; i += 1) {
+            console.log(`i${batch}-${i}`);
+            console.error(`e${batch}-${i}`);
+          }
+          await vi.advanceTimersByTimeAsync(6000);
+        }
+        expect(mock.named('channelLog').length - before).toBe(CONSOLE_MAX_OUTSTANDING);
       } finally {
         vi.useRealTimers();
       }

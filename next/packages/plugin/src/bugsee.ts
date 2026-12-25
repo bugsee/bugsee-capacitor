@@ -326,7 +326,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    *
    * Sequencing: the stop waits for a launch in progress and for a stop in progress, so calls run in order and the last one wins; two
    * relaunches in a row end with the second one's options. If the facade has already stopped the SDK it just launches; after the SDK stopped on its own the native stop is still called first, and its failure rejects as below. If a stop fails (normally
-   * `bugsee.stop.failed`) the SDK is still running and nothing is launched, and the wrapper is in the state a failed `stop()` leaves it in (the lifecycle listeners keep hearing the SDK and `isLaunched()` keeps reading its status; the last secure set stays in force but is no longer followed, and JS errors and console lines are no longer captured, until a later `launch()` or `relaunch()` retries the stop); a launch failure rejects with the launch's own code
+   * `bugsee.stop.failed`) the SDK is still running and nothing is launched, and the wrapper is in the state a failed `stop()` leaves it in (the lifecycle listeners keep hearing the SDK and `isLaunched()` keeps reading its status, and the secure requests are still followed; JS errors and console lines are no longer captured, until a later `launch()` or `relaunch()` retries the stop); a launch failure rejects with the launch's own code
    * (`bugsee.launch.invalid|unavailable|failed`). After the options check above, a relaunch with no previous launch in this page session rejects `bugsee.relaunch.unavailable`
    * and does nothing. Resolves once the SDK has launched, like `launch()`.
    *
@@ -338,7 +338,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * On a platform without a native SDK it checks the options as `launch()` does, then resolves and does nothing (the facade's one `unsupported` diagnostic, shared with `launch()`).
    */
   relaunch(options?: LaunchOptions): Promise<void>;
-  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, the SDK keeps running and the lifecycle listeners keep hearing it (the secure requests and the captures are no longer followed); a later stop() (or launch() / relaunch()) tries again. On Android an error report (`logException`, `logUnhandledException`) still queued when the stop runs rejects `stale` and is not filed. */
+  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, the SDK keeps running and the lifecycle listeners keep hearing it and the secure requests are still followed (the captures are not); a later stop() (or launch() / relaunch()) tries again. On Android an error report (`logException`, `logUnhandledException`) still queued when the stop runs rejects `stale` and is not filed. */
   stop(): Promise<void>;
   /**
    * Deletes the data the SDK collected on the device. The SDK must be stopped first (`await Bugsee.stop()`); otherwise, or when a bundle is
@@ -929,11 +929,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
           // The stop failed: the SDK keeps running held and this launch will never say ready. Give the hold up (A15): native masks main
           // until a page publishes, so nothing is exposed, and the recording is no longer blacked out for good. A failure here changes nothing.
           () => {
-            if (runtime === undefined) {
-              runtime = rt;
-              detachS?.();
-              if (detachSecure === detachS) detachSecure = undefined;
-            }
+            if (runtime === undefined) runtime = rt;
             return bridge.wrapperReady({ failed: true }).then(() => undefined, () => undefined);
           },
         );
@@ -1092,8 +1088,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         if (rt && runtime === undefined) {
           runtime = rt;
           detachLifecycle = detach;
-          // The secure requests are no longer followed (their last set stays in force, as before): only the lifecycle hub and the rest of the runtime stay.
-          detachS?.();
+          // The secure requests stay attached too: the SDK still records, so a released or new element must keep reaching the registry (detaching would publish an empty set).
+          detachSecure = detachS;
           kept = true;
         }
         throw caught;

@@ -807,26 +807,37 @@ describe('Bugsee.secure()', () => {
     expect(order.lastIndexOf('publishSecureRectangles')).toBeLessThan(order.indexOf('stop'));
   });
 
-  it('after a failed native stop the secure requests are no longer followed: released handles and new requests wait for the next launch, which applies them', async () => {
+  it('after a failed native stop the secure requests stay followed: nothing is unmasked, and later changes reach the SDK', async () => {
     const s = setup();
     const kept = s.doc.make([1, 1, 2, 2]);
     const dropped = s.doc.make([5, 5, 6, 6]);
     s.bugsee.secure(kept as never);
     const handle = s.bugsee.secure(dropped as never);
     await launched(s);
+    s.mock.calls.length = 0;
     s.mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
     await expect(s.bugsee.stop()).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
-    s.mock.calls.length = 0;
+    await flushMicrotasks();
+    // the failed stop itself published nothing that shrinks the set (no "all clear" while the SDK still records)
+    expect(publishes(s.mock).every((p) => p.rects.length === 2)).toBe(true);
     handle.release();
     s.bugsee.secure(s.doc.make([9, 9, 10, 10]) as never);
-    s.bugsee.setSecureRectangles([{ x: 20, y: 20, width: 1, height: 1 }]);
-    s.doc.attach(s.doc.make([30, 30, 31, 31], { 'data-bugsee-secure': '' }));
     s.doc.flushObservers();
     await flushMicrotasks();
-    expect(s.mock.calls).toHaveLength(0);
+    expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [9, 9, 10, 10]]);
     delete s.mock.rejects['stop'];
     await launched(s);
-    expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [9, 9, 10, 10], [20, 20, 21, 21], [30, 30, 31, 31]]);
+    expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [9, 9, 10, 10]]);
+  });
+
+  it('a failed clean-up stop of a failed launch does not publish an empty set either', async () => {
+    const s = setup();
+    s.bugsee.secure(s.doc.make([1, 1, 2, 2]) as never);
+    s.mock.rejects['wrapperReady'] = { code: 'bugsee.wrapperReady.failed' };
+    s.mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
+    await expect(s.bugsee.launch(TOKEN)).rejects.toBeDefined();
+    await flushMicrotasks();
+    expect(publishes(s.mock).every((p) => p.rects.length === 1)).toBe(true);
   });
 
   it('rejects what it cannot measure with a code only, and logs the code only', () => {

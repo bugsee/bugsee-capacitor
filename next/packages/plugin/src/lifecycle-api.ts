@@ -46,7 +46,8 @@ const KNOWN: Record<LifecycleEventName, true> = {
 /**
  * The lifecycle event names this wrapper knows (not every name is emitted on both platforms, and an SDK may emit others). Names
  * are passed through from native unchanged, so a newer SDK may deliver a name that is not in this list:
- * `SdkLifecycleEvent.name` is typed to allow it.
+ * `SdkLifecycleEvent.name` is typed to allow it. The feedback-shown pair (`BeforeFeedbackShown`, `AfterFeedbackShown`) is not listed: the published
+ * iOS 7.2.0 header documents it as not dispatched yet; it is added with the feedback package.
  */
 export const LIFECYCLE_EVENT_NAMES: readonly LifecycleEventName[] = Object.freeze(Object.keys(KNOWN) as LifecycleEventName[]);
 

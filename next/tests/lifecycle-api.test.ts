@@ -292,7 +292,9 @@ describe('detach and stop edges', () => {
     await bugsee.launch(TOKEN);
     mock.emitLifecycle({ name: 'Launched' });
     mock.rejects['stop'] = new Error('x');
-    await expect(bugsee.stop()).rejects.toBeDefined();
+    const failing = bugsee.stop();
+    expect(bugsee.getStatus()).toBe('launched'); // the stop has not reached its body yet
+    await expect(failing).rejects.toBeDefined();
     expect(seen).toEqual(['launched']);
     expect(bugsee.isLaunched()).toBe(true); // the SDK still runs
     mock.emitLifecycle({ name: 'BlackoutStarted' });
@@ -499,6 +501,8 @@ describe('more stop and launch edges', () => {
     await expect(launching).rejects.toBeDefined();
     expect(seen).toEqual(['launched']);
     expect(mock.listeners['lifecycle']).toHaveLength(1);
+    expect(bugsee.getStatus()).toBe('launched');
+    expect(bugsee.isLaunched()).toBe(true);
     delete mock.rejects['stop'];
     await bugsee.stop();
     expect(seen).toEqual(['launched', 'stopped']);

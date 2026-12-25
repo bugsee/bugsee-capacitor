@@ -261,6 +261,7 @@ describe('bugsee-upload-dsyms.sh', () => {
     expect(r.status).toBe(0);
     expect(`${r.stdout}${r.stderr}`).toContain('warning: Bugsee:');
     expect(`${r.stdout}${r.stderr}`).toContain('bugsee-find-cli.sh was not found');
+    expect(`${r.stdout}${r.stderr}`).toContain('must be copied together with that file');
     expect(existsSync(s.log)).toBe(false);
   });
 

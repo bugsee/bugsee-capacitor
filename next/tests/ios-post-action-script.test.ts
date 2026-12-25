@@ -180,7 +180,67 @@ describe('bugsee-post-action.sh', () => {
     const r = s.run({}, join(alone, 'bugsee-post-action.sh'));
     expect(r.status).toBe(0);
     expect(r.out).toContain('bugsee-find-cli.sh was not found');
+    expect(r.out).toContain('must be copied together with that file');
     expect(r.calls).toEqual([]);
+  });
+
+  it('stops a CLI that runs past BUGSEE_POST_ACTION_TIMEOUT, keeps its output and warns without failing the archive', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), 'echo "CLI started"\nsleep 30');
+    const t0 = Date.now();
+    const r = s.run({ BUGSEE_POST_ACTION_TIMEOUT: '1' });
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('CLI started');
+    expect(r.out).toContain('warning: Bugsee: bugsee-cli did not finish within 1 seconds and was stopped');
+    expect(r.out).toContain('BUGSEE_POST_ACTION_TIMEOUT');
+    expect(r.out).not.toContain('did not complete (bugsee-cli exit status');
+    expect(r.out).not.toContain(SECRET);
+    expect(r.file).toContain('did not finish within 1 seconds');
+}, 30_000);
+
+  it('forces a CLI that ignores the request to stop', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), `trap '' TERM\nwhile :; do sleep 1; done`);
+    const t0 = Date.now();
+    const r = s.run({ BUGSEE_POST_ACTION_TIMEOUT: '1' });
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('did not finish within 1 seconds and was stopped');
+}, 30_000);
+
+  it('does not hold the archive for a grandchild that outlives the CLI (no pipe is waiting for it)', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), 'sleep 20 &\necho done');
+    const t0 = Date.now();
+    const r = s.run();
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('done');
+}, 30_000);
+
+  it('has no limit with BUGSEE_POST_ACTION_TIMEOUT=0, and falls back to the default (with a warning) for a value that is not a number', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), 'sleep 1');
+    const none = s.run({ BUGSEE_POST_ACTION_TIMEOUT: '0' });
+    expect(none.status).toBe(0);
+    expect(none.out).not.toContain('warning:');
+    const bad = s.run({ BUGSEE_POST_ACTION_TIMEOUT: 'soon' });
+    expect(bad.status).toBe(0);
+    expect(bad.out).toContain("warning: Bugsee: BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds ('soon' is not); using 900.");
+    expect(bad.out).not.toContain('was stopped');
+}, 30_000);
+
+  it('writes the log where BUGSEE_POST_ACTION_LOG says', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), 'echo "CLI says hello"');
+    const custom = join(dirname(s.temp), 'collected', 'registration.log');
+    mkdirSync(dirname(custom));
+    const r = s.run({ BUGSEE_POST_ACTION_LOG: custom });
+    expect(r.status).toBe(0);
+    expect(readFileSync(custom, 'utf8')).toBe(r.out);
+    expect(readFileSync(custom, 'utf8')).toContain('CLI says hello');
+    expect(r.file).toBeNull();
   });
 
   it('keeps backslashes in the CLI output as they are (macOS sh would expand them in echo)', () => {

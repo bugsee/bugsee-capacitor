@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CALL_STYLE, WRAP_STYLE } from './call-style';
 
@@ -7,5 +8,11 @@ describe('CALL_STYLE', () => {
     expect(CALL_STYLE.overflowWrap).toBe('anywhere');
     expect(CALL_STYLE.wordBreak).toBe('break-word');
     expect(WRAP_STYLE).toEqual({ overflowWrap: 'anywhere', wordBreak: 'break-word' });
+  });
+
+  it('is what the action list uses (a source check: the playground has no DOM test setup)', () => {
+    const source = readFileSync(new URL('../ActionList.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('<pre style={CALL_STYLE}>');
+    expect(source).toContain('...WRAP_STYLE');
   });
 });

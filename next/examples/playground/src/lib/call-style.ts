@@ -8,5 +8,5 @@ import type { CSSProperties } from 'react';
  */
 export const CALL_STYLE: CSSProperties = { margin: '4px 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' };
 
-/** The same break rule for a line of text that can hold a long unbroken token (a result or an error code). */
+/** The same break rule for a block of text that can hold a long unbroken token (the Expect line, a result or an error code): both properties are inherited. */
 export const WRAP_STYLE: CSSProperties = { overflowWrap: 'anywhere', wordBreak: 'break-word' };

@@ -1421,6 +1421,30 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     expect(logs(m).map((l) => l.message)).toEqual(['A']);
     expect(b.events).toEqual(['begin', 'submitted']);
   });
+  it('a sibling whose decision is still pending when another item notices the close is re-held and reports begin and settled once', async () => {
+    const f = new JsFilters();
+    const { m, channel, status } = await setup({ filters: f });
+    const first = watcher();
+    const second = watcher();
+    await channel.log({ message: 'A', level: LOG_LEVEL.Info }, first.watch);
+    await channel.log({ message: 'B', level: LOG_LEVEL.Info }, second.watch);
+    const gateB = deferred<FilterDecision<{ tag: string; message: string; level: number }>>();
+    let firstRun = true;
+    f.set('log', ((e: { tag: string; message: string; level: number }) => (firstRun && e.message === 'B' ? gateB.promise : { drop: false, event: e })) as never);
+    await status('Launching');
+    await flushMicrotasks(20);
+    firstRun = false;
+    expect(logs(m).map((l) => l.message)).toEqual(['A']); // A went out; B waits for its slow filter
+    await status('Stopping');
+    gateB.resolve({ drop: false, event: { tag: '', message: 'B', level: LOG_LEVEL.Info } });
+    await flushMicrotasks(50);
+    expect(second.events).toEqual([]);
+    await status('Stopped', 'Launching');
+    await flushMicrotasks(100);
+    expect(logs(m).map((l) => l.message)).toEqual(['A', 'B']);
+    expect(first.events).toEqual(['begin', 'submitted']);
+    expect(second.events).toEqual(['begin', 'submitted']);
+  });
   it('a direct event re-held because the status closed while its filter ran reports begin and settled exactly once, at the later flush', async () => {
     const f = new JsFilters();
     const { m, channel, status } = await setup({ filters: f });

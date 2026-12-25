@@ -1,5 +1,9 @@
 # bugsee-capacitor — example app
 
+> This is the example app of the **legacy** plugin at the repository root (it calls the legacy API: `addSecureRect`, `BugseeLaunchOptions` and so on).
+> For the current SDK and its sample app see the root [README](../README.md) and [`next/examples/playground`](../next/examples/playground).
+> The legacy plugin's native pins are in [`version.txt`](../version.txt).
+
 A Capacitor app that exercises **every** Bugsee Capacitor API as a button in a
 scrollable list. Use it as a smoke-test harness for both iOS and Android.
 
@@ -99,14 +103,17 @@ test it explicitly.
 
 ### Android
 
-- Add the Bugsee Gradle plugin to your generated `android/app/build.gradle`
-  (per the repo-root README). Without it, log capture / OkHttp interception /
-  APM instrumentation do not fire on Android.
+- Add the Bugsee Gradle plugin to your generated `android/app/build.gradle`.
+  Without it, log capture / OkHttp interception / APM instrumentation do not
+  fire on Android. The plugin version the legacy plugin pairs with is
+  `ANDROID_GRADLE_PLUGIN_VERSION` in [`version.txt`](../version.txt); the
+  steps for the current SDK are in
+  [`next/docs/android-gradle-plugin.md`](../next/docs/android-gradle-plugin.md).
 
   ```groovy
   plugins {
       id 'com.android.application'
-      id 'com.bugsee.android.gradle' version '4.0.0-beta5'
+      id 'com.bugsee.android.gradle' version '<ANDROID_GRADLE_PLUGIN_VERSION from version.txt>'
   }
 
   bugsee {

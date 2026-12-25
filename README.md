@@ -1,224 +1,169 @@
 # bugsee-capacitor
 
-Bugsee SDK plugin for Capacitor. Crash and bug reporting with video, network and logs.
+Bugsee SDK for Capacitor: crash and bug reporting with video, network and logs.
 Sign up at [https://www.bugsee.com](https://www.bugsee.com).
 
-## SDK versions
+## Which package is which
 
-- iOS: 6.1.2 (a temporary 7.x→6.x option-key shim lives in
-  `ios/Sources/BugseePlugin/BugseePlugin.m` — to be removed when iOS
-  Bugsee 7.x ships)
-- Android: **7.0.0-beta9** (paired with `com.bugsee.android.gradle` plugin **4.0.0-beta5**)
+This repository holds two implementations. Both are named `bugsee-capacitor` in their `package.json`.
 
-## iOS dependency manager — SPM or CocoaPods
+| | Folder | State |
+|---|---|---|
+| **Next generation (this README)** | [`next/packages/plugin`](next/packages/plugin) | Marked `"private": true` (version `0.0.0`), so `npm publish` refuses it by design. It replaces the legacy plugin at a planned cut-over (see [`next/docs/design.md`](next/docs/design.md), "Packaging decisions"). The release workflow is tracked in [#20](https://github.com/bugsee/bugsee-capacitor/issues/20). |
+| Legacy plugin | repository root (`package.json`, `src/`, `ios/`, `android/`) | The earlier implementation, not documented here and not the one this README describes. Its pinned native versions are in `version.txt`. |
 
-The plugin ships both `Package.swift` (Swift Package Manager) and
-`BugseeCapacitor.podspec`. CocoaPods is sunsetting in late 2026, so SPM
-is the long-term path.
+Until the cut-over there is no release of the next-generation package to install from a registry: when this README was
+last checked, `npm view bugsee-capacitor` found no package on the npm registry. Build and install it from this repository, as below.
+What the package does is described in [`next/docs/status.md`](next/docs/status.md), including what has and has not been run
+(nothing has run against a real token yet).
 
-- **SPM** (recommended): nothing to do beyond `npx cap add ios` on a
-  Capacitor V6+ host that uses SPM (the default for fresh apps from
-  late 2025 onward). The Bugsee iOS SDK is pulled in transitively via
-  https://github.com/bugsee/spm — same XCFramework as the pod, just
-  delivered through SwiftPM.
-- **CocoaPods**: still works against `BugseeCapacitor.podspec` for
-  legacy host apps; the pod pulls `Bugsee` directly from CocoaPods
-  trunk.
+## Versions
 
-Both build systems compile from the same Obj-C sources at
-`ios/Sources/BugseePlugin/`.
+All pinned in [`next/versions.json`](next/versions.json), the one place they are set (`next/tests/pins.test.ts` fails when a copy disagrees,
+and `next/tests/readme.test.ts` fails when this README disagrees).
+
+| What | Version |
+|---|---|
+| Bugsee iOS SDK | 7.2.0 (Swift package `https://github.com/bugsee/spm`, tag 7.2.0) |
+| Bugsee Android SDK (`bugsee-android`, `bugsee-android-ndk`) | 7.7.0 |
+| Bugsee Android Gradle plugin (`com.bugsee.android.gradle`) | 4.1.2 |
+| iOS deployment target | 15.0 |
+| Android `minSdk` | the host app's (the SDK's floor is 21; Capacitor 6 raises it to 22) |
+| `@capacitor/core` (peer) | >=6.0.0 |
+| Node (to run the bundler and the CLI) | >=18 |
 
 ## Install
 
-```bash
-npm install bugsee-capacitor
+The package is not on the registry (see above), so pack it from a checkout and install the tarball in your app:
+
+```sh
+git clone https://github.com/bugsee/bugsee-capacitor.git
+cd bugsee-capacitor/next
+npm ci                            # workspace tooling needs Node 22.12 or later
+npx tsc -b packages/plugin        # builds packages/plugin/dist, which the tarball carries
+cd packages/plugin && npm pack    # writes bugsee-capacitor-0.0.0.tgz
+
+cd /path/to/your-app
+npm install /path/to/bugsee-capacitor/next/packages/plugin/bugsee-capacitor-0.0.0.tgz
 npx cap sync
 ```
 
-## Android — apply the Bugsee Gradle plugin (required)
+The package is ESM only: import it through your bundler (Vite, webpack, Rollup). The sample app in
+[`next/examples/playground`](next/examples/playground) uses the workspace folder directly (`"bugsee-capacitor": "file:../../packages/plugin"`).
 
-Bugsee Android SDK 7.x relies on bytecode and Kotlin-compiler instrumentation
-provided by the `com.bugsee.android.gradle` plugin. **The plugin is mandatory
-even when you only use the core artifact** — without it, log capture, OkHttp
-interception, APM operation dispatch, and main-thread misuse detection do not
-fire.
+### iOS: Swift Package Manager or CocoaPods
 
-The plugin must be applied to your **application** module (`com.android.application`).
-Library modules — including this Capacitor plugin — are intentionally not
-instrumented.
+- **SPM**: `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
+  `exact: "7.2.0"`. The wrapper uses an SDK interface that has no compatibility promise, so the SDK version is exact, not a range.
+- **CocoaPods** (a Capacitor 6 project that still uses Pods): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
+  checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
+  The plugin folder must be writable. `BUGSEE_IOS_SDK_ZIP` points it at a local copy of the zip to install offline.
+- Deployment target 15.0: the Capacitor 6 and 7 templates default to lower values, so raise it in your app.
 
-### Plugin DSL (recommended)
+### Android
 
-```groovy
-// settings.gradle (or settings.gradle.kts)
-pluginManagement {
-    repositories {
-        gradlePluginPortal()
-        mavenCentral()
-        google()
-    }
-}
+The plugin declares `com.bugsee:bugsee-android` and `com.bugsee:bugsee-android-ndk`, both 7.7.0. Nothing else to add for the SDK itself.
+
+## Set up the build integrations
+
+```sh
+npx bugsee-capacitor setup --dry-run   # prints a diff of what it would change, writes nothing
+npx bugsee-capacitor setup             # Android Gradle plugin and the iOS Archive post-action
+npx bugsee-capacitor setup --undo      # removes exactly what it added
 ```
 
-```groovy
-// android/app/build.gradle (or .kts)
-plugins {
-    id 'com.android.application'
-    id 'com.bugsee.android.gradle' version '4.0.0-beta5'
-}
+`npx bugsee-capacitor setup --help` lists the options (`--android`, `--ios`, `--ios-mode post-action|dsym-phase|both`, `--ios-target`,
+`--ios-configuration`, `--root`). The command is idempotent and never writes your app token: it tells you where the token goes.
+It refuses, without changing a file, when it cannot edit a project safely (for example an Android Gradle plugin older than 8.6.0 or a Kotlin
+script build file); the docs below give the manual steps.
 
-bugsee {
-    appToken '<your-app-token>'
-    // ndk true                       // upload NDK debug symbols
-    // instrumentation { /* ... */ } // per-feature toggles
-}
-```
+- **Android Gradle plugin** (`com.bugsee.android.gradle` 4.1.2, required for build-time upload of the R8 mapping, native symbols and build
+  registration; the app, not the Capacitor plugin, applies it; it needs Android Gradle plugin 8.6.0 or later and Gradle 8.7 or later, so a Capacitor 6
+  host must raise both): [`next/docs/android-gradle-plugin.md`](next/docs/android-gradle-plugin.md).
+- **iOS dSYM upload and build registration** (Run Script phase or Archive post-action, needs `@bugsee/cli` in your app's `devDependencies` or `bugsee-cli` on the build's `PATH`):
+  [`next/docs/ios-dsym-upload.md`](next/docs/ios-dsym-upload.md) and [`next/docs/ios-build-registration.md`](next/docs/ios-build-registration.md).
+- **JavaScript source maps** (build plugins from the public `bugsee/bugsee-javascript` repository; stamp, upload, delete before `cap sync`):
+  [`next/docs/source-maps.md`](next/docs/source-maps.md).
+- **Build token check** (a launch-time warning when the token you launch with differs from the one the build uploads for):
+  [`next/docs/build-token-check.md`](next/docs/build-token-check.md).
 
-### Legacy buildscript classpath
-
-```groovy
-// android/build.gradle (root)
-buildscript {
-    dependencies {
-        classpath 'com.bugsee:bugsee-android-gradle-plugin:4.0.0-beta5'
-    }
-}
-```
-
-```groovy
-// android/app/build.gradle
-plugins {
-    id 'com.android.application'
-    id 'com.bugsee.android.gradle'
-}
-```
-
-> ⚠️ **Plugin/SDK pairing:** Plugin 4.x is paired with SDK 7.x; plugin 3.x is
-> paired with SDK 6.x. The two lines are not interchangeable.
-
-## Android — optional extensions
-
-The 7.x SDK is modular. This Capacitor plugin declares only `bugsee-android`
-(the core); your host app should add the extensions it needs:
-
-| Capability | Extension to add to `app/build.gradle` |
-|---|---|
-| Feedback UI (`Bugsee.showFeedbackUI`, `setDefaultFeedbackGreeting`) | `implementation 'com.bugsee:bugsee-android-feedback:7.0.0-beta9'` |
-| Native (NDK) crash capture | `implementation 'com.bugsee:bugsee-android-ndk:7.0.0-beta9'` |
-| OkHttp 3 / 4 capture | `implementation 'com.bugsee:bugsee-android-okhttp:7.0.0-beta9'` *(or let the Gradle plugin auto-add it)* |
-| Ktor 2.x / 3.x capture | `bugsee-android-ktor-2` / `-ktor-3` *(auto-added when the Gradle plugin sees Ktor)* |
-| Cronet capture | `bugsee-android-cronet` *(auto-added when the Gradle plugin sees Cronet)* |
-
-When the feedback extension is **not** on the classpath, calling
-`Bugsee.showFeedbackUI()` or `Bugsee.setDefaultFeedbackGreeting(...)` from
-JavaScript logs a warning and resolves without surfacing the UI — apps that
-never use feedback can drop it entirely.
-
-## Android — manifest auto-launch
-
-Bugsee 7.x can auto-launch via `BugseeInitProvider` if a `com.bugsee.app-token`
-`<meta-data>` entry is present in `AndroidManifest.xml`. **Do not add that
-entry** if you are calling `Bugsee.launch(...)` from JavaScript — let the JS
-side own the launch lifecycle to avoid double-launch.
-
-## Android — Fullscreen video capture (opt-in)
-
-The default `VideoMode.V2` (PixelCopy) needs no extra permissions and works
-out of the box. So do `VideoMode.V1` (legacy ManualDraw) and
-`VideoMode.DirectBuffers`.
-
-`VideoMode.Fullscreen` is the only mode that uses MediaProjection. If your
-host app opts into it, declare the foreground-service permissions in your
-**host app's** `AndroidManifest.xml`:
-
-```xml
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-```
-
-Without these, `PermissionUtils.isForegroundServiceAllowed()` returns false on
-Android 9+ / 14+ and the SDK silently disables Fullscreen capture (the system
-consent dialog never appears). The wrapper does **not** declare these on
-your behalf — apps that don't use Fullscreen capture should not be forced
-to ship the permissions.
-
-## Initialization
+## Use it
 
 ```ts
-import { Bugsee, BugseeLaunchOptions, Severity } from 'bugsee-capacitor';
+import { Bugsee } from 'bugsee-capacitor';
 
-const options = new BugseeLaunchOptions();
-options.reportingTriggerByShake = true;
-options.detectAndReportCrash = true;
-options.reportingDefaultBugPriority = Severity.Medium;
-
-await Bugsee.launch('YOUR_APP_TOKEN', options);
+await Bugsee.launch('<your-app-token>', {
+  reportingTriggersShake: true,
+  captureLogsLevel: 'Info',
+});
 ```
 
-A single `BugseeLaunchOptions` class works on both platforms — every
-setter writes one canonical key, shared verbatim across iOS and
-Android. Setters whose option only exists on one platform are silent
-no-ops on the other.
+`LaunchOptions` has typed camelCase names shared by both platforms, plus `ios` and `android` sections for options that exist on one platform
+only. An option no platform accepts, or a wrong value, rejects with `bugsee.launch.invalid`. A `launch()` while the SDK is launching or launched returns the first result and ignores the new token and options; to change options,
+`await Bugsee.stop()` and launch again, or call `Bugsee.relaunch(options)`.
 
-## Public API at a glance
+Failures reject with a code only (`bugsee.<op>.<invalid|unavailable|failed|stale>`, class `BugseeError`); native error text never reaches JavaScript.
+
+### API at a glance
+
+`src/index.ts` is the whole public API: the values `Bugsee`, `LogLevel`, `BugseeError`, `LIFECYCLE_EVENT_NAMES`, and the types of the facade.
+(`bugsee-capacitor/testing` is a separate entry point for tests that inject a mock bridge.)
 
 ```ts
 // Lifecycle
-Bugsee.launch(token, options?)
-Bugsee.relaunch(options?)
-Bugsee.stop()
-Bugsee.startBlackout()    // blank video + drop touches
-Bugsee.endBlackout()
+Bugsee.launch(token, options?)      Bugsee.relaunch(options?)      Bugsee.stop()
+Bugsee.getStatus()                  Bugsee.isLaunched()
+Bugsee.onStatusChange(listener)     Bugsee.onLifecycleEvent(listener)
+Bugsee.getLaunchOptions()           Bugsee.getHostLaunchOptions()
+Bugsee.deleteCollectedDataOnDevice(options?)
 
-// Reporting
-Bugsee.upload(summary?, description?, severity?)
-Bugsee.showReportDialog(summary?, description?, severity?)
-Bugsee.showFeedbackUI()                         // requires bugsee-android-feedback on Android
-Bugsee.setDefaultFeedbackGreeting(message)      // ditto
+// Data
+Bugsee.setUserIdentifier(id)        Bugsee.getUserIdentifier()     Bugsee.clearUserIdentifier()
+Bugsee.setAttribute(name, value)    Bugsee.getAttribute(name)      Bugsee.getAllAttributes()
+Bugsee.clearAttribute(name)         Bugsee.clearAllAttributes()
+Bugsee.event(name, params?)         Bugsee.trace(name, value)
 
-// Events / traces / logs
-Bugsee.event(name, params?)
-Bugsee.trace(name, value)
-Bugsee.log(message, level?, timestamp?)
-Bugsee.logException(throwable)
+// Reports
+Bugsee.upload(summary, description?, options?)     Bugsee.showReportDialog(options?)
+Bugsee.createReport(options?)       Bugsee.notify(title, options?)
+Bugsee.setReportHandler(handler | null)
+Bugsee.setAppearance(colors)        Bugsee.getAppearance()
 
-// Attributes
-Bugsee.setAttribute(name, value)
-Bugsee.getAttribute(name): Promise<any>
-Bugsee.clearAttribute(name)
-Bugsee.clearAllAttributes()
+// Errors
+Bugsee.logException(error, options?)   Bugsee.logUnhandledException(error)
+Bugsee.setGlobalErrorsAsCrash(enabled) Bugsee.testNativeCrash()    Bugsee.testJsCrash()
 
-// User identifier (replaces 6.x setEmail/getEmail/clearEmail)
-Bugsee.setUserIdentifier(userIdentifier)
-Bugsee.getUserIdentifier(): Promise<string | null>
-Bugsee.clearUserIdentifier()
-
-// Privacy
-Bugsee.addSecureRect(x, y, w, h)
-Bugsee.removeSecureRect(x, y, w, h)
-Bugsee.removeAllSecureRects()
+// Capture
+Bugsee.log(message, level?)         Bugsee.addBreadcrumb(breadcrumb)   Bugsee.addNetworkEvent(event)
+Bugsee.setLogFilter(f | null)       Bugsee.setNetworkFilter(f | null)  Bugsee.setBreadcrumbFilter(f | null)
+Bugsee.setConsoleCapture(on)        Bugsee.setNetworkCapture(on, options?)
+Bugsee.setNavigationCapture(on, options?)
 Bugsee.captureViewHierarchy()
 
-// Filters
-Bugsee.setNetworkFilter(callback)
-Bugsee.setLogFilter(callback)
+// Privacy
+Bugsee.secure(element)              Bugsee.setSecureRectangles(rects)
+Bugsee.startBlackout()              Bugsee.endBlackout()           Bugsee.isBlackout()
+
+// Performance
+Bugsee.startTransaction(name, operation, attributes?)   // then span.startChild(...), span.finish()
 ```
 
-## Notes for cross-platform consumers
+Every name above is in `BugseeApi` (`next/packages/plugin/src/bugsee.ts` and the `*Api` interfaces it extends). The bridge to the native
+plugins is documented in [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md) (the contract) and
+[`next/docs/bridge-semantics.md`](next/docs/bridge-semantics.md) (behaviour per call and thread); which calls are bridged and which run in
+JavaScript only is in [`next/docs/gap-audit.md`](next/docs/gap-audit.md). In a browser (no native SDK) `launch()` and `relaunch()` check their
+options and then do nothing; the web platform as a whole is listed as not started in `status.md` (step P2-6), so treat other calls there as untested.
 
-The TypeScript layer emits the canonical Bugsee Android 7.x option keys
-(`com.bugsee.option.*`). Android passes them through unchanged. iOS — still
-on Bugsee SDK 6.1.2 until iOS 7.x ships — translates them to its 6.x option
-names inside `ios/Plugin/BugseePlugin.m`; that translator is invisible to
-JS consumers and will be deleted in a single commit when iOS 7.x lands.
+### Known limits
 
-**Android-only options** (silently ignored on iOS):
-`captureVideoMode`, `captureVideoQuality`, `captureViewHierarchy`,
-`detectAndReportHang`, `reportingTriggerByNotification`.
+- Console lines of the WebView can reach the native log capture as well, so a line can appear twice, and `setLogFilter` does not reach the native
+  copy (redaction gap, tracked as [#158](https://github.com/bugsee/bugsee-capacitor/issues/158); details in [`next/docs/design.md`](next/docs/design.md)).
+- Capacitor logs plugin payloads in debug builds, so a token passed to `launch` can show up in logcat or the Xcode console of a debug build.
+- Nothing has run against a real token yet; the current verification state is in [`next/docs/status.md`](next/docs/status.md).
 
-**iOS-only options** (silently ignored on Android):
-`killDetection`, `monitorBluetoothStatus`, `monitorDiskSpace`,
-`captureAVPlayer`.
+## Contributing and the sample app
 
-See `MIGRATION_PLAN.md` for the original Cordova → Capacitor migration
-notes and `src/options.ts` for the full setter reference.
+[`next/examples/playground`](next/examples/playground) is a sample app and the device-verification tool (its README explains how to run it with a
+token pasted or scanned on the device). Run the tests with `cd next && npm ci && npx vitest run`.
+
+`MIGRATION_PLAN.md` is the historical Cordova to Capacitor plan for the legacy plugin; `example/` is the legacy plugin's example app.

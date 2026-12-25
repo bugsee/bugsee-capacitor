@@ -402,8 +402,10 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('f@https://h/a.js?r=x@https://y:1:2')).toEqual([{ function: 'f', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('https://u:p@h/a.js?r=x@https://y:1:2')).toEqual([{ function: '', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
   });
-  it('documented limit: a function name that holds an @ and then a ? or # before a scheme:// file keeps part of the name in the file', () => {
-    expect(parseStack('a@b?c@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a', file: 'b', line: 1, column: 2 }]);
+  it('a function name that holds an @ and then a ? or # keeps its function before a scheme:// file; documented limit: when it then looks like a location', () => {
+    expect(parseStack('a@b?c@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a@b?c', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('/u/@me?tab@capacitor://localhost/a.js:1:2')).toEqual([{ function: '/u/@me?tab', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('a@b:c?d@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a', file: 'b:c', line: 1, column: 2 }]);
   });
   it('documented limit: a function name that holds @scheme:// is cut inside the name', () => {
     expect(parseStack('a@https://x@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a', file: 'https://x@capacitor://localhost/a.js', line: 1, column: 2 }]);

@@ -104,20 +104,21 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
 /**
  * A JavaScriptCore / SpiderMonkey frame line (#188). The first `@` normally separates the function from the file, but a function name
  * can hold an `@` too: JavaScriptCore names `{ '/users/@me': () => {} }` after its key (`/users/@me@capacitor://localhost/a.js:1:2`,
- * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a `scheme://`, unless a `?` or
- * `#` lies between it and an earlier `@` (then that `@scheme://` is part of a query or fragment of the file). When there is none, a line
- * that starts with a `scheme://` is the file with no function of its own (the form `file:1:2`), so an `@` in its query
- * (`https://h/a.js?u=a@b:1:2`), path (`http://localhost:5173/@vite/client:1:2`, `http://h/@/x.js:1:2`), fragment or userinfo no longer
- * puts part of the file into `function`. Any other line is cut at the first `@` followed by a `/` path when the text before it holds no
- * `?` or `#` (a query may hold `@/`), and otherwise at its first `@`. The userinfo of a URL is kept as written.
+ * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a `scheme://`, unless what
+ * follows the first `@` looks like a location (a `/` path or a `scheme:`), or the line starts with a `scheme://`, with a `?` or `#` between it and that `@scheme://` (then it is
+ * part of a query or fragment of the file: `f@/a.js?r=x@https://y`). When there is none, a line that starts with a `scheme://` is the
+ * file with no function of its own (the form `file:1:2`), so an `@` in its query (`https://h/a.js?u=a@b:1:2`), path
+ * (`http://localhost:5173/@vite/client:1:2`, `http://h/@/x.js:1:2`), fragment or userinfo no longer puts part of the file into
+ * `function`. Any other line is cut at the first `@` followed by a `/` path when the text before it holds no `?` or `#` (a query may
+ * hold `@/`), and otherwise at its first `@`. The userinfo of a URL is kept as written.
  *
  * Not told apart: an `@` in a relative or path-only file name (`a.js?u=a@b:1:2`, `/a.js?u=a@b:1:2`), in a URL without `//` (`data:`,
  * `about:`, `javascript:`) when no `@` comes before it, or in a line with leading whitespace or a BOM (engines do not indent these
  * frames); the text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped. Also not
  * told apart: in a file with no function, an `@` followed by a `scheme://` in the query (`https://h/a.js?r=a@https://x:1:2`, the query
  * then reaches `function`); a function name that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`), which is cut inside the
- * name; a function name that holds an `@` and then a `?` or `#` before a `scheme://` file (`a@b?c@capacitor://localhost/a.js`), which is
- * cut at its first `@`; a URL-like function name before a path-only file; and an opaque `blob:null/` URL.
+ * name; a function name that holds an `@` and then something that looks like a location with a `?` or `#` (`a@b:c?d@capacitor://...`),
+ * which is cut at its first `@`; a URL-like function name before a path-only file; and an opaque `blob:null/` URL.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);
@@ -128,8 +129,12 @@ function locationFrame(line: string): Frame | undefined {
   const cutAt = (at: number): Frame => ({ function: cut(text.slice(0, at), MAX_FRAME_TEXT), file: cut(text.slice(at + 1), MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) });
   // an `@scheme://` inside a query or fragment that follows an earlier `@` (`f@/a.js?r=x@https://y`) is part of the file, not a boundary
   const firstAt = text.indexOf('@');
-  const queryAfterFirst = firstAt < 0 ? -1 : text.slice(firstAt + 1).search(/[?#]/);
-  const queryBoundary = queryAfterFirst < 0 ? Infinity : firstAt + 1 + queryAfterFirst;
+  const afterFirst = firstAt < 0 ? '' : text.slice(firstAt + 1);
+  const queryAfterFirst = afterFirst.search(/[?#]/);
+  // only a file that looks like a location (`/path` or `scheme:`, or a whole line that starts with a `scheme://`) can have a query: for a
+  // name like `a@b?c`, the `?` is part of the name
+  const fileLike = /^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(afterFirst) || matchesAt(SCHEME_AT, text, 0);
+  const queryBoundary = queryAfterFirst < 0 || !fileLike ? Infinity : firstAt + 1 + queryAfterFirst;
   for (let i = firstAt; i >= 0; i = text.indexOf('@', i + 1)) {
     if (matchesAt(SCHEME_AT, text, i + 1) && (i === firstAt || i < queryBoundary)) return cutAt(i);
   }

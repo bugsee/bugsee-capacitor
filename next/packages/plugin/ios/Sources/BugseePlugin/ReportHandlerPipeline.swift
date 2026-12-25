@@ -46,7 +46,10 @@ final class ReportHandlerState {
     static let after = 2
 
     private let lock = NSLock()
-    private var marker: ReportHandlerMarker
+    /// Serialises the marker writes, outside `lock`: the SDK's callback reads the phases under `lock` and must not wait for the preferences.
+    /// Two writes cannot interleave, and the later one always carries the newest value.
+    private let writeLock = NSLock()
+    private let marker: ReportHandlerMarker
     private var value: Int
     /// The page that last called `set`; 0 when none did in this process.
     private var registeredPage = 0
@@ -59,22 +62,29 @@ final class ReportHandlerState {
     }
 
     func set(_ mask: Int, page: Int) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         value = mask
         registeredPage = page
         sets += 1
-        marker.save(mask)
+        lock.unlock()
+        writeMarker()
+    }
+
+    /// Writes what the phases are now, outside `lock`.
+    private func writeMarker() {
+        writeLock.lock(); defer { writeLock.unlock() }
+        marker.save(phases)
     }
 
     /// The grace after a JS `launch` has ended: when no page set a handler in that time (neither the page that launched, as before the launch or
     /// since, nor a page it was reloaded into), none is wanted: the app has since removed it. Until then the phases of the run before stay, so a
     /// report made while the page is still setting its handler is stripped. `setsAtLaunch` is `setCount` when the launch was made.
     func clearUnless(page: Int, setsAtLaunch: Int) {
-        lock.lock(); defer { lock.unlock() }
-        if registeredPage != page && sets == setsAtLaunch && value != 0 {
-            value = 0
-            marker.save(0)
-        }
+        lock.lock()
+        guard registeredPage != page && sets == setsAtLaunch && value != 0 else { lock.unlock(); return }
+        value = 0
+        lock.unlock()
+        writeMarker()
     }
 
     var setCount: Int { lock.lock(); defer { lock.unlock() }; return sets }
@@ -97,6 +107,10 @@ final class ReportHandlerPipeline {
     /// The SDK runs its callbacks one at a time and counts the time a callback waits in the line against that callback's own bound, so a delivery
     /// that follows another straight away has less of the window than a fresh one. Deliveries closer together than this are one run of the line.
     static let chainGap: TimeInterval = 2
+    /// A run of the line whose last delivery was answered in time is counted for at most this long: a longer burst of back-to-back deliveries starts
+    /// a new run, so a late report of a burst is not left under the minimum window for time it did not spend waiting. A run whose last delivery
+    /// failed (the deadline, a page start) is not cut: the next one really did wait behind a hung one.
+    static let maxChain: TimeInterval = 10
     /// How long after a JS `launch` the page has to call `setReportHandler` before a handler kept from the run before is dropped.
     static let launchGrace: TimeInterval = 10
 
@@ -131,6 +145,7 @@ final class ReportHandlerPipeline {
     private var chainStart: TimeInterval = 0
     private var lastEnd: TimeInterval?
     private var lastReportId = ""
+    private var lastFailed = false
 
     init(state: ReportHandlerState, page: @escaping () -> Int, scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
         self.state = state
@@ -220,7 +235,7 @@ final class ReportHandlerPipeline {
         let now = clock()
         // The after phase of the report whose delivery just ended did not exist yet while that one ran, so it cannot have waited behind it.
         let ownAfter = after && !reportId.isEmpty && reportId == lastReportId && lastEnd != nil
-        if handles.isEmpty, ownAfter || (lastEnd.map({ now - $0 >= Self.chainGap }) ?? true) { chainStart = now }
+        if handles.isEmpty, ownAfter || (!lastFailed && now - chainStart >= Self.maxChain) || (lastEnd.map({ now - $0 >= Self.chainGap }) ?? true) { chainStart = now }
         let window = Self.liveDeadline - (now - chainStart)
         counter += 1
         let id = Self.handlePrefix + String(counter)
@@ -264,7 +279,7 @@ final class ReportHandlerPipeline {
         lock.unlock()
         cancel?()
         if isFailure { remember(handle.reportId) }
-        lock.lock(); lastEnd = clock(); lastReportId = handle.reportId; lock.unlock()
+        lock.lock(); lastEnd = clock(); lastReportId = handle.reportId; lastFailed = isFailure; lock.unlock()
         handle.completion()
     }
 

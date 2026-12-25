@@ -30,6 +30,12 @@ final class ReportHandlerPipeline {
     static final long MAX_MARGIN_MS = 10_000L;
     /** Under this a round trip to JS cannot reliably fit: the handler is not asked. */
     static final long MIN_USEFUL_DEADLINE_MS = 1_000L;
+    /**
+     * What the option reads as when it is present but is neither a number nor numeric text: the SDK may wait less than native assumes, so native
+     * takes a short window ({@link #UNPARSEABLE_DEADLINE_MS}) instead of the default.
+     */
+    static final Integer OPTION_UNPARSEABLE = Integer.MIN_VALUE;
+    static final long UNPARSEABLE_DEADLINE_MS = 2_000L;
     static final int MAX_PENDING = 16;
     /** How many reports whose before phase failed are remembered, so the after phase strips again without asking. */
     static final int FAILED_MEMORY = 64;
@@ -41,6 +47,12 @@ final class ReportHandlerPipeline {
      * follows another straight away has less of the window than a fresh one. Deliveries closer together than this are one run of the line.
      */
     static final long CHAIN_GAP_MS = 2_000L;
+    /**
+     * A run of the line whose last delivery was answered in time is counted for at most this long: a longer burst of back-to-back deliveries starts
+     * a new run, so a late report of a burst is not left under the minimum window for time it did not spend waiting. A run whose last delivery
+     * failed (the deadline, a page start) is not cut: the next one really did wait behind a hung one.
+     */
+    static final long MAX_CHAIN_MS = 10_000L;
     /** How long after a JS {@code launch} the page has to call {@code setReportHandler} before a handler kept from the run before is dropped. */
     static final long LAUNCH_GRACE_MS = 10_000L;
 
@@ -98,6 +110,7 @@ final class ReportHandlerPipeline {
     private long chainStart;
     private long lastEnd;
     private boolean ended;
+    private boolean lastFailed;
     private String lastReportId = "";
 
     ReportHandlerPipeline(final ReportHandlerState state, final Page page, final Emitter emitter, final BridgeOps.Scheduler scheduler) {
@@ -306,6 +319,7 @@ final class ReportHandlerPipeline {
         synchronized (chainLock) {
             ended = true;
             lastEnd = clock.nowMs();
+            lastFailed = failed;
             lastReportId = handle.reportId;
         }
         handle.completion.run();
@@ -319,7 +333,7 @@ final class ReportHandlerPipeline {
         final long now = clock.nowMs();
         synchronized (chainLock) {
             final boolean ownAfter = after && ended && !reportId.isEmpty() && reportId.equals(lastReportId);
-            if (handles.isEmpty() && (!ended || ownAfter || now - lastEnd >= CHAIN_GAP_MS)) {
+            if (handles.isEmpty() && (!ended || ownAfter || now - lastEnd >= CHAIN_GAP_MS || (!lastFailed && now - chainStart >= MAX_CHAIN_MS))) {
                 chainStart = now;
             }
             return windowMs - (now - chainStart);
@@ -412,10 +426,13 @@ final class ReportHandlerPipeline {
     }
 
     /**
-     * Native's deadline for the SDK's option (seconds). Unreadable, 0 (the SDK's per-callback timer is off) and negative mean the default;
+     * Native's deadline for the SDK's option (seconds). Absent or unreadable, 0 (the SDK's per-callback timer is off) and negative mean the default; {@link #OPTION_UNPARSEABLE} (present, not a number) is a short window;
      * otherwise the option less its margin, never more than {@link #LIVE_DEADLINE_MS}.
      */
     static long liveDeadlineMs(final Integer optionSeconds) {
+        if (optionSeconds != null && optionSeconds.equals(OPTION_UNPARSEABLE)) {
+            return UNPARSEABLE_DEADLINE_MS;
+        }
         if (optionSeconds == null || optionSeconds <= 0) {
             return LIVE_DEADLINE_MS;
         }

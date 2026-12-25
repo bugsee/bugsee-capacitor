@@ -203,6 +203,58 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertEqual(sent.events[3].deadlineMs, 20_000)
     }
 
+    func testALongBurstOfBackToBackDeliveriesStartsANewRunInsteadOfRunningOutOfWindow() {
+        pipeline.setPhases(before: true, after: false)
+        var done = 0
+        var lowest = Int.max
+        // 60 reports one after another, each entered 500 ms after the last one ended, each answered in 500 ms: one unbroken line for 60 s
+        for i in 0..<60 {
+            now = TimeInterval(i)
+            let before = sent.events.count
+            ask(HandlerFake("b\(i)")) { done += 1 }
+            XCTAssertEqual(sent.events.count, before + 1, "report \(i) was asked")
+            lowest = min(lowest, sent.events[before].deadlineMs)
+            now += 0.5
+            pipeline.complete(handle: "rh-\(i + 1)", failed: false)
+        }
+        XCTAssertEqual(done, 60)
+        XCTAssertGreaterThanOrEqual(lowest, Int((ReportHandlerPipeline.liveDeadline - ReportHandlerPipeline.maxChain) * 1000))
+    }
+
+    func testARunThatIsStillInFlightIsNotCutShort() {
+        pipeline.setPhases(before: true, after: false)
+        ask(HandlerFake("a")) {}   // t = 0
+        now = ReportHandlerPipeline.maxChain + 1
+        ask(HandlerFake("b")) {}   // the first is still out: this one waited behind it
+        XCTAssertEqual(sent.events[1].deadlineMs, Int((ReportHandlerPipeline.liveDeadline - now) * 1000))
+    }
+
+    func testTheMarkerIsWrittenOutsideTheStateLockAndTheLaterWriteWins() {
+        final class Probe: ReportHandlerMarker {
+            var state: ReportHandlerState?
+            var phasesReadableDuringSave: [Bool] = []
+            var saved: [Int] = []
+            func load() -> Int { 0 }
+            func save(_ phases: Int) {
+                // The SDK's callback reads `phases` under the state's lock: it must not be held while the preferences are written.
+                let done = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async { _ = self.state?.phases; done.signal() }
+                phasesReadableDuringSave.append(done.wait(timeout: .now() + 5) == .success)
+                saved.append(phases)
+            }
+        }
+        let probe = Probe()
+        let fresh = ReportHandlerState(marker: probe)
+        probe.state = fresh
+        fresh.set(ReportHandlerState.before, page: 1)
+        fresh.set(3, page: 1)
+        XCTAssertEqual(probe.phasesReadableDuringSave, [true, true])
+        XCTAssertEqual(probe.saved, [ReportHandlerState.before, 3])
+        fresh.clearUnless(page: 2, setsAtLaunch: fresh.setCount)
+        XCTAssertEqual(probe.phasesReadableDuringSave, [true, true, true])
+        XCTAssertEqual(probe.saved.last, 0)
+    }
+
     func testADeliveryWhoseWindowIsUsedUpByTheOnesBeforeItIsStrippedNotAsked() {
         pipeline.setPhases(before: true, after: true)
         var done = 0

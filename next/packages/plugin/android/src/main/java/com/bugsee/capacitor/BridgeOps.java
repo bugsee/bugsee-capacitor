@@ -1012,10 +1012,33 @@ final class BridgeOps {
     }
 
     /** What the pipeline reads for its deadline: the option the host or the SDK holds, or null when it cannot be read. */
+    private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern.compile("[+-]?\\d+(\\.\\d+)?([eE][+-]?\\d+)?");
+
+    /**
+     * The SDK's per-callback timeout in seconds: a number, or text holding one (a host may supply the option as text). Absent: null (the default).
+     * Present but neither: {@link ReportHandlerPipeline#OPTION_UNPARSEABLE}, because the SDK may then wait less than native assumes, so native takes a short window.
+     */
     private Integer handlerTimeoutSeconds() {
         final Map<String, ?> options = sdk.getLaunchOptions();
-        final Object value = options == null ? null : options.get(HANDLER_TIMEOUT_OPTION);
-        final Long whole = value instanceof Number ? PayloadJson.integral(value) : null;
+        final Object raw = options == null ? null : options.get(HANDLER_TIMEOUT_OPTION);
+        if (raw == null) {
+            return null;
+        }
+        Object value = raw;
+        if (raw instanceof CharSequence) {
+            final String text = raw.toString().trim();
+            if (!PLAIN_NUMBER.matcher(text).matches()) {
+                return ReportHandlerPipeline.OPTION_UNPARSEABLE;
+            }
+            try {
+                value = Double.valueOf(text);
+            } catch (final NumberFormatException e) {
+                return ReportHandlerPipeline.OPTION_UNPARSEABLE;
+            }
+        } else if (!(raw instanceof Number)) {
+            return ReportHandlerPipeline.OPTION_UNPARSEABLE;
+        }
+        final Long whole = PayloadJson.integral(value);
         return whole == null || whole > Integer.MAX_VALUE || whole < Integer.MIN_VALUE ? null : Integer.valueOf(whole.intValue());
     }
 

@@ -248,6 +248,7 @@ public class ReportHandlerTest {
         assertEquals(20_000L, ReportHandlerPipeline.liveDeadlineMs(60)); // never more than the default window
         assertEquals(8_000L, ReportHandlerPipeline.liveDeadlineMs(12));
         assertEquals(1_334L, ReportHandlerPipeline.liveDeadlineMs(2));
+        assertEquals(ReportHandlerPipeline.UNPARSEABLE_DEADLINE_MS, ReportHandlerPipeline.liveDeadlineMs(ReportHandlerPipeline.OPTION_UNPARSEABLE));
         assertEquals(20_000L, ReportHandlerPipeline.liveDeadlineMs(Integer.MAX_VALUE));
         assertEquals(10_000L, ReportHandlerPipeline.marginMs(100_000L));
         assertEquals(1_000L, ReportHandlerPipeline.marginMs(3_000L));
@@ -264,6 +265,34 @@ public class ReportHandlerTest {
         });
         pipeline.dispatch(false, report("r2", IssueType.Bug), false, () -> { }, LIVE);
         assertEquals("20000", emitted.get(1)[4]);
+    }
+
+    @Test
+    public void aLongBurstOfBackToBackDeliveriesStartsANewRunInsteadOfRunningOutOfWindow() {
+        handler(true, false);
+        final AtomicInteger done = new AtomicInteger();
+        long lowest = Long.MAX_VALUE;
+        // 60 reports one after another, each entered 500 ms after the last one ended, each answered in 500 ms: one unbroken line for 60 s
+        for (int i = 0; i < 60; i++) {
+            nowMs = i * 1_000L;
+            final int before = emitted.size();
+            pipeline.dispatch(false, report("b" + i, IssueType.Bug), false, done::incrementAndGet, LIVE);
+            assertEquals("report " + i + " was asked", before + 1, emitted.size());
+            lowest = Math.min(lowest, Long.parseLong(emitted.get(before)[4]));
+            nowMs += 500;
+            pipeline.complete("rh-" + (i + 1), false);
+        }
+        assertEquals(60, done.get());
+        assertTrue("no window fell under " + ReportHandlerPipeline.MIN_USEFUL_DEADLINE_MS + " ms: " + lowest, lowest >= ReportHandlerPipeline.LIVE_DEADLINE_MS - ReportHandlerPipeline.MAX_CHAIN_MS);
+    }
+
+    @Test
+    public void aRunThatIsStillInFlightIsNotCutShort() {
+        handler(true, false);
+        pipeline.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE); // t = 0
+        nowMs = ReportHandlerPipeline.MAX_CHAIN_MS + 1_000;
+        pipeline.dispatch(false, report("b", IssueType.Bug), false, () -> { }, LIVE); // the first is still out: this one waited behind it
+        assertEquals(Long.toString(ReportHandlerPipeline.LIVE_DEADLINE_MS - nowMs), emitted.get(1)[4]);
     }
 
     @Test
@@ -1022,15 +1051,37 @@ public class ReportHandlerTest {
         options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, 12);
         runtime.reportHandlers.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE);
         assertEquals("8000", emitter.handlerEvents.get(0)[4]);
-        options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, "x");
-        runtime.reportHandlers.dispatch(false, report("b", IssueType.Bug), false, () -> { }, LIVE);
-        assertEquals("20000", emitter.handlerEvents.get(1)[4]);
         options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, 1.5e12);
         runtime.reportHandlers.dispatch(false, report("c", IssueType.Bug), false, () -> { }, LIVE);
-        assertEquals("20000", emitter.handlerEvents.get(2)[4]);
+        assertEquals("20000", emitter.handlerEvents.get(1)[4]);
         when(port.getLaunchOptions()).thenReturn(null);
         runtime.reportHandlers.dispatch(false, report("d", IssueType.Bug), false, () -> { }, LIVE);
-        assertEquals("20000", emitter.handlerEvents.get(3)[4]);
+        assertEquals("20000", emitter.handlerEvents.get(2)[4]);
+    }
+
+    @Test
+    public void theOptionTypedAsTextIsParsedAndAnUnparseableOneIsAShortWindow() {
+        final FakeSdk sdk = new FakeSdk();
+        final WrapperRuntime runtime = TestSupport.runtime(new FakeEnv(), sdk);
+        final BridgeOps.SdkPort port = mock(BridgeOps.SdkPort.class);
+        new BridgeOps(runtime, null, port);
+        final java.util.Map<String, Object> options = new java.util.HashMap<>();
+        when(port.getLaunchOptions()).thenAnswer(i -> options);
+        final FakeEmitter emitter = new FakeEmitter();
+        runtime.hub.setEmitter(emitter);
+        runtime.reportHandlers.setPhases(true, true);
+        runtime.reportHandlers.setClock(() -> 0L);
+        final Object[][] cases = {
+            {"12", "8000"}, {" 12 ", "8000"}, {"12.0", "8000"}, {"1.2e1", "8000"}, {"60", "20000"}, {"0", "20000"}, {"-3", "20000"},
+            {"1e20", "20000"}, {"12.5", "20000"}, // not whole: as a number, the default
+            {"x", "2000"}, {"", "2000"}, {"12s", "2000"}, {"NaN", "2000"}, {"1d", "2000"}, {"0x10", "2000"}, {Boolean.TRUE, "2000"},
+        };
+        for (int i = 0; i < cases.length; i++) {
+            options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, cases[i][0]);
+            runtime.reportHandlers.dispatch(false, report("t" + i, IssueType.Bug), false, () -> { }, LIVE);
+            assertEquals("option " + cases[i][0], cases[i][1], emitter.handlerEvents.get(i)[4]);
+            runtime.reportHandlers.complete("rh-" + (i + 1), false);
+        }
     }
 
     @Test

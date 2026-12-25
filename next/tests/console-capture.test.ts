@@ -857,7 +857,7 @@ describe('Bugsee console capture (facade)', () => {
     }
   });
   it('a relaunch does not carry the dropped count of the earlier launch into the new one', async () => {
-    // The count is cleared when it is reported (at the stop), not at launch; the once-a-second window of the diagnostic is shared across launches.
+    // The count is cleared when it is reported (at the stop), not at launch.
     fakeTimers();
     try {
       quietConsole();
@@ -1472,6 +1472,44 @@ describe('Bugsee console capture (facade)', () => {
         console.log('resumed');
         await flushMicrotasks();
         expect(mock.named('channelLog')).toHaveLength(6);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('held lines put back by a status that closes mid-flush leave the outstanding count at zero once they are sent', async () => {
+      fakeTimers();
+      try {
+        quietConsole();
+        const { mock, bugsee } = make();
+        await launchHeld(bugsee);
+        let slow = true;
+        const late: Array<() => void> = [];
+        bugsee.setLogFilter(((e: unknown) => (slow ? new Promise((resolve) => late.push(() => resolve({ drop: false, event: e }))) : { drop: false, event: e })) as never);
+        for (let i = 0; i < 3; i += 1) console.log(`held ${i}`);
+        await flushMicrotasks();
+        mock.emitLifecycle({ name: 'Launching', data: null });
+        await flushMicrotasks(20);
+        slow = false;
+        mock.emitLifecycle({ name: 'Stopping', data: null }); // closes while the first decision is pending
+        await flushMicrotasks(20);
+        for (const release of late) release();
+        await flushMicrotasks(50);
+        expect(mock.named('channelLog')).toHaveLength(0);
+        mock.emitLifecycle({ name: 'Stopped', data: null });
+        await open(mock);
+        await flushMicrotasks(100);
+        expect(sent(mock).map((l) => l.message)).toEqual(['held 0', 'held 1', 'held 2']); // each once
+        // The cap is exact only if every held line gave its count back: a leaked one would stop the capture short of it.
+        const before = mock.named('channelLog').length;
+        mock.hangs.add('channelLog');
+        for (let batch = 0; batch < 8; batch += 1) {
+          for (let i = 0; i < 100; i += 1) {
+            console.log(`i${batch}-${i}`);
+            console.error(`e${batch}-${i}`);
+          }
+          await vi.advanceTimersByTimeAsync(6000);
+        }
+        expect(mock.named('channelLog').length - before).toBe(CONSOLE_MAX_OUTSTANDING);
       } finally {
         vi.useRealTimers();
       }

@@ -51,6 +51,68 @@ describe('lifecycle actions', () => {
     expect(await run('relaunch-new', f.api)).toBe('relaunched (status: unknown)');
     expect(f.relaunches).toEqual([undefined, { 'com.bugsee.option.capture.crash-signals': 63, 'com.bugsee.option.capture.logs': false }]);
   });
+  it('marks a relaunch in what was heard only while listening, also when it fails', async () => {
+    const f = fake();
+    await run('relaunch', f.api);
+    expect(await run('heard', f.api)).toBe('nothing yet');
+    await run('listen', f.api);
+    await run('relaunch', f.api);
+    expect(await run('heard', f.api)).toMatch(/^-- relaunch requested[^\n]*\n-- relaunch done$/);
+    const bad: LifecycleHarness = { ...f.api, relaunch: async () => Promise.reject(new Error('x')) };
+    await expect(run('relaunch', bad)).rejects.toThrow('x');
+    await expect(run('relaunch-new', bad)).rejects.toThrow('x');
+    expect((await run('heard', f.api)).split('\n').slice(-4)).toEqual(['-- relaunch requested', '-- relaunch failed', '-- relaunch requested', '-- relaunch failed']);
+    expect((await run('heard', f.api)).split('\n').slice(-2)[0]).toMatch(/^-- relaunch requested/);
+    expect((await run('heard', f.api)).split('\n').pop()).toBe('-- relaunch failed');
+    await run('unlisten', f.api);
+  });
+  it('marks the relaunch with options too, and drops the closing mark when listening was restarted meanwhile', async () => {
+    const f = fake();
+    await run('listen', f.api);
+    await run('relaunch-new', f.api);
+    expect((await run('heard', f.api)).split('\n').pop()).toBe('-- relaunch done');
+    let release!: () => void;
+    const slow: LifecycleHarness = { ...f.api, relaunch: () => new Promise<void>((r) => (release = r)) };
+    const pending = run('relaunch', slow);
+    await run('listen', f.api); // clears the record while the relaunch runs
+    release();
+    await pending;
+    expect(await run('heard', f.api)).toBe('nothing yet');
+    await run('unlisten', f.api);
+    let release2!: () => void;
+    const slow2: LifecycleHarness = { ...f.api, relaunch: () => new Promise<void>((r) => (release2 = r)) };
+    await run('listen', f.api);
+    const pending2 = run('relaunch', slow2);
+    await run('unlisten', f.api); // Stop listening during the relaunch: no closing mark
+    release2();
+    await pending2;
+    expect(await run('heard', f.api)).toBe('-- relaunch requested');
+  });
+  it('writes no marks for a relaunch that began while not listening, even if listening starts meanwhile', async () => {
+    const f = fake();
+    let release!: () => void;
+    const slow: LifecycleHarness = { ...f.api, relaunch: () => new Promise<void>((r) => (release = r)) };
+    const pending = run('relaunch', slow);
+    await run('listen', f.api);
+    release();
+    await pending;
+    expect(await run('heard', f.api)).toBe('nothing yet');
+    await run('unlisten', f.api);
+  });
+  it('puts the relaunch marks around the status changes the relaunch causes', async () => {
+    const f = fake();
+    await run('listen', f.api);
+    const api: LifecycleHarness = {
+      ...f.api,
+      relaunch: async () => {
+        f.status.forEach((l) => l('stopped' as never));
+        f.status.forEach((l) => l('launched' as never));
+      },
+    };
+    await run('relaunch', api);
+    expect((await run('heard', f.api)).split('\n')).toEqual(['-- relaunch requested', 'status stopped', 'status launched', '-- relaunch done']);
+    await run('unlisten', f.api);
+  });
   it('shows the options in effect sorted, null when not launched, and the host options', async () => {
     const f = fake();
     expect(await run('launch-options', f.api)).toBe('null (not launched)');

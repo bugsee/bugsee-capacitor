@@ -23,6 +23,23 @@ const note = (line: string): void => {
   heard = [...heard, line].slice(-MAX);
 };
 
+// A relaunch's stop reports `stopped` like an app Stop does. The tab marks its own relaunch in the record so the two can be told apart:
+// only while listening (a mark with no listener would show up after the next Start listening cleared the record).
+const relaunchWithMarks = async (api: LifecycleHarness, options?: Readonly<Record<string, unknown>>): Promise<string> => {
+  const mine = subs; // a Start listening during the relaunch replaces the record: then the later marks would be orphans
+  const listening = mine.length > 0;
+  const mark = (line: string): void => void (listening && subs === mine && note(line));
+  if (listening) note('-- relaunch requested');
+  try {
+    await (options === undefined ? api.relaunch() : api.relaunch(options));
+  } catch (e) {
+    mark('-- relaunch failed');
+    throw e;
+  }
+  mark('-- relaunch done');
+  return `relaunched (status: ${api.getStatus() ?? 'unknown'})`;
+};
+
 export const lifecycleActions: ReadonlyArray<Action<LifecycleHarness>> = [
   {
     id: 'listen',
@@ -43,7 +60,7 @@ export const lifecycleActions: ReadonlyArray<Action<LifecycleHarness>> = [
     id: 'heard',
     title: 'Show what was heard',
     call: 'listener output since Start listening',
-    expect: 'Lists events and status changes in arrival order. Nothing from before "Start listening" is replayed, except that a listener added before launch hears the status native already holds (for example `launched` after a page reload while the SDK kept running).',
+    expect: 'Lists events, status changes and the relaunch marks ("-- relaunch ..." lines) in arrival order. Nothing from before "Start listening" is replayed, except that a listener added before launch hears the status native already holds (for example `launched` after a page reload while the SDK kept running).',
     run: async () => (heard.length === 0 ? 'nothing yet' : heard.join('\n')),
   },
   {
@@ -57,15 +74,15 @@ export const lifecycleActions: ReadonlyArray<Action<LifecycleHarness>> = [
     id: 'relaunch',
     title: 'Relaunch with the same options',
     call: 'Bugsee.relaunch()',
-    expect: 'The SDK stops and launches again with the token and options of the last Launch (Setup) or relaunch (after "Relaunch with only crash signals and logs off" it replays those two options). With Start listening on, the status goes (stopping,) stopped, launching, launched. Launch must have been pressed first, otherwise the row shows bugsee.relaunch.unavailable.',
-    run: async (api) => (await api.relaunch(), `relaunched (status: ${api.getStatus() ?? 'unknown'})`),
+    expect: 'The SDK stops and launches again with the token and options of the last Launch (Setup) or relaunch (after "Relaunch with only crash signals and logs off" it replays those two options). With Start listening on, the record gets a "relaunch requested" line, then the status goes (stopping,) stopped, launching, launched, and a "relaunch done" line (or "relaunch failed"; a late launched may follow the done line; Stop listening pressed during a relaunch drops the closing mark; Start listening pressed during one clears the record, so the `stopped` of that relaunch shows with no marks), so this stopped is not mistaken for a Stop from Setup. Launch must have been pressed first, otherwise the row shows bugsee.relaunch.unavailable.',
+    run: (api) => relaunchWithMarks(api),
   },
   {
     id: 'relaunch-new',
     title: 'Relaunch with only crash signals and logs off',
     call: `Bugsee.relaunch({ '${CRASH_SIGNALS}': 63, '${LOGS}': false })`,
-    expect: 'Replaces the whole option set: every other option goes back to the SDK default. "Show the host options" then lists these two (and nothing else you did not pass); "Show the options in effect" shows capture.logs false.',
-    run: async (api) => (await api.relaunch({ [CRASH_SIGNALS]: 63, [LOGS]: false }), `relaunched (status: ${api.getStatus() ?? 'unknown'})`),
+    expect: 'Writes the same relaunch marks as the row above while listening. Replaces the whole option set: every other option goes back to the SDK default. "Show the host options" then lists these two (and nothing else you did not pass); "Show the options in effect" shows capture.logs false.',
+    run: (api) => relaunchWithMarks(api, { [CRASH_SIGNALS]: 63, [LOGS]: false }),
   },
   {
     id: 'launch-options',

@@ -337,6 +337,25 @@ describe('relaunch bookkeeping and interleaving', () => {
     await re;
     expect(seq().slice(4)).toEqual(['startBlackout', 'stop', 'endBlackout', 'launch']);
   });
+  // Characterisation of status.md "Open owner decision 9" (#110): pins what the facade does today while the owner decides.
+  it('Android: an endBlackout refused after the relaunch decided leaves the new session unblacked, and the next relaunch asks for the blackout again', async () => {
+    const { mock, bugsee } = setup();
+    const seq = (): string[] => mock.calls.map((c) => c.method).filter((m) => m === 'launch' || m === 'stop' || m === 'startBlackout' || m === 'endBlackout');
+    await bugsee.launch(TOKEN, { [MASK]: 128 });
+    await bugsee.startBlackout();
+    const gate = deferred<unknown>();
+    (mock.bridge as { endBlackout: (a: unknown) => Promise<unknown> }).endBlackout = (a) => (mock.calls.push({ method: 'endBlackout', args: a }), gate.promise);
+    const re = bugsee.relaunch();
+    const ended = bugsee.endBlackout().then(() => 'ok', (e: { code: string }) => e.code);
+    await re;
+    gate.reject({ code: 'bugsee.endBlackout.failed' });
+    expect(await ended).toBe('bugsee.endBlackout.failed');
+    expect(seq()).toEqual(['launch', 'startBlackout', 'stop', 'endBlackout', 'launch']); // no re-ask: the call counted as the app's choice
+    await bugsee.relaunch(); // before any read of the state, which would restore the choice too
+    expect(seq().slice(5)).toEqual(['stop', 'startBlackout', 'launch']); // the remembered choice went back to the confirmed start
+    mock.blackoutAnswer = false;
+    expect(await bugsee.isBlackout()).toBe(false); // asks native
+  });
   it('a relaunch whose blackout cannot be asked for again rejects startBlackout.failed, launches nothing, leaves the SDK stopped and asks again next time', async () => {
     const { mock, bugsee } = setup();
     await bugsee.launch(TOKEN, { [MASK]: 128 });
@@ -806,6 +825,12 @@ describe('relaunch', () => {
     expect(launchOptions(mock, 0)[`${K}capture.video.quality`]).toBe('Medium');
     await bugsee.relaunch({ [MASK]: 128, [`${K}capture.video.quality`]: 'high' });
     expect(launchOptions(mock, 1)[`${K}capture.video.quality`]).toBe('High');
+  });
+
+  it('Android: an enum name in another case inside the android section is sent as the constant\'s own name too', async () => {
+    const { mock, bugsee } = setup('android');
+    await bugsee.launch(TOKEN, { [MASK]: 128, android: { captureVideoMode: 'fullscreen' as never } });
+    expect(launchOptions(mock, 0)[`${K}capture.video.mode`]).toBe('Fullscreen');
   });
 
   it('iOS: an option text native would refuse (a lone surrogate) is rejected before the SDK is stopped', async () => {

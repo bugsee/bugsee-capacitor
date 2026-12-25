@@ -44,6 +44,8 @@ describe('tokenFingerprint', () => {
   it('is the first 16 hex characters of the SHA-256 of the trimmed token, and never contains the token', () => {
     const fp = tokenFingerprint(TOKEN);
     expect(fp).toBe(reference(TOKEN).slice(0, 16));
+    // The same value the Android TestKit test (android/harness/token-fingerprint) expects of the Gradle script for this token.
+    expect(fp).toBe('4272d53bbf664c49');
     expect(fp).toMatch(/^[0-9a-f]{16}$/);
     expect(TOKEN).not.toContain(fp!);
     expect(tokenFingerprint(`  ${TOKEN}\r\n`)).toBe(fp);

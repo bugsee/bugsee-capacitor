@@ -100,7 +100,7 @@ tasks.register('verifyMergedManifest') {
     }
 }
 
-// One command: compile against the pinned artefacts, run the JVM tests, lint NewApi at minSdk 22, check the manifest merge.
+// One command: compile against the pinned artefacts, run the JVM tests, lint NewApi at minSdk 22, check the manifest merge, run the TestKit tests of the build-token fingerprint.
 tasks.register('harnessCheck') {
-    dependsOn ':bugsee-plugin:compileDebugJavaWithJavac', ':bugsee-plugin:testDebugUnitTest', ':bugsee-plugin:lintDebug', 'verifyMergedManifest'
+    dependsOn ':bugsee-plugin:compileDebugJavaWithJavac', ':bugsee-plugin:testDebugUnitTest', ':bugsee-plugin:lintDebug', 'verifyMergedManifest', ':token-fingerprint:test'
 }

@@ -19,3 +19,6 @@ project(':bugsee-plugin').projectDir = new File(settingsDir, '..')
 
 include ':app'
 project(':app').projectDir = new File(settingsDir, 'app')
+
+include ':token-fingerprint'
+project(':token-fingerprint').projectDir = new File(settingsDir, 'token-fingerprint')

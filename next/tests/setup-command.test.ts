@@ -146,6 +146,7 @@ describe.each(['capacitor6', 'capacitor8'] as const)('%s project', (name) => {
     expect(r.stdout).toContain('android/bugsee.properties');
     expect(r.stdout).toContain('BUGSEE_APP_TOKEN');
     expect(r.stdout).toContain('BUGSEE_ENDPOINT');
+    expect(r.stdout).toContain('com.bugsee.android.APP_TOKEN meta-data entry of the manifest (not recommended: the build token check cannot see it), the plugin uploads nothing');
   });
 
   it('writes the Gradle plugin lines and the post-action, no dSYM phase, by default', () => {

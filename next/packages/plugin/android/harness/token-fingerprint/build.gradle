@@ -1,0 +1,27 @@
+// Gradle TestKit tests of the build-token fingerprint that ../../build.gradle records (contract A48): each one runs a real Gradle build
+// of a small throwaway project that applies that very script, so the conditions of the script (plugin applied, token source, per-variant
+// tokens, environment variable, opt-out) are checked end to end. Not published (the harness is outside package.json "files").
+plugins {
+    id 'java'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    testImplementation gradleTestKit()
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.withType(Test).configureEach {
+    // The script under test and the SDK location the nested builds use; the tests fail (not skip) when one of these is missing.
+    systemProperty 'bugsee.pluginAndroidDir', project(':bugsee-plugin').projectDir.absolutePath
+    systemProperty 'bugsee.gradleUserHome', gradle.gradleUserHomeDir.absolutePath
+    systemProperty 'bugsee.localProperties', new File(rootProject.projectDir, 'local.properties').absolutePath
+    inputs.file(new File(project(':bugsee-plugin').projectDir, 'build.gradle')).withPropertyName('scriptUnderTest')
+    inputs.file(new File(rootProject.projectDir, 'local.properties')).withPropertyName('sdkLocation')
+    // A nested Gradle build with the Android Gradle plugin is slow on a cold cache.
+    timeout = java.time.Duration.ofMinutes(25)
+}

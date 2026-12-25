@@ -337,6 +337,25 @@ describe('relaunch bookkeeping and interleaving', () => {
     await re;
     expect(seq().slice(4)).toEqual(['startBlackout', 'stop', 'endBlackout', 'launch']);
   });
+  // Characterisation of status.md "Open owner decision 9" (#110): pins what the facade does today while the owner decides.
+  it('Android: an endBlackout refused after the relaunch decided leaves the new session unblacked, and the next relaunch asks for the blackout again', async () => {
+    const { mock, bugsee } = setup();
+    const seq = (): string[] => mock.calls.map((c) => c.method).filter((m) => m === 'launch' || m === 'stop' || m === 'startBlackout' || m === 'endBlackout');
+    await bugsee.launch(TOKEN, { [MASK]: 128 });
+    await bugsee.startBlackout();
+    const gate = deferred<unknown>();
+    (mock.bridge as { endBlackout: (a: unknown) => Promise<unknown> }).endBlackout = (a) => (mock.calls.push({ method: 'endBlackout', args: a }), gate.promise);
+    const re = bugsee.relaunch();
+    const ended = bugsee.endBlackout().then(() => 'ok', (e: { code: string }) => e.code);
+    await re;
+    gate.reject({ code: 'bugsee.endBlackout.failed' });
+    expect(await ended).toBe('bugsee.endBlackout.failed');
+    expect(seq()).toEqual(['launch', 'startBlackout', 'stop', 'endBlackout', 'launch']); // no re-ask: the call counted as the app's choice
+    mock.blackoutAnswer = false;
+    expect(await bugsee.isBlackout()).toBe(false); // asks native
+    await bugsee.relaunch();
+    expect(seq().slice(5)).toEqual(['stop', 'startBlackout', 'launch']); // the remembered choice went back to the confirmed start
+  });
   it('a relaunch whose blackout cannot be asked for again rejects startBlackout.failed, launches nothing, leaves the SDK stopped and asks again next time', async () => {
     const { mock, bugsee } = setup();
     await bugsee.launch(TOKEN, { [MASK]: 128 });

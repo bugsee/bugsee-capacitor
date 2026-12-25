@@ -66,6 +66,20 @@ function maskStrings(text) {
   return out;
 }
 
+/** True when a quote opens a string that does not end on its line (slashy and triple-quoted strings, which the string scan does not know). */
+function hasUnclosedQuote(text) {
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      if (text[j] !== c) return true;
+      i = j + 1;
+    } else i++;
+  }
+  return false;
+}
+
 const ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '\\': '\\', '"': '"', "'": "'", $: '$' };
 /** The value of the body of a quoted Groovy or Kotlin string (`\"`, `\\`, `\$`, `\uXXXX` and the usual control escapes); undefined for any other escape. */
 function decodeEscapes(body) {
@@ -115,6 +129,8 @@ function distinct(values, what, where) {
 /** `{ version, build }` from the text of an app module's build.gradle or build.gradle.kts. */
 export function androidVersion(gradleText, where = 'build.gradle') {
   const text = stripGradleComments(gradleText);
+  // Slashy and triple-quoted strings are not read: a quote that is not closed on its line could hide a real assignment from the key scan.
+  if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line (a slashy or triple-quoted string?), which this helper does not read. ${HAND}`);
   // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   const code = maskStrings(text);
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.
@@ -276,9 +292,9 @@ export function iosVersion(pbxText, readPlist, { target, configuration } = {}) {
       };
       const value = resolveSetting(fromPlist === undefined ? raw : xmlUnescape(raw), settings, `${what} (${plistKey})`, where2, check);
       if (value === '') fail(`${where2}: ${what} is empty. ${HAND}`);
-      // A generated value applies only to a key the plist lacks: an INFOPLIST_FILE that the target's .xcconfig sets (not read) could carry a literal for it.
-      if (fromPlist === undefined && own[name].base && own[name].settings.INFOPLIST_FILE === undefined) {
-        fail(`${where2}: the target uses an .xcconfig, which is not read, and sets no INFOPLIST_FILE in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
+      // A generated value applies only to a key the plist lacks: an INFOPLIST_FILE that the target's or the project's .xcconfig sets (not read) could carry a literal for it.
+      if (fromPlist === undefined && ((own[name].base && own[name].settings.INFOPLIST_FILE === undefined) || (inherited[name]?.base && settings.INFOPLIST_FILE === undefined))) {
+        fail(`${where2}: the target or the project uses an .xcconfig, which is not read, and no INFOPLIST_FILE is set in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
       }
       return value;
     };

@@ -71,13 +71,20 @@ describe('androidVersion', () => {
     // The real thing next to it is still seen.
     expect(() => androidVersion(gradle('        versionCode 4\n        versionName "1.2"\n        buildConfigField "String", "versionName", "\\"x\\""\n        versionNameSuffix "-x"'))).toThrow(/versionNameSuffix is set/);
   });
+  it('refuses a string it cannot scan (slashy, triple-quoted) rather than let it hide an assignment', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def s = /it\'s/ ; versionName "9.9" } }'))).toThrow(/not closed on its line/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        def t = """a\nb"""'))).toThrow(/not closed on its line/);
+  });
+  it('reads a Kotlin buildConfigField with an interpolation inside defaultConfig', () => {
+    expect(androidVersion(gradle('        versionCode = 2\n        versionName = "1.1"\n        buildConfigField("String", "V", "\\"$versionName\\"")'))).toEqual({ version: '1.1', build: '2' });
+  });
   it('decodes backslash escapes in a version name and refuses an escape it does not know', () => {
     expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0 \\"beta\\""')).version).toBe('1.0 "beta"');
     expect(androidVersion(gradle("        versionCode 1\n        versionName 'it\\'s \\\\ 1\\$'")).version).toBe("it's \\ 1$");
     expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0\\u002d2"')).version).toBe('1.0-2');
     expect(androidVersion(gradle('        versionCode 1\n        versionName "a\\$b"')).version).toBe('a$b');
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\q"'))).toThrow(/versionName is not a literal/);
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\"'))).toThrow(/versionName is not a literal/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\"'))).toThrow(/not closed on its line/);
     // An unescaped $ is still an interpolation.
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.$x"'))).toThrow(/versionName is not a literal/);
   });
@@ -162,11 +169,15 @@ describe('iosVersion', () => {
   it('refuses a generated plist when the target .xcconfig may name an Info.plist, also with literal versions in the target', () => {
     const base = 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tGENERATE';
     const text = pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }).replace('buildSettings = {\n\t\t\t\tGENERATE', base);
-    expect(() => iosVersion(text, none)).toThrow(/sets no INFOPLIST_FILE in the project file/);
+    expect(() => iosVersion(text, none)).toThrow(/no INFOPLIST_FILE is set in the project file/);
     // The same project without an .xcconfig is read, and with INFOPLIST_FILE in the target the plist is read as before.
     expect(iosVersion(pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }), none)).toEqual({ version: '2.0', build: '8' });
     const withPlist = pbx({ Debug: `${TEMPLATE}\nGENERATE_INFOPLIST_FILE = YES;` }).replace('buildSettings = {\n\t\t\t\tINFOPLIST', base.replace('GENERATE', 'INFOPLIST'));
     expect(iosVersion(withPlist, placeholders)).toEqual({ version: '1.4', build: '12' });
+  });
+  it('refuses a generated plist when only the project .xcconfig may name an Info.plist', () => {
+    const text = pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }, { Debug: 'SDKROOT = iphoneos;' }).replace('buildSettings = {\n\t\t\t\tSDKROOT', 'baseConfigurationReference = ABCD0002 /* p.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tSDKROOT');
+    expect(() => iosVersion(text, none)).toThrow(/the target or the project uses an .xcconfig/);
   });
   it('refuses a project without an Info.plist path that does not generate one, and a preprocessed plist', () => {
     expect(() => iosVersion(pbx({ Debug: 'MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }), none)).toThrow(/no INFOPLIST_FILE, and GENERATE_INFOPLIST_FILE is not YES/);

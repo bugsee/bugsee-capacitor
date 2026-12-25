@@ -433,6 +433,11 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('foo/<@https://h/a.js?u=a@b:1:2')).toEqual([{ function: 'foo/<', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('global code@https://u:p@h/a.js:1:2')).toEqual([{ function: 'global code', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
   });
+  it('a function and a file are each cut at 512 characters when the frame is cut at a later @', () => {
+    const [frame] = parseStack(`${'k'.repeat(600)}@x@capacitor://localhost/${'a'.repeat(600)}.js:1:2`);
+    expect(frame?.function).toHaveLength(512);
+    expect(frame?.file).toHaveLength(512);
+  });
   it('a no-function frame is cut at 512 characters', () => {
     expect(parseStack(`https://h/${'a'.repeat(600)}@b:1:2`)[0]?.file).toHaveLength(512);
   });

@@ -127,6 +127,7 @@ function distinct(values, what, where) {
 export function androidVersion(gradleText, where = 'build.gradle') {
   const text = stripGradleComments(gradleText);
   // Slashy and triple-quoted strings are not read: a quote that is not closed on its line could hide a real assignment from the key scan.
+  if (/"""|'''/.test(text)) fail(`${where}: a triple-quoted string, which this helper does not read. ${HAND}`);
   if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line (a slashy or triple-quoted string?), which this helper does not read. ${HAND}`);
   const code = maskStrings(text);
   // A version key that the masking hid must sit in a buildConfigField or resValue argument list (and not in a `${...}`, which is code): anything else
@@ -136,7 +137,7 @@ export function androidVersion(gradleText, where = 'build.gradle') {
     const prefix = text.slice(text.lastIndexOf('\n', k.index) + 1, k.index);
     const line = text.slice(text.lastIndexOf('\n', k.index) + 1, (text.indexOf('\n', k.index) + 1 || text.length + 1) - 1);
     // Nothing but the call on its line: no `;` and no `/`, so no second statement and no slashy string can sit after it.
-    if (!/^\s*(?:buildConfigField|resValue)\b[^;/]*$/.test(line) || prefix.includes('${')) fail(`${where}: ${k[0]} appears inside a string that is not a buildConfigField or resValue argument, which this helper does not read. ${HAND}`);
+    if (!/^\s*(?:buildConfigField|resValue)\b[^;/]*$/.test(line) || prefix.includes('${')) fail(`${where}: ${k[0]} appears inside a string, and not in a buildConfigField or resValue call that is alone on its line (one line, no semicolon, no slash, no interpolation), which this helper does not read. ${HAND}`);
   }
   // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.

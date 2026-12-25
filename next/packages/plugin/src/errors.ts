@@ -92,8 +92,8 @@ function frameFrom(m: RegExpExecArray): Frame {
 }
 
 /**
- * What a script location starts with: `https://`, `capacitor://`, `webpack-internal:///` (also behind `blob:`), or an absolute or
- * protocol-relative path (a `/` that does not start SpiderMonkey's `/<` anonymous-function marker). A function name practically never does;
+ * What a script location starts with: any `scheme://` (`https://`, `capacitor://`, `webpack-internal:///`, also behind `blob:`), or an absolute or
+ * protocol-relative path (a `/` that does not start SpiderMonkey's `/<` anonymous-function marker, or `//<`). A function name practically never does;
  * one that did would be read as a file.
  */
 const LOCATION_START = /^(?:(?:blob:)?[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/(?!\/?<))/;
@@ -103,7 +103,7 @@ const LOCATION_START = /^(?:(?:blob:)?[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/(?!\/?<))/;
  * tail) starts like a script location, the frame has no function of its own and that `@` belongs to the file (an `@` in its query, `https://h/a.js?u=a@b:1:2`, in its path,
  * `http://localhost:5173/@vite/client:1:2`, in its fragment, or in userinfo): the whole line before `:line:col` is the file. The userinfo
  * of a URL is kept as written. Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a `data:` URL
- * or after leading whitespace (engines do not indent these frames); the text before the `@` is then read as the function, so a query there
+ * after leading whitespace or a BOM (engines do not indent these frames), behind an upper-case `BLOB:` or in an opaque `blob:null/` URL; the text before the `@` is then read as the function, so a query there
  * reaches `function`, which is not stripped.
  */
 function locationFrame(line: string): Frame | undefined {

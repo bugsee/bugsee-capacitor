@@ -337,11 +337,17 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('a.js#x@y:1:2')).toEqual([{ function: 'a.js#x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
+    expect(parseStack('blob:null/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:null/uuid?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('  https://h/a.js?u=a@b:1:2')).toEqual([{ function: '  https://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
   });
   it('a blob: URL with an @ in its query or fragment is a location', () => {
     expect(parseStack('blob:https://h/uuid?u=a@b:1:2')[0]).toEqual({ function: '', file: 'blob:https://h/uuid', line: 1, column: 2 });
     expect(parseStack('blob:https://h/uuid#a@b:1:2')[0]?.file).toBe('blob:https://h/uuid');
+  });
+  it('a no-function frame between frames that have functions keeps its own location', () => {
+    expect(parseStack('a@https://h/a.js:1:2\nhttps://h/b.js?u=x@y:3:4\nc@https://h/c.js:5:6').map((f) => [f.function, f.file])).toEqual([
+      ['a', 'https://h/a.js'], ['', 'https://h/b.js'], ['c', 'https://h/c.js'],
+    ]);
   });
   it('a no-function frame with trailing whitespace, and a //< name that is not a location', () => {
     expect(parseStack('https://h/a.js?u=a@b:1:2 \t')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);

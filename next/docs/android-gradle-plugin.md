@@ -151,7 +151,7 @@ by the same plugin with no further setting. Check your keep rules for the Capaci
 
 CI builds a minified release of the Playground with a placeholder token and `BUGSEE_ENDPOINT` set to an address nothing listens on: it checks that R8 writes
 `mapping.txt`, that the plugin's `uploadBugsee<Variant>Mapping` task runs on it and reaches for the endpoint (the connection is refused, so nothing is stored).
-It does not check that the backend accepts the mapping.
+The native-symbol and build-registration tasks must try the endpoint too, and no Bugsee host other than `download.bugsee.com` (where the CLI comes from) may appear in the log. It does not check that the backend accepts the mapping.
 
 ## What the plugin changes in your manifest
 

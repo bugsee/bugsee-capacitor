@@ -10,7 +10,7 @@ This repository holds two implementations. Both are named `bugsee-capacitor` in 
 | | Folder | State |
 |---|---|---|
 | **Next generation (this README)** | [`next/packages/plugin`](next/packages/plugin) | Marked `"private": true` (version `0.0.0`), so `npm publish` refuses it by design. It replaces the legacy plugin at a planned cut-over (see [`next/docs/design.md`](next/docs/design.md), "Packaging decisions"). The release workflow is tracked in [#20](https://github.com/bugsee/bugsee-capacitor/issues/20). |
-| Legacy plugin | repository root (`package.json`, `src/`, `ios/`, `android/`) | The earlier implementation, not documented here and not the one this README describes. Its pinned native versions are in `version.txt`. |
+| Legacy plugin | repository root (`package.json`, `src/`, `ios/`, `android/`) | The earlier implementation, not documented here and not the one this README describes. The native versions it records are in `version.txt`. |
 
 Until the cut-over there is no release of the next-generation package to install from a registry: when this README was
 last checked, `npm view bugsee-capacitor` found no package on the npm registry. Build and install it from this repository, as below.
@@ -85,8 +85,9 @@ script build file); the docs below give the manual steps (the Bugsee Gradle plug
   [`next/docs/ios-dsym-upload.md`](next/docs/ios-dsym-upload.md) and [`next/docs/ios-build-registration.md`](next/docs/ios-build-registration.md).
 - **JavaScript source maps** (build plugins from the public `bugsee/bugsee-javascript` repository; stamp, upload, delete before `cap sync`):
   [`next/docs/source-maps.md`](next/docs/source-maps.md).
-- **Build token check** (the build records a fingerprint of the token it uploads for and `launch()` compares it with its own; the mismatch line goes only to a
-  diagnostic sink, which the default `Bugsee` import does not have, so read the doc for what is visible to an app today):
+- **Build token check** (some builds record a fingerprint of the token they upload for, and `launch()` compares it with its own; which builds record one depends on the
+  setup mode and on where the token is given, and the mismatch line goes only to a diagnostic sink, which the default `Bugsee` import does not have; read the doc
+  for what an app sees today):
   [`next/docs/build-token-check.md`](next/docs/build-token-check.md).
 
 ## Use it
@@ -160,12 +161,14 @@ options and then do nothing; the web platform as a whole is listed as not starte
 
 - Console lines of the WebView can reach the native log capture as well, so a line can appear twice, and `setLogFilter` does not reach the native
   copy (redaction gap, tracked as [#158](https://github.com/bugsee/bugsee-capacitor/issues/158) for Android and [#163](https://github.com/bugsee/bugsee-capacitor/issues/163) for the iOS copy; details in [`next/docs/design.md`](next/docs/design.md)).
-- Capacitor logs plugin payloads in debug builds, so a token passed to `launch` can show up in logcat or the Xcode console of a debug build.
+- Capacitor logs plugin payloads in debug builds, so a token passed to `launch` can show up in logcat or the Xcode console, and on an iPhone it reached the
+  session log, so it can end up in a report. Set Capacitor's `loggingBehavior` to `none` (`production` keeps logging on in every build); see A13 in
+  [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md).
 - Nothing has run against a real token yet; the current verification state is in [`next/docs/status.md`](next/docs/status.md).
 
 ## Contributing and the sample app
 
 [`next/examples/playground`](next/examples/playground) is a sample app and the device-verification tool (its README explains how to run it with a
-token pasted or scanned on the device). Run the tests with `cd next && npm ci && npx vitest run`.
+token pasted or scanned on the device). Run the tests with `cd next && npm ci && (cd examples/playground && npm ci) && npx vitest run` (the suite includes the Playground's tests).
 
 `MIGRATION_PLAN.md` is the historical Cordova to Capacitor plan for the legacy plugin; `example/` is the legacy plugin's example app.

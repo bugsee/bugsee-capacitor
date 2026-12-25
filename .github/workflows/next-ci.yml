@@ -11,18 +11,22 @@ name: next CI
 # The `changes` job decides which native jobs a pull request needs (path filters below). A job that is not needed is SKIPPED (job-level `if`), never
 # missing, so a required status check on it would still be satisfied. Every push to main and every manual run executes everything, and so does a
 # pull request when the filter itself fails. `js` always runs. The iOS jobs use the Intel macOS 15 image (`macos-15-intel`): it carries the pinned
-# Xcode 26.3 and the same simulator runtimes as the arm64 image. A change outside next/ and this file does not start the workflow at all (`on.paths`).
+# Xcode 26.3 and the same simulator runtimes as the arm64 image. A change outside next/, this file, README.md and version.txt (both read by tests/readme.test.ts) does not start the workflow at all (`on.paths`).
 
 on:
   pull_request:
     paths:
       - "next/**"
       - ".github/workflows/next-ci.yml"
+      - "README.md"
+      - "version.txt"
   push:
     branches: [main]
     paths:
       - "next/**"
       - ".github/workflows/next-ci.yml"
+      - "README.md"
+      - "version.txt"
   workflow_dispatch:
 
 concurrency:

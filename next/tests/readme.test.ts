@@ -3,7 +3,7 @@
 // (private, 0.0.0); that every `Bugsee.<name>(` of its API overview is a function of the facade; and that every relative link and every
 // code-formatted `next/` path exists; and that version.txt (which example/README.md and MIGRATION_PLAN.md point to) still names the legacy Gradle plugin pin. Other prose is not checked.
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Bugsee } from 'bugsee-capacitor';
 
@@ -40,9 +40,9 @@ describe('README.md matches the pinned files', () => {
     expect(row('Bugsee Android Gradle plugin (')).toContain(`| ${pins.android.gradlePlugin} |`);
     // Every dotted version number on a line that names the plugin (`com.bugsee.android.gradle`, "Gradle plugin") must be the pin; the
     // minimums on those lines (AGP 8.6.0, Gradle 8.7) are the setup command's and are checked in the next test.
-    const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Android Gradle plugin|Gradle plugin/.test(l));
+    const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Gradle plugin/.test(l.replace(/Kotlin Gradle plugin/g, '')));
     const withoutMinimums = (l: string): string => l.replace(/(?:older than|Android Gradle plugin) 8\.6\.0|Gradle 8\.7(?![\d.])/g, '');
-    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+\.\d+(?![\d.])/g)].map((m) => m[0]));
+    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?![\d.])/g)].map((m) => m[0]));
     expect(versions.length).toBeGreaterThan(1);
     for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
   });
@@ -58,8 +58,8 @@ describe('README.md matches the pinned files', () => {
   });
   it('the Gradle plugin minimums it states are the ones the setup command enforces', () => {
     const pinsFile = readFileSync(join(plugin, 'setup/pins.mjs'), 'utf8');
-    expect(pinsFile).toContain('MIN_AGP = [8, 6, 0]');
-    expect(pinsFile).toContain('MIN_GRADLE = [8, 7, 0]');
+    expect(pinsFile).toMatch(/MIN_AGP\s*=\s*\[\s*8,\s*6,\s*0\s*\]/);
+    expect(pinsFile).toMatch(/MIN_GRADLE\s*=\s*\[\s*8,\s*7,\s*0\s*\]/);
     expect(readme).toContain('8.6.0 or later and Gradle 8.7 or later');
     expect(readme).toContain('older than 8.6.0');
   });
@@ -91,7 +91,16 @@ describe('README.md API overview and links', () => {
   it('every relative link and code-formatted next/ path exists', () => {
     const links = [...readme.matchAll(/\]\((?!https?:|#)([^)#\s]+)/g)].map((m) => m[1]!);
     expect(links.length).toBeGreaterThan(10);
-    for (const l of links) expect(existsSync(resolve(dirname(join(repo, 'README.md')), l)), l).toBe(true);
-    for (const m of readme.matchAll(/`(next\/[A-Za-z0-9_./-]+)`/g)) expect(existsSync(join(repo, m[1]!)), m[1]).toBe(true);
+    // Exact case: a case-insensitive file system (macOS) would accept a link that breaks on GitHub.
+    const exists = (rel: string): boolean => {
+      let dir = repo;
+      for (const part of rel.split('/').filter((x) => x && x !== '.')) {
+        if (!readdirSync(dir).includes(part)) return false;
+        dir = join(dir, part);
+      }
+      return existsSync(dir);
+    };
+    for (const l of links) expect(exists(l), l).toBe(true);
+    for (const m of readme.matchAll(/`(next\/[A-Za-z0-9_./-]+)`/g)) expect(exists(m[1]!), m[1]).toBe(true);
   });
 });

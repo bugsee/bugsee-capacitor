@@ -39,16 +39,16 @@ git clone https://github.com/bugsee/bugsee-capacitor.git
 cd bugsee-capacitor
 npm ci                            # workspace tooling needs Node 22.12 or later
 npx tsc -b packages/plugin        # builds packages/plugin/dist, which the tarball carries
-cd packages/plugin && npm pack    # writes bugsee-capacitor-0.0.0.tgz (npm drops the scope from the file name)
+cd packages/plugin && npm pack    # writes bugsee-capacitor-0.0.0.tgz (npm turns `@bugsee/capacitor` into `bugsee-capacitor` in the file name)
 
 cd /path/to/your-app
 npm install /path/to/bugsee-capacitor/packages/plugin/bugsee-capacitor-0.0.0.tgz
 npx cap sync
 ```
 
-Once it is published, the install is `npm install @bugsee/capacitor`. The package name is scoped; what `npx cap sync` derives from it was checked with Capacitor 6.2.4 and 8.7.1:
+Once it is published, the install is `npm install @bugsee/capacitor`. The package name is scoped; what `npx cap sync` derives from it was checked with `npx cap sync` on Capacitor 6.2.4 and 8.7.1 (`tests/package-name.test.ts` pins the derivation against the installed Capacitor CLI):
 the Gradle project is `:bugsee-capacitor` (the Capacitor CLI drops the `@` and turns the `/` into `-`), the CocoaPods pod and the Swift package and product are `BugseeCapacitor`
-(the CLI camel-cases the package name, which is why `BugseeCapacitor.podspec` and `Package.swift` keep that name), and the plugin is found at `node_modules/@bugsee/capacitor`.
+(the CLI camel-cases the package name, which is why `packages/plugin/BugseeCapacitor.podspec` and `packages/plugin/Package.swift` keep that name), and the plugin is found at `node_modules/@bugsee/capacitor`.
 
 The package is ESM only: import it through your bundler (Vite, webpack, Rollup). The sample app in
 [`examples/playground`](examples/playground) uses the workspace folder directly (`"@bugsee/capacitor": "file:../../packages/plugin"`).
@@ -68,17 +68,17 @@ The plugin declares `com.bugsee:bugsee-android` and `com.bugsee:bugsee-android-n
 
 ## Set up the build integrations
 
-The command is the `bugsee-capacitor` binary of the package (its name is not the scoped package name). Run it from your app's root, after `npm install @bugsee/capacitor`,
-so that `npx` finds the installed binary: outside an app that has the package, `npx bugsee-capacitor` would look the unscoped name up on the registry, which is not this package.
-`npx @bugsee/capacitor setup` runs the same command.
+Run the command from your app's root, after `npm install @bugsee/capacitor`. The package has one binary, named `bugsee-capacitor`, and `npx @bugsee/capacitor` runs it, so the
+command names the scoped package and never the unscoped name `bugsee-capacitor` (which is not this package and would be looked up on the registry when it is not installed locally).
+With the package installed, `npx bugsee-capacitor setup` runs the same command.
 
 ```sh
-npx bugsee-capacitor setup --dry-run   # prints a diff of what it would change, writes nothing
-npx bugsee-capacitor setup             # Bugsee Gradle plugin (Android) and the iOS Archive post-action
-npx bugsee-capacitor setup --undo      # removes exactly what it added
+npx @bugsee/capacitor setup --dry-run   # prints a diff of what it would change, writes nothing
+npx @bugsee/capacitor setup             # Bugsee Gradle plugin (Android) and the iOS Archive post-action
+npx @bugsee/capacitor setup --undo      # removes exactly what it added
 ```
 
-`npx bugsee-capacitor setup --help` lists the options (`--android`, `--ios`, `--ios-mode post-action|dsym-phase|both`, `--ios-target`,
+`npx @bugsee/capacitor setup --help` lists the options (`--android`, `--ios`, `--ios-mode post-action|dsym-phase|both`, `--ios-target`,
 `--ios-configuration`, `--root`). The command is idempotent and never writes your app token: it tells you where the token goes.
 It refuses, without changing a file, when it cannot edit a project safely (for example an Android Gradle Plugin (AGP) older than 8.6.0 or a Kotlin
 script build file); the docs below give the manual steps (the Bugsee Gradle plugin also needs the Kotlin Gradle plugin on the build classpath, even in a Java-only app, which the command adds unless the project already declares one).

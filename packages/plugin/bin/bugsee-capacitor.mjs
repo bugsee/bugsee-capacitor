@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// `npx bugsee-capacitor setup`: wires the Bugsee build integrations (symbol and build-info upload) into a Capacitor app's native projects.
+// `npx @bugsee/capacitor setup`: wires the Bugsee build integrations (symbol and build-info upload) into a Capacitor app's native projects.
 // Not part of the library's public API (src/index.ts): this is a command for the developer's machine, run once or from a sync hook.
 import { applyChanges, IOS_MODES, planSetup, renderDiff } from '../setup/setup.mjs';
 import { failureKind, refusalReason, SetupRefusal } from '../setup/text.mjs';
 
-const HELP = `Usage: npx bugsee-capacitor setup [options]
+const HELP = `Usage: npx @bugsee/capacitor setup [options]
 
 Wires the Bugsee build integrations into the native projects of a Capacitor app:
   Android  the Bugsee Gradle plugin (android/build.gradle, android/app/build.gradle)
@@ -66,7 +66,7 @@ if (command === undefined || command === '-h' || command === '--help' || command
   process.exit(command === undefined ? 2 : 0);
 }
 if (command !== 'setup') {
-  console.error(`bugsee-capacitor: unknown command "${command}". Usage: npx bugsee-capacitor setup [options] (see --help).`);
+  console.error(`bugsee-capacitor: unknown command "${command}". Usage: npx @bugsee/capacitor setup [options] (see --help).`);
   process.exit(2);
 }
 

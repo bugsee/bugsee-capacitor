@@ -4,14 +4,14 @@ Native iOS crashes are symbolicated on the Bugsee server with the dSYMs of the e
 
 The same steps apply whether the app uses Swift Package Manager (the default of the Capacitor 8 template, available from Capacitor 7) or CocoaPods (Capacitor 6, and a project that chooses it on a later version). They were run on a Capacitor 8 SPM project and a Capacitor 6 CocoaPods project; a Capacitor 7 project was not run. The Playground sample app gets the phase automatically (see the end of this page).
 
-## Quick setup: `npx bugsee-capacitor setup --ios-mode dsym-phase`
+## Quick setup: `npx @bugsee/capacitor setup --ios-mode dsym-phase`
 
 From the root of your app, with `@bugsee/capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../README.md)):
 
 ```sh
-npx bugsee-capacitor setup --ios --ios-mode dsym-phase --dry-run   # prints a diff, writes nothing
-npx bugsee-capacitor setup --ios --ios-mode dsym-phase             # does steps 3 and 4 below
-npx bugsee-capacitor setup --ios --undo                            # removes exactly what the setup added
+npx @bugsee/capacitor setup --ios --ios-mode dsym-phase --dry-run   # prints a diff, writes nothing
+npx @bugsee/capacitor setup --ios --ios-mode dsym-phase             # does steps 3 and 4 below
+npx @bugsee/capacitor setup --ios --undo                            # removes exactly what the setup added
 ```
 
 It adds the "Bugsee: Upload dSYMs" phase as the last phase of the app target, turns user script sandboxing off for the target and makes sure Release produces dSYMs. It works on a Swift Package Manager and a CocoaPods project and is safe to run again. It records the build settings it added (and any scheme file it created, with `--ios-mode both`) in `ios/App/.bugsee-capacitor-setup.json`, so that `--undo` removes those and nothing the project had before; commit that file with the project. The phase serves one application target (a second target is refused: use the post-action, which works for each). The path to the script follows where `@bugsee/capacitor` is installed (a hoisted monorepo install works). It never writes your token (step 5 is yours), and `npm install --save-dev @bugsee/cli` (step 1) is still yours too.

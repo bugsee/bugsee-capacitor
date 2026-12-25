@@ -4,14 +4,14 @@ A Capacitor iOS app does not tell Bugsee about the build it came from. To get th
 
 The public Bugsee iOS documentation describes the build record as holding the bundle identifier, version and build number, the executable's Mach-O UUID, version control context (commit, branch), the Xcode version, build timings and the dependency graph; no IPA bytes are sent by default. By default the CLI registers Archive actions of Release configurations only: as observed with `@bugsee/cli` 0.10.0, a configuration whose name contains "Release" in any case (`Release`, `Release-Prod`) qualifies, and one that does not (`Staging`, `AppStore`, `Debug`) is skipped unless `BUGSEE_BUILD_INFO_ALL_CONFIGURATIONS=1` is set.
 
-## Quick setup: `npx bugsee-capacitor setup`
+## Quick setup: `npx @bugsee/capacitor setup`
 
 From the root of your app, with `@bugsee/capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../README.md)):
 
 ```sh
-npx bugsee-capacitor setup --ios --dry-run   # prints a diff of what would change, writes nothing
-npx bugsee-capacitor setup --ios             # adds the post-action (this page's default; the Android project too without --ios)
-npx bugsee-capacitor setup --ios --undo      # removes exactly what the setup added
+npx @bugsee/capacitor setup --ios --dry-run   # prints a diff of what would change, writes nothing
+npx @bugsee/capacitor setup --ios             # adds the post-action (this page's default; the Android project too without --ios)
+npx @bugsee/capacitor setup --ios --undo      # removes exactly what the setup added
 ```
 
 The default is the post-action recommended below. It does step 3 of "Set it up": it adds the "Bugsee: Register the build" action to the Archive action of every shared scheme that builds the app target (with the path to the script following where `@bugsee/capacitor` is installed), or, when the project has no shared scheme for it (the Capacitor template has none), writes a shared scheme named after the target. It touches no build setting and writes no token; steps 1 and 4 (the CLI, the token in the environment) are yours. It is safe to run again. `--undo` removes the action; it deletes a scheme file only when the setup created that file (it records those in `ios/App/.bugsee-capacitor-setup.json`, which you commit with the project) and nothing else was added to it, so a scheme you had stays.

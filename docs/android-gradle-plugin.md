@@ -12,14 +12,14 @@ registered. With it, a release build:
 Version: **4.1.2** (the version this repository is tested with; `versions.json`). The plugin is published on **Maven Central**, not on the Gradle
 Plugin Portal.
 
-## Quick setup: `npx bugsee-capacitor setup`
+## Quick setup: `npx @bugsee/capacitor setup`
 
 From the root of your app (the folder that holds `android/`), with `@bugsee/capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../README.md)):
 
 ```sh
-npx bugsee-capacitor setup --android --dry-run   # prints a diff of what would change, writes nothing
-npx bugsee-capacitor setup --android             # makes the edits of steps 1 and 2 below
-npx bugsee-capacitor setup --android --undo      # removes exactly what the setup added
+npx @bugsee/capacitor setup --android --dry-run   # prints a diff of what would change, writes nothing
+npx @bugsee/capacitor setup --android             # makes the edits of steps 1 and 2 below
+npx @bugsee/capacitor setup --android --undo      # removes exactly what the setup added
 ```
 
 A custom `android.path` (and `ios.path`) in the Capacitor config is followed when it is in `capacitor.config.json` or a plain string literal in a `capacitor.config.ts`/`.js`; a path the setup cannot read (a variable, a spread after the key, an export that is a call with no object literal, when a top-level `ios`/`android` block in the file names a `path` or is not an object literal) is refused, and you edit by hand. A path that only an imported or spread object sets, or that is set inside a function body (the setup reads the top level of the config file only; a spread of an object that names the path in the same file is not followed either) is not seen: the default folders are used, so pass `--root` for a folder whose default layout is the project, or edit by hand. The setup works in the folder the config names now: run `--undo` before you change `ios.path` or `android.path`, or select the old folder again to undo there. (Without `--android` the command also sets up the iOS project, `ios/App` or `<ios.path>/App`; see [`ios-build-registration.md`](ios-build-registration.md).) It is safe to run again: a second run changes nothing. The lines it adds to `android/build.gradle` end in `// added by bugsee-capacitor setup`, and the block in `android/app/build.gradle` sits between two `bugsee gradle plugin` comments, so `--undo` takes out only those. A Kotlin Gradle plugin that the project already declares (a `classpath` line for `org.jetbrains.kotlin:kotlin-gradle-plugin` in the string, `classpath("...")` or `group: ..., name: ...` form, or an `id 'org.jetbrains.kotlin...'` line in a `plugins { }` block) is kept and none is added (`kotlinx` and other artifacts of the group do not count, nor does a `classpath` split over several lines, in which case the setup adds its own line, which Gradle resolves to the higher version), and a Bugsee plugin line you wrote yourself is left alone, also by `--undo`.
@@ -107,8 +107,8 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
 By default the plugin uploads to the production Bugsee API. To send the mapping, native symbols and build information to another backend (a staging
 or self-hosted one), set `endpoint` in the `bugsee { }` block to that backend's base URL. Use the token of an application that exists on that backend.
 
-If you wrote the block by hand (steps 2 and 3), put these settings in it. If you used `npx bugsee-capacitor setup`, put them in a `bugsee { }` block of your own, below the closing `bugsee gradle plugin` comment of the generated block (Gradle merges
-several blocks for the same extension; a later `endpoint = '...'` beats the generated line, so use either the variable or a fixed `endpoint`, not both): `npx bugsee-capacitor setup --android` replaces everything between its two comments on every run, and `--undo` removes it (remove your own `bugsee { }` block as well when you undo, since the generated block is what applies the plugin).
+If you wrote the block by hand (steps 2 and 3), put these settings in it. If you used `npx @bugsee/capacitor setup`, put them in a `bugsee { }` block of your own, below the closing `bugsee gradle plugin` comment of the generated block (Gradle merges
+several blocks for the same extension; a later `endpoint = '...'` beats the generated line, so use either the variable or a fixed `endpoint`, not both): `npx @bugsee/capacitor setup --android` replaces everything between its two comments on every run, and `--undo` removes it (remove your own `bugsee { }` block as well when you undo, since the generated block is what applies the plugin).
 
 ```groovy
 bugsee {
@@ -125,9 +125,9 @@ bugsee {
 
 - **The plugin does not read `BUGSEE_ENDPOINT` by itself**, unlike the iOS helpers (see [`ios-dsym-upload.md`](ios-dsym-upload.md)). Without a setting in
   the block (or in `android/bugsee.properties`, below) it uploads to the production API, and a token that belongs to another backend is rejected there. The block that
-  `npx bugsee-capacitor setup` writes passes `BUGSEE_ENDPOINT` on when the variable is set in the build's environment (empty or blank counts as unset), the same way it passes
+  `npx @bugsee/capacitor setup` writes passes `BUGSEE_ENDPOINT` on when the variable is set in the build's environment (empty or blank counts as unset), the same way it passes
   `BUGSEE_APP_TOKEN`: `BUGSEE_ENDPOINT=https://<backend base URL> ./gradlew assembleRelease`. A block written by hand or by an earlier version of the setup has
-  no such line: run `npx bugsee-capacitor setup --android` again (it replaces its own block), or add the lines yourself:
+  no such line: run `npx @bugsee/capacitor setup --android` again (it replaces its own block), or add the lines yourself:
 
   ```groovy
   def bugseeEndpoint = System.getenv('BUGSEE_ENDPOINT')

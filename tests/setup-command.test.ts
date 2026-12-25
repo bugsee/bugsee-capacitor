@@ -1,4 +1,4 @@
-// `npx bugsee-capacitor setup`, end to end on copies of the native files that the Capacitor CLI generates (tests/fixtures/capacitor-projects):
+// `npx @bugsee/capacitor setup`, end to end on copies of the native files that the Capacitor CLI generates (tests/fixtures/capacitor-projects):
 // Capacitor 6 (CocoaPods, AGP 8.2.1) and Capacitor 8 (Swift Package Manager, AGP 8.13). Idempotence, undo byte for byte, dry run, refusals.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -662,7 +662,7 @@ describe('the shipped package', () => {
   const pkg = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
   it('declares the bin and ships it with the setup code, but no test or fixture', () => {
     expect(pkg.name).toBe('@bugsee/capacitor');
-    // One bin only: `npx @bugsee/capacitor setup` runs the sole bin of a package, so it works next to `npx bugsee-capacitor setup`.
+    // One bin only: `npx @bugsee/capacitor setup` runs the sole bin of a package, so the documented command (`npx @bugsee/capacitor setup`) and the binary name (`npx bugsee-capacitor setup`) both work.
     expect(pkg.bin).toEqual({ 'bugsee-capacitor': 'bin/bugsee-capacitor.mjs' });
     expect(pkg.files).toContain('bin/');
     expect(pkg.files).toContain('setup/');

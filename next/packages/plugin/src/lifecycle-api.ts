@@ -72,8 +72,7 @@ export interface LifecycleApi {
    * Calls `listener` for every SDK lifecycle event, in arrival order, from the moment the wrapper starts listening (inside `launch()`).
    * Delivery starts at launch: events from before a listener was added are NOT replayed to it (on the first launch, events native
    * held before the wrapper attached are delivered to the listeners registered when the wrapper attaches (inside `launch()`); a relaunch on the same native plugin gets none, but an Android plugin recreation can buffer again and an event queued natively before a stop that arrives after events of a later run is dropped, because events carry the native run counter (A54)).
-   * A listener
-   * removed by an earlier listener during a dispatch still receives that event. Listeners survive `stop()` and a later `launch()`.
+   * A listener removed by an earlier listener during a dispatch still receives that event. Listeners survive `stop()` and a later `launch()`.
    * A throwing or rejecting listener is isolated: other listeners and the SDK are unaffected. On a platform without a native
    * SDK it validates, then does nothing. Throws `bugsee.onLifecycleEvent.invalid` for a non-function.
    */

@@ -321,6 +321,32 @@ describe('detach and stop edges', () => {
     expect(events).toEqual(['Launched']);
   });
 
+  it('a filter set while the cleanup stop of a failed launch is in flight applies to the runtime a failed cleanup stop gives back', async () => {
+    const mock = new MockBridge();
+    let fail!: () => void;
+    const ready = new Promise<void>((_, reject) => (fail = () => reject(new Error('x'))));
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', window: { devicePixelRatio: 1, visualViewport: { scale: 1 } }, ready: () => ready, eventTarget: { addEventListener() {}, removeEventListener() {} } });
+    const gate = deferred<void>();
+    let n = 0;
+    mock.bridge.stop = async () => {
+      n += 1;
+      await gate.promise;
+      throw new Error('x');
+    };
+    const first = bugsee.launch(TOKEN);
+    first.catch(() => undefined);
+    await flushMicrotasks();
+    mock.emitLifecycle({ name: 'Launched' });
+    fail();
+    for (let i = 0; i < 20 && n < 1; i++) await flushMicrotasks();
+    expect(n).toBe(1); // the cleanup stop is pending
+    bugsee.setLogFilter(() => ({ drop: true }));
+    gate.resolve();
+    await expect(first).rejects.toBeDefined();
+    await bugsee.log('hello');
+    expect(mock.named('channelLog')).toHaveLength(0);
+  });
+
   it('a filter set while a native stop is in flight applies to the runtime a failed stop gives back', async () => {
     const { mock, bugsee } = setup();
     await bugsee.launch(TOKEN);

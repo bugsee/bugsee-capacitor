@@ -11,6 +11,7 @@ describe('call-style', () => {
     expect(WRAP_STYLE).toEqual({ overflowWrap: 'anywhere', wordBreak: 'break-word' });
     // The action list uses them (a source check: the playground has no DOM test setup).
     const source = readFileSync(new URL('../src/ActionList.tsx', import.meta.url), 'utf8');
+    // Keep `style` the first attribute of the <pre> and the <section>: the patterns stop at the first `>`.
     const count = (re: RegExp): number => source.match(re)?.length ?? 0;
     expect(count(/<pre\b/g)).toBeGreaterThan(0);
     expect(count(/<pre[^>]*style=\{CALL_STYLE\}/g)).toBe(count(/<pre\b/g)); // every <pre> uses it

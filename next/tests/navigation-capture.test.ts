@@ -558,7 +558,7 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
     }
   });
   it('a relaunch does not carry the dropped count of the earlier launch into the new one', async () => {
-    // The count is cleared when it is reported (at the stop), not at launch. Only the stop path is covered here.
+    // The count does not survive into the next launch (today it is cleared when the stop reports it). Only the stop path is covered here.
     fakeTimers();
     try {
       const host = fakeHost();
@@ -793,7 +793,7 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
         vi.useRealTimers();
       }
     });
-    it('held breadcrumbs put back by a status that closes mid-flush leave the outstanding count at zero once they are sent', async () => {
+    it('held breadcrumbs put back by a status that closes mid-flush give back their outstanding count once they are sent (the full cap is available afterwards)', async () => {
       // Begin and settled stay balanced here; that each is reported exactly once is asserted in the channel tests (FlushWatch).
       fakeTimers();
       try {

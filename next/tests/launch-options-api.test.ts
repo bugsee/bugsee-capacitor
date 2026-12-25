@@ -337,7 +337,7 @@ describe('relaunch bookkeeping and interleaving', () => {
     await re;
     expect(seq().slice(4)).toEqual(['startBlackout', 'stop', 'endBlackout', 'launch']);
   });
-  // Characterisation of status.md "Open owner decision 9" (#110): pins what the facade does today while the owner decides.
+  // Characterisation of the owner decision of 2026-12-25 (status.md "Owner decisions made", #110): pins the accepted behaviour.
   it('Android: an endBlackout refused after the relaunch decided leaves the new session unblacked, and the next relaunch asks for the blackout again', async () => {
     const { mock, bugsee } = setup();
     const seq = (): string[] => mock.calls.map((c) => c.method).filter((m) => m === 'launch' || m === 'stop' || m === 'startBlackout' || m === 'endBlackout');

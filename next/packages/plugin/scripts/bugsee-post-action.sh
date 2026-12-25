@@ -54,6 +54,8 @@ descendants() {
       for (k = 2; k <= n; k++) print q[k]
     }'
 }
+# Prints those of the pids given that are still running (a list from the process table may name its own, already finished helpers).
+live() { for p in "$@"; do if kill -0 "$p" 2>/dev/null; then printf '%s ' "$p"; fi; done; }
 # Stops process $1 and everything under it: the whole tree is collected first (a child is reparented once its parent dies), asked to stop,
 # and, after a short grace period (the second argument, in seconds), forced.
 stop_tree() {
@@ -93,12 +95,12 @@ trap '
   if [ -n "$work" ] && [ -e "$work/timeout" ] && [ -n "$watchdog" ]; then wait "$watchdog" 2>/dev/null || true; fi
   # Everything under this script goes (the CLI and what it started, the watchdog and its sleep), found from the process table rather than from
   # the pids kept above, which a signal between starting a job and recording its pid would miss. Frozen first, so that nothing forks meanwhile.
-  first=$(descendants "$$")
+  first=$(live $(descendants "$$"))
   # shellcheck disable=SC2086
   kill -STOP $first $pid $watchdog 2>/dev/null || true
   # Both lists: a process that exited between the two has left its children to pid 1, and they were stopped.
   # shellcheck disable=SC2086,SC2046
-  kill -KILL $first $(descendants "$$") $pid $watchdog 2>/dev/null || true # the recorded pids too: without ps the process table finds nothing
+  kill -KILL $first $(live $(descendants "$$")) $pid $watchdog 2>/dev/null || true # the recorded pids too: without ps the process table finds nothing
   # The record: what the CLI had printed and why the run ended. A run whose CLI was already reaped (the grace period of a timeout) has no
   # "stopped before it finished"; its timeout is what is told.
   if [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
@@ -140,8 +142,8 @@ esac
 while :; do case "$limit" in 0?*) limit="${limit#0}" ;; *) break ;; esac; done
 # More than six digits (over eleven days) is no limit in practice, and keeps the numeric comparisons below in range.
 if [ "${#limit}" -gt 6 ]; then limit=999999; fi
-if [ "$limit" -gt 0 ] && ! command -v ps >/dev/null 2>&1; then
-  warn "ps was not found, so BUGSEE_POST_ACTION_TIMEOUT cannot be applied; the CLI runs without a time limit."
+if [ "$limit" -gt 0 ] && [ -z "$(ps -o ppid= -p "$$" 2>/dev/null | tr -d '[:space:]')" ]; then
+  warn "ps is missing or does not work here, so BUGSEE_POST_ACTION_TIMEOUT cannot be applied; the CLI runs without a time limit."
   limit=0
 fi
 # A private folder for the CLI's output and the timeout marker (a predictable name next to a mktemp file could be planted by another user).
@@ -159,7 +161,8 @@ note "registering the build with $cli"
 
 rc=0
 stage=running
-# The CLI gets the default SIGPIPE back (this script ignores it); `exec` keeps the pid, which the watchdog checks.
+# The CLI gets the default SIGPIPE back (this script ignores it); `exec` keeps the pid, which the watchdog checks. (A background job of a
+# non-interactive shell starts with SIGINT and SIGQUIT ignored, and that cannot be undone from here: the script stops the CLI with STOP and KILL.)
 ( trap - PIPE; exec "$cli" xcode post-action --force-foreground ) >"$out_file" 2>&1 &
 pid=$!
 # The watchdog is a subshell with no output of its own (an orphaned `sleep` must not hold Xcode's pipe open). When the limit passes it leaves a

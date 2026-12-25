@@ -233,7 +233,6 @@ describe('bugsee-post-action.sh', () => {
       expect(r.status).toBe(0);
       expect(r.out).toContain('CLI started');
       expect(r.out).toContain('warning: Bugsee: bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT (1s) and was stopped');
-      expect(r.out).toContain('BUGSEE_POST_ACTION_TIMEOUT');
       expect(r.out).not.toContain('did not complete (bugsee-cli exit status');
       expect(r.out).not.toContain(SECRET);
       expect(r.file).toContain('ran longer than BUGSEE_POST_ACTION_TIMEOUT (1s)');
@@ -304,16 +303,36 @@ describe('bugsee-post-action.sh', () => {
       expect(log).not.toContain(SECRET);
     }, 30_000);
 
+    it('waits for the watchdog and logs both facts when the script is signalled while a CLI that ignores TERM is being stopped', async () => {
+      const s = setup();
+      stub(join(s.bin, 'bugsee-cli'), `trap '' TERM\necho $$ > "$STUB_LOG.pid"\nwhile :; do /bin/sleep 1; done`);
+      const tmp = join(dirname(s.temp), 'tmp');
+      const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: tmp, BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log, BUGSEE_POST_ACTION_TIMEOUT: '1' };
+      const child = track(spawn(shell, [SCRIPT], { env, stdio: 'ignore' }));
+      const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
+      const marked = () => readdirSync(tmp).some((d) => existsSync(join(tmp, d, 'timeout')));
+      for (let i = 0; i < 200 && !marked(); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(marked()).toBe(true);
+      await new Promise((r) => setTimeout(r, 300)); // the CLI ignores the TERM, so the script is still waiting for it
+      child.kill('SIGTERM');
+      expect(await exited).toBe(0);
+      expect(gone(Number(readFileSync(`${s.log}.pid`, 'utf8')))).toBe(true);
+      expect(s.leftovers()).toEqual([]);
+      const log = readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8');
+      expect(log).toContain('was being stopped when the script itself received a stop signal');
+      expect(log).toContain('the build registration was stopped before it finished');
+    }, 30_000);
+
     it('does not hang when it is stopped while it tears the watchdog down (a slow process table)', async () => {
       const s = setup();
       // A `ps` that takes a while makes the teardown after the CLI's end long enough to signal inside it.
-      writeFileSync(join(s.bin, 'ps'), '#!/bin/sh\n/bin/sleep 1.5\nexec /bin/ps "$@"\n', { mode: 0o755 });
+      writeFileSync(join(s.bin, 'ps'), '#!/bin/sh\n/bin/sleep 3\nexec /bin/ps "$@"\n', { mode: 0o755 });
       stub(join(s.bin, 'bugsee-cli'), 'echo finished > "$STUB_LOG.finished"');
       const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log };
       const child = track(spawn(shell, [SCRIPT], { env, stdio: 'ignore' }));
       const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
       for (let i = 0; i < 200 && !existsSync(`${s.log}.finished`); i++) await new Promise((r) => setTimeout(r, 20));
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 600));
       child.kill('SIGTERM');
       child.kill('SIGTERM'); // a second one while the first is handled changes nothing
       expect(await exited).toBe(0);

@@ -618,6 +618,49 @@ describe('more stop and launch edges', () => {
     await expect(third).resolves.toBeUndefined();
   });
 
+  it('a relaunch() queued behind a callback launch() stays the current launch: a later stop() waits for it', async () => {
+    const mock = new MockBridge();
+    let failFirst!: () => void;
+    let calls = 0;
+    const gate = deferred<void>();
+    const ready = (): Promise<void> => {
+      calls += 1;
+      if (calls === 1) return new Promise<void>((_, reject) => (failFirst = () => reject(new Error('x'))));
+      return calls === 3 ? gate.promise : Promise.resolve();
+    };
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', window: { devicePixelRatio: 1, visualViewport: { scale: 1 } }, ready, eventTarget: { addEventListener() {}, removeEventListener() {} } });
+    let third: Promise<void> | undefined;
+    let armed = true;
+    bugsee.onStatusChange((s) => {
+      if (s === 'stopped' && armed) {
+        armed = false;
+        void bugsee.launch(TOKEN);
+        third = bugsee.relaunch();
+      }
+    });
+    const first = bugsee.launch(TOKEN);
+    first.catch(() => undefined);
+    await flushMicrotasks();
+    mock.emitLifecycle({ name: 'Launched' });
+    failFirst();
+    await expect(first).rejects.toBeDefined();
+    for (let i = 0; i < 50 && calls < 3; i++) await flushMicrotasks();
+    expect(calls).toBe(3); // the relaunch is running its page-ready step
+    const stopCallsBefore = mock.named('stop').length;
+    const stopped = bugsee.stop();
+    await flushMicrotasks();
+    expect(mock.named('stop')).toHaveLength(stopCallsBefore); // waits for the relaunch
+    const late = bugsee.launch(TOKEN);
+    let lateDone = false;
+    void late.then(() => (lateDone = true), () => (lateDone = true));
+    await flushMicrotasks();
+    expect(lateDone).toBe(false);
+    gate.resolve();
+    await expect(third).resolves.toBeUndefined();
+    await expect(stopped).resolves.toBeUndefined();
+    await expect(late).resolves.toBeUndefined();
+  });
+
   it('a delivered stale same-run event does not break the next run, and a stale event is reported by code only', async () => {
     const { mock, bugsee, lines } = setup();
     await bugsee.launch(TOKEN);

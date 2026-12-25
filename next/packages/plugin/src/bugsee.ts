@@ -1128,7 +1128,10 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         if (launching === deferred) launching = undefined;
         // A stop() called meanwhile waits for this launch; if native still runs (the cleanup stop failed) that stop is the one to retry it, and
         // this launch cannot also queue a retry behind it.
-        if (nativeActive && stopping !== atCall.stop) throw new BugseeError('bugsee.launch.failed');
+        if (nativeActive && stopping !== atCall.stop) {
+          diag(sink, `${op} bugsee.launch.failed`);
+          throw new BugseeError('bugsee.launch.failed');
+        }
         return begin(op, source, atCall);
       });
       launching = deferred;
@@ -1140,7 +1143,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       return deferred;
     }
     let prior = after ? after.stop : stopping;
-    if (launching && launchingAfter === prior) return launching;
+    if (!after && launching && launchingAfter === prior) return launching;
     // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
     // through stop() itself so concurrent calls keep sharing one native stop.
     if (!prior && nativeActive) prior = stop(true);
@@ -1161,9 +1164,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         )
       : run(op, source, failing);
     attempt = started;
-    launching = started;
-    launchingFailing = false;
-    launchingAfter = prior;
+    // A deferred launch runs when its failed predecessor settles; a launch queued meanwhile (behind a stop called after it) stays the current one.
+    if (!after || launching === undefined) {
+      launching = started;
+      launchingFailing = false;
+      launchingAfter = prior;
+    }
     started.catch(() => {
       if (launching === started) {
         launching = undefined;

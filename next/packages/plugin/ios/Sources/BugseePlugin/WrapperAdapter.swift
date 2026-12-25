@@ -149,9 +149,9 @@ final class LifecycleForwarder {
         lock.lock()
         if name == "Launching" { run += 1 }
         let stamp = run
+        if let s = Self.statusNames[name] { status = s }
         lock.unlock()
-        if let s = Self.statusNames[name] {
-            lock.lock(); status = s; lock.unlock()
+        if Self.statusNames[name] != nil {
             // no sampling while the SDK is stopped; lanes survive the stop
             if name == "Stopped" { onRunning?(false) } else if name == "Launching" || name == "Launched" { onRunning?(true) }
         }

@@ -867,9 +867,10 @@ describe('Bugsee console capture (facade)', () => {
       for (let i = 0; i < 210; i += 1) console.log(`a ${i}`); // 10 dropped
       await bugsee.stop(); // names them, and starts nothing pending
       expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10']);
-      await vi.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(drops(lines)).toHaveLength(1); // nothing is left pending after the stop
       await up(bugsee, mock);
-      for (let i = 0; i < 205; i += 1) console.log(`b ${i}`); // 5 dropped in the new launch: this needs the limiter's burst renewed per launch (a failure of about 204 is the limiter, not the count)
+      for (let i = 0; i < 205; i += 1) console.log(`b ${i}`); // 5 dropped in the new launch, not 15
       await vi.advanceTimersByTimeAsync(1000);
       expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10', 'bugsee: consoleCapture dropped 5']);
       await bugsee.stop();

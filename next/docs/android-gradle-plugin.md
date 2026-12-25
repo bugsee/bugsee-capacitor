@@ -134,6 +134,10 @@ bugsee {
 - **Debuggable build types** (`debug`, or any type with `debuggable true`): the mapping upload is not skipped, but the native symbols
   (`ndk { allBuildTypes = true }`) and the build information (`buildInfo { allBuildTypes = true }`) are, each unless its switch is set. A
   minified build that has to be checked end to end against another backend, and is debuggable so that the app can send runtime reports there, needs both.
+- **Without editing the build file:** `android/bugsee.properties` (the file of step 3) accepts `plugin.endpoint=<base URL>`, `plugin.ndk.allBuildTypes=true` and
+  `plugin.buildInfo.allBuildTypes=true`. A value in the `bugsee { }` block wins over the file, so with `BUGSEE_ENDPOINT` set the generated block's endpoint
+  overrides `plugin.endpoint`.
+- Uploads run with the `assemble<Variant>` / `bundle<Variant>` tasks; a task that only installs a debug build (`installDebug`, Android Studio's Run) does not trigger them.
 - `endpoint` changes only where the build uploads. It does not change where the app sends its reports; that is the development endpoint of a debuggable app (manifest meta-data `com.bugsee.capacitor.DEBUG_ENDPOINT`, see [`bridge-contract.md`](bridge-contract.md)); a release build ignores it.
 - Do not point a build that carries a real production token at a test backend, or the other way round.
 
@@ -192,7 +196,7 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 ## The Playground
 
 `next/examples/playground/scripts/prepare-native.mjs` applies the plugin to the generated Android project with the setup command's own code (`next/packages/plugin/setup`), with the version from `versions.json`, the Kotlin
-Gradle plugin and `ndk { enabled = true }`. It writes no token or endpoint: set `BUGSEE_APP_TOKEN` (and `BUGSEE_ENDPOINT` for another backend) (or create `android/bugsee.properties`) when you build a release to upload.
+Gradle plugin and `ndk { enabled = true }`. It writes no token or endpoint: set `BUGSEE_APP_TOKEN` (or create `android/bugsee.properties`; `BUGSEE_ENDPOINT` points the uploads at another backend) when you build a release to upload.
 Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping.
 
 ## Not verified

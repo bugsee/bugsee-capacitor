@@ -197,7 +197,7 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 - `./gradlew :app:tasks --all | grep -i bugsee` lists the `createBugsee...`, `resolveBugsee...`, `injectBugsee...` and `uploadBugsee...` tasks of every variant.
 - After `assembleRelease`, `assets/bugsee_build_id.properties` is in the APK. A build can produce several APKs (ABI or density splits, product flavors), and `unzip -l` takes only one archive, so check each (this works in bash and zsh, with or without flavors):
   `find app/build/outputs/apk -iname '*release*.apk' -o -path '*/release/*.apk' | while read -r apk; do if unzip -l "$apk" | grep bugsee_build_id >/dev/null; then echo "ok       $apk"; else echo "MISSING  $apk"; fi; done`
-  (every APK should print `ok`; run it after a clean build, or it also lists APKs left by earlier builds; an app bundle is checked the same way with `find app/build/outputs/bundle -path '*elease*' -name '*.aab'`).
+  (every APK should print `ok`; run it after a clean build, or it also lists APKs left by earlier builds; an app bundle is checked the same way with `find app/build/outputs/bundle -ipath '*release*' -name '*.aab'`).
 - `./gradlew :app:processReleaseManifest`, then look for `WrapperEarlyRegistrationProvider` in
   `app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml`.
 - `./gradlew :app:dependencies --configuration releaseRuntimeClasspath | grep bugsee` shows a single version of each Bugsee artefact.

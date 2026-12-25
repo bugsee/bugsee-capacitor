@@ -378,7 +378,7 @@ jobs:
           # Every upload task of the release variant must have reached for the unreachable endpoint: the mapping (either uploader), the native symbols
           # and the build registration. A refused connection is what a task that went to the production API could not have printed, which is why no
           # host is redirected through /etc/hosts here: that would make a refused connection prove nothing. Nothing else may be contacted but the CLI's
-          # download and update check (download.bugsee.com): if one of the checks below fails, look first at whether the CLI could be downloaded.
+          # download and update check (download.bugsee.com).
           grep -q '^> Task :app:uploadBugseeReleaseMapping$' "$RUNNER_TEMP/minified.log" || { echo "the mapping upload task did not run"; exit 1; }
           for t in uploadBugseeReleaseMapping uploadBugseeReleaseNative; do
             section "$t" | grep 'Connection refused' >/dev/null || { echo "$t did not try the unreachable endpoint"; exit 1; }

@@ -368,13 +368,18 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('https://api/x@https://h/a.js:1:2')[0]).toEqual({ function: 'https://api/x', file: 'https://h/a.js', line: 1, column: 2 });
     expect(parseStack('/users/@me@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/users/@me', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
     expect(parseStack('/@:user@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/@:user', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('@media@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '@media', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('user@host@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: 'user@host', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('/@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('https://h/a.js?token=SECRET&n=a@/b:1:2')[0]).toEqual({ function: '', file: 'https://h/a.js', line: 1, column: 2 });
     expect(parseStack('//cdn@https://h/a.js:1:2')[0]).toEqual({ function: '//cdn', file: 'https://h/a.js', line: 1, column: 2 });
     expect(parseStack('/users/:id?@capacitor://localhost/a.js:1:51')[0]).toEqual({ function: '/users/:id?', file: 'capacitor://localhost/a.js', line: 1, column: 51 });
     expect(parseStack('/s#t@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/s#t', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
     expect(parseStack('https://api/x?y@https://h/a.js:1:2')[0]).toEqual({ function: 'https://api/x?y', file: 'https://h/a.js', line: 1, column: 2 });
   });
-  it('documented limit: an @ followed by / in a frame with no function is read as a function and a file', () => {
+  it('documented limit: in a frame with no function, an @ followed by / in the path or by a scheme:// in the query splits there', () => {
     expect(parseStack('http://h/@/x.js:1:2')).toEqual([{ function: 'http://h/', file: '/x.js', line: 1, column: 2 }]);
+    expect(parseStack('https://h/a.js?r=a@https://x/y:1:2')).toEqual([{ function: 'https://h/a.js?r=a', file: 'https://x/y', line: 1, column: 2 }]);
   });
   it('V8 lines never take the JavaScriptCore path', () => {
     expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);

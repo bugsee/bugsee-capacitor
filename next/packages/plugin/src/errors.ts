@@ -98,31 +98,39 @@ function frameFrom(m: RegExpExecArray): Frame {
  */
 const LOCATION_START = /^(?:(?:blob:)?[a-z][a-z0-9+.-]*:\/\/|\/(?!\/?<))/i;
 
+/** A scheme and `//`: where a file starts after a function name that holds an `@` or a path. */
+const SCHEME_START = /^(?:blob:)?[a-z][a-z0-9+.-]*:\/\//i;
+/** A `?` or `#`: what a script URL carries and a function name usually does not. */
+const QUERY_OR_FRAGMENT = /[?#]/;
+
 /**
- * A JavaScriptCore / SpiderMonkey frame line (#188). The first `@` normally separates the function from the file. When the text of the
- * line (before `:line:col`) itself starts like a script location, it is cut at the first `@` that is followed by a location, which is
- * how a function named after a path-like object key keeps its function (`/home@capacitor://localhost/a.js:1:2`,
- * `/users/@me@capacitor://localhost/a.js:1:2`; JavaScriptCore names `{ '/home': () => {} }` that way, `?`, `#` and `@` included). When
- * no `@` is followed by a location the frame has no function of its own and the whole text is the file, so an `@` in its query
- * (`https://h/a.js?u=a@b:1:2`), path (`http://localhost:5173/@vite/client:1:2`), fragment or userinfo no longer puts part of the file
- * into `function`. The userinfo of a URL is kept as written.
+ * A JavaScriptCore / SpiderMonkey frame line (#188). The first `@` normally separates the function from the file, but a function name
+ * can hold an `@` too: JavaScriptCore names `{ '/users/@me': () => {} }` after its key (`/users/@me@capacitor://localhost/a.js:1:2`,
+ * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a script location: a
+ * `scheme://`, or a `/` path when the text before the `@` carries no `?` or `#` (a query may hold `@/`). When no `@` is, a line that
+ * itself starts like a script location is the file with no function of its own, so an `@` in its query (`https://h/a.js?u=a@b:1:2`),
+ * path (`http://localhost:5173/@vite/client:1:2`), fragment or userinfo no longer puts part of the file into `function`; any other line
+ * is cut at its first `@`. The userinfo of a URL is kept as written.
  *
  * Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a URL without `//` (`data:`, `about:`,
  * `javascript:`) or in a line with leading whitespace or a BOM (engines do not indent these frames); the text before the `@` is then
- * read as the function, so a query there reaches `function`, which is not stripped. Also not told apart: a location-like file with an
- * `@` followed by another location (`http://h/@/x.js:1:2`, `https://h/a.js?r=a@https://x:1:2`) and an opaque `blob:null/` URL.
+ * read as the function, so a query there reaches `function`, which is not stripped. Also not told apart: in a file with no function,
+ * an `@` followed by `/` in the path (`http://h/@/x.js:1:2`) or by a `scheme://` in the query (`https://h/a.js?r=a@https://x:1:2`, the
+ * query then reaches `function`), and an opaque `blob:null/` URL.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);
   if (m === null) return undefined;
   const fn = m[1];
-  const text = fn === undefined ? undefined : `${fn}@${m[2] ?? ''}`;
-  if (text === undefined || !LOCATION_START.test(text)) return frameFrom(m);
+  if (fn === undefined) return frameFrom(m);
+  const text = `${fn}@${m[2] ?? ''}`;
   for (let i = text.indexOf('@'); i >= 0; i = text.indexOf('@', i + 1)) {
-    if (LOCATION_START.test(text.slice(i + 1))) {
-      return { function: cut(text.slice(0, i), MAX_FRAME_TEXT), file: cut(text.slice(i + 1), MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
+    const rest = text.slice(i + 1);
+    if (SCHEME_START.test(rest) || (LOCATION_START.test(rest) && !QUERY_OR_FRAGMENT.test(text.slice(0, i)))) {
+      return { function: cut(text.slice(0, i), MAX_FRAME_TEXT), file: cut(rest, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
     }
   }
+  if (!LOCATION_START.test(text)) return frameFrom(m);
   return { function: '', file: cut(text, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
 }
 

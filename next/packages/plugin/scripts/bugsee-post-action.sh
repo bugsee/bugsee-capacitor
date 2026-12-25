@@ -26,7 +26,8 @@ default_log="${PROJECT_TEMP_DIR:-${TMPDIR:-/tmp}}/bugsee-post-action.log"
 log="${BUGSEE_POST_ACTION_LOG:-$default_log}"
 # Prints a line and appends it to the log file (an unwritable folder is not a reason to fail).
 # The log first: a closed stdout (a reader that is gone) must not cost the record.
-say() { printf '%s\n' "$1" >> "$log" 2>/dev/null || true; printf '%s\n' "$1" 2>/dev/null || true; }
+say() { printf '%s\n' "$1" >> "$log" 2>/dev/null || true; ( printf '%s\n' "$1" ) 2>/dev/null || true; }
+# (The stdout write is in a subshell: a bash that fails to write keeps the text buffered and would flush it into the next redirect, the log's.)
 note() { say "note: Bugsee: $*"; }
 warn() { say "warning: Bugsee: $*"; }
 

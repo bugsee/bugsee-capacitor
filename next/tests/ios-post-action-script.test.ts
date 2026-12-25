@@ -10,6 +10,7 @@ const SECRET = 'BGSAPT:11111111-2222-3333-4444-555555555555';
 
 const roots: string[] = [];
 // Scripts started with spawn(): a test that fails before it ends them must not leave them (and their CLIs and watchdogs) running.
+const shells = ['/bin/sh', ...(existsSync('/bin/dash') ? ['/bin/dash'] : [])];
 const spawned: ChildProcess[] = [];
 const track = (child: ChildProcess): ChildProcess => {
   spawned.push(child);
@@ -59,7 +60,7 @@ function setup() {
       ...env,
     };
     for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
-    const r = spawnSync(shell, [script], { env: merged as Record<string, string>, encoding: 'utf8', cwd: srcroot, timeout: 25_000, killSignal: 'SIGKILL' });
+    const r = spawnSync(shell, [script], { env: merged as Record<string, string>, encoding: 'utf8', cwd: srcroot, timeout: 25_000, killSignal: 'SIGTERM' });
     const calls = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('from: ')) : [];
     const file = join(env.PROJECT_TEMP_DIR ?? temp, 'bugsee-post-action.log');
     return { status: r.status, out: `${r.stdout}${r.stderr}`, calls, file: existsSync(file) ? readFileSync(file, 'utf8') : null };
@@ -221,8 +222,7 @@ describe('bugsee-post-action.sh', () => {
     for (let i = 0; i < 30 && alive(pid); i++) spawnSync('/bin/sleep', ['0.1']);
     return !alive(pid);
   };
-  const shells = ['/bin/sh', ...(existsSync('/bin/dash') ? ['/bin/dash'] : [])];
-
+  
   describe.each(shells)('the time limit under %s', (shell) => {
     it('stops a CLI that runs past BUGSEE_POST_ACTION_TIMEOUT, keeps its output and warns without failing the archive', () => {
       const s = setup();
@@ -326,7 +326,7 @@ describe('bugsee-post-action.sh', () => {
     it('lets the CLI run on when the script itself is killed, and the watchdog then does not stop a pid that is no longer the script\'s', async () => {
       const s = setup();
       const tmp = join(dirname(s.temp), 'tmp');
-      stub(join(s.bin, 'bugsee-cli'), 'echo $$ > "$STUB_LOG.pid"\n/bin/sleep 4');
+      stub(join(s.bin, 'bugsee-cli'), 'echo $$ > "$STUB_LOG.pid"\nexec /bin/sleep 4');
       const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: tmp, BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log, BUGSEE_POST_ACTION_TIMEOUT: '1' };
       const child = track(spawn(shell, [SCRIPT], { env, stdio: 'ignore' }));
       const exited = new Promise<number | null>((done) => child.on('exit', (code, signal) => done(signal === 'SIGKILL' ? -9 : code)));
@@ -402,6 +402,18 @@ describe('bugsee-post-action.sh', () => {
     expect(r.out).not.toContain('warning:');
     expect(r.calls).toHaveLength(1);
   });
+
+  it.each(shells)('keeps a clean log when stdout is a pipe whose reader is gone (%s)', (shell) => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), '/bin/sleep 0.5\necho \'{"build_registered":true,"dsym_uploaded":true}\'');
+    const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log };
+    // `true` exits at once, so the script's writes to stdout hit a closed pipe.
+    spawnSync('/bin/sh', ['-c', `${shell} "$SCRIPT" | true`], { env: { ...env, SCRIPT }, timeout: 25_000, killSignal: 'SIGTERM' });
+    const log = readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8');
+    expect(log.match(/registering the build with/g)).toHaveLength(1);
+    expect(log.match(/build_registered/g)).toHaveLength(1);
+    expect(log).not.toContain('warning:');
+  }, 30_000);
 
   it('says so and writes the default log when BUGSEE_POST_ACTION_LOG cannot be written', () => {
     const s = setup();

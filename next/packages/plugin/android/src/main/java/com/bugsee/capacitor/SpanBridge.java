@@ -134,6 +134,13 @@ final class SpanBridge {
         }
         final List<SpanHandles.Entry> evicted = new ArrayList<>();
         final String handle = table.add(span, owner, evicted);
+        if (handle == null) {
+            // The instance that asked was destroyed during the SDK call (only possible re-entrantly: a destruction from another thread waits for the lock): the span is cancelled, nobody could ever finish it.
+            final List<SpanHandles.Entry> orphan = new ArrayList<>();
+            orphan.add(new SpanHandles.Entry("", span, owner, 0));
+            cancel(orphan);
+            return Outcome.fail(transaction ? Outcome.Reason.FAILED : Outcome.Reason.STALE);
+        }
         if (!evicted.isEmpty() && logsEviction(table.evictions())) {
             Diag.note("spanEvicted"); // the oldest open span was cancelled for this one: the app is not finishing its spans
         }
@@ -172,6 +179,9 @@ final class SpanBridge {
         }
         final Map<String, Object> given = attributes;
         synchronized (lock) {
+            if (table.isReleased(owner)) {
+                return Outcome.fail(Outcome.Reason.FAILED); // the instance was destroyed: the SDK is not asked
+            }
             return BridgeOps.guarded("startTransaction", () -> {
                 final Transaction transaction = sdk.startTransaction(n, o, given);
                 if (transaction == null) {

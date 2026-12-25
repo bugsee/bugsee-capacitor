@@ -46,7 +46,8 @@ const KNOWN: Record<LifecycleEventName, true> = {
 /**
  * The lifecycle event names this wrapper knows (not every name is emitted on both platforms, and an SDK may emit others). Names
  * are passed through from native unchanged, so a newer SDK may deliver a name that is not in this list:
- * `SdkLifecycleEvent.name` is typed to allow it.
+ * `SdkLifecycleEvent.name` is typed to allow it. The feedback-shown pair (`BeforeFeedbackShown`, `AfterFeedbackShown`) is not listed: the published
+ * iOS 7.2.0 header documents it as not dispatched yet; it is added with the feedback package.
  */
 export const LIFECYCLE_EVENT_NAMES: readonly LifecycleEventName[] = Object.freeze(Object.keys(KNOWN) as LifecycleEventName[]);
 
@@ -70,9 +71,8 @@ export interface LifecycleApi {
   /**
    * Calls `listener` for every SDK lifecycle event, in arrival order, from the moment the wrapper starts listening (inside `launch()`).
    * Delivery starts at launch: events from before a listener was added are NOT replayed to it (on the first launch, events native
-   * held before the wrapper attached are delivered to the listeners registered when the wrapper attaches (inside `launch()`); a relaunch on the same native plugin gets none, but an Android plugin recreation can buffer again and an iOS event queued before a stop may still arrive in the next run).
-   * The cleanup after a failed launch detaches listeners before native stops, so events from that stop are not delivered. A listener
-   * removed by an earlier listener during a dispatch still receives that event. Listeners survive `stop()` and a later `launch()`.
+   * held before the wrapper attached are delivered to the listeners registered when the wrapper attaches (inside `launch()`); a relaunch on the same native plugin gets none, but an Android plugin recreation can buffer again and an event queued natively before a stop that arrives after events of a later run is dropped, because events carry the native run counter (A54)).
+   * A listener removed by an earlier listener during a dispatch still receives that event. Listeners survive `stop()` and a later `launch()`.
    * A throwing or rejecting listener is isolated: other listeners and the SDK are unaffected. On a platform without a native
    * SDK it validates, then does nothing. Throws `bugsee.onLifecycleEvent.invalid` for a non-function.
    */
@@ -92,13 +92,14 @@ export interface LifecycleApi {
    * `launch` call while the last status heard was `launching` (a seeded `launched` is left alone, while `isLaunched()` reads false
    * because the runtime is gone).
    *
-   * Stop: once a stop has cleared the runtime `getStatus()` is undefined, but during `stop()` the Stopping/Stopped events native
-   * emits meanwhile are still delivered. If a native stop fails the SDK keeps running but the wrapper has already detached:
-   * listeners hear nothing more (a retried `stop()` that succeeds delivers `stopped`; events resume only after a successful
-   * `launch()`), and `isLaunched()` reads false meanwhile.
+   * Stop: once a stop has completed `getStatus()` is undefined, but during `stop()` the Stopping/Stopped events native
+   * emits meanwhile are still delivered. If a native stop fails the SDK keeps running and the wrapper stays attached: listeners
+   * keep hearing it, `getStatus()` and `isLaunched()` keep reading its status, and a retried `stop()` that succeeds delivers `stopped`.
+   * A launch that fails after the SDK started cleans up the same way (listeners stay attached until that stop completes).
+   * A `launch()` called from a listener while a failed launch is cleaning up waits for it and starts a new attempt.
    */
   onStatusChange(listener: StatusChangeListener): Subscription;
-  /** True when `getStatus()` is `launched`. After a failed native `stop()` the SDK may still run while this reads false. */
+  /** True when `getStatus()` is `launched`. After a failed native `stop()` the SDK still runs and this keeps reading its status. */
   isLaunched(): boolean;
 }
 

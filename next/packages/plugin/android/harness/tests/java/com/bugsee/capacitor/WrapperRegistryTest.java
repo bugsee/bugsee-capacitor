@@ -207,7 +207,7 @@ public class WrapperRegistryTest {
         final EmitterHub[] self = {hub};
         final EventEmitter emitter = new EventEmitter() {
             @Override
-            public void emitLifecycle(final String name, final String dataJson) {
+            public void emitLifecycle(final String name, final String dataJson, final long run) {
                 seen.add(name);
                 if (!injected[0]) {
                     injected[0] = true;
@@ -238,7 +238,7 @@ public class WrapperRegistryTest {
         final EventEmitter[] self = new EventEmitter[1];
         self[0] = new EventEmitter() {
             @Override
-            public void emitLifecycle(final String name, final String dataJson) {
+            public void emitLifecycle(final String name, final String dataJson, final long run) {
                 first.add(name);
                 hub.clearEmitter(self[0]); // the plugin instance goes away while its buffer is draining
             }
@@ -306,7 +306,7 @@ public class WrapperRegistryTest {
         final List<String> toA = new ArrayList<>();
         final EventEmitter a = new EventEmitter() {
             @Override
-            public void emitLifecycle(final String name, final String dataJson) {
+            public void emitLifecycle(final String name, final String dataJson, final long run) {
                 toA.add(name);
                 if (toA.size() == 1) {
                     hub.setEmitter(b); // B replaces A while A drains ...
@@ -367,10 +367,51 @@ public class WrapperRegistryTest {
     }
 
     @Test
+    public void eachEventCarriesTheRunCounterAndLaunchingCountsItself() {
+        runtime.registry.register(WrapperIdentity.initial());
+        final BugseeWrapper w = sdk.wrappers.get(0);
+        final TestSupport.FakeEmitter emitter = new TestSupport.FakeEmitter();
+        runtime.hub.setEmitter(emitter);
+        runtime.hub.lifecycleListenerAttached(emitter);
+        assertEquals(0L, runtime.hub.run());
+        for (final String n : new String[] {"Launching", "Launched", "AfterReportShown", "Stopping", "Stopped", "Launching", "Launched"}) {
+            w.onLifecycleEvent("com.bugsee.lifecycle." + n, null);
+        }
+        assertEquals(java.util.Arrays.asList(1L, 1L, 1L, 1L, 1L, 2L, 2L), emitter.lifecycleRuns);
+        assertEquals(2L, runtime.hub.run());
+    }
+
+    @Test
+    public void statusAndRunAreReadAsOnePair() {
+        runtime.registry.register(WrapperIdentity.initial());
+        final BugseeWrapper w = sdk.wrappers.get(0);
+        assertEquals("unknown", runtime.hub.statusAndRun()[0]);
+        assertEquals(0L, runtime.hub.statusAndRun()[1]);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Stopped", null);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
+        assertEquals("launching", runtime.hub.statusAndRun()[0]);
+        assertEquals(2L, runtime.hub.statusAndRun()[1]);
+    }
+
+    @Test
+    public void aBufferedEventKeepsTheRunItWasSeenIn() {
+        runtime.registry.register(WrapperIdentity.initial());
+        final BugseeWrapper w = sdk.wrappers.get(0);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Stopped", null);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
+        final TestSupport.FakeEmitter emitter = new TestSupport.FakeEmitter();
+        runtime.hub.setEmitter(emitter);
+        runtime.hub.lifecycleListenerAttached(emitter);
+        assertEquals(java.util.Arrays.asList(1L, 1L, 2L), emitter.lifecycleRuns);
+    }
+
+    @Test
     public void aThrowingEmitterNeverReachesTheSdk() {
         final TestSupport.FakeEmitter emitter = new TestSupport.FakeEmitter() {
             @Override
-            public void emitLifecycle(final String name, final String dataJson) {
+            public void emitLifecycle(final String name, final String dataJson, final long run) {
                 throw new IllegalStateException("x");
             }
         };

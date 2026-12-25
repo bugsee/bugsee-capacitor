@@ -48,7 +48,7 @@ final class MutationSurvivorsTests: XCTestCase {
         let queue = DispatchQueue(label: "mutation.survivors.lifecycle")
         let forwarder = LifecycleForwarder(queue: queue)
         var emitted: [String] = []
-        forwarder.setEmitter { name, _ in
+        forwarder.setEmitter { name, _, _ in
             if name == "B" { emitted.append(name); return true }
             return false   // "A" is refused and stays buffered
         }

@@ -15,7 +15,7 @@ final class LifecycleTests: XCTestCase {
     private func run(_ rig: Rig, _ name: String, _ data: Any?) -> (String, String?, Bool)? {
         let exp = expectation(description: name)
         var out: (String, String?, Bool)?
-        rig.state.lifecycle.setEmitter { n, d in out = (n, d, Thread.isMainThread); exp.fulfill(); return true }
+        rig.state.lifecycle.setEmitter { n, d, _ in out = (n, d, Thread.isMainThread); exp.fulfill(); return true }
         rig.state.registry.current!.onLifecycleEvent(name, data: data)
         wait(for: [exp], timeout: 20)
         return out
@@ -101,7 +101,7 @@ final class LifecycleTests: XCTestCase {
         let lock = NSLock()
         var listening = false
         var attempts = 0
-        rig.state.lifecycle.setEmitter { n, _ in
+        rig.state.lifecycle.setEmitter { n, _, _ in
             lock.lock(); defer { lock.unlock() }
             attempts += 1
             guard listening else { return false }
@@ -124,7 +124,7 @@ final class LifecycleTests: XCTestCase {
         var delivered: [String] = []
         let lock = NSLock()
         var attempts = 0
-        rig.state.lifecycle.setEmitter { n, _ in
+        rig.state.lifecycle.setEmitter { n, _, _ in
             lock.lock(); defer { lock.unlock() }
             attempts += 1
             if listening { delivered.append(n); return true }
@@ -144,11 +144,11 @@ final class LifecycleTests: XCTestCase {
         let w = rig.state.registry.current!
         let lock = NSLock()
         var attempts = 0
-        rig.state.lifecycle.setEmitter { _, _ in lock.lock(); attempts += 1; lock.unlock(); return false }
+        rig.state.lifecycle.setEmitter { _, _, _ in lock.lock(); attempts += 1; lock.unlock(); return false }
         for i in 0..<40 { w.onLifecycleEvent("com.bugsee.lifecycle.E\(i)", data: nil) }
         eventually { lock.lock(); defer { lock.unlock() }; return attempts >= 40 }
         var delivered: [String] = []
-        rig.state.lifecycle.setEmitter { n, _ in lock.lock(); delivered.append(n); lock.unlock(); return true }
+        rig.state.lifecycle.setEmitter { n, _, _ in lock.lock(); delivered.append(n); lock.unlock(); return true }
         rig.state.lifecycle.listenerAttached()
         eventually { lock.lock(); defer { lock.unlock() }; return delivered.count >= LifecycleForwarder.bufferCap }
         lock.lock(); defer { lock.unlock() }
@@ -164,7 +164,7 @@ final class LifecycleTests: XCTestCase {
         var listening = true
         var attempts = 0
         var delivered: [String] = []
-        rig.state.lifecycle.setEmitter { n, _ in
+        rig.state.lifecycle.setEmitter { n, _, _ in
             lock.lock(); defer { lock.unlock() }
             attempts += 1
             if listening { delivered.append(n); return true }
@@ -185,5 +185,66 @@ final class LifecycleTests: XCTestCase {
         lock.lock(); defer { lock.unlock() }
         XCTAssertEqual(delivered, ["A", "Z"], "B was lost; getStatus is the catch-up")
         XCTAssertEqual(rig.core.getStatusValue, "unknown")
+    }
+
+    // MARK: A54 run counter
+
+    func testEachEventCarriesTheRunCounterAndLaunchingCountsItself() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        XCTAssertEqual(rig.state.lifecycle.currentRun, 0)
+        let lock = NSLock()
+        var seen: [(String, Int)] = []
+        rig.state.lifecycle.setEmitter { n, _, r in lock.lock(); seen.append((n, r)); lock.unlock(); return true }
+        for event in [BGSLifecycleEventLaunching, BGSLifecycleEventLaunched, BGSLifecycleEventAfterReportShown, BGSLifecycleEventStopping,
+                      BGSLifecycleEventStopped, BGSLifecycleEventLaunching, BGSLifecycleEventLaunched] {
+            w.onLifecycleEvent(event, data: nil)
+        }
+        eventually("seven events") { lock.lock(); defer { lock.unlock() }; return seen.count == 7 }
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(seen.map { $0.0 }, ["Launching", "Launched", "AfterReportShown", "Stopping", "Stopped", "Launching", "Launched"])
+        XCTAssertEqual(seen.map { $0.1 }, [1, 1, 1, 1, 1, 2, 2])
+        XCTAssertEqual(rig.state.lifecycle.currentRun, 2)
+    }
+
+    func testABufferedEventKeepsTheRunItWasDispatchedIn() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        w.onLifecycleEvent(BGSLifecycleEventLaunching, data: nil)
+        w.onLifecycleEvent(BGSLifecycleEventStopped, data: nil)
+        w.onLifecycleEvent(BGSLifecycleEventLaunching, data: nil)
+        XCTAssertEqual(rig.state.lifecycle.bufferedCountForTesting, 3)
+        let lock = NSLock()
+        var seen: [Int] = []
+        rig.state.lifecycle.setEmitter { _, _, r in lock.lock(); seen.append(r); lock.unlock(); return true }
+        rig.state.lifecycle.listenerAttached()
+        eventually("drained") { lock.lock(); defer { lock.unlock() }; return seen.count == 3 }
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(seen, [1, 1, 2])
+    }
+
+    func testStatusAndRunAreReadAsOnePair() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        XCTAssertEqual(rig.state.lifecycle.currentStatusAndRun.status, "unknown")
+        XCTAssertEqual(rig.state.lifecycle.currentStatusAndRun.run, 0)
+        w.onLifecycleEvent(BGSLifecycleEventLaunching, data: nil)
+        w.onLifecycleEvent(BGSLifecycleEventStopped, data: nil)
+        w.onLifecycleEvent(BGSLifecycleEventLaunching, data: nil)
+        XCTAssertEqual(rig.state.lifecycle.currentStatusAndRun.status, "launching")
+        XCTAssertEqual(rig.state.lifecycle.currentStatusAndRun.run, 2)
+    }
+
+    func testGetStatusAnswersTheRunCounter() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        func run() -> Int? { if case .success(let d) = rig.core.getStatus() { return (d["run"] as? NSNumber)?.intValue }; return nil }
+        XCTAssertEqual(run(), 0)
+        w.onLifecycleEvent(BGSLifecycleEventLaunching, data: nil)
+        XCTAssertEqual(run(), 1)
+        w.onLifecycleEvent(BGSLifecycleEventStopped, data: nil)
+        XCTAssertEqual(run(), 1)
+        w.onLifecycleEvent(BGSLifecycleEventLaunching, data: nil)
+        XCTAssertEqual(run(), 2)
     }
 }

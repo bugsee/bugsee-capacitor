@@ -30,7 +30,7 @@ final class EmitterHub {
     static final String EVENT_REPORT_HANDLER = "reportHandler";
 
     private final Object lock = new Object();
-    private final Deque<String[]> buffered = new ArrayDeque<>();
+    private final Deque<Buffered> buffered = new ArrayDeque<>();
     private EventEmitter emitter;
     private boolean listening;
     /** The emitter a drain is running for, or null. Only that drain may clear it. */
@@ -38,6 +38,21 @@ final class EmitterHub {
     /** The CURRENT emitter's listener attached while another emitter's drain was running: that drain hands over. */
     private boolean attachPending;
     private String status = STATUS_UNKNOWN;
+    /** A54: how many Launching events were seen; each event carries the value at the moment it arrived (a Launching counts itself). */
+    private long run;
+
+    /** A lifecycle event held until a listener attaches. */
+    private static final class Buffered {
+        final String name;
+        final String dataJson;
+        final long run;
+
+        Buffered(final String name, final String dataJson, final long run) {
+            this.name = name;
+            this.dataJson = dataJson;
+            this.run = run;
+        }
+    }
 
     /** Attaches (or, with null, detaches) the emitter. Any change of emitter (including detaching) forgets the listener. */
     void setEmitter(final EventEmitter next) {
@@ -83,7 +98,7 @@ final class EmitterHub {
         }
         try {
             while (true) {
-                final String[] next;
+                final Buffered next;
                 synchronized (lock) {
                     if (emitter != target) {
                         // The emitter was cleared or replaced mid-drain. Without an attach from the new one,
@@ -107,7 +122,7 @@ final class EmitterHub {
                         return;
                     }
                 }
-                deliverLifecycle(target, next[0], next[1]);
+                deliverLifecycle(target, next.name, next.dataJson, next.run);
             }
         } finally {
             synchronized (lock) {
@@ -125,23 +140,42 @@ final class EmitterHub {
         }
     }
 
+    /** The status and the run counter (A54) read under one lock, so the pair is consistent. */
+    Object[] statusAndRun() {
+        synchronized (lock) {
+            return new Object[] {status, run};
+        }
+    }
+
+    /** A54: the number of Launching events seen so far. */
+    long run() {
+        synchronized (lock) {
+            return run;
+        }
+    }
+
     void lifecycle(final String name, final String dataJson) {
         final EventEmitter target;
+        final long stamp;
         synchronized (lock) {
             final String mapped = statusFor(name);
             if (mapped != null) {
                 status = mapped;
             }
+            if ("launching".equals(mapped)) {
+                run += 1;
+            }
+            stamp = run;
             if (emitter == null || !listening || drainOwner != null) {
                 if (buffered.size() >= MAX_BUFFERED_LIFECYCLE) {
                     buffered.removeFirst();
                 }
-                buffered.addLast(new String[] {name, dataJson});
+                buffered.addLast(new Buffered(name, dataJson, stamp));
                 return;
             }
             target = emitter;
         }
-        deliverLifecycle(target, name, dataJson);
+        deliverLifecycle(target, name, dataJson, stamp);
     }
 
     /** True when a data request would reach JS: an emitter is attached and listens. Never throws. */
@@ -215,9 +249,9 @@ final class EmitterHub {
         return null;
     }
 
-    private static void deliverLifecycle(final EventEmitter target, final String name, final String dataJson) {
+    private static void deliverLifecycle(final EventEmitter target, final String name, final String dataJson, final long run) {
         try {
-            target.emitLifecycle(name, dataJson);
+            target.emitLifecycle(name, dataJson, run);
         } catch (final Throwable t) {
             Diag.failure("emitLifecycle", t.getClass());
         }

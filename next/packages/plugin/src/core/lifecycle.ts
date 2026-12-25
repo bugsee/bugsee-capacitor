@@ -46,6 +46,11 @@ function pageOf(answer: unknown): number | undefined {
   return typeof page === 'number' && Number.isInteger(page) ? page : undefined;
 }
 
+// A54: a native run counter is a non-negative integer; anything else is treated as absent (an older native sends none).
+function runOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 export class LifecycleHub implements StatusSource, PageTokenSource {
   private pageToken: number | undefined;
   private current: SdkStatus | undefined;
@@ -56,6 +61,8 @@ export class LifecycleHub implements StatusSource, PageTokenSource {
   private starting: Promise<void> | undefined;
   private generation = 0;
   private statusEvents = 0;
+  // A54: the highest native run counter this hub has seen (a status answer or an event). An event of an earlier run is dropped.
+  private runSeen = 0;
   private readonly listeners = new Set<LifecycleListener>();
   private readonly statusListeners = new Set<StatusListener>();
 
@@ -158,6 +165,9 @@ export class LifecycleHub implements StatusSource, PageTokenSource {
       try {
         const answer = await this.bridge.getStatus({});
         const page = pageOf(answer);
+        // A54: the run native is in now is the baseline; an event of an earlier run that arrives after this is a late one from before.
+        const run = runOf((answer as { run?: unknown } | null | undefined)?.run);
+        if (run !== undefined && this.generation === generation && run > this.runSeen) this.runSeen = run;
         // a pageChanged event that arrived meanwhile is newer than this answer
         if (page !== undefined && this.generation === generation && this.pageEvents === pageEventsBefore) this.pageToken = page;
         const name = (answer as { status?: unknown } | null | undefined)?.status;
@@ -225,6 +235,15 @@ export class LifecycleHub implements StatusSource, PageTokenSource {
       if (typeof name !== 'string') {
         diag(this.sink, 'lifecycle.receive', 'invalid');
         return;
+      }
+      // A54: an event queued natively before a stop can arrive after the next run started; its counter is older than one already seen.
+      const run = runOf((payload as { run?: unknown }).run);
+      if (run !== undefined) {
+        if (run < this.runSeen) {
+          diag(this.sink, 'lifecycle.receive', 'stale');
+          return;
+        }
+        this.runSeen = run;
       }
       const raw = (payload as { data?: unknown }).data;
       const event: LifecycleEvent = Object.freeze({ name, data: typeof raw === 'string' ? raw : null });

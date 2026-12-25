@@ -296,12 +296,12 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * A debug build of the host app that is configured for a development endpoint never falls back to the default backend: an unusable value rejects `bugsee.launch.invalid`, a configuration native cannot read rejects `bugsee.launch.unavailable` (A44).
    *
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
-   * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
+   * options (a launch that has failed and is cleaning up is not joined: a launch() made then, typically from a `stopped` listener, waits for it and starts a new attempt). This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
    * `await stop()` and then call launch() (or call `relaunch()`). A launch called while stop() is still running waits for it.
    *
    * If an earlier native stop failed, the SDK is still running: launch() first tries that stop again (shared with any concurrent
    * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (normally
-   * `bugsee.stop.failed`) and native launch is not called, so the SDK is never started over a running one. The stop's code is used
+   * `bugsee.stop.failed`; `bugsee.launch.failed` for a launch made during a failed launch's clean-up while a later stop() was called, which then retries the stop) and native launch is not called, so the SDK is never started over a running one. The stop's code is used
    * rather than `bugsee.launch.failed` because stopping is what has to succeed before a retry.
    *
    * A blackout the app asked for that the SDK lost to a stop the facade made itself is asked for again just before the native launch; if that
@@ -326,7 +326,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    *
    * Sequencing: the stop waits for a launch in progress and for a stop in progress, so calls run in order and the last one wins; two
    * relaunches in a row end with the second one's options. If the facade has already stopped the SDK it just launches; after the SDK stopped on its own the native stop is still called first, and its failure rejects as below. If a stop fails (normally
-   * `bugsee.stop.failed`) the SDK is still running and nothing is launched, and the wrapper's runtime is already torn down as after a failed `stop()` (the last secure set stays in force but is no longer followed, and JS errors and console lines are no longer captured, until a later `launch()` or `relaunch()` retries the stop); a launch failure rejects with the launch's own code
+   * `bugsee.stop.failed`) the SDK is still running and nothing is launched, and the wrapper is in the state a failed `stop()` leaves it in (the lifecycle listeners keep hearing the SDK and `isLaunched()` keeps reading its status, and the secure requests are still followed; JS errors and console lines are no longer captured, until a later `launch()` or `relaunch()` retries the stop); a launch failure rejects with the launch's own code
    * (`bugsee.launch.invalid|unavailable|failed`). After the options check above, a relaunch with no previous launch in this page session rejects `bugsee.relaunch.unavailable`
    * and does nothing. Resolves once the SDK has launched, like `launch()`.
    *
@@ -338,14 +338,14 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * On a platform without a native SDK it checks the options as `launch()` does, then resolves and does nothing (the facade's one `unsupported` diagnostic, shared with `launch()`).
    */
   relaunch(options?: LaunchOptions): Promise<void>;
-  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, a later stop() (or launch() / relaunch()) tries again. On Android an error report (`logException`, `logUnhandledException`) still queued when the stop runs rejects `stale` and is not filed. */
+  /** Stops the SDK. Concurrent calls share one native stop. If native stop fails, the SDK keeps running and the lifecycle listeners keep hearing it and the secure requests are still followed (the captures are not); a later stop() (or launch() / relaunch()) tries again. On Android an error report (`logException`, `logUnhandledException`) still queued when the stop runs rejects `stale` and is not filed. */
   stop(): Promise<void>;
   /**
    * Deletes the data the SDK collected on the device. The SDK must be stopped first (`await Bugsee.stop()`); otherwise, or when a bundle is
    * in use, it rejects `bugsee.deleteCollectedData.failed` and nothing is deleted. Crashes not yet reported are kept.
    */
   deleteCollectedDataOnDevice(options?: DeleteOptions): Promise<void>;
-  /** Last status derived from native events; undefined before a launch, after a failed launch, and once a stop has cleared the runtime. */
+  /** Last status derived from native events; undefined before a launch, after a failed launch (unless its clean-up stop failed), and once a stop has completed (a failed native stop keeps the status of the SDK that still runs). */
   getStatus(): SdkStatus | undefined;
 }
 
@@ -460,14 +460,16 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const ready = deps.ready ?? domSettled;
   let runtime: Runtime | undefined;
   let launching: Promise<void> | undefined;
-  // True from a successful native launch until a native stop succeeds. The runtime can be gone while native still runs (a failure
-  // after native launch, a failed native stop), so stop() must not judge by the runtime alone.
+  // True from a successful native launch until a native stop succeeds. The runtime can be gone while native still runs (while a
+  // native stop is in flight), so stop() must not judge by the runtime alone.
   let nativeActive = false;
   // The stop in progress, if any: a launch waits for it, and a second stop runs after it.
   let stopping: Promise<void> | undefined;
   // The stop() that `launching` was queued behind (undefined: none). A launch() is shared only with an attempt queued behind the
   // same stop, so a launch() called during a later stop() starts again after it instead of returning the result that stop ends.
   let launchingAfter: Promise<void> | undefined;
+  // True once the current launch has failed and is cleaning up: a launch() made then waits for it instead of sharing it.
+  let launchingFailing = false;
   let warnedUnsupported = false;
   // Web has no native SDK and so no platform to check against. Every key is checked against the platforms that register it, and refused when
   // none of them accepts its value, or when no one platform accepts all of its keys (a typo, an internal key, a wrong value for a key both platforms have, a wrong value for a key only one platform has).
@@ -756,6 +758,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // Detaches the current runtime from the secure-region requests (after that runtime is stopped); the requests themselves stay on the facade.
   let detachSecure: (() => void) | undefined;
   const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
+  // The app's current filter choices go to a runtime: at its launch, and again when a failed stop or clean-up stop gives it back (a setter called while it was set aside reached no runtime).
+  const applyFilters = (rt: Runtime): void => {
+    rt.filters.set('log', guardLogFilter(filterChoice.log));
+    rt.filters.set('network', guardNetworkFilter(filterChoice.network));
+    rt.filters.set('breadcrumb', filterChoice.breadcrumb);
+  };
 
   // The token and (a private copy of) the options of the most recent launch that passed option validation: what a bare relaunch() replays.
   let lastLaunch: { readonly token: string; readonly options: LaunchOptions | undefined; readonly webview: WebviewKeys } | undefined;
@@ -764,7 +772,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // `dropped`: keys of the other platform a relaunch already removed from its copy; named in the same diagnostic line as the rest.
   // `webview`: the WebView keys a relaunch already took out of its copy (undefined: `options` is what the app passed and still holds them).
   type LaunchSource = () => { token: string; options: LaunchOptions | undefined; dropped?: readonly string[]; webview?: WebviewKeys };
-  const run = async (op: 'launch' | 'relaunch', source: LaunchSource): Promise<void> => {
+  // `failing` is called when this attempt has failed and starts its clean-up: from then on the attempt is no longer shared (see `begin`).
+  const run = async (op: 'launch' | 'relaunch', source: LaunchSource, failing: () => void): Promise<void> => {
     const native = platform as 'android' | 'ios';
     const { token, options: given, dropped, webview: kept } = source();
     // Decided now, from the same options native gets, so a caller changing its object during launch changes nothing.
@@ -830,9 +839,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     // The SDK's `vh` request is answered from this page's DOM for as long as this runtime lives (A41).
     rt.dataRequests.setHandler('vh', viewHierarchyHandler);
     let launchCalled = false;
-    rt.filters.set('log', guardLogFilter(filterChoice.log));
-    rt.filters.set('network', guardNetworkFilter(filterChoice.network));
-    rt.filters.set('breadcrumb', filterChoice.breadcrumb);
+    applyFilters(rt);
     const detach = lifecycle.attach(rt.hub);
     detachLifecycle = detach;
     let detachS: (() => void) | undefined;
@@ -900,19 +907,24 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       endConsole(); // defensive: the console, navigation and network captures are armed by the last statements of the try block that can fail (the fingerprint check after them is not awaited and cannot throw), so nothing can fail after them
       endNavigation();
       endNetwork();
-      await rt.stop().catch(() => undefined);
-      detach();
-      if (detachLifecycle === detach) detachLifecycle = undefined;
-      detachS?.();
-      if (detachSecure === detachS) detachSecure = undefined;
-      // Native accepted the launch but a later step failed: stop native too, so the SDK is not left running unseen.
-      // If that stop fails, nativeActive stays true and a later stop() tries again.
+      failing();
+      const teardown = async (): Promise<void> => {
+        await rt.stop().catch(() => undefined);
+        detach();
+        if (detachLifecycle === detach) detachLifecycle = undefined;
+        detachS?.();
+        if (detachSecure === detachS) detachSecure = undefined;
+      };
+      // Native accepted the launch but a later step failed: stop native too, so the SDK is not left running unseen. The runtime stays
+      // attached until that stop completes, so the events the stop emits reach the listeners; if the stop fails the SDK keeps running
+      // and the runtime stays (as after a failed stop()), and a later stop() tries again (nativeActive stays true).
       if (nativeActive) {
         const callsAtCleanup = blackoutCalls;
         // Tracked in `cleaning` so a blackout call made meanwhile waits for it (see `barrier`) instead of being ended by it.
         cleaning = bridge.stop({}).then(
-          () => {
+          async () => {
             nativeActive = false;
+            await teardown();
             lifecycle.ended();
             blackoutNative = false; // the SDK ended it; a wanted blackout is asked for again at the next launch
             blackoutStopEpoch += 1;
@@ -920,17 +932,26 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
           },
           // The stop failed: the SDK keeps running held and this launch will never say ready. Give the hold up (A15): native masks main
           // until a page publishes, so nothing is exposed, and the recording is no longer blacked out for good. A failure here changes nothing.
-          () => bridge.wrapperReady({ failed: true }).then(() => undefined, () => undefined),
+          () => {
+            if (runtime === undefined) {
+              runtime = rt;
+              applyFilters(rt);
+            }
+            return bridge.wrapperReady({ failed: true }).then(() => undefined, () => undefined);
+          },
         );
         try {
           await cleaning;
         } finally {
           cleaning = undefined;
         }
-      } else if (launchCalled) {
-        // native refused the launch we asked for: status listeners must not stay on `launching`. A `launched` seeded from an SDK that
-        // was already running, or a failure before native launch was called, does not say the SDK stopped, so those are left alone.
-        lifecycle.ended('launching');
+      } else {
+        await teardown();
+        if (launchCalled) {
+          // native refused the launch we asked for: status listeners must not stay on `launching`. A `launched` seeded from an SDK that
+          // was already running, or a failure before native launch was called, does not say the SDK stopped, so those are left alone.
+          lifecycle.ended('launching');
+        }
       }
       const code = codeOf(caught, 'launch');
       diag(sink, `${op} ${code}`);
@@ -981,7 +1002,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     bridge: () => deps.bridge ?? nativeBridge(),
     supported: platform === 'android' || platform === 'ios',
     platform,
-    // Native is running from a successful native launch until a native stop succeeds (also when the runtime is gone after a failed stop).
+    // Native is running from a successful native launch until a native stop succeeds (also when a failed launch's runtime is gone).
     active: () => nativeActive,
     ...(sink ? { sink } : {}),
   });
@@ -1053,6 +1074,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       runtime = undefined;
       if (!rt && !nativeActive) return;
       let nativeStopped = false;
+      // A failed native stop leaves the SDK running: the runtime then stays (lifecycle hub attached, status readable) until a stop succeeds.
+      let kept = false;
       try {
         await (deps.bridge ?? nativeBridge()).stop({});
         nativeActive = false;
@@ -1068,10 +1091,22 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
           blackoutAppEndedUpTo = Math.max(blackoutAppEndedUpTo, callsAtStop);
         }
         if (!internal && blackoutCalls === callsAtStop) blackoutWanted = false;
+      } catch (caught) {
+        if (rt && runtime === undefined) {
+          runtime = rt;
+          applyFilters(rt);
+          detachLifecycle = detach;
+          // The secure requests stay attached too: the SDK still records, so a released or new element must keep reaching the registry (detaching would publish an empty set).
+          detachSecure = detachS;
+          kept = true;
+        }
+        throw caught;
       } finally {
-        await rt?.stop().catch(() => undefined);
-        detach?.();
-        detachS?.();
+        if (!kept) {
+          await rt?.stop().catch(() => undefined);
+          detach?.();
+          detachS?.();
+        }
         if (nativeStopped) lifecycle.ended();
       }
     })();
@@ -1085,30 +1120,70 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   };
 
   // Starts a launch for `source`, shared with a launch already in progress for the same stop, queued behind a stop in progress.
-  const begin = (op: 'launch' | 'relaunch', source: LaunchSource): Promise<void> => {
-    let prior = stopping;
-    if (launching && launchingAfter === prior) return launching;
+  // `after`: the stop this attempt queues behind, when the caller already decided it (a deferred launch keeps the stop that was running when it
+  // was called, so a stop() called later waits for it instead of the other way round).
+  const begin = (op: 'launch' | 'relaunch', source: LaunchSource, after?: { stop: Promise<void> | undefined }): Promise<void> => {
+    // The current launch failed and is cleaning up (its listeners may already be running, a `stopped` callback may call launch() from
+    // there): joining it would hand back that failure, so wait for it to settle and start a new attempt then, from the state it left.
+    if (!after && launching && launchingFailing) {
+      const failed = launching;
+      const atCall = { stop: stopping };
+      const deferred: Promise<void> = failed.then(undefined, () => undefined).then(() => {
+        if (launching === deferred) launching = undefined;
+        // A stop() called meanwhile waits for this launch; if native still runs (the cleanup stop failed) that stop is the one to retry it, and
+        // this launch cannot also queue a retry behind it.
+        if (nativeActive && stopping !== atCall.stop) {
+          diag(sink, `${op} bugsee.launch.failed`);
+          throw new BugseeError('bugsee.launch.failed');
+        }
+        return begin(op, source, atCall);
+      });
+      launching = deferred;
+      launchingFailing = false;
+      launchingAfter = atCall.stop;
+      deferred.catch(() => {
+        if (launching === deferred) launching = undefined;
+      });
+      return deferred;
+    }
+    let prior = after ? after.stop : stopping;
+    if (!after && launching && launchingAfter === prior) return launching;
     // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
     // through stop() itself so concurrent calls keep sharing one native stop.
-    if (!prior && nativeActive) prior = stop(true);
-    const attempt = prior
+    const ownRetry = !prior && nativeActive;
+    if (ownRetry) prior = stop(true);
+    let attempt: Promise<void> | undefined;
+    const failing = (): void => {
+      if (launching === attempt) launchingFailing = true;
+    };
+    const started: Promise<void> = prior
       ? prior.then(
-          () => run(op, source),
+          () => run(op, source, failing),
           (caught: unknown) => {
             // The stop failed and native still runs: launching now would start the SDK over the running one.
-            if (!nativeActive) return run(op, source);
+            if (!nativeActive) return run(op, source, failing);
             const code = codeOf(caught, 'stop');
             diag(sink, `${op} ${code}`);
             throw new BugseeError(code);
           },
         )
-      : run(op, source);
-    launching = attempt;
-    launchingAfter = prior;
-    attempt.catch(() => {
-      if (launching === attempt) launching = undefined;
+      : run(op, source, failing);
+    attempt = started;
+    // A deferred launch runs when its failed predecessor settles; a launch queued meanwhile (behind a stop called after it) stays the current one.
+    // (Microtask order matters here: a stop() called before the callback launch() ends in the same turn as this attempt starts; the test 'a stop() called before a callback launch() ends first' pins it.)
+    // A stop() called after the deferred launch waits for it (it holds the deferred promise as its launch): the inner attempt must not stay current after that stop.
+    if (!after || (launching === undefined && (stopping === after.stop || ownRetry))) {
+      launching = started;
+      launchingFailing = false;
+      launchingAfter = prior;
+    }
+    started.catch(() => {
+      if (launching === started) {
+        launching = undefined;
+        launchingFailing = false;
+      }
     });
-    return attempt;
+    return started;
   };
 
   const invalid = (op: string): BugseeError => new BugseeError(`bugsee.${op}.invalid`);

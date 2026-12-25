@@ -96,10 +96,10 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
         let runtime = BridgeRuntime.shared
         let reg = listeners
         runtime.attach(webView: { [weak self] in self?.bridge?.webView },
-                       lifecycle: { [weak self] name, data in
+                       lifecycle: { [weak self] name, data, run in
                            // false = nobody is listening (yet): the forwarder buffers (A11)
                            guard let self = self, reg.has("lifecycle") else { return false }
-                           self.emit("lifecycle", ["name": name, "data": data ?? NSNull()])
+                           self.emit("lifecycle", ["name": name, "data": data ?? NSNull(), "run": run])
                            return true
                        },
                        dataRequest: { [weak self] event in self?.emit("dataRequest", event.fields) },
@@ -394,7 +394,7 @@ final class BridgeRuntime {
         core = BridgeCore(state: st, driver: RealDriver(), breadcrumbs: RealBreadcrumbFactory())
     }
 
-    func attach(webView: @escaping () -> WKWebView?, lifecycle: @escaping (String, String?) -> Bool,
+    func attach(webView: @escaping () -> WKWebView?, lifecycle: @escaping (String, String?, Int) -> Bool,
                 dataRequest: @escaping (DataRequestEvent) -> Void, hasDataRequestListener: @escaping () -> Bool,
                 pageChanged: @escaping (Int) -> Void) {
         webViewBox.set(webView)

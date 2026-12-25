@@ -15,6 +15,8 @@ export interface LifecycleEventPayload {
   name: string;
   /** JSON text or null. */
   data: string | null;
+  /** A54: how many `Launching` events native has seen in this process, counting this one if it is one. Absent from an older native. */
+  run?: number;
 }
 
 /** Contract A1. `unknown` = native has seen no transition yet. */
@@ -69,7 +71,7 @@ export interface BugseeWrapperBridge {
   deleteCollectedDataOnDevice(options: { includingIntermediate: boolean; includingBundles: boolean }): Promise<Empty>;
 
   /** A21: `page` is the native page generation (integer, starts at 1; bumps on page start and renderer loss). */
-  getStatus(options: Record<string, never>): Promise<{ status: NativeStatus; page: number }>;
+  getStatus(options: Record<string, never>): Promise<{ status: NativeStatus; page: number; run?: number }>;
 
   /** A29: user identity and attributes. Values cross as JSON text of ONE scalar (string, finite number, boolean). */
   setUserIdentifier(options: { identifier: string }): Promise<Empty>;

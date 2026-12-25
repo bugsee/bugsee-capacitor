@@ -33,7 +33,7 @@ describe('the scoped package name', () => {
     expect(swift).toContain(`name: "${nativeName(pkg.name)}",\n    platforms`);
     expect(swift).toContain(`.library(name: "${nativeName(pkg.name)}"`);
     expect(gradleProject(pkg.name)).toBe('bugsee-capacitor');
-    expect(text('README.md')).toContain(`the Gradle project is \`:${gradleProject(pkg.name)}\``);
+    expect(text('README.md')).toContain(`The Gradle project is \`:${gradleProject(pkg.name)}\``);
   });
   // The Playground's dependencies hold the Capacitor CLI the app is synced with (CI installs them before the suite runs).
   const cli = join(root, 'examples/playground/node_modules/@capacitor/cli/dist/plugin.js');
@@ -71,7 +71,7 @@ describe('the scoped package name', () => {
     const hits = files.filter((f) => f !== 'tests/package-name.test.ts' && stale.test(readFileSync(join(root, f), 'utf8')));
     expect(hits).toEqual([]);
     // The documented command is `npx @bugsee/capacitor setup`; the README alone mentions the binary form, once, to say what it is.
-    const docs = files.filter((f) => (/\.md$/.test(f) && f !== 'README.md') || /^packages\/plugin\/(?:bin|setup)\//.test(f));
+    const docs = files.filter((f) => f !== 'README.md' && !f.startsWith('tests/'));
     expect(docs.filter((f) => /npx bugsee-capacitor/.test(readFileSync(join(root, f), 'utf8')))).toEqual([]);
     expect((text('README.md').match(/npx bugsee-capacitor/g) ?? []).length).toBe(1);
   });

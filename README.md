@@ -46,8 +46,9 @@ npm install /path/to/bugsee-capacitor/packages/plugin/bugsee-capacitor-0.0.0.tgz
 npx cap sync
 ```
 
-Once it is published, the install is `npm install @bugsee/capacitor`. The package name is scoped; what `npx cap sync` derives from it was checked with `npx cap sync` on Capacitor 6.2.4 and 8.7.1 (`tests/package-name.test.ts` pins the derivation against the Capacitor CLI that the Playground installs (its lock file's version), and `docs/status.md` records both `cap sync` runs, on Capacitor 8.7.1 and on 6.2.4):
-the Gradle project is `:bugsee-capacitor` (the Capacitor CLI drops the `@` and turns the `/` into `-`), the CocoaPods pod and the Swift package and product are `BugseeCapacitor`
+Once it is published, the install is `npm install @bugsee/capacitor`. The package name is scoped. What `npx cap sync` derives from it was checked with real `npx cap sync` runs on
+Capacitor CLI 6.2.4 and 8.7.1 (`docs/status.md` records both). `tests/package-name.test.ts` pins the derivation against the Capacitor CLI that the Playground installs.
+The Gradle project is `:bugsee-capacitor` (the Capacitor CLI drops the `@` and turns the `/` into `-`), the CocoaPods pod and the Swift package and product are `BugseeCapacitor`
 (the CLI camel-cases the package name, which is why `packages/plugin/BugseeCapacitor.podspec` and `packages/plugin/Package.swift` keep that name), and the plugin is found at `node_modules/@bugsee/capacitor`.
 
 The package is ESM only: import it through your bundler (Vite, webpack, Rollup). The sample app in

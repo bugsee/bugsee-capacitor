@@ -808,6 +808,12 @@ describe('relaunch', () => {
     expect(launchOptions(mock, 1)[`${K}capture.video.quality`]).toBe('High');
   });
 
+  it('Android: an enum name in another case inside the android section is sent as the constant\'s own name too', async () => {
+    const { mock, bugsee } = setup('android');
+    await bugsee.launch(TOKEN, { [MASK]: 128, android: { captureVideoMode: 'fullscreen' as never } });
+    expect(launchOptions(mock, 0)[`${K}capture.video.mode`]).toBe('Fullscreen');
+  });
+
   it('iOS: an option text native would refuse (a lone surrogate) is rejected before the SDK is stopped', async () => {
     const { mock, bugsee, lines } = setup('ios');
     await bugsee.launch(TOKEN, { [MASK]: 63 });

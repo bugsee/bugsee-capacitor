@@ -60,6 +60,7 @@ describe('lifecycle actions', () => {
     expect(await run('heard', f.api)).toMatch(/^-- relaunch requested[^\n]*\n-- relaunch done$/);
     const bad: LifecycleHarness = { ...f.api, relaunch: async () => Promise.reject(new Error('x')) };
     await expect(run('relaunch', bad)).rejects.toThrow('x');
+    await expect(run('relaunch-new', bad)).rejects.toThrow('x');
     expect((await run('heard', f.api)).split('\n').slice(-2)[0]).toMatch(/^-- relaunch requested/);
     expect((await run('heard', f.api)).split('\n').pop()).toBe('-- relaunch failed');
     await run('unlisten', f.api);

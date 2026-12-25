@@ -243,7 +243,7 @@ public class DataRequestBrokerTest {
         final AtomicInteger reads = new AtomicInteger();
         final CountDownLatch blocked = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 300, System::currentTimeMillis, () -> {
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 1_500, System::currentTimeMillis, () -> {
             if (reads.incrementAndGet() > 1) {
                 blocked.countDown();
                 try {

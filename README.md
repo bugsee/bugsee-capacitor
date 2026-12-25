@@ -10,10 +10,10 @@ This repository holds two implementations. Both are named `bugsee-capacitor` in 
 | | Folder | State |
 |---|---|---|
 | **Next generation (this README)** | [`next/packages/plugin`](next/packages/plugin) | Marked `"private": true` (version `0.0.0`), so `npm publish` refuses it by design. It replaces the legacy plugin at a planned cut-over (see [`next/docs/design.md`](next/docs/design.md), "Packaging decisions"). The release workflow is tracked in [#20](https://github.com/bugsee/bugsee-capacitor/issues/20). |
-| Legacy plugin | repository root (`package.json`, `src/`, `ios/`, `android/`) | The earlier implementation, not documented here and not the one this README describes. The native versions it records are in `version.txt`. |
+| Legacy plugin | repository root (`package.json`, `src/`, `ios/`, `android/`) | The earlier implementation, not documented here and not the one this README describes. The native versions it records are in `version.txt` (for iOS the legacy manifests use ranges that start at that version). |
 
 Until the cut-over there is no release of the next-generation package to install from a registry: when this README was
-last checked, `npm view bugsee-capacitor` found no package on the npm registry. Build and install it from this repository, as below.
+last checked (2026-12-25), `npm view bugsee-capacitor` found no package on the npm registry. Build and install it from this repository, as below.
 What the package does is described in [`next/docs/status.md`](next/docs/status.md), including what has and has not been run
 (nothing has run against a real token yet).
 
@@ -21,13 +21,13 @@ What the package does is described in [`next/docs/status.md`](next/docs/status.m
 
 All pinned in [`next/versions.json`](next/versions.json), the one source of truth (`next/tests/pins.test.ts` fails when a copy disagrees,
 and `next/tests/readme.test.ts` checks this version table, the version texts of the install section, the Gradle plugin minimums, the names in the API
-overview and the links against the pinned files and the facade; other prose is not checked).
+overview and the relative links against the pinned files and the facade; other prose is not checked).
 
 | What | Version |
 |---|---|
 | Bugsee iOS SDK | 7.2.0 (Swift package `https://github.com/bugsee/spm`, tag 7.2.0) |
 | Bugsee Android SDK (`bugsee-android`, `bugsee-android-ndk`) | 7.7.0 |
-| Bugsee Android Gradle plugin (`com.bugsee.android.gradle`) | 4.1.2 |
+| Bugsee Gradle plugin for Android (`com.bugsee.android.gradle`) | 4.1.2 |
 | iOS deployment target | 15.0 |
 | Android `minSdk` | the host app's (the SDK's floor is 21; Capacitor 6 raises it to 22) |
 | `@capacitor/core` (peer) | >=6.0.0 |
@@ -54,7 +54,7 @@ The package is ESM only: import it through your bundler (Vite, webpack, Rollup).
 
 ### iOS: Swift Package Manager or CocoaPods
 
-- **SPM** (Capacitor 7 and 8 hosts; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
+- **SPM** (Capacitor 7 and 8 hosts, though Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
   `exact: "7.2.0"`. The wrapper uses an SDK interface that has no compatibility promise, so the SDK version is exact, not a range.
 - **CocoaPods** (Capacitor 6): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
   checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
@@ -69,17 +69,17 @@ The plugin declares `com.bugsee:bugsee-android` and `com.bugsee:bugsee-android-n
 
 ```sh
 npx bugsee-capacitor setup --dry-run   # prints a diff of what it would change, writes nothing
-npx bugsee-capacitor setup             # Android Gradle plugin and the iOS Archive post-action
+npx bugsee-capacitor setup             # Bugsee Gradle plugin (Android) and the iOS Archive post-action
 npx bugsee-capacitor setup --undo      # removes exactly what it added
 ```
 
 `npx bugsee-capacitor setup --help` lists the options (`--android`, `--ios`, `--ios-mode post-action|dsym-phase|both`, `--ios-target`,
 `--ios-configuration`, `--root`). The command is idempotent and never writes your app token: it tells you where the token goes.
-It refuses, without changing a file, when it cannot edit a project safely (for example an Android Gradle plugin older than 8.6.0 or a Kotlin
+It refuses, without changing a file, when it cannot edit a project safely (for example an Android Gradle Plugin (AGP) older than 8.6.0 or a Kotlin
 script build file); the docs below give the manual steps (the Bugsee Gradle plugin also needs the Kotlin Gradle plugin on the build classpath, even in a Java-only app, which the command adds).
 
-- **Android Gradle plugin** (`com.bugsee.android.gradle` 4.1.2, required for build-time upload of the R8 mapping, native symbols and build
-  registration; the app, not the Capacitor plugin, applies it; it needs Android Gradle plugin 8.6.0 or later and Gradle 8.7 or later, so a Capacitor 6
+- **Bugsee Gradle plugin** (`com.bugsee.android.gradle` 4.1.2, required for build-time upload of the R8 mapping, native symbols and build
+  registration; the app, not the Capacitor plugin, applies it; it needs AGP 8.6.0 or later and Gradle 8.7 or later, so a Capacitor 6
   host must raise both): [`next/docs/android-gradle-plugin.md`](next/docs/android-gradle-plugin.md).
 - **iOS dSYM upload and build registration** (Run Script phase or Archive post-action, needs `@bugsee/cli` in your app's `devDependencies` or `bugsee-cli` on the build's `PATH`):
   [`next/docs/ios-dsym-upload.md`](next/docs/ios-dsym-upload.md) and [`next/docs/ios-build-registration.md`](next/docs/ios-build-registration.md).
@@ -105,7 +105,7 @@ await Bugsee.launch('<your-app-token>', {
 only. An option no platform accepts, or a wrong value, rejects with `bugsee.launch.invalid`. A `launch()` while the SDK is launching or launched returns the first result and ignores the new token and options; to change options,
 `await Bugsee.stop()` and launch again, or call `Bugsee.relaunch(options)`.
 
-Failures reject with a code only (`bugsee.<op>.<invalid|unavailable|failed|stale>`, class `BugseeError`); native error text never reaches JavaScript.
+Failures reject, or throw for the synchronous methods, with a code only (`bugsee.<op>.<invalid|unavailable|failed|stale>`, class `BugseeError`); native error text never reaches JavaScript.
 
 ### API at a glance
 
@@ -153,16 +153,17 @@ Bugsee.startTransaction(name, operation, attributes?)   // then span.startChild(
 
 Every name above is in `BugseeApi` (`next/packages/plugin/src/bugsee.ts` and the `*Api` interfaces it extends). The bridge to the native
 plugins is documented in [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md) (the contract) and
-[`next/docs/bridge-semantics.md`](next/docs/bridge-semantics.md) (behaviour per call and thread); which calls are bridged and which run in
-JavaScript only is in [`next/docs/gap-audit.md`](next/docs/gap-audit.md). In a browser (no native SDK) `launch()` and `relaunch()` check their
+[`next/docs/bridge-semantics.md`](next/docs/bridge-semantics.md) (a measured experiment on how Capacitor carries nulls, numbers, lone surrogates and call order, and which thread each iOS SDK call runs on); which calls are bridged and which run in
+JavaScript only is in [`next/docs/gap-audit.md`](next/docs/gap-audit.md) (its bridged-method list is pinned by a test; its notes lag behind `status.md`). In a browser (no native SDK) `launch()` and `relaunch()` check their
 options and then do nothing; the web platform as a whole is listed as not started in `status.md` (step P2-6), so treat other calls there as untested.
 
 ### Known limits
 
 - Console lines of the WebView can reach the native log capture as well, so a line can appear twice, and `setLogFilter` does not reach the native
   copy (redaction gap, tracked as [#158](https://github.com/bugsee/bugsee-capacitor/issues/158) for Android and [#163](https://github.com/bugsee/bugsee-capacitor/issues/163) for the iOS copy; details in [`next/docs/design.md`](next/docs/design.md)).
-- Capacitor logs plugin payloads in debug builds, so a token passed to `launch` can show up in logcat or the Xcode console, and on an iPhone it reached the
-  session log, so it can end up in a report. Set Capacitor's `loggingBehavior` to `none` (`production` keeps logging on in every build); see A13 in
+- Capacitor logs plugin payloads in debug builds, so a token passed to `launch` can show up in logcat or the Xcode console. On an iPhone those per-call lines reached the session log
+  (the one that held a token was the result of a stored-value read), so a token can end up in a report. Set Capacitor's `loggingBehavior` to `none`
+  (`production` keeps logging on in every build; that this stops the native copy has not been checked on a device); see A13 in
   [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md).
 - Nothing has run against a real token yet; the current verification state is in [`next/docs/status.md`](next/docs/status.md).
 

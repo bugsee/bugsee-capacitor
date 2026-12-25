@@ -37,11 +37,11 @@ describe('README.md matches the pinned files', () => {
     expect(readme).toContain(`both ${pins.android.sdk}`);
   });
   it('Gradle plugin, in the table and wherever the text names it', () => {
-    expect(row('Bugsee Android Gradle plugin (')).toContain(`| ${pins.android.gradlePlugin} |`);
+    expect(row('Bugsee Gradle plugin for Android (')).toContain(`| ${pins.android.gradlePlugin} |`);
     // Every dotted version number on a line that names the plugin (`com.bugsee.android.gradle`, "Gradle plugin") must be the pin; the
     // minimums on those lines (AGP 8.6.0, Gradle 8.7) are the setup command's and are checked in the next test.
     const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Gradle plugin/.test(l.replace(/Kotlin Gradle plugin/g, '')));
-    const withoutMinimums = (l: string): string => l.replace(/(?:older than|Android Gradle plugin) 8\.6\.0|Gradle 8\.7(?![\d.])/g, '');
+    const withoutMinimums = (l: string): string => l.replace(/(?:older than|AGP) 8\.6\.0|Gradle 8\.7(?![\d.])/g, '');
     const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?![\d.])/g)].map((m) => m[0]));
     expect(versions.length).toBeGreaterThan(1);
     for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
@@ -60,7 +60,7 @@ describe('README.md matches the pinned files', () => {
     const pinsFile = readFileSync(join(plugin, 'setup/pins.mjs'), 'utf8');
     expect(pinsFile).toMatch(/MIN_AGP\s*=\s*\[\s*8,\s*6,\s*0\s*\]/);
     expect(pinsFile).toMatch(/MIN_GRADLE\s*=\s*\[\s*8,\s*7,\s*0\s*\]/);
-    expect(readme).toContain('8.6.0 or later and Gradle 8.7 or later');
+    expect(readme).toContain('AGP 8.6.0 or later and Gradle 8.7 or later');
     expect(readme).toContain('older than 8.6.0');
   });
   it('the install section: SDK zip version, swift-pm range, Node for the workspace, package state and tarball name', () => {

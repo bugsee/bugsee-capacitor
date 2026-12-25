@@ -2,7 +2,7 @@
 
 > This is the example app of the **legacy** plugin at the repository root (it calls the legacy API: `addSecureRect`, `BugseeLaunchOptions` and so on).
 > For the current SDK and its sample app see the root [README](../README.md) and [`next/examples/playground`](../next/examples/playground).
-> The native versions recorded for the legacy plugin are in [`version.txt`](../version.txt).
+> The native versions recorded for the legacy plugin are in [`version.txt`](../version.txt) (for iOS the legacy manifests use ranges that start at that version).
 
 A Capacitor app that exercises **every** Bugsee Capacitor API as a button in a
 scrollable list. Use it as a smoke-test harness for both iOS and Android.

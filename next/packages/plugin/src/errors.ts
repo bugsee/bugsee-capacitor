@@ -93,11 +93,8 @@ function frameFrom(m: RegExpExecArray): Frame {
 
 /** A scheme and `//`, matched at `lastIndex` (sticky: no slice of a long line per `@`): where a file starts after a function name that holds an `@`. */
 const SCHEME_AT = /(?:blob:)?[a-z][a-z0-9+.-]*:\/\//iy;
-/**
- * A script location, matched at `lastIndex`: a `scheme://` (`https://`, `capacitor://`, `webpack-internal:///`, also behind `blob:`) or an
- * absolute or protocol-relative path (a `/` that does not start SpiderMonkey's `/<` anonymous-function marker, or `//<`).
- */
-const LOCATION_AT = /(?:(?:blob:)?[a-z][a-z0-9+.-]*:\/\/|\/(?!\/?<))/iy;
+/** An absolute or protocol-relative path, matched at `lastIndex`: a `/` that does not start SpiderMonkey's `/<` anonymous-function marker, or `//<`. */
+const PATH_AT = /\/(?!\/?<)/y;
 
 function matchesAt(pattern: RegExp, text: string, at: number): boolean {
   pattern.lastIndex = at;
@@ -132,7 +129,7 @@ function locationFrame(line: string): Frame | undefined {
   if (matchesAt(SCHEME_AT, text, 0)) return { function: '', file: cut(text, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
   // a query or fragment may hold `@/`: a `/` path counts only before the first `?` or `#`
   const queryAt = text.search(/[?#]/);
-  for (let i = text.indexOf('@'); i >= 0 && (queryAt < 0 || i < queryAt); i = text.indexOf('@', i + 1)) if (matchesAt(LOCATION_AT, text, i + 1)) return cutAt(i);
+  for (let i = text.indexOf('@'); i >= 0 && (queryAt < 0 || i < queryAt); i = text.indexOf('@', i + 1)) if (matchesAt(PATH_AT, text, i + 1)) return cutAt(i);
   return frameFrom(m);
 }
 

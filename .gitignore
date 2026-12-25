@@ -4,6 +4,7 @@ dist/
 build/
 .gradle/
 .build/
+.swiftpm/
 Pods/
 
 # IDE

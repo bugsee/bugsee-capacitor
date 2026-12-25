@@ -661,12 +661,74 @@ describe('more stop and launch edges', () => {
     await expect(late).resolves.toBeUndefined();
   });
 
-  it('a delivered stale same-run event does not break the next run, and a stale event is reported by code only', async () => {
+  it('an event of an earlier run is reported by code only', async () => {
     const { mock, bugsee, lines } = setup();
     await bugsee.launch(TOKEN);
     mock.emitLifecycle({ name: 'Launching', data: null, run: 2 });
     mock.emitLifecycle({ name: 'Stopped', data: null, run: 1 });
     expect(lines.filter((l) => l.includes('lifecycle.receive'))).toEqual(['bugsee: lifecycle.receive stale']);
+  });
+
+  it('an event of the same run as the baseline is delivered', async () => {
+    const { mock, bugsee } = setup();
+    const events: string[] = [];
+    bugsee.onLifecycleEvent((e) => events.push(e.name));
+    await bugsee.launch(TOKEN);
+    mock.emitLifecycle({ name: 'Launching', data: null, run: 2 });
+    mock.emitLifecycle({ name: 'Stopped', data: null, run: 2 });
+    expect(events).toEqual(['Launching', 'Stopped']);
+  });
+
+  // The cleanup stop of the first launch emits Stopped and then fails once; later stops succeed.
+  const failingCleanupStop = (withStop: boolean) => {
+    const { mock, bugsee, fail } = failingLaunch();
+    const realStop = mock.bridge.stop.bind(mock.bridge);
+    let stops = 0;
+    mock.bridge.stop = async (a) => {
+      stops += 1;
+      if (stops === 1) {
+        mock.emitLifecycle({ name: 'Stopped' });
+        throw new Error('x');
+      }
+      return realStop(a);
+    };
+    let second: Promise<void> | undefined;
+    let stopped: Promise<void> | undefined;
+    bugsee.onStatusChange((s) => {
+      if (s === 'stopped' && !second) {
+        second = bugsee.launch(TOKEN);
+        second.catch(() => undefined);
+        if (withStop) stopped = bugsee.stop();
+      }
+    });
+    const first = bugsee.launch(TOKEN);
+    first.catch(() => undefined);
+    return { mock, bugsee, fail, first, stops: () => stops, second: () => second, stopped: () => stopped };
+  };
+
+  it('a callback launch() when the cleanup stop fails retries that stop and then launches', async () => {
+    const r = failingCleanupStop(false);
+    await flushMicrotasks();
+    r.mock.emitLifecycle({ name: 'Launched' });
+    r.fail();
+    await expect(r.first).rejects.toBeDefined();
+    await expect(r.second()).resolves.toBeUndefined();
+    expect(r.stops()).toBe(2);
+    expect(r.mock.named('launch')).toHaveLength(2);
+    expect(r.mock.listeners['lifecycle']).toHaveLength(1);
+  });
+
+  it('a callback launch() when the cleanup stop fails, with a stop() called meanwhile, rejects launch.failed and that stop retries', async () => {
+    const r = failingCleanupStop(true);
+    await flushMicrotasks();
+    r.mock.emitLifecycle({ name: 'Launched' });
+    r.fail();
+    await expect(r.first).rejects.toBeDefined();
+    await expect(r.second()).rejects.toMatchObject({ code: 'bugsee.launch.failed' });
+    await expect(r.stopped()).resolves.toBeUndefined();
+    expect(r.mock.named('launch')).toHaveLength(1);
+    expect(r.stops()).toBe(2);
+    expect(r.mock.listeners['lifecycle']).toHaveLength(0);
   });
 
   it('two launch() calls from callbacks of one failed launch share one new attempt', async () => {

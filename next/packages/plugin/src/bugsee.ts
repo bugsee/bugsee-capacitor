@@ -296,11 +296,11 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * A debug build of the host app that is configured for a development endpoint never falls back to the default backend: an unusable value rejects `bugsee.launch.invalid`, a configuration native cannot read rejects `bugsee.launch.unavailable` (A44).
    *
    * While a launch is in progress or has succeeded, calling launch() again returns that same result and ignores the new token and
-   * options. This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
+   * options (a launch that has failed and is cleaning up is not joined: a launch() made then, typically from a `stopped` listener, waits for it and starts a new attempt). This also holds after the SDK stopped on its own (watch `getStatus()`): to launch again, or with other options,
    * `await stop()` and then call launch() (or call `relaunch()`). A launch called while stop() is still running waits for it.
    *
    * If an earlier native stop failed, the SDK is still running: launch() first tries that stop again (shared with any concurrent
-   * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (normally
+   * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (or `bugsee.launch.failed`, for a launch made during a failed launch's clean-up while a later stop() was called, which then retries the stop) (normally
    * `bugsee.stop.failed`) and native launch is not called, so the SDK is never started over a running one. The stop's code is used
    * rather than `bugsee.launch.failed` because stopping is what has to succeed before a retry.
    *
@@ -345,7 +345,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * in use, it rejects `bugsee.deleteCollectedData.failed` and nothing is deleted. Crashes not yet reported are kept.
    */
   deleteCollectedDataOnDevice(options?: DeleteOptions): Promise<void>;
-  /** Last status derived from native events; undefined before a launch, after a failed launch, and once a stop has cleared the runtime. */
+  /** Last status derived from native events; undefined before a launch, after a failed launch whose clean-up stopped the SDK, and once a stop has completed (a failed native stop keeps the status of the SDK that still runs). */
   getStatus(): SdkStatus | undefined;
 }
 

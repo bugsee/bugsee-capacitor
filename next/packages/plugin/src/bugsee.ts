@@ -106,13 +106,13 @@ export interface LaunchOptions extends SharedLaunchOptions {
   captureWebviewNetwork?: boolean;
   /** See `captureWebviewNetwork`. WebSocket capture is also gated by `captureNetwork` and, on iOS, by `ios.captureWebsocket`. */
   captureWebviewWebsocket?: boolean;
-  /** Accepted and ignored for now: the console capture does not read it yet (it follows `captureLogs`). Not an opt-out. */
+  /** Stops the wrapper's console capture (A39) when false; effective = `captureLogs` AND this key. The native SDK's own copy of the console lines (logcat, the iOS console hook) is not affected. */
   captureWebviewLogs?: boolean;
-  /** Accepted and ignored for now: the navigation breadcrumbs do not read it yet. Not an opt-out. */
+  /** Forbids the navigation breadcrumbs (A47) for the launch when false, as an explicit `captureBreadcrumbs: false` does; `setNavigationCapture(true)` stays the opt-in and cannot override either. */
   captureWebviewBreadcrumbs?: boolean;
-  /** Accepted and ignored: the DOM is captured by the native SDK only, never by the wrapper. */
+  /** Accepted and ignored: the DOM is captured by the native SDK only, never by the wrapper (nothing in the wrapper reads it). */
   captureWebviewViewHierarchy?: boolean;
-  /** Accepted and ignored for now: the page error capture does not read it yet. Not an opt-out. It will combine with `detectCrash` by the same AND rule (contract A53). */
+  /** Stops the wrapper's page error and unhandled rejection capture (A51) when false; effective = `detectCrash` AND this key. */
   captureWebviewErrors?: boolean;
   /** Options only the iOS SDK has. On Android the section is read and checked for names, counts in the typed-versus-raw conflict check, then is dropped. */
   ios?: IosLaunchOptions;
@@ -623,6 +623,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // route changes from crowding out the app's own breadcrumbs.
   const navigationCapture = createNavigationCapture(deps.navigation);
   let navigationRuntime: Runtime | undefined;
+  let navigationAllowed = true; // what the launch options allow (A53); the app's own choice is `navigationChoice`
   let navigationChoice: { readonly on: boolean; readonly options: NavigationCaptureOptions } = { on: false, options: {} };
   // Per launch: the circuit breaker and the count of submits not yet answered (as for the console capture, so a native call that fails or never answers
   // cannot pile breadcrumbs up). The token bucket is also renewed by every `setNavigationCapture` call.
@@ -647,7 +648,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   };
   const installNavigation = (): void => {
     const rt = navigationRuntime;
-    if (!rt || !navigationChoice.on) return;
+    if (!rt || !navigationAllowed || !navigationChoice.on) return;
     const [limiter, breaker, outstanding] = [navigationLimiter, navigationBreaker, navigationOutstanding];
     removeNavigation = navigationCapture.install(
       navigationChoice.options,
@@ -794,7 +795,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         options = split.rest as LaunchOptions | undefined;
       }
       raw = expandLaunchOptions(native, options);
-      jsCrash = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.detect.crash'] !== false;
+      // A51 page errors: effective = `detect.crash` AND the WebView key `captureWebviewErrors` (A53), so either one false turns the capture off for the launch.
+      jsCrash = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.detect.crash'] !== false && webviewOn(webview, 'errors');
       gated = validateOptionValues(native, raw);
       nativeOptions = toNativeOptions(native, raw);
       // Only the accepted keys are copied (as raw keys): a key of the other platform is dropped by the gate and must not be able to fail the launch here.
@@ -878,7 +880,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
         removeCapture = target ? installGlobalCapture(target, (thrown) => (globalErrorsAsCrash ? errors.logUnhandledException(thrown) : errors.logException(thrown)), sink ? { sink } : {}) : undefined;
       }
       // After launch, like the other captures: lines printed before it are not recorded. A line printed before the SDK reports its first status is held.
-      consoleAllowed = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.capture.logs'] !== false;
+      // A39: effective = `capture.logs` AND `captureWebviewLogs` (A53).
+      consoleAllowed = (raw as Record<string, unknown> | undefined | null)?.['com.bugsee.option.capture.logs'] !== false && webviewOn(webview, 'logs');
       consoleMaxLevelValue = consoleMaxLevel(nativeOptions['com.bugsee.option.capture.logs.level']);
       consoleBreaker = createFailureBreaker();
       consoleLimiter = createRateLimiter();
@@ -889,6 +892,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       navigationLimiter = createRateLimiter(undefined, NAVIGATION_BURST, NAVIGATION_PER_SECOND);
       navigationBreaker = createFailureBreaker();
       navigationOutstanding = { count: 0 };
+      // A47: still an explicit opt-in (`setNavigationCapture(true)`); an explicit `captureBreadcrumbs: false` or `captureWebviewBreadcrumbs: false` forbids it for the launch (A53).
+      navigationAllowed = rawMap[typedOptionNames.shared.captureBreadcrumbs] !== false && webviewOn(webview, 'breadcrumbs');
       navigationRuntime = rt;
       syncNavigation();
       networkAllow = allow;

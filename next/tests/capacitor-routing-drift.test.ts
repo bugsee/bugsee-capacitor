@@ -4,12 +4,16 @@
 //
 // Scripts: Capacitor 8 from the Playground's installed `@capacitor/android` and `@capacitor/ios` (the workspace suite installs it); Capacitor 6.2.4 (the
 // floor) from `CAP_BRIDGE_6_ANDROID` and `CAP_BRIDGE_6_IOS` (CI fetches the packages; without them the 6 rows are skipped locally and fail in CI).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { isRelativeOrProxyUrl, routedNatively } from '../packages/plugin/src/network-capture';
 import type { FetchShape } from '../packages/plugin/src/network-capture';
+
+// The matrix tests boot a real bridge script in a `vm` context for every row and take well over vitest's 5 s default when the machine is busy (several test
+// workers, native builds), although each passes alone in seconds: give the whole file a generous timeout so load cannot make it flaky.
+vi.setConfig({ testTimeout: 120_000 });
 
 const playground = resolve(__dirname, '../examples/playground/node_modules/@capacitor');
 interface Script {

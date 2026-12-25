@@ -486,6 +486,25 @@ describe('fetch wrapper', () => {
     await settle();
     expect(events).toHaveLength(4);
   });
+  it('data:, blob:, about: and javascript: URLs are never recorded, by fetch or XMLHttpRequest (A53)', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    const urls = ['data:text/plain,hi', 'blob:http://localhost/1', 'about:blank', 'javascript:void(0)', 'DATA:text/plain,x'];
+    FakeXhr.plan = { status: 200 };
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    for (const u of urls) {
+      await (host.fetch as AnyFn)(u);
+      await (host.fetch as AnyFn)(u, { method: 'POST' });
+      const xhr = new XHR();
+      xhr.open('GET', u);
+      xhr.send();
+    }
+    await settle();
+    expect(events).toEqual([]);
+    await (host.fetch as AnyFn)('https://ok.example/after'); // the same wrapper still records what it should
+    await settle();
+    expect(events.map((e) => e['stage'])).toEqual(['before', 'complete']);
+  });
   it('a Request, a URL and relative strings resolve against the page', async () => {
     const host = makeHost();
     const { events } = install(host);

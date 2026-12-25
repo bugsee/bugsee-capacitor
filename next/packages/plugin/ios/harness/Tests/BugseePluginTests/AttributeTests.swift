@@ -57,7 +57,7 @@ final class AttributeTests: XCTestCase {
         XCTAssertEqual(kind(0.1 as Any), "double")
         XCTAssertEqual(kind(Int64(1) as Any), "int")
         XCTAssertEqual(kind("s" as Any), "string")
-        XCTAssertEqual(kind(NSNumber(value: UInt64.max)), "other") // an unsigned 64-bit value is not one of the kinds the code hands over
+        XCTAssertEqual(kind(NSNumber(value: UInt64.max)), "other") // a UInt64 above Int64.max ("Q") is not one of the kinds the code hands over
         XCTAssertEqual(kind(NSNumber(value: true)), "bool")
     }
 

@@ -12,7 +12,7 @@ describe('CALL_STYLE', () => {
 
   it('is what the action list uses (a source check: the playground has no DOM test setup)', () => {
     const source = readFileSync(new URL('../ActionList.tsx', import.meta.url), 'utf8');
-    expect(source).toContain('<pre style={CALL_STYLE}>');
-    expect(source).toContain('...WRAP_STYLE');
+    expect(source).toMatch(/<pre\s+style=\{CALL_STYLE\}/);
+    expect(source).toMatch(/\.\.\.WRAP_STYLE/);
   });
 });

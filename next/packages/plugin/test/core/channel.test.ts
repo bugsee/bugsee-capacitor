@@ -1421,29 +1421,43 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     expect(logs(m).map((l) => l.message)).toEqual(['A']);
     expect(b.events).toEqual(['begin', 'submitted']);
   });
-  it('a sibling whose decision is still pending when another item notices the close is re-held and reports begin and settled once', async () => {
+  it('items of one chunk that are still pending when another notices the close are re-held and report begin and settled once (log and breadcrumb)', async () => {
     const f = new JsFilters();
     const { m, channel, status } = await setup({ filters: f });
-    const first = watcher();
-    const second = watcher();
-    await channel.log({ message: 'A', level: LOG_LEVEL.Info }, first.watch);
-    await channel.log({ message: 'B', level: LOG_LEVEL.Info }, second.watch);
-    const gateB = deferred<FilterDecision<{ tag: string; message: string; level: number }>>();
-    let firstRun = true;
-    f.set('log', ((e: { tag: string; message: string; level: number }) => (firstRun && e.message === 'B' ? gateB.promise : { drop: false, event: e })) as never);
+    const a = watcher();
+    const b = watcher();
+    const c = watcher();
+    await channel.log({ message: 'A', level: LOG_LEVEL.Info }, a.watch);
+    await channel.log({ message: 'B', level: LOG_LEVEL.Info }, b.watch);
+    await channel.breadcrumb({ message: 'C', level: 'info' }, c.watch);
+    type L = { tag: string; message: string; level: number };
+    const gateA = deferred<FilterDecision<L>>();
+    const gateB = deferred<FilterDecision<L>>();
+    const gateC = deferred<FilterDecision<unknown>>();
+    let gated = true;
+    const calls: string[] = [];
+    f.set('log', ((e: L) => {
+      calls.push(e.message);
+      return gated ? (e.message === 'A' ? gateA.promise : gateB.promise) : { drop: false, event: e };
+    }) as never);
+    let crumb: unknown;
+    f.set('breadcrumb', ((e: unknown) => ((crumb = e), gated ? gateC.promise : { drop: false, event: e })) as never);
     await status('Launching');
     await flushMicrotasks(20);
-    firstRun = false;
-    expect(logs(m).map((l) => l.message)).toEqual(['A']); // A went out; B waits for its slow filter
-    await status('Stopping');
-    gateB.resolve({ drop: false, event: { tag: '', message: 'B', level: LOG_LEVEL.Info } });
+    gated = false;
+    await status('Stopping'); // closes while all three decisions are pending
+    gateB.resolve({ drop: false, event: { tag: '', message: 'B', level: LOG_LEVEL.Info } }); // B notices the close first: A is put back still pending
+    gateC.resolve({ drop: false, event: crumb });
     await flushMicrotasks(50);
-    expect(second.events).toEqual([]);
+    gateA.resolve({ drop: false, event: { tag: '', message: 'A', level: LOG_LEVEL.Info } }); // A's late decision is discarded
+    await flushMicrotasks(50);
+    expect([a.events, b.events, c.events]).toEqual([[], [], []]);
+    expect(channel.stats().queued.log).toBe(2);
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
     expect(logs(m).map((l) => l.message)).toEqual(['A', 'B']);
-    expect(first.events).toEqual(['begin', 'submitted']);
-    expect(second.events).toEqual(['begin', 'submitted']);
+    expect(calls.filter((x) => x === 'A')).toHaveLength(2); // A was filtered again at the next flush: it really was the pending sibling
+    expect([a.events, b.events, c.events]).toEqual([['begin', 'submitted'], ['begin', 'submitted'], ['begin', 'submitted']]);
   });
   it('a direct event re-held because the status closed while its filter ran reports begin and settled exactly once, at the later flush', async () => {
     const f = new JsFilters();

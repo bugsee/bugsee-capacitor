@@ -117,7 +117,7 @@ export function appBlock(eol = '\n') {
       `bugsee {\n` +
       `    ndk { enabled = true }\n` +
       `    // The plugin's token comes from this block, else android/bugsee.properties, else a com.bugsee.android.APP_TOKEN meta-data entry of the merged manifest.\n` +
-      `    // With none of them (this variable unset too) the plugin uploads nothing.\n` +
+      `    // With none of them (this variable unset or blank too) the plugin uploads nothing.\n` +
       `    def bugseeToken = System.getenv('BUGSEE_APP_TOKEN')\n` +
       `    if (bugseeToken != null && !bugseeToken.trim().isEmpty()) appToken(bugseeToken.trim())\n` +
       `    // To upload to another Bugsee backend, set BUGSEE_ENDPOINT (its base URL). Unset: android/bugsee.properties, else the plugin's own default.\n` +

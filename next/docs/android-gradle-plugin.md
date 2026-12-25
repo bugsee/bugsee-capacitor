@@ -206,7 +206,7 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 
 `next/examples/playground/scripts/prepare-native.mjs` applies the plugin to the generated Android project with the setup command's own code (`next/packages/plugin/setup`), with the version from `versions.json`, the Kotlin
 Gradle plugin and `ndk { enabled = true }`. It writes no token or endpoint: set `BUGSEE_APP_TOKEN` (or create `android/bugsee.properties`; `BUGSEE_ENDPOINT` points the uploads at another backend) when you build a release to upload.
-Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping (CI turns R8 on for one build, see [R8 mapping](#r8-mapping)).
+Without a token from any of those sources (the `bugsee { }` block, `bugsee.properties`, the manifest meta-data), `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping (CI turns R8 on for one build, see [R8 mapping](#r8-mapping)).
 
 ## Not verified
 

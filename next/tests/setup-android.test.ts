@@ -174,7 +174,7 @@ describe('patchAppGradle', () => {
     const out = patchAppGradle(APP_GRADLE);
     const comments = out.split('\n').filter((l) => /^\s*\/\/ /.test(l) && !l.includes('bugsee gradle plugin') && !l.includes('BUGSEE_ENDPOINT')).join('\n');
     expect(comments).toContain('this block, else android/bugsee.properties, else a com.bugsee.android.APP_TOKEN meta-data entry of the merged manifest');
-    expect(comments).toMatch(/With none of them \(this variable unset too\) the plugin uploads nothing\./);
+    expect(comments).toMatch(/With none of them \(this variable unset or blank too\) the plugin uploads nothing\./);
     expect(comments).not.toMatch(/With no token \(this variable unset and no android\/bugsee\.properties\)/);
   });
   it('reads an optional endpoint from the environment, set only when present, and never writes one', () => {

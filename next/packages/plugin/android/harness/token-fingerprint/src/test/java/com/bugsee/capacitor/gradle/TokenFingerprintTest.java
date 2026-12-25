@@ -27,7 +27,7 @@ import org.junit.Test;
  * One throwaway project is shared by the tests of this class: the library under test is a copy of android/build.gradle (so the checked-in
  * script is what runs, and nothing is written into the source tree), beside an empty stand-in for the Capacitor Android module and an app
  * project that applies a stand-in for the Bugsee Gradle plugin when the build is given -PapplyBugseePlugin. Only the plugin ID matters to
- * the script, and the stand-in registers it with a harmless implementation class that Gradle ships (BasePlugin, which only the app project applies).
+ * the script, and the stand-in registers it with a harmless implementation class that Gradle ships (BasePlugin; the build without -PapplyBugseePlugin is the control that shows the ID is not registered by anything else).
  */
 public class TokenFingerprintTest {
     private static final String TOKEN = "BGSAPT:11111111-2222-3333-4444-555555555555";
@@ -95,7 +95,10 @@ public class TokenFingerprintTest {
         assertFalse(result.getOutput().contains(TOKEN));
         try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build"))) {
             for (Path p : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
-                if (p.getFileName().toString().equals(ASSET)) assertFalse(Files.readString(p).contains(TOKEN));
+                // Every text file the build left (the build folder holds no binary that could carry the token in the clear but a class or a jar, which are skipped).
+                String name = p.getFileName().toString();
+                if (name.endsWith(".class") || name.endsWith(".jar") || name.endsWith(".bin")) continue;
+                assertFalse(p.toString(), Files.readString(p, StandardCharsets.ISO_8859_1).contains(TOKEN));
             }
         }
     }
@@ -208,6 +211,8 @@ public class TokenFingerprintTest {
         if (applyPlugin) all.add("-PapplyBugseePlugin");
         return GradleRunner.create()
             .withProjectDir(project.toFile())
+            // The Gradle home of the build itself: its downloads are cached (the CI runner caches it) and it carries the network settings of tools/ci/gradle-network.sh.
+            .withTestKitDir(new File(System.getenv().getOrDefault("GRADLE_USER_HOME", System.getProperty("user.home") + "/.gradle")))
             .withEnvironment(env)
             .withArguments(all)
             .forwardOutput()

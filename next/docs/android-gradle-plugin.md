@@ -108,7 +108,7 @@ By default the plugin uploads to the production Bugsee API. To send the mapping,
 or self-hosted one), set `endpoint` in the `bugsee { }` block to that backend's base URL. Use the token of an application that exists on that backend.
 
 If you wrote the block by hand (steps 2 and 3), put these settings in it. If you used `npx bugsee-capacitor setup`, put them in a `bugsee { }` block of your own, below the closing `bugsee gradle plugin` comment of the generated block (Gradle merges
-several blocks for the same extension; a later `endpoint = '...'` beats the generated line, so use either the variable or a fixed `endpoint`, not both): `npx bugsee-capacitor setup --android` replaces everything between its two comments on every run, and `--undo` removes it.
+several blocks for the same extension; a later `endpoint = '...'` beats the generated line, so use either the variable or a fixed `endpoint`, not both): `npx bugsee-capacitor setup --android` replaces everything between its two comments on every run, and `--undo` removes it (remove your own `bugsee { }` block as well when you undo, since the generated block is what applies the plugin).
 
 ```groovy
 bugsee {

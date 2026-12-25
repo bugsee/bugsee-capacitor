@@ -1,7 +1,7 @@
 // Idempotent, reversible edits to a Capacitor Android project: the Bugsee Gradle plugin (docs/android-gradle-plugin.md).
 // Every line the setup adds to android/build.gradle carries MARK, and the block in android/app/build.gradle sits between two marker
 // comments, so an undo removes exactly what was added and nothing the project had before. No token is ever written: the app block
-// reads BUGSEE_APP_TOKEN from the environment at build time, and android/bugsee.properties is left to the developer.
+// reads BUGSEE_APP_TOKEN (and an optional BUGSEE_ENDPOINT) from the environment at build time, and android/bugsee.properties is left to the developer.
 import { eolOf, refuse, withEol } from './text.mjs';
 import { MIN_AGP, MIN_GRADLE } from './pins.mjs';
 
@@ -109,7 +109,7 @@ function removeOwnBlock(text) {
   return b ? text.slice(0, b.from) + text.slice(b.to) : text;
 }
 
-/** The block the app build file gets: apply the plugin and turn on the native symbol upload. A token from the environment is passed when set. */
+/** The block the app build file gets: apply the plugin and turn on the native symbol upload. A token and an endpoint from the environment are passed when set. */
 export function appBlock(eol = '\n') {
   return withEol(
     `${APP_MARK_BEGIN}\n` +
@@ -119,6 +119,9 @@ export function appBlock(eol = '\n') {
       `    // With no token (this variable unset and no android/bugsee.properties) the plugin uploads nothing.\n` +
       `    def bugseeToken = System.getenv('BUGSEE_APP_TOKEN')\n` +
       `    if (bugseeToken != null && !bugseeToken.trim().isEmpty()) appToken(bugseeToken.trim())\n` +
+      `    // To upload to another Bugsee backend, set BUGSEE_ENDPOINT (its base URL). Unset: the plugin's own default endpoint.\n` +
+      `    def bugseeEndpoint = System.getenv('BUGSEE_ENDPOINT')\n` +
+      `    if (bugseeEndpoint != null && !bugseeEndpoint.trim().isEmpty()) endpoint = bugseeEndpoint.trim()\n` +
       `}\n` +
       `${APP_MARK_END}\n`,
     eol,

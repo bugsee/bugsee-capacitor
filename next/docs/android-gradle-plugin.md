@@ -24,7 +24,7 @@ npx bugsee-capacitor setup --android --undo      # removes exactly what the setu
 
 A custom `android.path` (and `ios.path`) in the Capacitor config is followed when it is in `capacitor.config.json` or a plain string literal in a `capacitor.config.ts`/`.js`; a path the setup cannot read (a variable, a spread after the key, an export that is a call with no object literal, when a top-level `ios`/`android` block in the file names a `path` or is not an object literal) is refused, and you edit by hand. A path that only an imported or spread object sets, or that is set inside a function body (the setup reads the top level of the config file only; a spread of an object that names the path in the same file is not followed either) is not seen: the default folders are used, so pass `--root` for a folder whose default layout is the project, or edit by hand. The setup works in the folder the config names now: run `--undo` before you change `ios.path` or `android.path`, or select the old folder again to undo there. (Without `--android` the command also sets up the iOS project, `ios/App` or `<ios.path>/App`; see [`ios-build-registration.md`](ios-build-registration.md).) It is safe to run again: a second run changes nothing. The lines it adds to `android/build.gradle` end in `// added by bugsee-capacitor setup`, and the block in `android/app/build.gradle` sits between two `bugsee gradle plugin` comments, so `--undo` takes out only those. A Kotlin Gradle plugin that the project already declares (a `classpath` line for `org.jetbrains.kotlin:kotlin-gradle-plugin` in the string, `classpath("...")` or `group: ..., name: ...` form, or an `id 'org.jetbrains.kotlin...'` line in a `plugins { }` block) is kept and none is added (`kotlinx` and other artifacts of the group do not count, nor does a `classpath` split over several lines, in which case the setup adds its own line, which Gradle resolves to the higher version), and a Bugsee plugin line you wrote yourself is left alone, also by `--undo`.
 
-**It never writes your token**, and it does not create `android/bugsee.properties`. Give the release build the token as in step 3 below (the block it adds also reads `BUGSEE_APP_TOKEN` from the environment).
+**It never writes your token**, and it does not create `android/bugsee.properties`. Give the release build the token as in step 3 below (the block it adds also reads `BUGSEE_APP_TOKEN` from the environment, and `BUGSEE_ENDPOINT` when you set it, see [Testing against another backend](#testing-against-another-backend)).
 
 It refuses, with the reason and without changing any file, when:
 
@@ -102,6 +102,41 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
 4. Build a release: `cd android && ./gradlew assembleRelease` (or `bundleRelease`). A failed upload only warns; set
    `failOnUploadError = true` in the `bugsee { }` block to make it fail the build.
 
+### Testing against another backend
+
+By default the plugin uploads to the production Bugsee API. To send the mapping, native symbols and build information to another backend (a staging
+or self-hosted one), set `endpoint` in the `bugsee { }` block to that backend's base URL. Use the token of an application that exists on that backend.
+
+```groovy
+bugsee {
+    endpoint = 'https://<backend base URL>'
+    ndk {
+        enabled = true
+        allBuildTypes = true      // native symbols are uploaded only for non-debuggable build types unless this is set
+    }
+    buildInfo {
+        allBuildTypes = true      // build registration is skipped for debuggable build types unless this is set
+    }
+}
+```
+
+- **The plugin does not read `BUGSEE_ENDPOINT` by itself**, unlike the iOS helpers (see [`ios-dsym-upload.md`](ios-dsym-upload.md)). Without a setting in
+  the block it uploads to the production API, and a token that belongs to another backend is rejected there. The block that
+  `npx bugsee-capacitor setup` writes passes `BUGSEE_ENDPOINT` on when the variable is set in the build's environment (empty or blank counts as unset), the same way it passes
+  `BUGSEE_APP_TOKEN`: `BUGSEE_ENDPOINT=https://<backend base URL> ./gradlew assembleRelease`. A block written by hand or by an earlier version of the setup has
+  no such line: run `npx bugsee-capacitor setup --android` again (it replaces its own block), or add the lines yourself:
+
+  ```groovy
+  def bugseeEndpoint = System.getenv('BUGSEE_ENDPOINT')
+  if (bugseeEndpoint != null && !bugseeEndpoint.trim().isEmpty()) endpoint = bugseeEndpoint.trim()
+  ```
+
+- **Debuggable build types** (`debug`, or any type with `debuggable true`): the mapping upload is not skipped, but the native symbols
+  (`ndk { allBuildTypes = true }`) and the build information (`buildInfo { allBuildTypes = true }`) are, each unless its switch is set. A
+  minified build that has to be checked end to end against another backend, and is debuggable so that the app can send runtime reports there, needs both.
+- `endpoint` changes only where the build uploads. It does not change where the app sends its reports; that is the development endpoint of a debuggable app (manifest meta-data `com.bugsee.capacitor.DEBUG_ENDPOINT`, see [`bridge-contract.md`](bridge-contract.md)); a release build ignores it.
+- Do not point a build that carries a real production token at a test backend, or the other way round.
+
 ### R8 mapping
 
 Capacitor's templates build release with `minifyEnabled false`, so there is no mapping to upload until you turn R8 on. When you do, the mapping is uploaded
@@ -157,7 +192,7 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 ## The Playground
 
 `next/examples/playground/scripts/prepare-native.mjs` applies the plugin to the generated Android project with the setup command's own code (`next/packages/plugin/setup`), with the version from `versions.json`, the Kotlin
-Gradle plugin and `ndk { enabled = true }`. It writes no token: set `BUGSEE_APP_TOKEN` (or create `android/bugsee.properties`) when you build a release to upload.
+Gradle plugin and `ndk { enabled = true }`. It writes no token or endpoint: set `BUGSEE_APP_TOKEN` (and `BUGSEE_ENDPOINT` for another backend) (or create `android/bugsee.properties`) when you build a release to upload.
 Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping.
 
 ## Not verified

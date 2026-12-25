@@ -259,6 +259,7 @@ final class DataRequestTests: XCTestCase {
         broker.request(type: "vh", callback: cb)
         wait(for: [got], timeout: 20)
         XCTAssertTrue(broker.reply(id: try XCTUnwrap(event.value).id, payload: "{\"tree\":1}"))
+        XCTAssertEqual(cb.count, 1)
         XCTAssertEqual(cb.results.first ?? nil, "{\"tree\":1}")
     }
 

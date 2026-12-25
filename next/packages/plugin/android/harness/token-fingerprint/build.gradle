@@ -21,7 +21,7 @@ tasks.withType(Test).configureEach {
     systemProperty 'bugsee.gradleUserHome', gradle.gradleUserHomeDir.absolutePath
     systemProperty 'bugsee.localProperties', new File(rootProject.projectDir, 'local.properties').absolutePath
     inputs.file(new File(project(':bugsee-plugin').projectDir, 'build.gradle')).withPropertyName('scriptUnderTest')
-    inputs.file(new File(rootProject.projectDir, 'local.properties')).withPropertyName('sdkLocation').optional()
+    inputs.file(new File(rootProject.projectDir, 'local.properties')).withPropertyName('sdkLocation')
     // A nested Gradle build with the Android Gradle plugin is slow on a cold cache.
     timeout = java.time.Duration.ofMinutes(25)
 }

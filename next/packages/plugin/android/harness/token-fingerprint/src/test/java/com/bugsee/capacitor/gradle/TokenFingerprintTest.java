@@ -92,7 +92,6 @@ public class TokenFingerprintTest {
         BuildResult result = build(true, env(), TASK);
         String fp = read();
         assertTrue(fp.matches("[0-9a-f]{16}"));
-        assertFalse(fp.contains(TOKEN));
         assertFalse(result.getOutput().contains(TOKEN));
         try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build"))) {
             for (Path p : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
@@ -106,7 +105,7 @@ public class TokenFingerprintTest {
 
     @Test
     public void trimsTheTokenLikeThePluginDoes() throws IOException {
-        properties("app_token=   " + TOKEN + "   ");
+        properties("app_token=   " + TOKEN + " \t  ");
         assertEquals(fingerprint(TOKEN), run(true, env()));
     }
 

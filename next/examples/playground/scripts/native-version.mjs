@@ -130,6 +130,8 @@ export function androidVersion(gradleText, where = 'build.gradle') {
   if (/"""|'''/.test(text)) fail(`${where}: a triple-quoted string, which this helper does not read. ${HAND}`);
   if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line (a slashy or triple-quoted string?), which this helper does not read. ${HAND}`);
   const code = maskStrings(text);
+  // A quote inside an interpolation on a line with a version key makes the line scan pair the wrong quotes.
+  for (const l of text.split('\n')) if (/\bversion(?:Name|Code)\b/.test(l) && /\$\{[^}\n]*["']/.test(l)) fail(`${where}: a quote inside a \${...} interpolation on a line that names versionName or versionCode, which this helper does not read. ${HAND}`);
   // A version key that the masking hid must sit in a buildConfigField or resValue argument list (and not in a `${...}`, which is code): anything else
   // (a `${versionName = ...}` interpolation, a slashy string whose quote pairs with a later one) could hide a real assignment.
   for (const k of text.matchAll(/\b(?:versionName|versionCode|setVersionName|setVersionCode)\w*/g)) {
@@ -137,7 +139,9 @@ export function androidVersion(gradleText, where = 'build.gradle') {
     const prefix = text.slice(text.lastIndexOf('\n', k.index) + 1, k.index);
     const line = text.slice(text.lastIndexOf('\n', k.index) + 1, (text.indexOf('\n', k.index) + 1 || text.length + 1) - 1);
     // Nothing but the call on its line: no `;` and no `/`, so no second statement and no slashy string can sit after it.
-    if (!/^\s*(?:buildConfigField|resValue)\b[^;/]*$/.test(line) || prefix.includes('${')) fail(`${where}: ${k[0]} appears inside a string, and not in a buildConfigField or resValue call that is alone on its line (one line, no semicolon, no slash, no interpolation), which this helper does not read. ${HAND}`);
+    // `${versionName}` and `${defaultConfig.versionName}` only read the value, so that one interpolation form is allowed.
+    const read = /\$\{\s*(?:[A-Za-z_]\w*\.)*$/.test(prefix) && /^\s*\}/.test(text.slice(k.index + k[0].length));
+    if (!/^\s*(?:buildConfigField|resValue)\b[^;/]*$/.test(line) || (read ? prefix.replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*$/, '') : prefix).includes('${')) fail(`${where}: ${k[0]} appears inside a string, and not in a buildConfigField or resValue call that is alone on its line (one line, no semicolon, no slash, no interpolation), which this helper does not read. ${HAND}`);
   }
   // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.

@@ -171,14 +171,15 @@ Assign first and `eval` on its own line, as above: `eval "$(...)"` alone hides t
 | iOS | the application target's Info.plist `CFBundleShortVersionString` (a literal, or `$(MARKETING_VERSION)`) | `CFBundleVersion` (a literal, or `$(CURRENT_PROJECT_VERSION)`) |
 
 The helper never guesses. It stops with a message, and a non-zero exit, when a value is not a literal it can read (a Gradle expression or property, a value in
-an `.xcconfig` file, which it does not read, also when the target generates its Info.plist but the target's or the project's `.xcconfig` may name another one with `INFOPLIST_FILE`, or the target uses an `.xcconfig` and `INFOPLIST_FILE` is set only at project level); when the installed value may depend on the variant (on Android: a `versionName`/`versionCode` outside
+an `.xcconfig` file, which it does not read, also when the target generates its Info.plist but the target's or the project's `.xcconfig` may name another one with `INFOPLIST_FILE`,
+or the target uses an `.xcconfig` and `INFOPLIST_FILE` is set only at project level); when the installed value may depend on the variant (on Android: a `versionName`/`versionCode` outside
 `defaultConfig`, in a product flavor or build type, a `versionNameSuffix` or an output `versionCodeOverride`; on iOS: Debug and Release that differ, use
 `--configuration Release`, or a setting conditional on the SDK); or when an iOS project has
 several application targets (use `--target`). Then set the two variables by hand.
 
 On Android, string literals are read with their backslash escapes decoded (`\"`, `\\`, `\$`, the usual control escapes). The helper refuses an escape it does not know (`\u` included), a string
 not closed on its line (a multi-line slashy string), any triple-quoted string, and a `versionName` or `versionCode` that sits inside a string other than the argument of a
-`buildConfigField` or `resValue` call that is alone on its line (no `;`, no `/`). A `${...}` that names the key is refused too, even in a `buildConfigField`.
+`buildConfigField` or `resValue` call that is alone on its line (no `;`, no `/`). A `${` before the key on that line is refused too, except `${versionName}` and `${defaultConfig.versionName}`, which only read the value; a quote inside a `${...}` on a line that names a version key is refused.
 
 A version or build that the app computes at build time (for example a CI
 that passes `-PversionCode=...` or `CURRENT_PROJECT_VERSION=...` on the command line) is not in the files: pass the same value to both builds.

@@ -10,8 +10,8 @@
 # It calls `bugsee-cli xcode post-action --force-foreground` (the public @bugsee/cli package), found as bugsee-find-cli.sh describes. The CLI
 # itself decides whether the archive is registered (an Archive of a Release configuration, by default), registers it with its VCS, machine
 # and Xcode version, collects the dependency graph and uploads the dSYMs. It runs in the foreground so that the result is in the archive log
-# (the CLI's default is a detached process that logs to a file) and so that nothing is meant to be running when a CI job ends: a run that
-# takes longer than BUGSEE_POST_ACTION_TIMEOUT is stopped together with the processes it started.
+# (the CLI's default is a detached process that logs to a file) and so that a CI job does not end before it does: a run that takes longer
+# than BUGSEE_POST_ACTION_TIMEOUT is stopped together with the processes it started.
 #
 # xcodebuild does not print the output of a scheme post-action, so the script also writes its notes, the CLI's output and its warnings to
 # $PROJECT_TEMP_DIR/bugsee-post-action.log (the system temporary folder when Xcode does not set it; BUGSEE_POST_ACTION_LOG replaces the path).
@@ -170,16 +170,19 @@ if [ -n "$watchdog" ]; then
     timed_out=1
     wait "$watchdog" 2>/dev/null || true
   else
-    # Frozen first, so that it cannot start a process while its children are collected; then all of them are killed.
-    kill -STOP "$watchdog" 2>/dev/null || true
-    kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true
-    wait "$watchdog" 2>/dev/null || true
+    # Frozen first, so that it cannot start a process while its children are collected; then all of them are killed. The variable is cleared
+    # first: a stop signal now must not wait for a watchdog that is frozen.
+    w="$watchdog"
+    watchdog=""
+    kill -STOP "$w" 2>/dev/null || true
+    kill -KILL $(descendants "$w") "$w" 2>/dev/null || true
+    wait "$w" 2>/dev/null || true
   fi
   watchdog="" # reaped: its number may be reused now
 fi
 output=$(cat "$out_file" 2>/dev/null)
-emitted=1
 if [ -n "$output" ]; then emit "$output"; fi
+emitted=1
 # The CLI exits 0 when the network is down and ends the run with a one-line JSON summary (build_registered, dsym_uploaded, ...); a false in it is
 # a warning too. A run the CLI gates out (a Debug configuration, for example) prints no summary and gets no warning.
 case "$output" in

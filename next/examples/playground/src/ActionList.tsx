@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Action } from './actions/types';
+import { CALL_STYLE } from './lib/call-style';
 
 /** Renders a catalogue: each row shows the exact call, an Expect line, a Run button and the last result. */
 export function ActionList<Api>(props: { actions: ReadonlyArray<Action<Api>>; api: Api; ready: boolean }) {
@@ -20,7 +21,7 @@ export function ActionList<Api>(props: { actions: ReadonlyArray<Action<Api>>; ap
       {props.actions.map((a) => (
         <section key={a.id} style={{ borderTop: '1px solid #ddd', padding: '8px 0' }}>
           <b>{a.title}</b>
-          <pre style={{ margin: '4px 0', whiteSpace: 'pre-wrap' }}>{a.call}</pre>
+          <pre style={CALL_STYLE}>{a.call}</pre>
           <small>Expect: {a.expect}</small>
           <div>
             <button disabled={!props.ready} onClick={() => void run(a)}>

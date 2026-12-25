@@ -856,6 +856,26 @@ describe('Bugsee console capture (facade)', () => {
       vi.useRealTimers();
     }
   });
+  it('a relaunch does not carry the dropped count of the earlier launch into the new one', async () => {
+    fakeTimers();
+    try {
+      quietConsole();
+      const lines: string[] = [];
+      const { mock, bugsee } = make({ sink: (l) => lines.push(l) });
+      await up(bugsee, mock);
+      for (let i = 0; i < 210; i += 1) console.log(`a ${i}`); // 10 dropped
+      await bugsee.stop(); // names them, and starts nothing pending
+      expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10']);
+      await up(bugsee, mock);
+      for (let i = 0; i < 205; i += 1) console.log(`b ${i}`); // 5 dropped in the new launch
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10', 'bugsee: consoleCapture dropped 5']);
+      await bugsee.stop();
+      expect(drops(lines)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('a sink that switches the capture from inside the removal diagnostic leaves it patched once', async () => {
     fakeTimers();
     try {

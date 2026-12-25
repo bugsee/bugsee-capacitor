@@ -47,6 +47,14 @@ final class AttributeTests: XCTestCase {
         }
     }
 
+    func testTheKindHelperTellsAFloatFromADouble() {
+        // The fake's `kind` must not call a 32-bit float a double, or the precision test above could not catch a narrowing to Float.
+        XCTAssertEqual(kind(NSNumber(value: Float(0.1))), "float")
+        XCTAssertEqual(kind(NSNumber(value: Double(0.1))), "double")
+        XCTAssertEqual(kind(NSNumber(value: Int64(1))), "int")
+        XCTAssertEqual(kind(NSNumber(value: true)), "bool")
+    }
+
     func testABooleanIsNeverAnIntegerAndANumberIsNeverABoolean() {
         let rig = Rig()
         _ = set(rig, "b", "true"); _ = set(rig, "n", "1")

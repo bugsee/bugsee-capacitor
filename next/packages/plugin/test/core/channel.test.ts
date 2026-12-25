@@ -1398,6 +1398,47 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await status('Launching');
     expect(a.events).toEqual(['begin', 'dropped-failed']);
   });
+  it('a held event put back by a status that closes mid-flush reports begin and settled exactly once, when it is finally submitted', async () => {
+    const f = new JsFilters();
+    const { m, channel, status } = await setup({ filters: f });
+    const a = watcher();
+    const b = watcher();
+    await channel.log({ message: 'A', level: LOG_LEVEL.Info }, a.watch);
+    await channel.breadcrumb({ message: 'B', level: 'info' }, b.watch);
+    const gateA = deferred<FilterDecision<{ tag: string; message: string; level: number }>>();
+    let slow = true;
+    f.set('log', ((e: { tag: string; message: string; level: number }) => (slow ? gateA.promise : { drop: false, event: e })) as never);
+    await status('Launching');
+    await flushMicrotasks(20);
+    expect(b.events).toEqual(['begin', 'submitted']); // the breadcrumb flush is not held back by the slow log filter
+    slow = false;
+    await status('Stopping'); // closes while A's decision is pending: A goes back
+    gateA.resolve({ drop: false, event: { tag: '', message: 'A', level: LOG_LEVEL.Info } });
+    await flushMicrotasks(50);
+    expect(a.events).toEqual([]);
+    expect(channel.stats().queued.log).toBe(1);
+    await status('Stopped', 'Launching');
+    await flushMicrotasks(100);
+    expect(a.events).toEqual(['begin', 'submitted']);
+    expect(logs(m).map((l) => l.message)).toEqual(['A']);
+    expect(b.events).toEqual(['begin', 'submitted']);
+  });
+  it('a direct event re-held because the status closed while its filter ran reports begin and settled exactly once, at the later flush', async () => {
+    const f = new JsFilters();
+    const { channel, status } = await setup({ filters: f });
+    await status('Launching');
+    const gate = deferred<FilterDecision<{ tag: string; message: string; level: number }>>();
+    f.set('log', (() => gate.promise) as never);
+    const w = watcher();
+    const outcome = channel.log({ message: 'D', level: LOG_LEVEL.Info }, w.watch); // direct: the filter is slow
+    await status('Stopping');
+    gate.resolve({ drop: false, event: { tag: '', message: 'D', level: LOG_LEVEL.Info } });
+    expect(await outcome).toBe('queued');
+    expect(w.events).toEqual([]);
+    await status('Stopped', 'Launching');
+    await flushMicrotasks(100);
+    expect(w.events).toEqual(['begin', 'submitted']);
+  });
   it('says nothing for a direct submit, a filtered held event, or a throwing observer (the flush goes on)', async () => {
     const { channel, status, filters, m } = await setup();
     const direct = watcher();

@@ -288,7 +288,7 @@ final class DataRequestTests: XCTestCase {
         let cb = FakeCallback()
         broker.request(type: "vh", callback: cb)
         wait(for: [got], timeout: 20)
-        _ = state.page.bump()
+        state.pageStarted()
         XCTAssertTrue(broker.reply(id: try XCTUnwrap(event.value).id, payload: "{}"))
         XCTAssertEqual(cb.count, 1)
         XCTAssertNil(cb.results.first ?? nil)

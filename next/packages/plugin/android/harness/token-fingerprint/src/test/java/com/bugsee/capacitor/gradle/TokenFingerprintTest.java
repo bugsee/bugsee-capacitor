@@ -3,6 +3,7 @@ package com.bugsee.capacitor.gradle;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -27,7 +28,7 @@ import org.junit.Test;
  * One throwaway project is shared by the tests of this class: the library under test is a copy of android/build.gradle (so the checked-in
  * script is what runs, and nothing is written into the source tree), beside an empty stand-in for the Capacitor Android module and an app
  * project that applies a stand-in for the Bugsee Gradle plugin when the build is given -PapplyBugseePlugin. Only the plugin ID matters to
- * the script, and the stand-in registers it with a harmless implementation class that Gradle ships (BasePlugin; the build without -PapplyBugseePlugin is the control that shows the ID is not registered by anything else).
+ * the script, and the stand-in registers it with a harmless implementation class that Gradle ships (BasePlugin, so the app project of the fixture must apply nothing else that applies it first, such as the Android Gradle plugin; the build without -PapplyBugseePlugin is the control that shows the ID is not registered by anything else).
  */
 public class TokenFingerprintTest {
     private static final String TOKEN = "BGSAPT:11111111-2222-3333-4444-555555555555";
@@ -86,7 +87,7 @@ public class TokenFingerprintTest {
     }
 
     @Test
-    public void theFingerprintIsOneWayAndTheTokenIsNowhereInTheBuildOutput() throws IOException {
+    public void theFingerprintIsOneWayAndTheTokenIsNowhereInTheLibraryBuildFolderOrTheConsole() throws IOException {
         properties("app_token=" + TOKEN);
         BuildResult result = build(true, env(), TASK);
         String fp = read();
@@ -112,24 +113,24 @@ public class TokenFingerprintTest {
     @Test
     public void recordsNothingWhenTheBuildDoesNotApplyTheBugseePlugin() throws IOException {
         properties("app_token=" + TOKEN);
-        assertEquals(null, run(false, env()));
+        assertNull(run(false, env()));
     }
 
     @Test
     public void recordsNothingWithoutBugseeProperties() {
-        assertEquals(null, run(true, env()));
+        assertNull(run(true, env()));
     }
 
     @Test
     public void recordsNothingWhenThereIsNoAppToken() throws IOException {
         properties("app_token=\nendpoint=https://example.invalid\n");
-        assertEquals(null, run(true, env()));
+        assertNull(run(true, env()));
     }
 
     @Test
     public void recordsNothingWhenAPerVariantTokenExists() throws IOException {
         properties("app_token=" + TOKEN + "\nvariant.staging.app_token=" + OTHER + "\n");
-        assertEquals(null, run(true, env()));
+        assertNull(run(true, env()));
     }
 
     @Test
@@ -141,7 +142,7 @@ public class TokenFingerprintTest {
     @Test
     public void recordsNothingWhenTheEnvironmentTokenDiffers() throws IOException {
         properties("app_token=" + TOKEN);
-        assertEquals(null, run(true, env("BUGSEE_APP_TOKEN", OTHER)));
+        assertNull(run(true, env("BUGSEE_APP_TOKEN", OTHER)));
     }
 
     @Test
@@ -153,14 +154,14 @@ public class TokenFingerprintTest {
 
     @Test
     public void theEnvironmentTokenAloneIsNeverUsed() {
-        assertEquals(null, run(true, env("BUGSEE_APP_TOKEN", TOKEN)));
+        assertNull(run(true, env("BUGSEE_APP_TOKEN", TOKEN)));
     }
 
     @Test
     public void bugseeNoTokenCheckSwitchesItOffWhateverItsValue() throws IOException {
         properties("app_token=" + TOKEN);
-        assertEquals(null, run(true, env("BUGSEE_NO_TOKEN_CHECK", "1")));
-        assertEquals(null, run(true, env("BUGSEE_NO_TOKEN_CHECK", "")));
+        assertNull(run(true, env("BUGSEE_NO_TOKEN_CHECK", "1")));
+        assertNull(run(true, env("BUGSEE_NO_TOKEN_CHECK", "")));
     }
 
     @Test
@@ -170,7 +171,7 @@ public class TokenFingerprintTest {
         properties("app_token=" + OTHER);
         assertEquals(fingerprint(OTHER), run(true, env()));
         Files.delete(project.resolve("bugsee.properties"));
-        assertEquals(null, run(true, env()));
+        assertNull(run(true, env()));
     }
 
     @Test

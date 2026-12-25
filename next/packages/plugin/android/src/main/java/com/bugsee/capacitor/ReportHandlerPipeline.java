@@ -418,7 +418,7 @@ final class ReportHandlerPipeline {
     }
 
     /**
-     * Native's deadline for the SDK's option (seconds). Absent or unreadable, 0 (the SDK's per-callback timer is off) and negative mean the default; {@link #OPTION_UNPARSEABLE} is a short window;
+     * Native's deadline for the SDK's option (seconds). Absent or unreadable (the read threw), 0 (the SDK's per-callback timer is off) and negative mean the default; {@link #OPTION_UNPARSEABLE} is a short window;
      * otherwise the option less its margin, never more than {@link #LIVE_DEADLINE_MS}.
      */
     static long liveDeadlineMs(final Integer optionSeconds) {

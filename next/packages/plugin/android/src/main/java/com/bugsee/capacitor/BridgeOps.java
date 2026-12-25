@@ -1043,7 +1043,10 @@ final class BridgeOps {
             return ReportHandlerPipeline.OPTION_UNPARSEABLE;
         }
         double whole = d;
-        if (!Double.isInfinite(d) && d != Math.rint(d)) {
+        final boolean underflow = d == 0.0 && raw instanceof CharSequence && new java.math.BigDecimal(raw.toString().trim()).signum() > 0;
+        if (underflow) {
+            whole = 1.0; // a positive text that underflows to 0 is a fraction of a second, like 0.5
+        } else if (!Double.isInfinite(d) && d != Math.rint(d)) {
             // Not a whole number: the SDK may round it down, so native takes the lower whole number (an option under 2 s leaves under a second after its margin: stripped at once).
             whole = d < 0 ? Math.floor(d) : Math.max(1.0, Math.floor(d)); // negative: the default, as for a whole negative
         }

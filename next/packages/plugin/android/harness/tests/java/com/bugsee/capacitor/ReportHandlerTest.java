@@ -1065,6 +1065,11 @@ public class ReportHandlerTest {
         runtime.reportHandlers.dispatch(false, tight, false, () -> { }, LIVE);
         assertEquals(asked, emitter.handlerEvents.size());
         assertStripped(tight);
+        options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, "1e-400"); // underflows to 0: still a fraction of a second, not the default
+        final Report tiny = report("tiny", IssueType.Bug);
+        runtime.reportHandlers.dispatch(false, tiny, false, () -> { }, LIVE);
+        assertEquals(asked, emitter.handlerEvents.size());
+        assertStripped(tiny);
     }
 
     @Test

@@ -203,7 +203,7 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertEqual(sent.events[3].deadlineMs, 20_000)
     }
 
-    func testTheMarkerIsWrittenOutsideTheStateLockAndTheWritesKeepTheirOrder() {
+    func testTheMarkerIsWrittenOutsideTheStateLock() {
         final class Probe: ReportHandlerMarker {
             var state: ReportHandlerState?
             var phasesReadableDuringSave: [Bool] = []

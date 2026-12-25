@@ -70,6 +70,8 @@ const MAX_INT32 = 0x7fffffff;
 
 const V8_FRAME = /^\s*at (?:(.*?) \()?(.+?):(\d+):(\d+)\)?\s*$/;
 const LOCATION_FRAME = /^(?:(.*?)@)?(.+?):(\d+):(\d+)\s*$/;
+/** A frame with no function of its own: the whole line is the file. */
+const BARE_LOCATION_FRAME = /^(.+?):(\d+):(\d+)\s*$/;
 
 /** A line or column native can hold (a 32-bit integer); anything else becomes 0 (unknown) so the report is still sent. */
 function position(digits: string | undefined): number {
@@ -89,6 +91,22 @@ function cut(value: string, max: number): string {
 
 function frameFrom(m: RegExpExecArray): Frame {
   return { function: cut(m[1] ?? '', MAX_FRAME_TEXT), file: cut(m[2] ?? '', MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
+}
+
+/**
+ * A JavaScriptCore / SpiderMonkey frame line. When the text before the first `@` looks like a script location (it holds a `?` or a `://`, which
+ * a function name never does), the frame has no function of its own and that `@` belongs to the file's query (`https://h/a.js?u=a@b:1:2`):
+ * the whole line is the file. An `@` in a fragment of a path-only name (`/a.js#x@y:1:2`) is not told apart.
+ */
+function locationFrame(line: string): Frame | undefined {
+  const m = LOCATION_FRAME.exec(line);
+  if (m === null) return undefined;
+  const fn = m[1];
+  if (fn !== undefined && (fn.includes('?') || fn.includes('://'))) {
+    const bare = BARE_LOCATION_FRAME.exec(line);
+    if (bare !== null) return { function: '', file: cut(bare[1] ?? '', MAX_FRAME_TEXT), line: position(bare[2]), column: position(bare[3]) };
+  }
+  return frameFrom(m);
 }
 
 /**
@@ -112,9 +130,13 @@ function parseFrames(stack: unknown): Frame[] {
   const out: Frame[] = [];
   for (const line of lines) {
     if (out.length >= MAX_FRAMES) break;
-    const pattern = v8 ? (/^\s*at /.test(line) ? V8_FRAME : undefined) : LOCATION_FRAME;
-    const m = pattern?.exec(line);
-    if (m) out.push(frameFrom(m));
+    let frame: Frame | undefined;
+    if (!v8) frame = locationFrame(line);
+    else if (/^\s*at /.test(line)) {
+      const m = V8_FRAME.exec(line);
+      if (m) frame = frameFrom(m);
+    }
+    if (frame) out.push(frame);
   }
   return out;
 }

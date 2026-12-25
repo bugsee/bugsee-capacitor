@@ -65,6 +65,72 @@ describe('androidVersion', () => {
   it('refuses a versionNameSuffix, which makes the installed version differ from defaultConfig', () => {
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { debug { versionNameSuffix "-debug" } }'))).toThrow(/versionNameSuffix is set/);
   });
+  it('does not take a word inside a string for a key (buildConfigField "versionName")', () => {
+    const text = gradle('        versionCode 4\n        versionName "1.2"\n        buildConfigField "String", "versionName", "\\"x\\""\n        buildConfigField "String", "versionCode", "\\"7\\""\n        buildConfigField("String", "versionNameSuffix", "\\"-x\\"")');
+    expect(androidVersion(text)).toEqual({ version: '1.2', build: '4' });
+    // The real thing next to it is still seen.
+    expect(() => androidVersion(gradle('        versionCode 4\n        versionName "1.2"\n        buildConfigField "String", "versionName", "\\"x\\""\n        versionNameSuffix "-x"'))).toThrow(/versionNameSuffix is set/);
+  });
+  it('refuses a string it cannot scan (slashy, triple-quoted) rather than let it hide an assignment', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def s = /it\'s/ ; versionName "9.9" } }'))).toThrow(/not closed on its line/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        def t = """a\nb"""'))).toThrow(/triple-quoted/);
+  });
+  it('refuses a version key that a string or an interpolation hides outside buildConfigField and resValue', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { println "${versionName = \'9.9\'}" } }'))).toThrow(/appears inside a string|quote inside a/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def s = /\'/; versionName "9.9"; def t = /\'/ } }'))).toThrow(/appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "V", "${versionName = 1}"'))).toThrow(/appears inside a string/);
+    expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        resValue "string", "versionName", "x"'))).toEqual({ version: '1.0', build: '1' });
+  });
+  it('refuses a hidden key after a buildConfigField call on the same line', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "A", "\\"a\\""; def s = /\'/; versionName "9.9"; def t = /\'/'.replace('""; def', '"" ; def')))).toThrow(/appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            buildConfigField "String", "A", "1"; def s = /"/; versionCode 9; def u = /"/\n        } }'))).toThrow(/appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "versionName", "x"; versionName "2.0"'))).toThrow(/appears inside a string/);
+  });
+  it('refuses a triple-quote that makes the line scanner pair the wrong quotes', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def t = """x"\nbuildConfigField """+ { versionName \'9.9\' }.call() + \'"\' + \'\\\'\' } }'))).toThrow(/triple-quoted/);
+  });
+  it('refuses a version key hidden in a call that is more than string arguments', () => {
+    const rel = (line: string) => androidVersion(gradle(`        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            ${line}\n        } }`));
+    expect(() => rel('buildConfigField "String", "A", "\\"" + setProperty("versionNameSuffix", "-x") + "\\""')).toThrow(/appears inside a string|setVersion|versionNameSuffix/);
+    expect(() => rel('buildConfigField("String", "A", "\\"" + delegate."versionNameSuffix"("-x") + "\\"")')).toThrow(/appears inside a string|versionNameSuffix/);
+    expect(() => rel('buildConfigField "String", "A", "B" + (it."versionCode" = 9)')).toThrow(/appears inside a string/);
+  });
+  it('refuses a hidden key on a line with a slash or a semicolon, since a multi-line slashy string could close there', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            def s = /abc\n            buildConfigField "S/; versionNameSuffix \'-x\' //", "x"\n        } }'))).toThrow(/appears inside a string/);
+    // A read-only interpolation cannot assign, so a slash or a semicolon on its line does not matter.
+    expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        archivesBaseName = "out/${versionName}"; x = 1'))).toEqual({ version: '1.0', build: '1' });
+  });
+  it('refuses a unicode escape anywhere, which the string scan does not read', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            buildConfigField "String", "A\\u0022; versionCode 9; def z = \\u0022"\n        } }'))).toThrow(/unicode escape/);
+  });
+  it('reads read-only interpolations of the version outside buildConfigField (APK renaming)', () => {
+    const text = gradle('        versionCode 1\n        versionName "1.0"\n        archivesBaseName = "app-${versionName}-${versionCode}"');
+    expect(androidVersion(text)).toEqual({ version: '1.0', build: '1' });
+    expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        applicationVariants.all { variant ->\n            variant.outputs.all { outputFileName = "app-${variant.versionName}.apk" }\n        }'))).toEqual({ version: '1.0', build: '1' });
+  });
+  it('reads a buildConfigField that only reads the version in an interpolation, and refuses other interpolations', () => {
+    const ok = (line: string) => androidVersion(gradle(`        versionCode 2\n        versionName "1.1"\n        ${line}`));
+    expect(ok('buildConfigField "String", "V", "\\"${versionName}\\""')).toEqual({ version: '1.1', build: '2' });
+    expect(ok('buildConfigField("String", "V", "\\"${defaultConfig.versionName}\\"")')).toEqual({ version: '1.1', build: '2' });
+    expect(() => ok('buildConfigField "String", "V", "${versionName = 5}"')).toThrow(/appears inside a string/);
+    expect(() => ok('buildConfigField "String", "A_${x = 1}", "\\"versionName\\""')).toThrow(/appears inside a string/);
+  });
+  it('refuses a quote inside an interpolation on a line that names a version key', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        buildConfigField "String", "V", "${m["versionName"]}"'))).toThrow(/quote inside a/);
+  });
+  it('reads a Kotlin buildConfigField with an interpolation inside defaultConfig', () => {
+    expect(androidVersion(gradle('        versionCode = 2\n        versionName = "1.1"\n        buildConfigField("String", "V", "\\"$versionName\\"")'))).toEqual({ version: '1.1', build: '2' });
+  });
+  it('decodes backslash escapes in a version name and refuses an escape it does not know', () => {
+    expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0 \\"beta\\""')).version).toBe('1.0 "beta"');
+    expect(androidVersion(gradle("        versionCode 1\n        versionName 'it\\'s \\\\ 1\\$'")).version).toBe("it's \\ 1$");
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\u002d2"'))).toThrow(/unicode escape/);
+    expect(androidVersion(gradle('        versionCode 1\n        versionName "a\\$b"')).version).toBe('a$b');
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\q"'))).toThrow(/versionName is not a literal/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\"'))).toThrow(/not closed on its line/);
+    // An unescaped $ is still an interpolation.
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.$x"'))).toThrow(/versionName is not a literal/);
+  });
   it('refuses a value that is not a literal, and a missing one', () => {
     expect(() => androidVersion(gradle('        versionCode rootProject.ext.code\n        versionName "1.0"'))).toThrow(/versionCode is not a literal/);
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "${project.name}"'))).toThrow(/versionName is not a literal/);
@@ -142,6 +208,31 @@ describe('iosVersion', () => {
   it('refuses a target whose .xcconfig may set the Info.plist', () => {
     const text = pbx({ Debug: 'MARKETING_VERSION = 1.0;' }).replace('buildSettings = {\n\t\t\t\tMARKETING', 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tMARKETING');
     expect(() => iosVersion(text, none)).toThrow(/sets neither INFOPLIST_FILE nor GENERATE_INFOPLIST_FILE/);
+  });
+  it('refuses a generated plist when the target .xcconfig may name an Info.plist, also with literal versions in the target', () => {
+    const base = 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tGENERATE';
+    const text = pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }).replace('buildSettings = {\n\t\t\t\tGENERATE', base);
+    expect(() => iosVersion(text, none)).toThrow(/sets no INFOPLIST_FILE in the project file/);
+    // The same project without an .xcconfig is read, and with INFOPLIST_FILE in the target the plist is read as before.
+    expect(iosVersion(pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }), none)).toEqual({ version: '2.0', build: '8' });
+    const withPlist = pbx({ Debug: `${TEMPLATE}\nGENERATE_INFOPLIST_FILE = YES;` }).replace('buildSettings = {\n\t\t\t\tINFOPLIST', base.replace('GENERATE', 'INFOPLIST'));
+    expect(iosVersion(withPlist, placeholders)).toEqual({ version: '1.4', build: '12' });
+  });
+  it('refuses a generated plist when only the project .xcconfig may name an Info.plist', () => {
+    const text = pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }, { Debug: 'SDKROOT = iphoneos;' }).replace('buildSettings = {\n\t\t\t\tSDKROOT', 'baseConfigurationReference = ABCD0002 /* p.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tSDKROOT');
+    expect(() => iosVersion(text, none)).toThrow(/the project uses an .xcconfig/);
+  });
+  it('refuses a plist without the key when INFOPLIST_FILE is only set at project level and the target uses an .xcconfig', () => {
+    const text = pbx({ Debug: 'MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }, { Debug: 'INFOPLIST_FILE = App/Info.plist;' }).replace('buildSettings = {\n\t\t\t\tMARKETING', 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tMARKETING');
+    expect(() => iosVersion(text, () => '<plist><dict></dict></plist>')).toThrow(/uses an .xcconfig, which is not read/);
+  });
+  it('refuses an INFOPLIST_FILE that only the project sets when the target uses an .xcconfig', () => {
+    const text = pbx({ Debug: 'MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;\nGENERATE_INFOPLIST_FILE = NO;' }, { Debug: 'INFOPLIST_FILE = App/Info.plist;' }).replace('buildSettings = {\n\t\t\t\tMARKETING', 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tMARKETING');
+    expect(() => iosVersion(text, () => PLIST('3.0', '30'))).toThrow(/only in the project settings/);
+  });
+  it('refuses a generated plist when the generation flag comes from the project and the target uses an .xcconfig', () => {
+    const text = pbx({ Debug: 'INFOPLIST_FILE = App/Info.plist;\nMARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }, { Debug: 'GENERATE_INFOPLIST_FILE = YES;' }).replace('buildSettings = {\n\t\t\t\tINFOPLIST', 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tINFOPLIST');
+    expect(() => iosVersion(text, () => '<plist><dict></dict></plist>')).toThrow(/sets no GENERATE_INFOPLIST_FILE in the project file/);
   });
   it('refuses a project without an Info.plist path that does not generate one, and a preprocessed plist', () => {
     expect(() => iosVersion(pbx({ Debug: 'MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }), none)).toThrow(/no INFOPLIST_FILE, and GENERATE_INFOPLIST_FILE is not YES/);

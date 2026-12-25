@@ -171,10 +171,21 @@ Assign first and `eval` on its own line, as above: `eval "$(...)"` alone hides t
 | iOS | the application target's Info.plist `CFBundleShortVersionString` (a literal, or `$(MARKETING_VERSION)`) | `CFBundleVersion` (a literal, or `$(CURRENT_PROJECT_VERSION)`) |
 
 The helper never guesses. It stops with a message, and a non-zero exit, when a value is not a literal it can read (a Gradle expression or property, a value in
-an `.xcconfig` file, which it does not read); when the installed value may depend on the variant (on Android: a `versionName`/`versionCode` outside
+an `.xcconfig` file, which it does not read, also when the target generates its Info.plist but the target's or the project's `.xcconfig` may name another one with `INFOPLIST_FILE`,
+or the target uses an `.xcconfig` and `INFOPLIST_FILE` is set only at project level, or the target uses an `.xcconfig` and sets no `GENERATE_INFOPLIST_FILE` itself, since the
+`.xcconfig` could turn the generation off); when the installed value may depend on the variant (on Android: a `versionName`/`versionCode` outside
 `defaultConfig`, in a product flavor or build type, a `versionNameSuffix` or an output `versionCodeOverride`; on iOS: Debug and Release that differ, use
 `--configuration Release`, or a setting conditional on the SDK); or when an iOS project has
-several application targets (use `--target`). Then set the two variables by hand. A version or build that the app computes at build time (for example a CI
+several application targets (use `--target`). Then set the two variables by hand.
+
+On Android, string literals are read with their backslash escapes decoded (`\"`, `\\`, `\$`, the usual control escapes). The helper refuses an escape it does not know,
+any `\u` escape (not read), a string not closed on its line (a multi-line slashy string) and any triple-quoted string. A `versionName` or
+`versionCode` that sits inside a string is read only in two forms: a `${...}` that is just a (dotted) name ending in the key, such as `${defaultConfig.versionName}`, which only
+reads the value; or a plain string argument of a `buildConfigField` or `resValue` call that is alone on its line (arguments only string literals, and no `;` and no `/` anywhere on the
+line, strings included).
+Any other `${` before the key, and a quote inside a `${...}` on a line that names a version key, are refused.
+
+A version or build that the app computes at build time (for example a CI
 that passes `-PversionCode=...` or `CURRENT_PROJECT_VERSION=...` on the command line) is not in the files: pass the same value to both builds.
 
 The files hold the values before signing. If you export the archive with Xcode's "Manage Version and Build Number" (on by default in the Organizer's App Store

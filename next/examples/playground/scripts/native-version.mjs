@@ -47,6 +47,55 @@ function stripGradleComments(text) {
   return out;
 }
 
+/** `text` with the inside of every string replaced by spaces (same length), so a key scan does not match a word that only appears in a string. */
+function maskStrings(text) {
+  let out = '';
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      const end = Math.min(j + 1, text.length);
+      out += c + ' '.repeat(Math.max(0, end - i - 2)) + (text[j] === c ? c : ' ');
+      i = end;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** True when a quote opens a string that does not end on its line (slashy and triple-quoted strings, which the string scan does not know). */
+function hasUnclosedQuote(text) {
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      if (text[j] !== c) return true;
+      i = j + 1;
+    } else i++;
+  }
+  return false;
+}
+
+const ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '\\': '\\', '"': '"', "'": "'", $: '$' };
+/** The value of the body of a quoted Groovy or Kotlin string (`\"`, `\\`, `\$` and the usual control escapes; `\u` is refused: not read, to keep the string scan simple); undefined for any other escape. */
+function decodeEscapes(body) {
+  let out = '';
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '\\') {
+      out += body[i];
+      continue;
+    }
+    const n = body[++i];
+    if (n !== undefined && Object.hasOwn(ESCAPES, n)) out += ESCAPES[n];
+    else return undefined;
+  }
+  return out;
+}
+
 /** The name of the innermost block that holds `index` (`defaultConfig`, `free`, ...), or '' at the top level. */
 function enclosingBlock(text, index) {
   const stack = [];
@@ -77,15 +126,49 @@ function distinct(values, what, where) {
 /** `{ version, build }` from the text of an app module's build.gradle or build.gradle.kts. */
 export function androidVersion(gradleText, where = 'build.gradle') {
   const text = stripGradleComments(gradleText);
+  // Slashy and triple-quoted strings are not read: a quote that is not closed on its line could hide a real assignment from the key scan.
+  if (/"""|'''/.test(text)) fail(`${where}: a triple-quoted string, which this helper does not read. ${HAND}`);
+  if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line (a slashy or triple-quoted string?), which this helper does not read. ${HAND}`);
+  const code = maskStrings(text);
+  // A unicode escape could stand for a quote or a backslash; the string scan does not read it, so it refuses (conservative).
+  if (/\\u[0-9a-fA-F]{4}/.test(text)) fail(`${where}: a unicode escape, which this helper does not read. ${HAND}`);
+  // A quote inside an interpolation on a line with a version key makes the line scan pair the wrong quotes.
+  for (const l of text.split('\n')) if (/\bversion(?:Name|Code)\b/.test(l) && /\$\{[^}\n]*["']/.test(l)) fail(`${where}: a quote inside a \${...} interpolation on a line that names versionName or versionCode, which this helper does not read. ${HAND}`);
+  // A version key that the masking hid must sit in a buildConfigField or resValue argument list (and not in a `${...}`, which is code): anything else
+  // (a `${versionName = ...}` interpolation, a slashy string whose quote pairs with a later one) could hide a real assignment.
+  for (const k of text.matchAll(/\b(?:versionName|versionCode|setVersionName|setVersionCode)\w*/g)) {
+    if (code.startsWith(k[0], k.index)) continue;
+    const prefix = text.slice(text.lastIndexOf('\n', k.index) + 1, k.index);
+    const lineStart = text.lastIndexOf('\n', k.index) + 1;
+    const line = text.slice(lineStart, text.indexOf('\n', k.index) < 0 ? text.length : text.indexOf('\n', k.index));
+    const maskedLine = code.slice(lineStart, lineStart + line.length);
+    // `${versionName}` and `${defaultConfig.versionName}` only read the value (the key is the end of a dotted name and `}` follows): that interpolation form is
+    // allowed, also several on one line; any other `${` before the key is code that could assign it.
+    const readForm = /\$\{\s*(?:[A-Za-z_]\w*\.)*$/;
+    const read = readForm.test(prefix) && /^\s*\}/.test(text.slice(k.index + k[0].length));
+    const others = (read ? prefix.replace(readForm, '') : prefix).replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*\s*\}/g, '');
+    // Either a read-only interpolation (it cannot assign, whatever surrounds it), or the key is in a buildConfigField or
+    // resValue call whose arguments are nothing but string literals (no `+`, no method call, no backticked name next to it), on a raw line with no `;` and no `/`,
+    // so that no second statement and no slashy string can open or close on it.
+    const call = /^\s*(?:buildConfigField|resValue)\s*\(?\s*(?:"\s*"|'\s*')(?:\s*,\s*(?:"\s*"|'\s*'))*\s*\)?\s*$/.test(maskedLine);
+    if (others.includes('${') || !(read || (call && !/[;/]/.test(line)))) fail(`${where}: ${k[0]} appears inside a string, and not in the plain string arguments of a buildConfigField or resValue call alone on its line, nor in a read-only \${...}, which this helper does not read. ${HAND}`);
+  }
+  // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.
-  if (/\bversion(?:Code|Name)Override\b/.test(text)) fail(`${where}: versionCodeOverride or versionNameOverride is set, so the installed version depends on the variant. ${HAND}`);
+  if (/\bversion(?:Code|Name)Override\b/.test(code)) fail(`${where}: versionCodeOverride or versionNameOverride is set, so the installed version depends on the variant. ${HAND}`);
   // The setter form can assign a value anywhere (`release { setVersionName("9.9") }`), and the key scan below does not see it.
-  if (/\bset(?:VersionCode|VersionName)\b/.test(text)) fail(`${where}: setVersionCode or setVersionName is called, so the installed version may depend on the variant. ${HAND}`);
+  if (/\bset(?:VersionCode|VersionName)\b/.test(code)) fail(`${where}: setVersionCode or setVersionName is called, so the installed version may depend on the variant. ${HAND}`);
   // A suffix is appended to the version of a build type or flavor, so the installed version is not the one in defaultConfig.
-  if (/\bversionNameSuffix\b/.test(text)) fail(`${where}: versionNameSuffix is set, so the installed version depends on the variant. ${HAND}`);
+  if (/\bversionNameSuffix\b/.test(code)) fail(`${where}: versionNameSuffix is set, so the installed version depends on the variant. ${HAND}`);
   const read = (key, literal, what) => {
     // Every assignment of the key: `versionName "1.0"`, `versionName = "1.0"`, `versionCode 7`, `versionCode = 7`.
-    const all = [...text.matchAll(new RegExp(`\\b${key}\\b\\s*(?:=|\\()?\\s*("[^"\\n]*"|'[^'\\n]*'|[^\\s;)}]*)(?=([^\\n]*))`, 'g'))];
+    const value = /\s*(?:=|\()?\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^\s;)}]*)(?=([^\n]*))/y;
+    const all = [];
+    for (const k of code.matchAll(new RegExp(`\\b${key}\\b`, 'g'))) {
+      value.lastIndex = k.index + key.length;
+      const m = value.exec(text);
+      if (m) all.push({ 0: m[0], 1: m[1], 2: m[2], index: k.index });
+    }
     // Whatever follows the value on its line must be a separator, a closing brace or nothing: `versionCode 3 + 1` is an expression, not 3.
     const found = all.filter((m) => m[1].trim() !== '');
     // Only defaultConfig is read: a value in a product flavor or build type applies to some variants, and a flavor without one inherits the default.
@@ -96,16 +179,19 @@ export function androidVersion(gradleText, where = 'build.gradle') {
     const values = found.map((m) => (/^\s*(?:$|[;)}])/.test(m[2]) ? m[1].trim() : `${m[1]}${m[2]}`.trim()));
     if (values.length === 0) fail(`${where}: no ${what} found. ${HAND}`);
     const parsed = values.map((v) => {
-      const m = literal.exec(v);
-      if (!m) fail(`${where}: ${what} is not a literal (${JSON.stringify(v)}), so it cannot be read without running Gradle. ${HAND}`);
-      return m[1] ?? m[2];
+      const lit = literal(v);
+      if (lit === undefined) fail(`${where}: ${what} is not a literal (${JSON.stringify(v)}), so it cannot be read without running Gradle. ${HAND}`);
+      return lit;
     });
     return distinct(parsed, what, where);
   };
-  return {
-    version: read('versionName', /^"([^"$]*)"$|^'([^']*)'$/, 'versionName'),
-    build: read('versionCode', /^(0|[1-9]\d*)$/, 'versionCode'),
+  // A quoted string: `$` starts an interpolation in a double-quoted one unless escaped, and an escape the helper does not know is refused.
+  const quoted = (v) => {
+    const m = /^"((?:[^"\\$]|\\.)*)"$/.exec(v) ?? /^'((?:[^'\\]|\\.)*)'$/.exec(v);
+    return m === null ? undefined : decodeEscapes(m[1]);
   };
+  const integer = (v) => (/^(?:0|[1-9]\d*)$/.test(v) ? v : undefined);
+  return { version: read('versionName', quoted, 'versionName'), build: read('versionCode', integer, 'versionCode') };
 }
 
 // ---- iOS ---------------------------------------------------------------------------------------------------------------------------
@@ -210,6 +296,8 @@ export function iosVersion(pbxText, readPlist, { target, configuration } = {}) {
     // With preprocessing on, the plist is run through the C preprocessor and a bare name in it may be a macro.
     if (/^(?:YES|TRUE|1)$/i.test(settings.INFOPLIST_PREPROCESS ?? '')) fail(`${where2}: INFOPLIST_PREPROCESS is on, so the plist values are not literals. ${HAND}`);
     if (own[name].base && own[name].settings.INFOPLIST_FILE === undefined && own[name].settings.GENERATE_INFOPLIST_FILE === undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets neither INFOPLIST_FILE nor GENERATE_INFOPLIST_FILE in the project file. ${HAND}`);
+    // The target's .xcconfig outranks the project's settings: an INFOPLIST_FILE that only the project sets could be overridden there.
+    if (own[name].base && own[name].settings.INFOPLIST_FILE === undefined && settings.INFOPLIST_FILE !== undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets INFOPLIST_FILE only in the project settings. ${HAND}`);
     const plistPath = settings.INFOPLIST_FILE === undefined ? undefined : resolveSetting(settings.INFOPLIST_FILE, { ...settings, SRCROOT: '.', PROJECT_DIR: '.' }, 'INFOPLIST_FILE', where2).replace(/^\.\//, '');
     const plist = plistPath === undefined ? undefined : readPlist(plistPath)?.replace(/<!--[\s\S]*?-->/g, '');
     if (plistPath !== undefined && plist === undefined) fail(`${where2}: ${plistPath} (INFOPLIST_FILE) not found. ${HAND}`);
@@ -227,6 +315,16 @@ export function iosVersion(pbxText, readPlist, { target, configuration } = {}) {
       };
       const value = resolveSetting(fromPlist === undefined ? raw : xmlUnescape(raw), settings, `${what} (${plistKey})`, where2, check);
       if (value === '') fail(`${where2}: ${what} is empty. ${HAND}`);
+      // A generated value applies only to a key the plist lacks, and an .xcconfig that is not read could change which plist that is, or whether one is generated.
+      if (fromPlist === undefined) {
+        const own_ = own[name];
+        // The target's .xcconfig could set INFOPLIST_FILE, whose literal for this key would win over the generated one.
+        if (own_.base && own_.settings.INFOPLIST_FILE === undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets no INFOPLIST_FILE in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
+        // The target's .xcconfig could set GENERATE_INFOPLIST_FILE = NO, so that nothing generates this key.
+        if (own_.base && own_.settings.GENERATE_INFOPLIST_FILE === undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets no GENERATE_INFOPLIST_FILE in the project file; the .xcconfig may turn the generation off. ${HAND}`);
+        // The project's .xcconfig could set INFOPLIST_FILE when neither the target nor the project does.
+        if (inherited[name]?.base && settings.INFOPLIST_FILE === undefined) fail(`${where2}: the project uses an .xcconfig, which is not read, and no INFOPLIST_FILE is set in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
+      }
       return value;
     };
     versions.push(pick('CFBundleShortVersionString', 'MARKETING_VERSION', 'the version'));

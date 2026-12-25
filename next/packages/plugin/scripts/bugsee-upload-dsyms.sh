@@ -82,7 +82,7 @@ fi
 # find_cli and the PATH extension (Xcode starts build phases with a minimal PATH) live in a file next to this one.
 lib="$(dirname "$0")/bugsee-find-cli.sh"
 if [ ! -f "$lib" ]; then
-  warn "$lib was not found (the bugsee-capacitor package is incomplete), so the dSYMs were not uploaded."
+  warn "$lib was not found, so the dSYMs were not uploaded. The script needs bugsee-find-cli.sh in its own folder: a copy of it made outside the bugsee-capacitor package must be copied together with that file."
   exit 0
 fi
 . "$lib"

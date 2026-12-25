@@ -6,7 +6,7 @@ The same steps apply whether the app uses Swift Package Manager (the default of 
 
 ## Quick setup: `npx bugsee-capacitor setup --ios-mode dsym-phase`
 
-From the root of your app, with `bugsee-capacitor` installed (`npm install bugsee-capacitor`):
+From the root of your app, with `bugsee-capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../../README.md)):
 
 ```sh
 npx bugsee-capacitor setup --ios --ios-mode dsym-phase --dry-run   # prints a diff, writes nothing

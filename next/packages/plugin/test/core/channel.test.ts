@@ -1482,15 +1482,18 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     const { m, channel, status } = await setup({ filters: f });
     await status('Launching');
     const gate = deferred<FilterDecision<{ tag: string; message: string; level: number }>>();
-    f.set('log', (() => gate.promise) as never);
+    let filterCalls = 0;
+    f.set('log', (() => ((filterCalls += 1), gate.promise)) as never);
     const w = watcher();
     const outcome = channel.log({ message: 'D', level: LOG_LEVEL.Info }, w.watch); // direct: the filter is slow
     await status('Stopping');
     gate.resolve({ drop: false, event: { tag: '', message: 'D', level: LOG_LEVEL.Info } });
     expect(await outcome).toBe('queued');
     expect(w.events).toEqual([]);
+    expect(logs(m)).toEqual([]); // nothing is sent while the status is closed
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
+    expect(filterCalls).toBe(1); // the finished decision is reused at the reopen
     expect(w.events).toEqual(['begin', 'submitted']);
     expect(logs(m).map((l) => l.message)).toEqual(['D']); // sent once
     await status('Stopping');

@@ -77,6 +77,14 @@ describe('lifecycle actions', () => {
     await pending;
     expect(await run('heard', f.api)).toBe('nothing yet');
     await run('unlisten', f.api);
+    let release2!: () => void;
+    const slow2: LifecycleHarness = { ...f.api, relaunch: () => new Promise<void>((r) => (release2 = r)) };
+    await run('listen', f.api);
+    const pending2 = run('relaunch', slow2);
+    await run('unlisten', f.api); // Stop listening during the relaunch: no closing mark
+    release2();
+    await pending2;
+    expect(await run('heard', f.api)).toBe('-- relaunch requested');
   });
   it('puts the relaunch marks around the status changes the relaunch causes', async () => {
     const f = fake();

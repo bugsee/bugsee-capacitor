@@ -74,14 +74,14 @@ export const lifecycleActions: ReadonlyArray<Action<LifecycleHarness>> = [
     id: 'relaunch',
     title: 'Relaunch with the same options',
     call: 'Bugsee.relaunch()',
-    expect: 'The SDK stops and launches again with the token and options of the last Launch (Setup) or relaunch (after "Relaunch with only crash signals and logs off" it replays those two options). With Start listening on, the record gets a "relaunch requested" line, then the status goes (stopping,) stopped, launching, launched, and a "relaunch done" line (or "relaunch failed"; a late launched may follow the done line; Start listening pressed during a relaunch drops the marks), so this stopped is not mistaken for a Stop from Setup. Launch must have been pressed first, otherwise the row shows bugsee.relaunch.unavailable.',
+    expect: 'The SDK stops and launches again with the token and options of the last Launch (Setup) or relaunch (after "Relaunch with only crash signals and logs off" it replays those two options). With Start listening on, the record gets a "relaunch requested" line, then the status goes (stopping,) stopped, launching, launched, and a "relaunch done" line (or "relaunch failed"; a late launched may follow the done line; Start listening or Stop listening pressed during a relaunch drops the closing mark), so this stopped is not mistaken for a Stop from Setup. Launch must have been pressed first, otherwise the row shows bugsee.relaunch.unavailable.',
     run: (api) => relaunchWithMarks(api),
   },
   {
     id: 'relaunch-new',
     title: 'Relaunch with only crash signals and logs off',
     call: `Bugsee.relaunch({ '${CRASH_SIGNALS}': 63, '${LOGS}': false })`,
-    expect: 'Replaces the whole option set: every other option goes back to the SDK default. "Show the host options" then lists these two (and nothing else you did not pass); "Show the options in effect" shows capture.logs false.',
+    expect: 'Writes the same relaunch marks as the row above while listening. Replaces the whole option set: every other option goes back to the SDK default. "Show the host options" then lists these two (and nothing else you did not pass); "Show the options in effect" shows capture.logs false.',
     run: (api) => relaunchWithMarks(api, { [CRASH_SIGNALS]: 63, [LOGS]: false }),
   },
   {

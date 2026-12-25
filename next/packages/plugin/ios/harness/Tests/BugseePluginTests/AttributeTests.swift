@@ -52,6 +52,7 @@ final class AttributeTests: XCTestCase {
         XCTAssertEqual(kind(NSNumber(value: Float(0.1))), "float")
         XCTAssertEqual(kind(NSNumber(value: Double(0.1))), "double")
         XCTAssertEqual(kind(NSNumber(value: Int64(1))), "int")
+        XCTAssertEqual(kind(NSNumber(value: Int32(1))), "int")
         XCTAssertEqual(kind(NSNumber(value: true)), "bool")
     }
 

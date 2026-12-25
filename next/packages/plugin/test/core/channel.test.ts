@@ -1419,6 +1419,12 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await flushMicrotasks(100);
     expect(a.events).toEqual(['begin', 'submitted']);
     expect(logs(m).map((l) => l.message)).toEqual(['A']);
+    expect(b.events).toEqual(['begin', 'submitted']);    // another close and reopen sends and reports nothing twice
+    await status('Stopping');
+    await status('Stopped', 'Launching');
+    await flushMicrotasks(100);
+    expect(logs(m).map((l) => l.message)).toEqual(['A']);
+    expect(a.events).toEqual(['begin', 'submitted']);
     expect(b.events).toEqual(['begin', 'submitted']);
   });
   it('items of one chunk that are still pending when another notices the close are re-held and report begin and settled once (logs: the pending sibling; breadcrumb: the item that noticed the close)', async () => {
@@ -1457,6 +1463,10 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await flushMicrotasks(100);
     expect(logs(m).map((l) => l.message)).toEqual(['A', 'B']);
     expect(calls.filter((x) => x === 'A')).toHaveLength(2); // A was filtered again at the next flush: it really was the pending sibling
+    expect([a.events, b.events, c.events]).toEqual([['begin', 'submitted'], ['begin', 'submitted'], ['begin', 'submitted']]);    await status('Stopping');
+    await status('Stopped', 'Launching');
+    await flushMicrotasks(100);
+    expect(logs(m).map((l) => l.message)).toEqual(['A', 'B']);
     expect([a.events, b.events, c.events]).toEqual([['begin', 'submitted'], ['begin', 'submitted'], ['begin', 'submitted']]);
   });
   it('a direct event re-held because the status closed while its filter ran reports begin and settled exactly once, at the later flush', async () => {
@@ -1475,6 +1485,11 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await flushMicrotasks(100);
     expect(w.events).toEqual(['begin', 'submitted']);
     expect(logs(m).map((l) => l.message)).toEqual(['D']); // sent once
+    await status('Stopping');
+    await status('Stopped', 'Launching');
+    await flushMicrotasks(100);
+    expect(logs(m).map((l) => l.message)).toEqual(['D']);
+    expect(w.events).toEqual(['begin', 'submitted']);
   });
   it('says nothing for a direct submit, a filtered held event, or a throwing observer (the flush goes on)', async () => {
     const { channel, status, filters, m } = await setup();

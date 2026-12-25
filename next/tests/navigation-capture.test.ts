@@ -557,6 +557,27 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       vi.useRealTimers();
     }
   });
+  it('a relaunch does not carry the dropped count of the earlier launch into the new one', async () => {
+    fakeTimers();
+    try {
+      const host = fakeHost();
+      const lines: string[] = [];
+      const { mock, bugsee } = make(host, { sink: (l) => lines.push(l) });
+      bugsee.setNavigationCapture(true);
+      await up(bugsee, mock);
+      for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/a${i}`); // 5 refused
+      await bugsee.stop(); // names them
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 5']);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(drops(lines)).toHaveLength(1); // nothing is left pending after the stop
+      await up(bugsee, mock);
+      for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/b${i}`); // 5 refused in the new launch, not 10
+      await vi.advanceTimersByTimeAsync(0);
+      expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 5', 'bugsee: navigationCapture dropped 5']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('the timer diagnostic goes out at most once a second', async () => {
     fakeTimers();
     try {

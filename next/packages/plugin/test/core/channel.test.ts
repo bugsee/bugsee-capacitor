@@ -1513,7 +1513,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     f.set('log', (() => ((filterCalls += 1), gate.promise)) as never);
     const w = watcher();
     const outcome = channel.log({ message: 'D', level: LOG_LEVEL.Info }, w.watch); // direct: the filter is slow
-    await flushMicrotasks(5);
+    await flushMicrotasks(20);
     expect(filterCalls).toBe(1); // the filter has started
     await status('Stopping');
     gate.resolve({ drop: false, event: { tag: '', message: 'D', level: LOG_LEVEL.Info } });

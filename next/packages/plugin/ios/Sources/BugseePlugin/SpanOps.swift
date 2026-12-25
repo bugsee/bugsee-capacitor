@@ -65,7 +65,7 @@ final class SpanOps {
         guard let handle = added.handle else { Self.cancel([SpanHandles.Entry(handle: "", span: span, stop: 0, owner: owner)]); return .failure(child ? .stale(op) : .failed(op)) }
         // Cancelling an evicted parent cancels the children still open under it (the span being made may be one of them): their handles go too.
         _ = table.removeFinished()
-        if table.get(handle) == nil { return .failure(!child && table.isReleased(owner: owner) ? .failed(op) : .stale(op)) } // a transaction whose owner went meanwhile answers failed; otherwise (a stop or page release in that window, or a child:) its parent was the span evicted for it
+        if table.get(handle) == nil { return .failure(!child && table.isReleased(owner: owner) ? .failed(op) : .stale(op)) } // a transaction whose owner was deallocated meanwhile answers failed; otherwise stale: a stop or page release in that window, its parent evicted for it, or (a child) its owner deallocated
         var result: [String: Any] = ["handle": handle, "spanId": span.spanId, "traceId": span.traceId]
         if let sampled = span.sampled { result["sampled"] = sampled }
         return .success(result)

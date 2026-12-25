@@ -236,6 +236,42 @@ public class DataRequestBrokerTest {
     }
 
     @Test
+    public void aSlowGenerationReadAtReplyTimeCannotKeepTheDeadlineFromAnswering() throws Exception {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger reads = new AtomicInteger();
+        final CountDownLatch blocked = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 300, System::currentTimeMillis, () -> {
+            if (reads.incrementAndGet() > 1) {
+                blocked.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return 3;
+        });
+        final List<String> answers = Collections.synchronizedList(new ArrayList<String>());
+        broker.request("vh", answers::add);
+        final String id = emitter.requests.get(0)[0];
+        final Thread replier = new Thread(() -> broker.reply(id, true, "{}"));
+        replier.start();
+        assertTrue(blocked.await(5, TimeUnit.SECONDS)); // the reply is inside its (slow) generation read, the id not yet claimed
+        final long until = System.currentTimeMillis() + 5_000;
+        while (answers.isEmpty() && System.currentTimeMillis() < until) {
+            Thread.sleep(10);
+        }
+        assertEquals("the deadline answered while the read waited", 1, answers.size());
+        assertNull(answers.get(0));
+        release.countDown();
+        replier.join(5_000);
+        assertEquals("the late reply is discarded", 1, answers.size());
+    }
+
+    @Test
     public void aReplyInTheSamePageGenerationIsReturned() {
         final EmitterHub hub = new EmitterHub();
         final Recording emitter = new Recording();

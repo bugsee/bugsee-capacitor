@@ -188,13 +188,15 @@ final class DataRequestBroker {
 
     @discardableResult
     private func complete(id: String, payload: String?, checkingPage: Bool = false) -> Bool {
+        // Read BEFORE the id is claimed (as on Android): a read that waits must not leave the deadline unable to answer.
+        let now = checkingPage ? currentPage : 0
         lock.lock()
         let entry = pending.removeValue(forKey: id)
         lock.unlock()
         guard let entry = entry else { return false }
         entry.deadline.cancel()
         // A page change since the request was placed: the boxes would land where the earlier page or view was.
-        entry.callback.onResult(checkingPage && currentPage != entry.page ? nil : payload)
+        entry.callback.onResult(checkingPage && now != entry.page ? nil : payload)
         return true
     }
 }

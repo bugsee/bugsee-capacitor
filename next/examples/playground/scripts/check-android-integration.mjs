@@ -84,8 +84,10 @@ export function checkSdkConvergence(listing, pinned) {
     if (/\(n\)/.test(rest)) continue;
     seen.add(artefact);
     const isRich = written?.startsWith('{') ?? false;
-    // The version a rich constraint names: its preference when it has one (`{strictly [7.0,8.0[; prefer 7.7.0}`), else the first strictly/require/prefer.
-    const rich = isRich ? (/prefer\s+([^\s;}]+)/.exec(written) ?? /(?:strictly|require)\s+([^\s;}]+)/.exec(written)) : null;
+    // The version a rich constraint names: its strictly/require value, unless that is a range and a preference narrows it (`{strictly [7.0,8.0[; prefer 7.7.0}`).
+    const exact = isRich ? /(?:strictly|require)\s+([^\s;}]+)/.exec(written) : null;
+    const preferred = isRich ? /prefer\s+([^\s;}]+)/.exec(written) : null;
+    const rich = exact && !(preferred && /[[\]()+,]/.test(exact[1])) ? exact : (preferred ?? exact);
     const requested = rich ? rich[1] : isRich ? undefined : written;
     const arrow = /->\s*(project\s+\S+|\S+)/.exec(rest)?.[1];
     const failed = /\bFAILED\b/.test(rest);

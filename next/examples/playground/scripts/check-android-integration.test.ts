@@ -108,6 +108,8 @@ describe('checkSdkConvergence', () => {
     expect(checkSdkConvergence(preferred, '7.7.0')).toEqual([]);
     const range = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{strictly [7.0,8.0[} -> 7.7.0\n');
     expect(checkSdkConvergence(range, '7.7.0')).toEqual([]);
+    const exactWins = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{require 7.7.0; prefer 7.6.0} -> 7.7.0\n');
+    expect(checkSdkConvergence(exactWins, '7.7.0')).toEqual([]);
     const moved = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{strictly [7.0,8.0[} -> 7.9.0\n');
     expect(checkSdkConvergence(moved, '7.7.0')).toEqual(['bugsee-android resolves to 7.9.0, the pin is 7.7.0']);
   });
@@ -116,6 +118,10 @@ describe('checkSdkConvergence', () => {
       expect(checkSdkConvergence(LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', `+--- com.bugsee:bugsee-android:${written} -> 7.7.0\n`), '7.7.0')).toEqual([]);
       expect(checkSdkConvergence(LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', `+--- com.bugsee:bugsee-android:${written} -> 7.9.0\n`), '7.7.0')).toEqual(['bugsee-android resolves to 7.9.0, the pin is 7.7.0']);
     }
+  });
+  it('reports a rich constraint that names no version and resolved to none', () => {
+    const none = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{reject 7.6.0}\n');
+    expect(checkSdkConvergence(none, '7.7.0')).toEqual(['bugsee-android has no readable version in the dependency listing']);
   });
   it('names a project substitution as such', () => {
     expect(checkSdkConvergence(LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:7.7.0 -> project :sdk\n'), '7.7.0')).toEqual([

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Bugsee: upload the dSYMs of an Xcode build. Run it from a Run Script build phase of the app target (documented in next/docs/ios-dsym-upload.md of the bugsee-capacitor repository).
 #
-#   BUGSEE_APP_TOKEN   the app token. Unset or empty: nothing is uploaded and the build is unaffected (the phase only removes a token fingerprint an earlier build left in the app's Info.plist).
+#   BUGSEE_APP_TOKEN   the app token. Unset, empty or the template placeholder token (00000000-0000-4000-8000-000000000000): nothing is uploaded and the build is unaffected (the phase only removes a token fingerprint an earlier build left in the app's Info.plist).
 #   BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE   a build setting; YES makes the phase upload nothing in an archive (the scheme's post-action uploads there); the fingerprint is still recorded.
 #   BUGSEE_NO_TOKEN_CHECK   any value: do not record the token fingerprint (below).
 #
@@ -20,6 +20,8 @@ warn() { echo "warning: Bugsee: $*"; }
 
 # Trim the token (a stray newline in a copied value is a common cause of a rejected token); nothing left means "no token".
 token=$(printf '%s' "${BUGSEE_APP_TOKEN:-}" | tr -d '[:space:]')
+# The template placeholder token counts as no token (an upload with it can never succeed, and a fingerprint of it would make the app warn once it runs with the real token).
+[ "$token" = "00000000-0000-4000-8000-000000000000" ] && token=""
 
 # A48: keep the Info.plist entry in step with the token. `fp` is empty when nothing is to be recorded.
 fp=""

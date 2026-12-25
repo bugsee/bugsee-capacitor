@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 // The Run Script helper shipped in the package (#99): no token, no CLI and a failing upload are all non-events for the build.
 const SCRIPT = resolve(__dirname, '../packages/plugin/scripts/bugsee-upload-dsyms.sh');
 const SECRET = 'BGSAPT:11111111-2222-3333-4444-555555555555';
+const PLACEHOLDER = '00000000-0000-4000-8000-000000000000';
 
 const roots: string[] = [];
 afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -63,10 +64,10 @@ function setup(): Setup {
 const STAGING = '/dd/Build/Intermediates.noindex/ArchiveIntermediates/App/InstallationBuildProductsLocation';
 
 describe('bugsee-upload-dsyms.sh', () => {
-  it('never calls the CLI without a token (unset, empty or blank)', () => {
+  it('never calls the CLI without a token (unset, empty, blank or the placeholder)', () => {
     const s = setup();
     stub(join(s.bin, 'bugsee-cli'));
-    for (const token of [undefined, '', '   ', '\n']) {
+    for (const token of [undefined, '', '   ', '\n', PLACEHOLDER, ` ${PLACEHOLDER}\n`]) {
       const r = s.run({ BUGSEE_APP_TOKEN: token });
       expect(r.status, JSON.stringify(token)).toBe(0);
       expect(r.out).toContain('note: Bugsee: BUGSEE_APP_TOKEN is not set');
@@ -348,6 +349,7 @@ describe('bugsee-upload-dsyms.sh records the token fingerprint in the built Info
     const cases: Array<Record<string, string | undefined>> = [
       { BUGSEE_APP_TOKEN: undefined },
       { BUGSEE_APP_TOKEN: '   ' },
+      { BUGSEE_APP_TOKEN: PLACEHOLDER },
       { DEBUG_INFORMATION_FORMAT: 'dwarf' },
       { BUGSEE_NO_TOKEN_CHECK: '1' },
       { BUGSEE_NO_TOKEN_CHECK: '' },

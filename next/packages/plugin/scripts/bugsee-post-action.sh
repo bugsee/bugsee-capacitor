@@ -2,7 +2,7 @@
 # Bugsee: register an Xcode archive. Run it from the Archive post-action of the app's scheme (documented in next/docs/ios-build-registration.md
 # of the bugsee-capacitor repository).
 #
-#   BUGSEE_APP_TOKEN   the app token. Unset or empty: the post-action does nothing and the archive is unaffected.
+#   BUGSEE_APP_TOKEN   the app token. Unset, empty or the template placeholder token (00000000-0000-4000-8000-000000000000): the post-action does nothing and the archive is unaffected.
 #   BUGSEE_POST_ACTION_TIMEOUT   seconds the CLI may run before it is stopped (default 900; 0 = no limit). A stopped run is a warning, never a failed archive.
 #   BUGSEE_POST_ACTION_LOG   the absolute path of the log file below, when it should be somewhere you can collect it (a CI job's artifacts folder, say).
 #   BUGSEE_*           the CLI's own switches (`bugsee-cli xcode post-action --help`), for example BUGSEE_BUILD_INFO_ENABLED=0 to switch it off.
@@ -126,6 +126,8 @@ trap '
 ' HUP INT TERM
 
 token=$(printf '%s' "${BUGSEE_APP_TOKEN:-}" | tr -d '[:space:]')
+# The template placeholder token counts as no token (an upload with it can never succeed, and a fingerprint of it would make the app warn once it runs with the real token).
+[ "$token" = "00000000-0000-4000-8000-000000000000" ] && token=""
 # The token goes to the CLI alone (set in its own subshell below): not to the watchdog, `ps`, `awk` or `sleep` that this script starts.
 unset BUGSEE_APP_TOKEN
 if [ -z "$token" ]; then

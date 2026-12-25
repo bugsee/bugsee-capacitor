@@ -10,6 +10,7 @@ vi.setConfig({ testTimeout: 30_000 });
 // The scheme post-action helper shipped in the package (#100): no token, no CLI and a failing registration are all non-events for the archive.
 const SCRIPT = resolve(__dirname, '../packages/plugin/scripts/bugsee-post-action.sh');
 const SECRET = 'BGSAPT:11111111-2222-3333-4444-555555555555';
+const PLACEHOLDER = '00000000-0000-4000-8000-000000000000';
 
 const roots: string[] = [];
 // Scripts started with spawn(): a test that fails before it ends them must not leave them (and their CLIs and watchdogs) running.
@@ -78,10 +79,10 @@ function setup() {
 }
 
 describe('bugsee-post-action.sh', () => {
-  it('is a no-op without a token (unset, empty or blank) and never calls the CLI', () => {
+  it('is a no-op without a token (unset, empty, blank or the placeholder) and never calls the CLI', () => {
     const s = setup();
     stub(join(s.bin, 'bugsee-cli'));
-    for (const token of [undefined, '', '   ', '\n']) {
+    for (const token of [undefined, '', '   ', '\n', PLACEHOLDER, ` ${PLACEHOLDER}\n`]) {
       const r = s.run({ BUGSEE_APP_TOKEN: token });
       expect(r.status, JSON.stringify(token)).toBe(0);
       expect(r.out).toContain('note: Bugsee: BUGSEE_APP_TOKEN is not set');

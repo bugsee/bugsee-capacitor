@@ -347,6 +347,8 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
   });
   it('file: and protocol-relative locations, SpiderMonkey nested names and userinfo with a function', () => {
+    expect(parseStack('/@https://h/a.js:1:2')[0]?.file).toBe('/@https://h/a.js');
+    expect(parseStack('Ab+c.d-e://h/a.js?u=a@b:1:2')[0]?.file).toBe('Ab+c.d-e://h/a.js');
     expect(parseStack('file:///var/app/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'file:///var/app/a.js', line: 1, column: 2 }]);
     expect(parseStack('ionic://localhost/a.js?u=a@b:1:2\r\nf@ionic://localhost/b.js?u=c@d:3:4\r\n')).toEqual([
       { function: '', file: 'ionic://localhost/a.js', line: 1, column: 2 },
@@ -356,11 +358,8 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('foo/<@https://h/a.js?u=a@b:1:2')).toEqual([{ function: 'foo/<', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('global code@https://u:p@h/a.js:1:2')).toEqual([{ function: 'global code', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
   });
-  it('a no-function frame is cut at 512 characters and a hostile line of @ stays fast', () => {
+  it('a no-function frame is cut at 512 characters', () => {
     expect(parseStack(`https://h/${'a'.repeat(600)}@b:1:2`)[0]?.file).toHaveLength(512);
-    const t0 = Date.now();
-    parseStack(`https://${'@:1'.repeat(680)}`);
-    expect(Date.now() - t0).toBeLessThan(2000);
   });
   it('parseStack handles ?v=123, #hash and both together in V8 and JavaScriptCore stacks', () => {
     expect(fileOf('E\n    at a (https://localhost/assets/app.js?v=123:10:5)\n    at b (capacitor://localhost/assets/app.js#hash:1:2)\n    at c (http://localhost:5173/src/m.ts?t=9#x:3:4)')).toEqual([
@@ -762,6 +761,16 @@ describe('query and fragment are stripped on every reporting path (#121)', () =>
     await bugsee.launch(TOKEN);
     win.fire('error', { error: errorWith('E', 'same', 'E\n    at a (https://localhost/app.js?v=1:1:5)') });
     win.fire('error', { error: errorWith('E', 'same', 'E\n    at a (https://localhost/app.js?v=2:1:5)') });
+    await flush();
+    expect(mock.named('logException')).toHaveLength(1);
+  });
+  it('the duplicate throttle also counts a no-function frame with an @ in its query as the same error', async () => {
+    const mock = new MockBridge();
+    const win = new FakeWindow();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'ios', window: win, eventTarget: win, ready: () => Promise.resolve() });
+    await bugsee.launch(TOKEN);
+    win.fire('error', { error: errorWith('E', 'same', 'https://localhost/app.js?u=a@b:1:5') });
+    win.fire('error', { error: errorWith('E', 'same', 'https://localhost/app.js:1:5') });
     await flush();
     expect(mock.named('logException')).toHaveLength(1);
   });

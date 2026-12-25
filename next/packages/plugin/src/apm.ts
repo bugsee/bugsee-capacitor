@@ -73,7 +73,7 @@ export interface ApmApi {
    * Starts a transaction (the root of a trace). `name` and `operation` are 1 to 1024 UTF-16 units; `attributes` are strings, finite
    * numbers or booleans. A bad argument rejects `bugsee.startTransaction.invalid`; native failing rejects `bugsee.startTransaction.failed`.
    * Native keeps at most 128 open spans: starting one more cancels the oldest, so a span that is never finished cannot pile up. A stop
-   * of the SDK, a page reload and the destruction of the plugin instance that started a span (both platforms) cancel its open spans.
+   * of the SDK, a page reload and the destruction of a plugin instance (both platforms) cancel its own open spans.
    */
   startTransaction(name: string, operation: string, attributes?: Readonly<Record<string, Scalar>>): Promise<Transaction>;
 }

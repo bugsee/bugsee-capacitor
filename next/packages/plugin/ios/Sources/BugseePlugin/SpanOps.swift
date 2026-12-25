@@ -57,12 +57,12 @@ final class SpanOps {
     }
 
     /// A span that is finished the moment it is made is the SDK's no-op span (performance monitoring is off): there is nothing to hold.
-    private func admitted(_ span: SpanModel, owner: Int, op: String) -> BridgeResult {
+    private func admitted(_ span: SpanModel, owner: Int, op: String, child: Bool = false) -> BridgeResult {
         if span.isFinished { return .failure(.unavailable(op)) }
         let added = table.add(span, owner: owner)
         Self.cancel(added.evicted)
         // The instance that asked was deallocated while the start was queued: the span is cancelled, nobody could ever finish it.
-        guard let handle = added.handle else { Self.cancel([SpanHandles.Entry(handle: "", span: span, stop: 0, owner: owner)]); return .failure(.failed(op)) }
+        guard let handle = added.handle else { Self.cancel([SpanHandles.Entry(handle: "", span: span, stop: 0, owner: owner)]); return .failure(child ? .stale(op) : .failed(op)) }
         // Cancelling an evicted parent cancels the children still open under it (the span being made may be one of them): their handles go too.
         _ = table.removeFinished()
         if table.get(handle) == nil { return .failure(.stale(op)) } // its parent was the span evicted for it
@@ -87,6 +87,8 @@ final class SpanOps {
         BridgeCore.onMain { [self] in
             // A page start between the call and this hop already ended the page the call came from: the SDK is not asked.
             guard table.generation == generation else { completion(.failure(.failed(op))); return }
+            // The instance that asked was deallocated meanwhile: the SDK is not asked.
+            guard !table.isReleased(owner: owner) else { completion(.failure(.failed(op))); return }
             guard let transaction = driver.startTransaction(name: n, operation: o, attributes: attributes) else {
                 completion(.failure(.unavailable(op))); return // the SDK gives no span (performance monitoring is off)
             }
@@ -107,7 +109,7 @@ final class SpanOps {
             guard let child = parent.span.startChild(operation: o, description: text) else {
                 completion(.failure(.unavailable(op))); return
             }
-            completion(admitted(child, owner: parent.owner, op: op))
+            completion(admitted(child, owner: parent.owner, op: op, child: true))
         }
     }
 

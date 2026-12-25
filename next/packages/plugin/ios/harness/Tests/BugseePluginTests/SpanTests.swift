@@ -415,8 +415,7 @@ final class SpanTests: XCTestCase {
         drainMain()
         guard let result = out else { return XCTFail("no answer") }
         XCTAssertFailure(result, "bugsee.startTransaction.failed")
-        XCTAssertEqual(log.started.count, 1)
-        XCTAssertEqual(log.started[0].status, 3, "the span the SDK made is cancelled")
+        XCTAssertEqual(log.started.count, 0, "the SDK is not asked for a span nobody can finish")
         XCTAssertEqual(rig.state.spanHandles.count, 0)
     }
 
@@ -424,7 +423,17 @@ final class SpanTests: XCTestCase {
         ops.releaseOwned(by: 941)
         XCTAssertFailure(run { ops.startTransaction(name: "n", operation: "o", attributesJson: nil, owner: 941, completion: $0) },
                          "bugsee.startTransaction.failed")
-        XCTAssertEqual(log.started[0].status, 3)
+        XCTAssertEqual(log.started.count, 0)
+    }
+
+    func testAddingForAReleasedOwnerHoldsNothingAndTheAdmissionCancelsTheSpan() {
+        let table = SpanHandles()
+        _ = table.removeOwned(by: 961)
+        XCTAssertTrue(table.isReleased(owner: 961))
+        XCTAssertFalse(table.isReleased(owner: 0))
+        XCTAssertNil(table.add(FakeSpan(id: "x", sampled: nil), owner: 961).handle)
+        XCTAssertEqual(table.count, 0)
+        XCTAssertNotNil(table.add(FakeSpan(id: "y", sampled: nil), owner: 962).handle)
     }
 
     func testAStopCancelsTheOpenSpansAtOnceAndWhenItAnswers() {

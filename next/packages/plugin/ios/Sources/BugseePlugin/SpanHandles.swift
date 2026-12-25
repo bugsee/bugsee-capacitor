@@ -64,6 +64,12 @@ final class SpanHandles {
         return (handle, evicted)
     }
 
+    /// Whether `owner` was deallocated (a start for it adds nothing).
+    func isReleased(owner: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return owner != 0 && releasedOwners.contains(owner)
+    }
+
     /// How many spans were evicted at the limit over the life of the process (a count only: the iOS plugin writes no log lines, see the raw-message scanner).
     var evictions: Int {
         lock.lock(); defer { lock.unlock() }

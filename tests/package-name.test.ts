@@ -54,7 +54,7 @@ describe('the scoped package name', () => {
     expect(readme).toContain(`npm view ${pkg.name}`);
   });
   it('is not spelled without the scope anywhere a module or a node_modules path is named', () => {
-    const files = execFileSync('git', ['ls-files', '--', '*.ts', '*.tsx', '*.mjs', '*.md', '*.sh', '*.yml', '*.json', '*.gradle', '*.swift', '*.podspec'], { cwd: root, encoding: 'utf8' })
+    const files = execFileSync('git', ['ls-files', '--', '*.ts', '*.tsx', '*.mjs', '*.md', '*.sh', '*.yml', '*.json', '*.gradle', '*.swift', '*.podspec', '*.js', '*.html', '*.xml', '*.kts'], { cwd: root, encoding: 'utf8' })
       .split('\n').filter((f) => f !== '' && !f.endsWith('package-lock.json'));
     // A module specifier in either quote style (import, require, alias and paths keys, a dependency key), a node_modules path, an npm command.
     const stale = new RegExp([
@@ -63,7 +63,7 @@ describe('the scoped package name', () => {
       String.raw`['"]bugsee-capacitor(?:\/testing)?['"]\s*:\s*(?:\[|['"](?:file:|workspace:|latest|\*|[\^~]?\d)|fileURLToPath)`, // a paths key, a dependency, an alias key
       String.raw`node_modules\/bugsee-capacitor`,
       String.raw`['"]node_modules['"],\s*['"]bugsee-capacitor['"]`, // a path joined in segments
-      String.raw`npm (?:install|i|view) bugsee-capacitor`,
+      String.raw`(?:npm (?:install|i|view)|yarn add|pnpm add) bugsee-capacitor`,
     ].join('|'));
     const hits = files.filter((f) => f !== 'tests/package-name.test.ts' && stale.test(readFileSync(join(root, f), 'utf8')));
     expect(hits).toEqual([]);

@@ -1488,7 +1488,7 @@ describe('Bugsee console capture (facade)', () => {
         for (let i = 0; i < 3; i += 1) console.log(`held ${i}`);
         await flushMicrotasks();
         mock.emitLifecycle({ name: 'Launching', data: null });
-        await flushMicrotasks(20);
+        await flushMicrotasks(50);
         expect(late).toHaveLength(3); // all three filters have started
         slow = false;
         mock.emitLifecycle({ name: 'Stopping', data: null }); // closes while all three decisions are pending

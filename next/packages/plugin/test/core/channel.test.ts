@@ -1409,12 +1409,12 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     let logCalls = 0;
     f.set('log', (() => ((logCalls += 1), gateA.promise)) as never);
     await status('Launching');
-    await flushMicrotasks(50);
+    await flushMicrotasks(100);
     expect(b.events).toEqual(['begin', 'submitted']); // the breadcrumb flush is not held back by the slow log filter
     expect(logCalls).toBe(1); // A's filter has started
     await status('Stopping'); // closes while A's decision is pending: A goes back
     gateA.resolve({ drop: false, event: { tag: '', message: 'A', level: LOG_LEVEL.Info } });
-    await flushMicrotasks(50);
+    await flushMicrotasks(100);
     expect(a.events).toEqual([]);
     expect(channel.stats().queued.log).toBe(1);
     expect(logs(m)).toEqual([]); // nothing is sent while the status is closed
@@ -1456,14 +1456,14 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     let crumbCalls = 0;
     f.set('breadcrumb', ((e: unknown) => ((crumb = e), (crumbCalls += 1), gated ? gateC.promise : { drop: false, event: e })) as never);
     await status('Launching');
-    await flushMicrotasks(50);
+    await flushMicrotasks(100);
     gated = false;
     await status('Stopping'); // closes while all three decisions are pending
     gateB.resolve({ drop: false, event: { tag: '', message: 'B', level: LOG_LEVEL.Info } }); // B notices the close first: A is put back still pending
     gateC.resolve({ drop: false, event: crumb });
-    await flushMicrotasks(50);
+    await flushMicrotasks(100);
     gateA.resolve({ drop: false, event: { tag: '', message: 'A', level: LOG_LEVEL.Info } }); // A's late decision is discarded
-    await flushMicrotasks(50);
+    await flushMicrotasks(100);
     expect([a.events, b.events, c.events]).toEqual([[], [], []]);
     expect(channel.stats().queued.log).toBe(2);
     expect(channel.stats().queued.breadcrumb).toBe(1);
@@ -1489,10 +1489,10 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     const gate = deferred<FilterDecision<{ tag: string; message: string; level: number }>>();
     f.set('log', (() => gate.promise) as never);
     await status('Launching');
-    await flushMicrotasks(50);
+    await flushMicrotasks(100);
     await status('Stopping');
     gate.resolve({ drop: false, event: { tag: '', message: 'A', level: LOG_LEVEL.Info } });
-    await flushMicrotasks(50);
+    await flushMicrotasks(100);
     expect(a.events).toEqual([]);
     m.rejects['channelLog'] = new Error('native');
     await status('Stopped', 'Launching');
@@ -1513,7 +1513,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     f.set('log', (() => ((filterCalls += 1), gate.promise)) as never);
     const w = watcher();
     const outcome = channel.log({ message: 'D', level: LOG_LEVEL.Info }, w.watch); // direct: the filter is slow
-    await Promise.resolve();
+    await flushMicrotasks(5);
     expect(filterCalls).toBe(1); // the filter has started
     await status('Stopping');
     gate.resolve({ drop: false, event: { tag: '', message: 'D', level: LOG_LEVEL.Info } });

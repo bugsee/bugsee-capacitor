@@ -351,10 +351,10 @@ describe('relaunch bookkeeping and interleaving', () => {
     gate.reject({ code: 'bugsee.endBlackout.failed' });
     expect(await ended).toBe('bugsee.endBlackout.failed');
     expect(seq()).toEqual(['launch', 'startBlackout', 'stop', 'endBlackout', 'launch']); // no re-ask: the call counted as the app's choice
+    await bugsee.relaunch(); // before any read of the state, which would restore the choice too
+    expect(seq().slice(5)).toEqual(['stop', 'startBlackout', 'launch']); // the remembered choice went back to the confirmed start
     mock.blackoutAnswer = false;
     expect(await bugsee.isBlackout()).toBe(false); // asks native
-    await bugsee.relaunch();
-    expect(seq().slice(5)).toEqual(['stop', 'startBlackout', 'launch']); // the remembered choice went back to the confirmed start
   });
   it('a relaunch whose blackout cannot be asked for again rejects startBlackout.failed, launches nothing, leaves the SDK stopped and asks again next time', async () => {
     const { mock, bugsee } = setup();

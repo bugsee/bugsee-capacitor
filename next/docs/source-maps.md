@@ -177,9 +177,11 @@ or the target uses an `.xcconfig` and `INFOPLIST_FILE` is set only at project le
 `--configuration Release`, or a setting conditional on the SDK); or when an iOS project has
 several application targets (use `--target`). Then set the two variables by hand.
 
-On Android, string literals are read with their backslash escapes decoded (`\"`, `\\`, `\$`, the usual control escapes). The helper refuses an escape it does not know (`\u` included), a string
-not closed on its line (a multi-line slashy string), any triple-quoted string, and a `versionName` or `versionCode` that sits inside a string other than the argument of a
-`buildConfigField` or `resValue` call that is alone on its line (no `;`, no `/`). A `${` before the key on that line is refused too, except a `${...}` that is only a (dotted) name ending in `versionName` or `versionCode`, such as `${defaultConfig.versionName}`, which only reads the value; the call's arguments must be plain string literals; a quote inside a `${...}` on a line that names a version key is refused.
+On Android, string literals are read with their backslash escapes decoded (`\"`, `\\`, `\$`, the usual control escapes). The helper refuses an escape it does not know,
+any `\u` escape (Groovy may expand it before parsing), a string not closed on its line (a multi-line slashy string) and any triple-quoted string. A `versionName` or
+`versionCode` that sits inside a string is read only in two forms: a `${...}` that is just a (dotted) name ending in the key, such as `${defaultConfig.versionName}`, on a line with
+no `;` and no `/`; or a plain string argument of a `buildConfigField` or `resValue` call that is alone on its line (arguments only string literals, no `;` or `/` outside them).
+Any other `${` before the key, and a quote inside a `${...}` on a line that names a version key, are refused.
 
 A version or build that the app computes at build time (for example a CI
 that passes `-PversionCode=...` or `CURRENT_PROJECT_VERSION=...` on the command line) is not in the files: pass the same value to both builds.

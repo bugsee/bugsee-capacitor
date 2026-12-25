@@ -130,6 +130,8 @@ export function androidVersion(gradleText, where = 'build.gradle') {
   if (/"""|'''/.test(text)) fail(`${where}: a triple-quoted string, which this helper does not read. ${HAND}`);
   if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line (a slashy or triple-quoted string?), which this helper does not read. ${HAND}`);
   const code = maskStrings(text);
+  // Groovy may expand a unicode escape before it parses, so the string scan could disagree with it about where a string ends.
+  if (/\\u[0-9a-fA-F]{4}/.test(text)) fail(`${where}: a unicode escape, which this helper does not read. ${HAND}`);
   // A quote inside an interpolation on a line with a version key makes the line scan pair the wrong quotes.
   for (const l of text.split('\n')) if (/\bversion(?:Name|Code)\b/.test(l) && /\$\{[^}\n]*["']/.test(l)) fail(`${where}: a quote inside a \${...} interpolation on a line that names versionName or versionCode, which this helper does not read. ${HAND}`);
   // A version key that the masking hid must sit in a buildConfigField or resValue argument list (and not in a `${...}`, which is code): anything else
@@ -137,13 +139,18 @@ export function androidVersion(gradleText, where = 'build.gradle') {
   for (const k of text.matchAll(/\b(?:versionName|versionCode|setVersionName|setVersionCode)\w*/g)) {
     if (code.startsWith(k[0], k.index)) continue;
     const prefix = text.slice(text.lastIndexOf('\n', k.index) + 1, k.index);
-    const line = text.slice(text.lastIndexOf('\n', k.index) + 1, (text.indexOf('\n', k.index) + 1 || text.length + 1) - 1);
-    // Nothing but the call on its line: no `;` and no `/`, so no second statement and no slashy string can sit after it.
-    // `${versionName}` and `${defaultConfig.versionName}` only read the value, so that one interpolation form is allowed.
-    const read = /\$\{\s*(?:[A-Za-z_]\w*\.)*$/.test(prefix) && /^\s*\}/.test(text.slice(k.index + k[0].length));
-    const maskedLine = code.slice(text.lastIndexOf('\n', k.index) + 1, text.lastIndexOf('\n', k.index) + 1 + line.length);
-    // The call's arguments are nothing but string literals: no `+`, no method call and no backticked name can sit next to the hidden key.
-    if (!/^\s*(?:buildConfigField|resValue)\s*\(?\s*(?:"\s*"|'\s*')(?:\s*,\s*(?:"\s*"|'\s*'))*\s*\)?\s*$/.test(maskedLine) || (read ? prefix.replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*$/, '') : prefix).includes('${')) fail(`${where}: ${k[0]} appears inside a string, and not in a buildConfigField or resValue call that is alone on its line (one line, no semicolon, no slash, no interpolation), which this helper does not read. ${HAND}`);
+    const lineStart = text.lastIndexOf('\n', k.index) + 1;
+    const line = text.slice(lineStart, text.indexOf('\n', k.index) < 0 ? text.length : text.indexOf('\n', k.index));
+    const maskedLine = code.slice(lineStart, lineStart + line.length);
+    // `${versionName}` and `${defaultConfig.versionName}` only read the value (the key is the end of a dotted name and `}` follows): that interpolation form is
+    // allowed, also several on one line; any other `${` before the key is code that could assign it.
+    const readForm = /\$\{\s*(?:[A-Za-z_]\w*\.)*$/;
+    const read = readForm.test(prefix) && /^\s*\}/.test(text.slice(k.index + k[0].length));
+    const others = (read ? prefix.replace(readForm, '') : prefix).replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*\s*\}/g, '');
+    // Either a read-only interpolation on a line with no second statement and no slashy string (no `;`, no `/`), or the key is in a buildConfigField or
+    // resValue call whose arguments are nothing but string literals (no `+`, no method call, no backticked name next to it).
+    const call = /^\s*(?:buildConfigField|resValue)\s*\(?\s*(?:"\s*"|'\s*')(?:\s*,\s*(?:"\s*"|'\s*'))*\s*\)?\s*$/.test(maskedLine);
+    if (others.includes('${') || !((read && !/[;/]/.test(maskedLine)) || call)) fail(`${where}: ${k[0]} appears inside a string, and not in the plain string arguments of a buildConfigField or resValue call alone on its line, nor in a read-only \${...}, which this helper does not read. ${HAND}`);
   }
   // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.

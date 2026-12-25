@@ -95,12 +95,20 @@ describe('androidVersion', () => {
     expect(() => rel('buildConfigField("String", "A", "\\"" + delegate."versionNameSuffix"("-x") + "\\"")')).toThrow(/appears inside a string|versionNameSuffix/);
     expect(() => rel('buildConfigField "String", "A", "B" + (it."versionCode" = 9)')).toThrow(/appears inside a string/);
   });
+  it('refuses a unicode escape anywhere, since Groovy may expand it before parsing', () => {
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            buildConfigField "String", "A\\u0022; versionCode 9; def z = \\u0022"\n        } }'))).toThrow(/unicode escape/);
+  });
+  it('reads read-only interpolations of the version outside buildConfigField (APK renaming)', () => {
+    const text = gradle('        versionCode 1\n        versionName "1.0"\n        archivesBaseName = "app-${versionName}-${versionCode}"');
+    expect(androidVersion(text)).toEqual({ version: '1.0', build: '1' });
+    expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        applicationVariants.all { variant ->\n            variant.outputs.all { outputFileName = "app-${variant.versionName}.apk" }\n        }'))).toEqual({ version: '1.0', build: '1' });
+  });
   it('reads a buildConfigField that only reads the version in an interpolation, and refuses other interpolations', () => {
     const ok = (line: string) => androidVersion(gradle(`        versionCode 2\n        versionName "1.1"\n        ${line}`));
     expect(ok('buildConfigField "String", "V", "\\"${versionName}\\""')).toEqual({ version: '1.1', build: '2' });
     expect(ok('buildConfigField("String", "V", "\\"${defaultConfig.versionName}\\"")')).toEqual({ version: '1.1', build: '2' });
     expect(() => ok('buildConfigField "String", "V", "${versionName = 5}"')).toThrow(/appears inside a string/);
-    expect(() => ok('buildConfigField "String", "A_${x}", "\\"versionName\\""')).toThrow(/appears inside a string/);
+    expect(() => ok('buildConfigField "String", "A_${x = 1}", "\\"versionName\\""')).toThrow(/appears inside a string/);
   });
   it('refuses a quote inside an interpolation on a line that names a version key', () => {
     expect(() => androidVersion(gradle('        versionCode 1\n        buildConfigField "String", "V", "${m["versionName"]}"'))).toThrow(/quote inside a/);
@@ -111,7 +119,7 @@ describe('androidVersion', () => {
   it('decodes backslash escapes in a version name and refuses an escape it does not know', () => {
     expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0 \\"beta\\""')).version).toBe('1.0 "beta"');
     expect(androidVersion(gradle("        versionCode 1\n        versionName 'it\\'s \\\\ 1\\$'")).version).toBe("it's \\ 1$");
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\u002d2"'))).toThrow(/versionName is not a literal/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\u002d2"'))).toThrow(/unicode escape/);
     expect(androidVersion(gradle('        versionCode 1\n        versionName "a\\$b"')).version).toBe('a$b');
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\q"'))).toThrow(/versionName is not a literal/);
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0\\"'))).toThrow(/not closed on its line/);

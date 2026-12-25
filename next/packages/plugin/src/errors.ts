@@ -114,19 +114,8 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * userinfo no longer puts part of the file into `function`. Any other line is cut at the first `@` followed by a `/` path when the text
  * before it holds no `?` or `#` (a query may hold `@/`), and otherwise at its first `@`. The userinfo of a URL is kept as written.
  *
- * Not told apart: an `@` in a relative or path-only file name (`a.js?u=a@b:1:2`, `/a.js?u=a@b:1:2`), in a URL without `//` (`data:`,
- * `about:`, `javascript:`) when no `@` comes before it, or in a line with leading whitespace or a BOM (engines do not indent these
- * frames); the text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped. A relative
- * file name with an earlier `@` and an `@scheme://` in its query (`f@a.js?u=x@https://y:1:2`) is cut at that later `@`, so the query
- * reaches `function` too. Also not told apart: in a file with no function, an `@` followed by a `scheme://` in the query or fragment
- * (`https://h/a.js?r=a@https://x:1:2`, the query
- * then reaches `function`); a function name that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`), which is cut inside the
- * name; a function name that holds an `@` and then something that looks like a location with a `?` or `#`
- * (`a@b:c?d@capacitor://...`), which is cut at its first `@` (its file is then wrong too: `@/foo?bar@capacitor://localhost/a.js` gives the
- * file `/foo`); a function name with an `@` before a path-only file whose query holds `@scheme://` (`x@y@/a.js?q=1@https://z`), which puts
- * that query into `function`; a URL-like function name that holds an `@` and then a `?` or `#`
- * (`https://a/x@y?z@capacitor://localhost/a.js`), read as a frame with no function; a URL-like function name before a path-only file; and
- * an opaque `blob:null/` URL.
+ * The cases that are not told apart (relative or path-only file names, a function name that holds `@scheme://`, an `@` and a `?` before
+ * a location, and others) are listed with examples in the Frame parsing bullet of `docs/bridge-contract.md`; each is pinned by a test.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);

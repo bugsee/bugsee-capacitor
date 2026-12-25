@@ -1419,7 +1419,8 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await flushMicrotasks(100);
     expect(a.events).toEqual(['begin', 'submitted']);
     expect(logs(m).map((l) => l.message)).toEqual(['A']);
-    expect(b.events).toEqual(['begin', 'submitted']);    // another close and reopen sends and reports nothing twice
+    expect(b.events).toEqual(['begin', 'submitted']);
+    // another close and reopen sends and reports nothing twice
     await status('Stopping');
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
@@ -1463,7 +1464,9 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await flushMicrotasks(100);
     expect(logs(m).map((l) => l.message)).toEqual(['A', 'B']);
     expect(calls.filter((x) => x === 'A')).toHaveLength(2); // A was filtered again at the next flush: it really was the pending sibling
-    expect([a.events, b.events, c.events]).toEqual([['begin', 'submitted'], ['begin', 'submitted'], ['begin', 'submitted']]);    await status('Stopping');
+    expect(calls.filter((x) => x === 'B')).toHaveLength(1); // B's landed pass was reused
+    expect([a.events, b.events, c.events]).toEqual([['begin', 'submitted'], ['begin', 'submitted'], ['begin', 'submitted']]);
+    await status('Stopping');
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
     expect(logs(m).map((l) => l.message)).toEqual(['A', 'B']);

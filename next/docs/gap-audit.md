@@ -22,7 +22,7 @@ both platforms (one contract amendment, then Android and iOS tests first).
 |---|---|---|---|
 | Lifecycle | `launch`, `stop`, `getStatus` | B | the startup hold is JS work (P2-1); typed options (A35, generated from the option tables) are done (#50); the crash-signals mask is optional (SDK default), the wrapper type is final `capacitor`, the Android leak-detection options are forwarded, and web checks the options (#75, #80, contract A50) |
 | Lifecycle | `relaunch` | J | done (#49): an internal stop then `launch` composed in the facade, no native method (contract A42) |
-| Lifecycle | `onStatusChange`, `onLifecycleEvent`, `isLaunched` | B | done (#48): TS facade over the `lifecycle` event, no new native method; listeners kept by the facade across stop and relaunch; no replay (see `bridge-contract.md`, A33) |
+| Lifecycle | `onStatusChange`, `onLifecycleEvent`, `isLaunched` | B | done (#48, merged as PR #81): TS facade over the `lifecycle` event, no new native method; listeners kept by the facade across stop and relaunch; no replay (see `bridge-contract.md`, A33); the `lifecycle` event and `getStatus` carry a run counter and the facade keeps its hub through a failed stop (#86, A54) |
 | Lifecycle | `getLaunchOptions`, `getHostLaunchOptions` | B | added (#49): native reads of the SDK's options, internal keys hidden, values normalised (contract A42) |
 | Lifecycle | `getBuildTokenFingerprint` | N | added (#106): native reads of the fingerprint the build recorded of its app token, compared with the launch token in JS (contract A48) |
 | Lifecycle | `deleteCollectedDataOnDevice` | B | added in P2-1 (contract A28) |

@@ -249,10 +249,11 @@ final class BridgeGlue implements EventEmitter {
     // ---- EventEmitter -----------------------------------------------------------------------------
 
     @Override
-    public void emitLifecycle(final String name, final String dataJson) {
+    public void emitLifecycle(final String name, final String dataJson, final long run) {
         final Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("name", name);
         payload.put("data", dataJson);
+        payload.put("run", run);
         host.notifyListeners(EmitterHub.EVENT_LIFECYCLE, payload);
     }
 
@@ -297,6 +298,7 @@ final class BridgeGlue implements EventEmitter {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", runtime.hub.status());
         result.put("page", runtime.secure.page());
+        result.put("run", runtime.hub.run());
         call.resolveWith(result);
     }
 

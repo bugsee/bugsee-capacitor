@@ -359,12 +359,13 @@ public class BridgeGlueTest {
 
     @Test
     public void emitsOnTheContractEventNamesWithTheContractFields() {
-        glue.emitLifecycle("Launched", "{\"a\":1}");
+        glue.emitLifecycle("Launched", "{\"a\":1}", 4L);
         glue.emitDataRequest("d1", "vh", 1_760_000_000_123L, new DataRequestBroker.Placement(3, 7, 1.0, 2.75, 0.005, 0));
         assertEquals(java.util.Arrays.asList("lifecycle", "dataRequest"), host.events);
         assertEquals("Launched", host.payloads.get(0).get("name"));
         assertEquals("{\"a\":1}", host.payloads.get(0).get("data"));
-        assertEquals(2, host.payloads.get(0).size());
+        assertEquals(4L, host.payloads.get(0).get("run"));
+        assertEquals(3, host.payloads.get(0).size());
         assertEquals("d1", host.payloads.get(1).get("id"));
         assertEquals("vh", host.payloads.get(1).get("type"));
         // A41: the native wall clock at request time and where the web view sits, as flat numbers.
@@ -507,6 +508,11 @@ public class BridgeGlueTest {
         final FakeCall after = new FakeCall();
         glue.getStatus(after);
         assertEquals("launched", after.resolved.get("status"));
+        assertEquals(0L, before.resolved.get("run"));
+        sdk.wrappers.get(0).onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
+        final FakeCall launching = new FakeCall();
+        glue.getStatus(launching);
+        assertEquals(1L, launching.resolved.get("run"));
     }
 
     @Test
@@ -859,7 +865,7 @@ public class BridgeGlueTest {
         final FakeCall later = new FakeCall();
         glue.getStatus(later);
         assertEquals(3, later.resolved.get("page"));
-        assertEquals(2, later.resolved.size());
+        assertEquals(3, later.resolved.size());
     }
 
     @Test

@@ -136,7 +136,7 @@ final class BridgeCore {
     // MARK: status (A1)
 
     func getStatus() -> BridgeResult {
-        .success(["status": state.lifecycle.currentStatus, "page": NSNumber(value: state.page.current)])
+        .success(["status": state.lifecycle.currentStatus, "page": NSNumber(value: state.page.current), "run": NSNumber(value: state.lifecycle.currentRun)])
     }
 
     // MARK: SDK lifecycle

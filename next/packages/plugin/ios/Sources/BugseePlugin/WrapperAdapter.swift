@@ -108,9 +108,12 @@ final class LifecycleForwarder {
     private let queue: DispatchQueue
     private let lock = NSLock()
     private var status = "unknown"
+    // A54: how many `Launching` events this process has seen. Each event carries the value at the moment it was dispatched (a `Launching`
+    // counts itself), so the wrapper can tell an event queued before a stop from the next run's.
+    private var run = 0
     // Everything below is touched on `queue` only, except `emitter` (lock).
-    private var emitter: ((String, String?) -> Bool)?
-    private var buffer: [(String, String?)] = []
+    private var emitter: ((String, String?, Int) -> Bool)?
+    private var buffer: [(String, String?, Int)] = []
     private var everAttached = false
     /// Set by the runtime: true on Launching/Launched, false on Stopped.
     var onRunning: ((Bool) -> Void)?
@@ -120,13 +123,19 @@ final class LifecycleForwarder {
         self.queue = queue
     }
 
-    func setEmitter(_ emitter: ((String, String?) -> Bool)?) {
+    func setEmitter(_ emitter: ((String, String?, Int) -> Bool)?) {
         queue.async { self.emitter = emitter }
     }
 
     var currentStatus: String {
         lock.lock(); defer { lock.unlock() }
         return status
+    }
+
+    /// The run counter (A54): the number of `Launching` events dispatched so far.
+    var currentRun: Int {
+        lock.lock(); defer { lock.unlock() }
+        return run
     }
 
     static func shortName(_ eventType: String) -> String {
@@ -137,13 +146,17 @@ final class LifecycleForwarder {
 
     func dispatch(eventType: String, data: Any?) {
         let name = Self.shortName(eventType)
+        lock.lock()
+        if name == "Launching" { run += 1 }
+        let stamp = run
+        lock.unlock()
         if let s = Self.statusNames[name] {
             lock.lock(); status = s; lock.unlock()
             // no sampling while the SDK is stopped; lanes survive the stop
             if name == "Stopped" { onRunning?(false) } else if name == "Launching" || name == "Launched" { onRunning?(true) }
         }
         let text = JSONPayload.text(of: data)
-        queue.async { self.deliver(name, text) }
+        queue.async { self.deliver(name, text, stamp) }
     }
 
     /// Tests only: returns once every block queued on the forwarder queue so far has run.
@@ -159,20 +172,20 @@ final class LifecycleForwarder {
 
     /// Delivers in order. When no listener takes an event (none attached yet) it is buffered. There
     /// is NO re-buffering on page start (A22): the new page's gap is covered by `getStatus`.
-    private func deliver(_ name: String, _ text: String?) {
+    private func deliver(_ name: String, _ text: String?, _ run: Int) {
         if !buffer.isEmpty { drain() }
-        if buffer.isEmpty, let emit = emitter, emit(name, text) { return }
+        if buffer.isEmpty, let emit = emitter, emit(name, text, run) { return }
         // After the first listener a missed event is DROPPED, not buffered again (A22): the
         // reloaded page recovers its status from getStatus.
         if everAttached { return }
-        buffer.append((name, text))
+        buffer.append((name, text, run))
         if buffer.count > Self.bufferCap { buffer.removeFirst(buffer.count - Self.bufferCap) }
     }
 
     private func drain() {
         guard let emit = emitter else { return }
         while let first = buffer.first {
-            if !emit(first.0, first.1) { return }
+            if !emit(first.0, first.1, first.2) { return }
             buffer.removeFirst()
         }
     }

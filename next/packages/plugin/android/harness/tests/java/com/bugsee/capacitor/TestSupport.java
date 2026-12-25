@@ -55,6 +55,8 @@ final class TestSupport {
     /** Emitter with a switchable listener set. */
     static class FakeEmitter implements EventEmitter {
         final List<String> lifecycleNames = new ArrayList<>();
+        /** The run counter (A54) each lifecycle event carried. */
+        final List<Long> lifecycleRuns = new ArrayList<>();
         final List<String> lifecycleData = new ArrayList<>();
         final List<String[]> requests = new ArrayList<>();
         /** One per request: {@code emittedAt} and the placement the event carried. */
@@ -66,7 +68,8 @@ final class TestSupport {
         boolean throwOnRequest;
 
         @Override
-        public void emitLifecycle(final String name, final String dataJson) {
+        public void emitLifecycle(final String name, final String dataJson, final long run) {
+            lifecycleRuns.add(run);
             lifecycleNames.add(name);
             lifecycleData.add(dataJson);
         }

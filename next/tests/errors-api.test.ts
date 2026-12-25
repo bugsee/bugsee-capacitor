@@ -322,6 +322,16 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('a/b<@https://h/e.js:1:1')).toEqual([{ function: 'a/b<', file: 'https://h/e.js', line: 1, column: 1 }]);
     expect(parseStack('f@x.js:1:2')).toEqual([{ function: 'f', file: 'x.js', line: 1, column: 2 }]);
   });
+  it('SpiderMonkey frames: an empty function, async*, a fragment with @ and a /< marker', () => {
+    expect(parseStack('@https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('async*@https://h/a.js:1:2')).toEqual([{ function: 'async*', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('https://h/a.js#x@y:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('/<@https://h/a.js:1:2')).toEqual([{ function: '/<', file: 'https://h/a.js', line: 1, column: 2 }]);
+  });
+  it('a frame whose query holds an @ gets the signature of the same file without it', () => {
+    const sig = (stack: string) => buildDocument(errorWith('E', 'm', stack), true).signature;
+    expect(sig('https://h/a.js?u=a@b:1:2')).toBe(sig('https://h/a.js:1:2'));
+  });
   it('documented limits: a relative or blob: file name with an @ is read with the text before it as the function', () => {
     expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('blob:https://h/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:https://h/uuid?u=a', file: 'b', line: 1, column: 2 }]);

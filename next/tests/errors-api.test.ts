@@ -337,11 +337,12 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     const sig = (stack: string) => buildDocument(errorWith('E', 'm', stack), true).signature;
     expect(sig('https://h/a.js?u=a@b:1:2')).toBe(sig('https://h/a.js:1:2'));
   });
-  it('documented limits: a relative file name or a URL without // with an @ is read with the text before it as the function', () => {
+  it('documented limits: an @ in a relative file name, a URL without //, an indented line or an opaque blob URL is read with the text before it as the function', () => {
     expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('a.js#x@y:1:2')).toEqual([{ function: 'a.js#x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('\ufeffhttps://h/a.js?u=a@b:1:2')).toEqual([{ function: '\ufeffhttps://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('javascript:void(0)?x=a@b:1:2')).toEqual([{ function: 'javascript:void(0)?x=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('about:srcdoc?x=a@b:1:2')).toEqual([{ function: 'about:srcdoc?x=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('blob:null/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:null/uuid?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('  https://h/a.js?u=a@b:1:2')).toEqual([{ function: '  https://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);

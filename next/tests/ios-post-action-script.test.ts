@@ -251,10 +251,14 @@ describe('bugsee-post-action.sh', () => {
       const marked = () => readdirSync(tmp).some((d) => existsSync(join(tmp, d, 'timeout')));
       for (let i = 0; i < 200 && !marked(); i++) await new Promise((r) => setTimeout(r, 20));
       expect(marked()).toBe(true);
+      // Half a second in, the CLI's wrapper has already died of the TERM, and only the watchdog still knows the process that ignores it.
+      await new Promise((r) => setTimeout(r, 500));
       child.kill('SIGTERM');
       expect(await exited).toBe(0);
-      expect(gone(Number(readFileSync(`${s.log}.inner`, 'utf8')))).toBe(true);
+      // Dead when the script returns, not some seconds later (no polling): the stop waited for the watchdog's KILL.
+      expect(alive(Number(readFileSync(`${s.log}.inner`, 'utf8')))).toBe(false);
       expect(s.leftovers()).toEqual([]);
+      expect(readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8')).toContain('was being stopped when the script itself received a stop signal');
     }, 30_000);
 
     it.each([
@@ -328,6 +332,16 @@ describe('bugsee-post-action.sh', () => {
       process.kill(grandchild, 'SIGKILL');
     }
   }, 30_000);
+
+  it('still registers when TMPDIR cannot hold the work folder (PROJECT_TEMP_DIR or /tmp is used)', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), 'echo "CLI says hello"');
+    const r = s.run({ TMPDIR: join(dirname(s.temp), 'no-such-tmp') });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('CLI says hello');
+    expect(r.out).not.toContain('warning:');
+    expect(r.calls).toHaveLength(1);
+  });
 
   it('says so and writes the default log when BUGSEE_POST_ACTION_LOG cannot be written', () => {
     const s = setup();

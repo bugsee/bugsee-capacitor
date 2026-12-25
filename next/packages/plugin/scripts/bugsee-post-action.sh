@@ -19,6 +19,8 @@
 # This script never fails the archive: a missing token, a missing CLI or a failed registration is reported as a note or a warning and the
 # exit status is 0. The token is read from the environment only; it is never put on a command line or printed.
 
+# A stop signal (Xcode's Stop, a cancelled CI job) before the real handler below is installed still ends with status 0.
+trap 'exit 0' HUP INT TERM
 default_log="${PROJECT_TEMP_DIR:-${TMPDIR:-/tmp}}/bugsee-post-action.log"
 log="${BUGSEE_POST_ACTION_LOG:-$default_log}"
 # Prints a line and appends it to the log file (an unwritable folder is not a reason to fail).
@@ -52,15 +54,20 @@ trap cleanup EXIT
 # Xcode's Stop or a CI job's cancellation (HUP, INT, TERM): take the CLI down with this script instead of leaving it (and its token) running,
 # keep what it had written in the log, and exit 0.
 trap '
-  if [ "$stage" = running ]; then
-    if [ -n "$watchdog" ]; then
-      kill -TERM "$watchdog" 2>/dev/null || true
-      wait "$watchdog" 2>/dev/null || true
-    fi
-    if [ -n "$pid" ]; then stop_tree "$pid" 0; fi
+  # A watchdog that is already stopping the CLI is left to finish its grace period first: it ignores signals from here on, and the
+  # processes that ignored its request are forced when it is done.
+  if [ -n "$work" ] && [ -e "$work/timeout" ] && [ -n "$watchdog" ]; then wait "$watchdog" 2>/dev/null || true; fi
+  # Everything under this script goes (the CLI and what it started, the watchdog and its sleep), found from the process table rather than from
+  # the pids kept above, which a signal between starting a job and recording its pid would miss. Frozen first, so that nothing forks meanwhile.
+  kill -STOP $(descendants "$$") 2>/dev/null || true
+  kill -KILL $(descendants "$$") 2>/dev/null || true
+  # The record: what the CLI had printed and why the run ended. A run whose CLI was already reaped (the grace period of a timeout) has no
+  # "stopped before it finished"; its timeout is what is told.
+  if [ "$stage" = running ] || { [ -n "$work" ] && [ -e "$work/timeout" ]; }; then
     if [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
-    warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."
   fi
+  if [ -n "$work" ] && [ -e "$work/timeout" ]; then warn "bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT and was being stopped when the script itself received a stop signal."; fi
+  if [ "$stage" = running ]; then warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."; fi
   cleanup
   exit 0
 ' HUP INT TERM
@@ -84,7 +91,6 @@ if [ -z "$cli" ]; then
   exit 0
 fi
 
-note "registering the build with $cli"
 export BUGSEE_APP_TOKEN="$token"
 # The CLI runs in the background with its output in a file, so that a wall-clock limit can stop it (a hung upload would otherwise hold the
 # archive for ever, and a CI job with it). Nothing is piped: a child that outlives the CLI cannot keep this script waiting for the output.
@@ -99,12 +105,17 @@ while :; do case "$limit" in 0?*) limit="${limit#0}" ;; *) break ;; esac; done
 # More than six digits (over eleven days) is no limit in practice, and keeps the numeric comparisons below in range.
 if [ "${#limit}" -gt 6 ]; then limit=999999; fi
 # A private folder for the CLI's output and the timeout marker (a predictable name next to a mktemp file could be planted by another user).
-work=$(mktemp -d "${TMPDIR:-/tmp}/bugsee-post-action.XXXXXX" 2>/dev/null) || work=""
+work=""
+for base in "${TMPDIR:-/tmp}" "${PROJECT_TEMP_DIR:-/tmp}" /tmp; do
+  work=$(mktemp -d "$base/bugsee-post-action.XXXXXX" 2>/dev/null) && break
+  work=""
+done
 if [ -z "$work" ]; then
   warn "could not create a temporary folder for the CLI's output, so the build was not registered."
   exit 0
 fi
 out_file="$work/out"
+note "registering the build with $cli"
 
 # Prints the pids of everything that runs under process $1 (children, their children, ...), from the process table. Process groups are not
 # an option: a script run by Xcode or a CI job has no terminal, and without one a POSIX shell cannot put a job in a group of its own.
@@ -139,22 +150,18 @@ pid=$!
 # marker file, asks the CLI and what it started to stop and, after a short grace period, forces them.
 if [ "$limit" -gt 0 ]; then
   (
-    # The sleep is a job of its own that a stop request takes down with the watchdog (it cannot be left behind holding anything).
-    napper=""
-    trap 'if [ -n "$napper" ]; then kill "$napper" 2>/dev/null; fi; exit 0' HUP INT TERM
-    sleep "$limit" &
-    napper=$!
-    wait "$napper" || exit 0 # killed early (the CLI finished): nothing to do
+    sleep "$limit" || exit 0 # killed early (the CLI finished): nothing to do
     # From here the watchdog finishes what it started even when the script is stopped meanwhile: the stop trap waits for it, so that the grace
     # period ends with the KILL of everything that ignored the request.
     trap '' HUP INT TERM
-    : > "$work/timeout"
+    : > "$work/timeout" || exit 0 # the script's work folder is gone: this run is over, and its pids may belong to someone else now
     stop_tree "$pid" 2
   ) >/dev/null 2>&1 &
   watchdog=$!
 fi
 wait "$pid" 2>/dev/null || rc=$?
 pid="" # reaped: its number may be reused now
+stage=done
 timed_out=0
 if [ -n "$watchdog" ]; then
   if [ -e "$work/timeout" ]; then
@@ -162,13 +169,13 @@ if [ -n "$watchdog" ]; then
     timed_out=1
     wait "$watchdog" 2>/dev/null || true
   else
-    # TERM, not KILL: the watchdog's own trap takes its sleep down with it (a KILL would leave the sleep behind).
-    kill -TERM "$watchdog" 2>/dev/null || true
+    # Frozen first, so that it cannot start a process while its children are collected; then all of them are killed.
+    kill -STOP "$watchdog" 2>/dev/null || true
+    kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true
     wait "$watchdog" 2>/dev/null || true
   fi
   watchdog="" # reaped: its number may be reused now
 fi
-stage=done
 output=$(cat "$out_file" 2>/dev/null)
 if [ -n "$output" ]; then emit "$output"; fi
 # The CLI exits 0 when the network is down and ends the run with a one-line JSON summary (build_registered, dsym_uploaded, ...); a false in it is

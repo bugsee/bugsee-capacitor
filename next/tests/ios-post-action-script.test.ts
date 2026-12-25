@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -48,7 +48,7 @@ function setup() {
   const tmpDir = join(root, 'tmp');
   mkdirSync(tmpDir);
   // Records each `sleep` the script starts (its watchdog's included), then sleeps for real.
-  writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho "sleep $* pid $$" >> "$STUB_LOG"\nexec /bin/sleep "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho "sleep $* pid $$" >> "$STUB_LOG"\necho "sleepenv token=\${BUGSEE_APP_TOKEN:+set}" >> "$STUB_LOG"\nexec /bin/sleep "$@"\n`, { mode: 0o755 });
   const run = (env: Record<string, string | undefined> = {}, script = SCRIPT, shell = '/bin/sh') => {
     const merged: Record<string, string | undefined> = {
       PATH: `${bin}:/usr/bin:/bin`,
@@ -73,7 +73,8 @@ function setup() {
   // The arguments of each `sleep` the script started, and the pid of each, in order.
   const sleeps = () => sleepLines().map((l) => l.replace(/ pid \d+$/, ''));
   const sleepPids = () => sleepLines().map((l) => Number(l.replace(/^.* pid /, '')));
-  return { srcroot, bin, temp, log, run, leftovers, sleeps, sleepPids };
+  const sleepEnvs = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('sleepenv ')) : []);
+  return { srcroot, bin, temp, log, run, leftovers, sleeps, sleepPids, sleepEnvs };
 }
 
 describe('bugsee-post-action.sh', () => {
@@ -385,6 +386,7 @@ describe('bugsee-post-action.sh', () => {
         ['0000', null, false],
         ['0007', 'sleep 7', false],
         [' 12 ', 'sleep 12', false],
+        ['1 5', 'sleep 900', true],
         ['99999999999999999999', 'sleep 999999', false],
       ] as const) {
         const t = setup();
@@ -392,7 +394,7 @@ describe('bugsee-post-action.sh', () => {
         const r = t.run({ BUGSEE_POST_ACTION_TIMEOUT: value }, SCRIPT, shell);
         expect(r.status, String(value)).toBe(0);
         expect(t.sleeps(), String(value)).toEqual(expected === null ? [] : [expected]);
-        expect(r.out.includes("warning: Bugsee: BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds ('soon' is not); using 900."), String(value)).toBe(warning);
+        expect(r.out.includes('warning: Bugsee: BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds'), String(value)).toBe(warning);
         expect(r.out).not.toContain('was stopped');
         expect(t.leftovers()).toEqual([]);
         for (const w of t.sleepPids()) expect(gone(w), String(value)).toBe(true);
@@ -437,6 +439,48 @@ describe('bugsee-post-action.sh', () => {
     expect(log.match(/build_registered/g)).toHaveLength(1);
     expect(log).not.toContain('warning:');
   }, 30_000);
+
+  it('does not pass the token to the watchdog (or anything else it starts) but to the CLI', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), `i=0\nuntil grep -q "^sleepenv" "$STUB_LOG" || [ "$i" -ge 100 ]; do /bin/sleep 0.1; i=$((i+1)); done`);
+    const r = s.run();
+    expect(r.status).toBe(0);
+    expect(s.sleepEnvs()).toEqual(['sleepenv token=']);
+    expect(readFileSync(s.log, 'utf8')).toContain(`token: ${SECRET}\n`); // the CLI has it
+  });
+
+  it('leaves an unrelated process alone when it is stopped, and signals nothing that has finished', async () => {
+    const s = setup();
+    const bystander = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
+    try {
+      stub(join(s.bin, 'bugsee-cli'), 'echo $$ > "$STUB_LOG.pid"\n/bin/sleep 30');
+      const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log };
+      const child = track(spawn('/bin/sh', [SCRIPT], { env, stdio: 'ignore' }));
+      const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
+      for (let i = 0; i < 200 && !existsSync(`${s.log}.pid`); i++) await new Promise((r) => setTimeout(r, 20));
+      child.kill('SIGTERM');
+      expect(await exited).toBe(0);
+      expect(alive(bystander.pid as number)).toBe(true);
+      expect(s.leftovers()).toEqual([]);
+    } finally {
+      bystander.kill('SIGKILL');
+    }
+  });
+
+  it('does not overwrite the default log when BUGSEE_POST_ACTION_LOG names the same file another way', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), 'echo "CLI says hello"');
+    const link = join(dirname(s.temp), 'temp-link');
+    symlinkSync(s.temp, link);
+    for (const alias of [`${s.temp}//bugsee-post-action.log`, join(link, 'bugsee-post-action.log'), join(s.temp, 'sub', '..', 'bugsee-post-action.log')]) {
+      mkdirSync(join(s.temp, 'sub'), { recursive: true });
+      const r = s.run({ BUGSEE_POST_ACTION_LOG: alias });
+      expect(r.status).toBe(0);
+      expect(r.file).not.toContain('The log of the latest run is');
+      expect(r.file).toContain('CLI says hello');
+      expect(r.file).toBe(r.out);
+    }
+  });
 
   it('says so and writes the default log when BUGSEE_POST_ACTION_LOG cannot be written', () => {
     const s = setup();

@@ -32,17 +32,20 @@ note() { say "note: Bugsee: $*"; }
 warn() { say "warning: Bugsee: $*"; }
 
 # A fresh log for every run. `true` rather than `:`: a failed redirection on a special built-in ends a POSIX shell such as dash.
+# The path with its folder resolved (symbolic links, `//`, `..`), to tell whether two spellings name the same file.
+canon() { d=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) && printf '%s/%s' "$d" "$(basename "$1")" || printf '%s' "$1"; }
+same_log() { [ "$1" = "$2" ] || [ "$(canon "$1")" = "$(canon "$2")" ] || [ "$1" -ef "$2" ]; }
 bad_log=""
 if ! true > "$log" 2>/dev/null; then
   # A log path of the user's own that cannot be written (a folder that does not exist, a typo) must not leave no trace at all.
-  if [ "$log" != "$default_log" ]; then
+  if ! same_log "$log" "$default_log"; then
     bad_log="$log"
     log="$default_log"
     true > "$log" 2>/dev/null || true
   fi
 fi
 # A log of the user's own leaves the default one behind from an earlier run: say where this run's is (it would otherwise read as this run's).
-if [ "$log" != "$default_log" ]; then printf 'The log of the latest run is %s\n' "$log" > "$default_log" 2>/dev/null || true; fi
+if ! same_log "$log" "$default_log"; then printf 'The log of the latest run is %s\n' "$log" > "$default_log" 2>/dev/null || true; fi
 if [ -n "$bad_log" ]; then warn "BUGSEE_POST_ACTION_LOG ($bad_log) cannot be written; the log is $log instead."; fi
 
 # Prints the pids of everything that runs under process $1 (children, their children, ...), from the process table. Process groups are not
@@ -57,13 +60,17 @@ descendants() {
     }'
 }
 # Prints those of the pids given that are still running (a list from the process table may name its own, already finished helpers).
+# Sends signal $1 to each of the other pids that is still running at the moment it is signalled (a pid of a helper that has finished since the
+# process table was read, such as the subshell of the command substitution that read it, is skipped rather than signalled).
+sigall() { sig="$1"; shift; for p in "$@"; do if kill -0 "$p" 2>/dev/null; then kill "-$sig" "$p" 2>/dev/null || true; fi; done; }
 live() { for p in "$@"; do if kill -0 "$p" 2>/dev/null; then printf '%s ' "$p"; fi; done; }
 # Stops process $1 and everything under it: the whole tree is collected first (a child is reparented once its parent dies), asked to stop,
 # and, after a short grace period (the second argument, in seconds), forced.
 stop_tree() {
   tree="$1 $(descendants "$1")"
   # shellcheck disable=SC2086 # a list of pids, word splitting intended
-  kill -TERM $tree 2>/dev/null || true
+  # shellcheck disable=SC2086
+  sigall TERM $tree
   if [ "${2:-0}" -gt 0 ]; then
     sleep "$2"
     tree=$(live $tree) # a pid that ended meanwhile may be someone else's now
@@ -73,10 +80,10 @@ stop_tree() {
   for p in $tree; do more="$more $(descendants "$p")"; done
   # Frozen before the last collection, so that a survivor cannot start one more process meanwhile.
   # shellcheck disable=SC2086
-  kill -STOP $tree $more 2>/dev/null || true
+  sigall STOP $tree $more
   for p in $tree $more; do more="$more $(descendants "$p")"; done
   # shellcheck disable=SC2086
-  kill -KILL $tree $more 2>/dev/null || true
+  sigall KILL $tree $more
 }
 
 # State of the run, for the traps below. The traps come first so that a stop signal at any later point still ends with status 0.
@@ -105,10 +112,10 @@ trap '
   # the pids kept above, which a signal between starting a job and recording its pid would miss. Frozen first, so that nothing forks meanwhile.
   first=$(live $(descendants "$$"))
   # shellcheck disable=SC2086
-  kill -STOP $first $pid $watchdog 2>/dev/null || true
+  sigall STOP $first $pid $watchdog
   # Both lists: a process that exited between the two has left its children to pid 1, and they were stopped.
   # shellcheck disable=SC2086,SC2046
-  kill -KILL $first $(live $(descendants "$$")) $pid $watchdog 2>/dev/null || true # the recorded pids too: without ps the process table finds nothing
+  sigall KILL $first $(descendants "$$") $pid $watchdog # the recorded pids too: without ps the process table finds nothing
   # The record: what the CLI had printed and why the run ended. A run whose CLI was already reaped (the grace period of a timeout) has no
   # "stopped before it finished"; its timeout is what is told.
   if [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
@@ -119,6 +126,8 @@ trap '
 ' HUP INT TERM
 
 token=$(printf '%s' "${BUGSEE_APP_TOKEN:-}" | tr -d '[:space:]')
+# The token goes to the CLI alone (set in its own subshell below): not to the watchdog, `ps`, `awk` or `sleep` that this script starts.
+unset BUGSEE_APP_TOKEN
 if [ -z "$token" ]; then
   note "BUGSEE_APP_TOKEN is not set; skipping the build registration and the dSYM upload."
   exit 0
@@ -137,11 +146,11 @@ if [ -z "$cli" ]; then
   exit 0
 fi
 
-export BUGSEE_APP_TOKEN="$token"
 # The CLI runs in the background with its output in a file, so that a wall-clock limit can stop it (a hung upload would otherwise hold the
 # archive for ever, and a CI job with it). Nothing is piped: a child that outlives the CLI cannot keep this script waiting for the output.
 given="${BUGSEE_POST_ACTION_TIMEOUT:-900}"
-limit=$(printf '%s' "$given" | tr -d '[:space:]')
+# Only surrounding whitespace is trimmed; a space inside the value is not a number.
+limit=$(printf '%s' "$given" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
 case "$limit" in
   '' | *[!0-9]*)
     warn "BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds ('$given' is not); using 900."
@@ -172,7 +181,7 @@ rc=0
 stage=running
 # The CLI gets the default SIGPIPE back (this script ignores it); `exec` keeps the pid, which the watchdog checks. (A background job of a
 # non-interactive shell starts with SIGINT and SIGQUIT ignored, and that cannot be undone from here: the script stops the CLI with STOP and KILL.)
-( trap - PIPE; exec "$cli" xcode post-action --force-foreground ) >"$out_file" 2>&1 &
+( trap - PIPE; BUGSEE_APP_TOKEN="$token"; export BUGSEE_APP_TOKEN; exec "$cli" xcode post-action --force-foreground ) >"$out_file" 2>&1 &
 pid=$!
 # The watchdog is a subshell with no output of its own (an orphaned `sleep` must not hold Xcode's pipe open). When the limit passes it leaves a
 # marker file, asks the CLI and what it started to stop and, after a short grace period, forces them.
@@ -206,9 +215,9 @@ if [ -n "$watchdog" ]; then
     # first: a stop signal now must not wait for a watchdog that is frozen.
     w="$watchdog"
     watchdog=""
-    kill -STOP "$w" 2>/dev/null || true
+    sigall STOP "$w"
     # shellcheck disable=SC2046
-    kill -KILL $(descendants "$w") "$w" 2>/dev/null || true
+    sigall KILL $(descendants "$w") "$w"
     wait "$w" 2>/dev/null || true
   fi
   watchdog="" # reaped: its number may be reused now

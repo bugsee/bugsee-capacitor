@@ -307,17 +307,24 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
   });
   it('an @ in the query or path of a JavaScriptCore frame with no function does not split off a function (#188)', () => {
     expect(parseStack('https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('capacitor://localhost/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
     expect(parseStack('http://localhost:5173/@vite/client:1:2')).toEqual([{ function: '', file: 'http://localhost:5173/@vite/client', line: 1, column: 2 }]);
     expect(fileOf('/a.js?u=a@b:3:4\nf@https://h/c.js?u=a@b:5:6\ng@https://h/d.js?u=x:7:8')).toEqual(['/a.js', 'https://h/c.js', 'https://h/d.js']);
+  });
+  it('a frame with no function keeps its whole location when it has userinfo, a scoped package path or an absolute path with @', () => {
     expect(parseStack('https://u:p@h/a.js:1:2')).toEqual([{ function: '', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
     expect(parseStack('webpack-internal:///./src/@scope/a.js:1:2')).toEqual([{ function: '', file: 'webpack-internal:///./src/@scope/a.js', line: 1, column: 2 }]);
     expect(parseStack('/@fs/x/a.js:1:2')).toEqual([{ function: '', file: '/@fs/x/a.js', line: 1, column: 2 }]);
-    // a function name with a `?` is still a function (only a location-looking start counts)
-    expect(parseStack('Foo?.bar@https://h/a.js:1:2')).toEqual([{ function: 'Foo?.bar', file: 'https://h/a.js', line: 1, column: 2 }]);
-    // with a function, the first @ still splits
+  });
+  it('with a function the first @ still splits, and a function name with a ? is still a function', () => {
     expect(parseStack('f@https://h/c.js?u=a@b:5:6')).toEqual([{ function: 'f', file: 'https://h/c.js', line: 5, column: 6 }]);
+    expect(parseStack('Foo?.bar@https://h/a.js:1:2')).toEqual([{ function: 'Foo?.bar', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('a/b<@https://h/e.js:1:1')).toEqual([{ function: 'a/b<', file: 'https://h/e.js', line: 1, column: 1 }]);
     expect(parseStack('f@x.js:1:2')).toEqual([{ function: 'f', file: 'x.js', line: 1, column: 2 }]);
+  });
+  it('documented limits: a relative or blob: file name with an @ is read with the text before it as the function', () => {
+    expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('blob:https://h/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:https://h/uuid?u=a', file: 'b', line: 1, column: 2 }]);
   });
   it('parseStack handles ?v=123, #hash and both together in V8 and JavaScriptCore stacks', () => {
     expect(fileOf('E\n    at a (https://localhost/assets/app.js?v=123:10:5)\n    at b (capacitor://localhost/assets/app.js#hash:1:2)\n    at c (http://localhost:5173/src/m.ts?t=9#x:3:4)')).toEqual([

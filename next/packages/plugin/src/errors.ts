@@ -93,14 +93,14 @@ function frameFrom(m: RegExpExecArray): Frame {
   return { function: cut(m[1] ?? '', MAX_FRAME_TEXT), file: cut(m[2] ?? '', MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
 }
 
-/** What a script location starts with (`https://`, `capacitor://`, `webpack-internal:///`, or an absolute path): no function name does. */
+/** What a script location starts with (`https://`, `capacitor://`, `webpack-internal:///`, or an absolute path). A function name practically never does (an engine-made or app-set name that starts with `/` or `scheme://` would be read as a file). */
 const LOCATION_START = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/)/;
 
 /**
  * A JavaScriptCore / SpiderMonkey frame line (#188). When the text before the first `@` starts like a script location (`https://`, any
  * `scheme://`, or `/`), the frame has no function of its own and that `@` belongs to the file (an `@` in its query, `https://h/a.js?u=a@b:1:2`,
- * in its path, `http://localhost:5173/@vite/client:1:2`, or userinfo): the whole line is the file. Not told apart: an `@` in a relative file name
- * (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`; the text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped).
+ * in its path, `http://localhost:5173/@vite/client:1:2`, or userinfo): the whole line is the file. Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), or in a `blob:` / `data:` URL or after an `async*` marker; the text before the `@`
+ * is then read as the function, so a query there reaches `function`, which is not stripped. The userinfo of a URL is kept as written.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);

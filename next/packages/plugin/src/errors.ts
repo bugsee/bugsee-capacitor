@@ -105,9 +105,9 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * A JavaScriptCore / SpiderMonkey frame line (#188). The first `@` normally separates the function from the file, but a function name
  * can hold an `@` too: JavaScriptCore names `{ '/users/@me': () => {} }` after its key (`/users/@me@capacitor://localhost/a.js:1:2`,
  * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a `scheme://`, except for a
- * later `@scheme://` when both hold: what follows the first `@` looks like a location (a `/` path or a `scheme:`) or the line starts with
+ * later `@scheme://` when both hold: what follows the first `@` starts with a `scheme:` or the line starts with
  * a `scheme://`, and a `?` or `#` lies between the first `@` and that later one (it is then part of a query or fragment of the file:
- * `f@/a.js?r=x@https://y`).
+ * `f@about:blank?r=x@https://y`).
  *
  * When there is no such `@`, a line that starts with a `scheme://` is the file with no function of its own (the form `file:1:2`), so an
  * `@` in its query (`https://h/a.js?u=a@b:1:2`), path (`http://localhost:5173/@vite/client:1:2`, `http://h/@/x.js:1:2`), fragment or
@@ -130,13 +130,13 @@ function locationFrame(line: string): Frame | undefined {
     line: position(m[3]),
     column: position(m[4]),
   });
-  // an `@scheme://` inside a query or fragment that follows an earlier `@` (`f@/a.js?r=x@https://y`) is part of the file, not a boundary
+  // an `@scheme://` inside a query or fragment that follows an earlier `@` (`f@about:blank?r=x@https://y`) is part of the file, not a boundary
   const firstAt = text.indexOf('@');
   const afterFirst = text.slice(firstAt + 1);
   const queryAfterFirst = afterFirst.search(/[?#]/);
-  // only a file that looks like a location (`/path` or `scheme:`, or a whole line that starts with a `scheme://`) can have a query: for a
+  // only a file that starts with a `scheme:` (or a whole line that starts with a `scheme://`) can have a query: for a
   // name like `a@b?c`, the `?` is part of the name
-  const fileLike = /^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(afterFirst) || matchesAt(SCHEME_AT, text, 0);
+  const fileLike = /^[a-z][a-z0-9+.-]*:/i.test(afterFirst) || matchesAt(SCHEME_AT, text, 0);
   const queryBoundary = queryAfterFirst < 0 || !fileLike ? Infinity : firstAt + 1 + queryAfterFirst;
   for (let i = firstAt; i >= 0 && i < queryBoundary; i = text.indexOf('@', i + 1)) if (matchesAt(SCHEME_AT, text, i + 1)) return cutAt(i);
   // a line that starts with a `scheme://` and has no `@scheme://` is a file with no function of its own

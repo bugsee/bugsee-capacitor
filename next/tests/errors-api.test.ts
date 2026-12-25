@@ -399,7 +399,7 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('f@about:blank?x@https://y:1:2')).toEqual([{ function: 'f', file: 'about:blank', line: 1, column: 2 }]);
     expect(parseStack('f@data:text/javascript,x?y@https://z:1:2')).toEqual([{ function: 'f', file: 'data:text/javascript,x', line: 1, column: 2 }]);
     expect(parseStack('f@about:srcdoc?x=a@/b:1:2')[0]).toEqual({ function: 'f', file: 'about:srcdoc', line: 1, column: 2 });
-    expect(parseStack('f@/a.js?r=x@https://y:1:2')).toEqual([{ function: 'f', file: '/a.js', line: 1, column: 2 }]);
+    expect(parseStack('f@about:blank?r=x@https://y:1:2')).toEqual([{ function: 'f', file: 'about:blank', line: 1, column: 2 }]);
     expect(parseStack('f@https://h/a.js?r=x@https://y:1:2')).toEqual([{ function: 'f', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('https://u:p@h/a.js?r=x@https://y:1:2')).toEqual([{ function: '', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
   });
@@ -407,11 +407,12 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('https://a/x@y?z@capacitor://localhost/a.js:1:2')).toEqual([{ function: '', file: 'https://a/x@y', line: 1, column: 2 }]);
     expect(parseStack('/users/@me@capacitor://localhost/a.js?v=1&u=a@b:1:2')).toEqual([{ function: '/users/@me', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
   });
-  it('a function name that holds an @ and then a ? or # keeps its function before a scheme:// file; documented limit: when it then looks like a location', () => {
+  it('a function name that holds an @ and then a ? or # keeps its function before a scheme:// file; documented limit: when it then starts with a scheme:', () => {
     expect(parseStack('a@b?c@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a@b?c', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
     expect(parseStack('/u/@me?tab@capacitor://localhost/a.js:1:2')).toEqual([{ function: '/u/@me?tab', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
-    expect(parseStack('@/foo?bar@capacitor://localhost/a.js:1:2')).toEqual([{ function: '', file: '/foo', line: 1, column: 2 }]);
-    expect(parseStack('f@/a.js#x@https://y:1:2')).toEqual([{ function: 'f', file: '/a.js', line: 1, column: 2 }]);
+    expect(parseStack('@/foo?bar@capacitor://localhost/a.js:1:2')).toEqual([{ function: '@/foo?bar', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('f@/a.js?r=x@https://y:1:2')).toEqual([{ function: 'f@/a.js?r=x', file: 'https://y', line: 1, column: 2 }]);
+    expect(parseStack('f@about:blank#x@https://y:1:2')).toEqual([{ function: 'f', file: 'about:blank', line: 1, column: 2 }]);
     expect(parseStack('a@/</b@/c.js:1:2')).toEqual([{ function: 'a@/</b', file: '/c.js', line: 1, column: 2 }]);
     expect(parseStack('f@a.js?u=x@https://y:1:2')).toEqual([{ function: 'f@a.js?u=x', file: 'https://y', line: 1, column: 2 }]);
     expect(parseStack('x@y@/a.js?q=1@https://z:1:2')).toEqual([{ function: 'x@y@/a.js?q=1', file: 'https://z', line: 1, column: 2 }]);

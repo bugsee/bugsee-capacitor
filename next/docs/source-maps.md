@@ -180,7 +180,7 @@ several application targets (use `--target`). Then set the two variables by hand
 On Android, string literals are read with their backslash escapes decoded (`\"`, `\\`, `\$`, the usual control escapes). The helper refuses an escape it does not know,
 any `\u` escape (Groovy may expand it before parsing), a string not closed on its line (a multi-line slashy string) and any triple-quoted string. A `versionName` or
 `versionCode` that sits inside a string is read only in two forms: a `${...}` that is just a (dotted) name ending in the key, such as `${defaultConfig.versionName}`, on a line with
-no `;` and no `/`; or a plain string argument of a `buildConfigField` or `resValue` call that is alone on its line (arguments only string literals, no `;` or `/` outside them).
+no `;` and no `/`; or a plain string argument of a `buildConfigField` or `resValue` call that is alone on its line (arguments only string literals). In both forms the line has no `;` and no `/` anywhere, strings included.
 Any other `${` before the key, and a quote inside a `${...}` on a line that names a version key, are refused.
 
 A version or build that the app computes at build time (for example a CI

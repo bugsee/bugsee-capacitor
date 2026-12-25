@@ -107,7 +107,7 @@ final class DataRequestBroker {
         this(hub, placements, deadlineMs, clock, () -> 0);
     }
 
-    /** {@code page}: the current page generation (any thread, must not block); a reply is only taken while it is what it was at request time. */
+    /** {@code page}: the current page generation (any thread, must not block for long); a reply is only taken while it is what it was at request time. */
     DataRequestBroker(final EmitterHub hub, final PlacementSource placements, final long deadlineMs, final Clock clock, final PageSource page) {
         this.page = page;
         this.hub = hub;
@@ -157,6 +157,10 @@ final class DataRequestBroker {
             final long emittedAt = clock.wallMillis();
             // Read BEFORE the placement is sampled: a page change in between is then seen at reply time (conservative).
             final int placedUnder = currentPage();
+            if (placedUnder == -1) {
+                answer(callback, null); // the generation cannot be read: the reply could never be trusted, so JS is not asked to walk the page
+                return;
+            }
             final Placement placement = placements.current();
             if (placement == null) {
                 answer(callback, null);

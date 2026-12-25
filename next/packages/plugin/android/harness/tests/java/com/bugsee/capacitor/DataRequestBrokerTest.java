@@ -276,9 +276,10 @@ public class DataRequestBrokerTest {
         });
         final List<String> answers = new ArrayList<>();
         broker.request("vh", answers::add);
-        broker.reply(emitter.requests.get(0)[0], true, "{}");
-        assertEquals(1, answers.size());
+        assertEquals("answered null at once, JS is not asked", 1, answers.size());
         assertNull(answers.get(0));
+        assertTrue(emitter.requests.isEmpty());
+        assertEquals(0, broker.pendingCount());
     }
 
     @Test

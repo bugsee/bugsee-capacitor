@@ -78,6 +78,20 @@ describe('lifecycle actions', () => {
     expect(await run('heard', f.api)).toBe('nothing yet');
     await run('unlisten', f.api);
   });
+  it('puts the relaunch marks around the status changes the relaunch causes', async () => {
+    const f = fake();
+    await run('listen', f.api);
+    const api: LifecycleHarness = {
+      ...f.api,
+      relaunch: async () => {
+        f.status.forEach((l) => l('stopped' as never));
+        f.status.forEach((l) => l('launched' as never));
+      },
+    };
+    await run('relaunch', api);
+    expect((await run('heard', f.api)).split('\n')).toEqual(['-- relaunch requested', 'status stopped', 'status launched', '-- relaunch done']);
+    await run('unlisten', f.api);
+  });
   it('shows the options in effect sorted, null when not launched, and the host options', async () => {
     const f = fake();
     expect(await run('launch-options', f.api)).toBe('null (not launched)');

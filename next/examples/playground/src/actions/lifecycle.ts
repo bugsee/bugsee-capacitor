@@ -29,7 +29,7 @@ const relaunchWithMarks = async (api: LifecycleHarness, options?: Readonly<Recor
   const mine = subs; // a Start listening during the relaunch replaces the record: then the later marks would be orphans
   const listening = mine.length > 0;
   const mark = (line: string): void => void (listening && subs === mine && note(line));
-  if (listening) note('-- relaunch requested (its status changes follow; a late `launched` may come after the done line)');
+  if (listening) note('-- relaunch requested');
   try {
     await (options === undefined ? api.relaunch() : api.relaunch(options));
   } catch (e) {
@@ -74,7 +74,7 @@ export const lifecycleActions: ReadonlyArray<Action<LifecycleHarness>> = [
     id: 'relaunch',
     title: 'Relaunch with the same options',
     call: 'Bugsee.relaunch()',
-    expect: 'The SDK stops and launches again with the token and options of the last Launch (Setup) or relaunch (after "Relaunch with only crash signals and logs off" it replays those two options). With Start listening on, the record gets a "relaunch requested" line, then the status goes (stopping,) stopped, launching, launched, and a "relaunch done" line (or "relaunch failed"; a late launched may follow the done line), so this stopped is not mistaken for a Stop from Setup. Launch must have been pressed first, otherwise the row shows bugsee.relaunch.unavailable.',
+    expect: 'The SDK stops and launches again with the token and options of the last Launch (Setup) or relaunch (after "Relaunch with only crash signals and logs off" it replays those two options). With Start listening on, the record gets a "relaunch requested" line, then the status goes (stopping,) stopped, launching, launched, and a "relaunch done" line (or "relaunch failed"; a late launched may follow the done line; Start listening pressed during a relaunch drops the marks), so this stopped is not mistaken for a Stop from Setup. Launch must have been pressed first, otherwise the row shows bugsee.relaunch.unavailable.',
     run: (api) => relaunchWithMarks(api),
   },
   {

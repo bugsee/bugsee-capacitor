@@ -105,8 +105,8 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * A JavaScriptCore / SpiderMonkey frame line (#188). The first `@` normally separates the function from the file, but a function name
  * can hold an `@` too: JavaScriptCore names `{ '/users/@me': () => {} }` after its key (`/users/@me@capacitor://localhost/a.js:1:2`,
  * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a `scheme://`, unless what
- * follows the first `@` looks like a location (a `/` path or a `scheme:`), or the line starts with a `scheme://`, with a `?` or `#` between it and that `@scheme://` (then it is
- * part of a query or fragment of the file: `f@/a.js?r=x@https://y`). When there is none, a line that starts with a `scheme://` is the
+ * follows the first `@` looks like a location (a `/` path or a `scheme:`), or the line starts with a `scheme://`, with a `?` or `#`
+ * between it and that `@scheme://` (then it is part of a query or fragment of the file: `f@/a.js?r=x@https://y`). When there is none, a line that starts with a `scheme://` is the
  * file with no function of its own (the form `file:1:2`), so an `@` in its query (`https://h/a.js?u=a@b:1:2`), path
  * (`http://localhost:5173/@vite/client:1:2`, `http://h/@/x.js:1:2`), fragment or userinfo no longer puts part of the file into
  * `function`. Any other line is cut at the first `@` followed by a `/` path when the text before it holds no `?` or `#` (a query may

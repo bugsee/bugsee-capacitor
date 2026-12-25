@@ -19,8 +19,8 @@ What the package does is described in [`next/docs/status.md`](next/docs/status.m
 
 ## Versions
 
-All pinned in [`next/versions.json`](next/versions.json), the one source of truth (`next/tests/pins.test.ts` fails when a copy disagrees,
-and `next/tests/readme.test.ts` checks this version table (including the Node version CI runs, the Android minSdk of Capacitor 6 and the Capacitor 6 template's iOS target), the version texts of the install section, the Gradle plugin minimums, that the names in the API
+The native SDK versions and the host ranges are pinned in [`next/versions.json`](next/versions.json), the one source of truth for them (`next/tests/pins.test.ts` fails when a copy disagrees,
+and `next/tests/readme.test.ts` checks the version numbers of this table's rows (including the Node version CI runs, the Android minSdk of Capacitor 6 and the Capacitor 6 template's iOS target), the version texts of the install section, the Gradle plugin minimums, that the names in the API
 overview are facade functions, and that the relative links and code-formatted `next/` paths exist; other prose is not checked).
 
 | What | Version |
@@ -59,7 +59,7 @@ The package is ESM only: import it through your bundler (Vite, webpack, Rollup).
 - **CocoaPods** (Capacitor 6; CocoaPods on Capacitor 7 or 8 has not been tried here): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
   checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
   The plugin folder must be writable. `BUGSEE_IOS_SDK_ZIP` points it at a local copy of the zip to install offline.
-- Deployment target 15.0: the Capacitor 6 template defaults to 13.0, so raise it in your app (`next/docs/design.md` says the Capacitor 7 template defaults to 14; that was not checked here).
+- Deployment target 15.0: the Capacitor 6 template defaults to 13.0 (and its Podfile has `platform :ios, '13.0'`), so raise it in your app (`next/docs/design.md` says the Capacitor 7 template defaults to 14; that was not checked here).
 
 ### Android
 
@@ -105,7 +105,7 @@ await Bugsee.launch('<your-app-token>', {
 only. An option no platform accepts, or a wrong value, rejects with `bugsee.launch.invalid`. A `launch()` while the SDK is launching or launched, or after it stopped on its own and before `stop()` is called, returns the first result and ignores the new token and options (options that are not an object still reject `bugsee.launch.invalid`); to change options,
 `await Bugsee.stop()` and launch again, or call `Bugsee.relaunch(options)`.
 
-Failures reject, or throw for the synchronous methods, with a code only (`bugsee.<op>.<invalid|unavailable|failed|stale>`, class `BugseeError`); native error text never reaches JavaScript.
+Failures reject, or throw for the synchronous methods, with a code only (`bugsee.<op>.<invalid|unavailable|failed|stale>`, class `BugseeError`; `testJsCrash()` is the exception, it throws a plain `Error` on purpose); native error text never reaches JavaScript.
 
 ### API at a glance
 

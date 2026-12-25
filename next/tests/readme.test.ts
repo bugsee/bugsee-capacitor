@@ -51,7 +51,7 @@ describe('README.md matches the pinned files', () => {
     // minimums on those lines (AGP 8.6.0, Gradle 8.7) are the setup command's and are checked in the next test.
     const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Gradle plugin/i.test(l.replace(/Kotlin Gradle plugin/gi, '')));
     const withoutMinimums = (l: string): string => l.replace(/(?:older than|AGP) 8\.6\.0|Gradle 8\.7(?![\d.])/g, '');
-    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?(?![\d.\w-])/g)].map((m) => m[0]));
+    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]*[0-9A-Za-z])?(?!\.?\d)(?![\w-])/g)].map((m) => m[0]));
     expect(versions.length).toBeGreaterThan(1);
     for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
   });

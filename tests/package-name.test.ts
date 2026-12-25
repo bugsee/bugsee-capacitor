@@ -71,7 +71,7 @@ describe('the scoped package name', () => {
     const hits = files.filter((f) => f !== 'tests/package-name.test.ts' && stale.test(readFileSync(join(root, f), 'utf8')));
     expect(hits).toEqual([]);
     // The documented command is `npx @bugsee/capacitor setup`; the README alone mentions the binary form, once, to say what it is.
-    const docs = files.filter((f) => /\.md$/.test(f) && f !== 'README.md');
+    const docs = files.filter((f) => (/\.md$/.test(f) && f !== 'README.md') || /^packages\/plugin\/(?:bin|setup)\//.test(f));
     expect(docs.filter((f) => /npx bugsee-capacitor/.test(readFileSync(join(root, f), 'utf8')))).toEqual([]);
     expect((text('README.md').match(/npx bugsee-capacitor/g) ?? []).length).toBe(1);
   });

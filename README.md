@@ -6,7 +6,7 @@ Sign up at [https://www.bugsee.com](https://www.bugsee.com).
 ## Status of the package
 
 The package `@bugsee/capacitor` in [`packages/plugin`](packages/plugin) is marked `"private": true` (version `0.0.0`), so `npm publish` refuses it by design. The release
-workflow is tracked in [#20](https://github.com/bugsee/bugsee-capacitor/issues/20). Nothing from this repository was ever published, and the earlier plugin was removed
+workflow is tracked in [#20](https://github.com/bugsee/bugsee-capacitor/issues/20). Nothing was ever published as `bugsee-capacitor` or `@bugsee/capacitor`, and the earlier plugin was removed
 (see [`docs/design.md`](docs/design.md), "Packaging decisions").
 
 There is no release to install from a registry: when this README was last checked (2026-12-25), `npm view @bugsee/capacitor` found no package on the npm
@@ -46,7 +46,7 @@ npm install /path/to/bugsee-capacitor/packages/plugin/bugsee-capacitor-0.0.0.tgz
 npx cap sync
 ```
 
-Once it is published, the install is `npm install @bugsee/capacitor`. The package name is scoped; what `npx cap sync` derives from it was checked with `npx cap sync` on Capacitor 6.2.4 and 8.7.1 (`tests/package-name.test.ts` pins the derivation against the Capacitor CLI that the Playground installs (its lock file's version); the 6.2.4 run is recorded in `docs/status.md`):
+Once it is published, the install is `npm install @bugsee/capacitor`. The package name is scoped; what `npx cap sync` derives from it was checked with `npx cap sync` on Capacitor 6.2.4 and 8.7.1 (`tests/package-name.test.ts` pins the derivation against the Capacitor CLI that the Playground installs (its lock file's version), and `docs/status.md` records both `cap sync` runs, on Capacitor 8.7.1 and on 6.2.4):
 the Gradle project is `:bugsee-capacitor` (the Capacitor CLI drops the `@` and turns the `/` into `-`), the CocoaPods pod and the Swift package and product are `BugseeCapacitor`
 (the CLI camel-cases the package name, which is why `packages/plugin/BugseeCapacitor.podspec` and `packages/plugin/Package.swift` keep that name), and the plugin is found at `node_modules/@bugsee/capacitor`.
 

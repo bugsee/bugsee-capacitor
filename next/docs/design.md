@@ -24,7 +24,7 @@ Android SDK + NDK 7.7.0, Gradle plugin 4.1.2 (apply it in the host app: `android
 6. A Capacitor app is a WebView. Secure regions come from DOM elements (`getBoundingClientRect`), converted per platform (iOS points, Android physical pixels) before rounding outward, re-measured continuously, per webview and modal, fail closed on unknown origin. The `vh` payload comes from the DOM/app framework tree, never text content.
 7. Nothing from a native error message or user value goes into a reject or a log; enforced by a scanner over the shipped sources.
 8. Enum values and option keys come from the pinned SDK artefacts (committed tables) and are tested, never hand-written; re-derived on every version bump.
-9. Wrapper policy: at most 5 attachments of 3 MB each, enforced by the wrapper (open owner decision).
+9. Wrapper policy: at most 5 attachments of 3 MB each, enforced by the wrapper (confirmed by the owner; `status.md`, item 6 under "Open owner decisions", marked confirmed).
 
 ## Layout and ownership
 ```

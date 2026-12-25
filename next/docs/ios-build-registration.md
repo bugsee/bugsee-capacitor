@@ -6,7 +6,7 @@ The public Bugsee iOS documentation describes the build record as holding the bu
 
 ## Quick setup: `npx bugsee-capacitor setup`
 
-From the root of your app, with `bugsee-capacitor` installed (`npm install bugsee-capacitor`):
+From the root of your app, with `bugsee-capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../../README.md)):
 
 ```sh
 npx bugsee-capacitor setup --ios --dry-run   # prints a diff of what would change, writes nothing

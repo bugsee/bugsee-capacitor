@@ -123,6 +123,14 @@ describe('checkSdkConvergence', () => {
     const none = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{reject 7.6.0}\n');
     expect(checkSdkConvergence(none, '7.7.0')).toEqual(['bugsee-android has no readable version in the dependency listing']);
   });
+  it('judges a constraint line but does not take it for the artefact being on the classpath', () => {
+    const only = '+--- com.bugsee:bugsee-android:{strictly 7.7.0} -> 7.7.0 (c)\n+--- com.bugsee:bugsee-android-ndk:7.7.0 (c)\n';
+    expect(checkSdkConvergence(only, '7.7.0')).toEqual([
+      'no com.bugsee:bugsee-android artefact in the dependency listing',
+      'no com.bugsee:bugsee-android-ndk artefact in the dependency listing',
+    ]);
+    expect(checkSdkConvergence('+--- com.bugsee:bugsee-android:7.6.0 (c)\n', '7.7.0')).toContain('bugsee-android resolves to 7.6.0, the pin is 7.7.0');
+  });
   it('names a project substitution as such', () => {
     expect(checkSdkConvergence(LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:7.7.0 -> project :sdk\n'), '7.7.0')).toEqual([
       'bugsee-android was requested as 7.7.0 and resolved to project :sdk',

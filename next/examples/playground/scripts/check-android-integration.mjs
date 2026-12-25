@@ -82,7 +82,8 @@ export function checkSdkConvergence(listing, pinned) {
     const [, artefact, written, rest] = m;
     // `(n)`: declared in a configuration that is never resolved (a plain `:app:dependencies` lists those): nothing was resolved, so nothing to judge.
     if (/\(n\)/.test(rest)) continue;
-    seen.add(artefact);
+    // `(c)`: a constraint, which does not put the module on the classpath: its version is judged, but it is not the artefact being there.
+    if (!/\(c\)/.test(rest)) seen.add(artefact);
     const isRich = written?.startsWith('{') ?? false;
     // The version a rich constraint names: its strictly/require value, unless that is a range and a preference narrows it (`{strictly [7.0,8.0[; prefer 7.7.0}`).
     const exact = isRich ? /(?:strictly|require)\s+([^\s;}]+)/.exec(written) : null;

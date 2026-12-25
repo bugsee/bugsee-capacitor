@@ -137,7 +137,7 @@ bugsee {
 - **Without editing the build file:** `android/bugsee.properties` (the file of step 3) accepts `plugin.endpoint=<base URL>`, `plugin.ndk.allBuildTypes=true` and
   `plugin.buildInfo.allBuildTypes=true`. A value in the `bugsee { }` block wins over the file, so with `BUGSEE_ENDPOINT` set the generated block's endpoint
   overrides `plugin.endpoint`.
-- Uploads run with the `assemble<Variant>` / `bundle<Variant>` tasks; a task that only installs a debug build (`installDebug`, Android Studio's Run) does not trigger them.
+- For a debuggable variant the uploads run with the `assemble<Variant>` / `bundle<Variant>` tasks; a task that only installs a debug build (`installDebug`, Android Studio's Run) does not trigger them.
 - `endpoint` changes only where the build uploads. It does not change where the app sends its reports; that is the development endpoint of a debuggable app (manifest meta-data `com.bugsee.capacitor.DEBUG_ENDPOINT`, see [`bridge-contract.md`](bridge-contract.md)); a release build ignores it.
 - Do not point a build that carries a real production token at a test backend, or the other way round.
 
@@ -201,7 +201,7 @@ Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playgro
 
 ## Not verified
 
-The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and rests on the plugin's documented `endpoint` setting; no Gradle build has run with it yet.
+The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and rests on the published plugin's `endpoint` property; no Gradle build has run with it yet.
 
 A real upload to the Bugsee backend and a symbolicated crash report were not run: the checks above ran with no token, and the token path only against a stand-in
 `bugsee-cli` that recorded its arguments. Not run, with or without the plugin: an upload of the crash bundle, a crash that is symbolicated after a real upload, a native crash on a physical device (the run above was on an emulator), a native crash before `Bugsee.launch`, a fault raised inside native code (the run sent a signal to the app from outside), Android versions other than API 35, ABIs other than arm64, crash-signal masks other than 63, a build with `ndk { enabled = false }` (the Playground sets it to true), and non-default NDK launch options other than `detectCrashNdk: false`.

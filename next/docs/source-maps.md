@@ -172,7 +172,8 @@ Assign first and `eval` on its own line, as above: `eval "$(...)"` alone hides t
 
 The helper never guesses. It stops with a message, and a non-zero exit, when a value is not a literal it can read (a Gradle expression or property, a value in
 an `.xcconfig` file, which it does not read, also when the target generates its Info.plist but the target's or the project's `.xcconfig` may name another one with `INFOPLIST_FILE`,
-or the target uses an `.xcconfig` and `INFOPLIST_FILE` is set only at project level); when the installed value may depend on the variant (on Android: a `versionName`/`versionCode` outside
+or the target uses an `.xcconfig` and `INFOPLIST_FILE` is set only at project level, or the target uses an `.xcconfig` and sets no `GENERATE_INFOPLIST_FILE` itself, since the
+`.xcconfig` could turn the generation off); when the installed value may depend on the variant (on Android: a `versionName`/`versionCode` outside
 `defaultConfig`, in a product flavor or build type, a `versionNameSuffix` or an output `versionCodeOverride`; on iOS: Debug and Release that differ, use
 `--configuration Release`, or a setting conditional on the SDK); or when an iOS project has
 several application targets (use `--target`). Then set the two variables by hand.

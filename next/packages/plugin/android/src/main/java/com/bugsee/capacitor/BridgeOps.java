@@ -1014,7 +1014,7 @@ final class BridgeOps {
     private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern.compile("[+-]?\\d+(\\.\\d+)?([eE][+-]?\\d+)?");
 
     /**
-     * What the pipeline reads for its deadline: the SDK's per-callback timeout in seconds: a number, or text holding one (a host may supply the option as text). Absent: null (the default).
+     * What the pipeline reads for its deadline: the SDK's per-callback timeout in seconds: a whole number, or text holding one (a host may supply the option as text). Absent: null (the default).
      * Present but neither: {@link ReportHandlerPipeline#OPTION_UNPARSEABLE}, because the SDK may then wait less than native assumes, so native takes a short window.
      */
     private Integer handlerTimeoutSeconds() {
@@ -1037,7 +1037,12 @@ final class BridgeOps {
             } catch (final NumberFormatException e) {
                 return ReportHandlerPipeline.OPTION_UNPARSEABLE;
             }
-        } else if (!(raw instanceof Number)) {
+        } else if (raw instanceof Number) {
+            final double d = ((Number) raw).doubleValue();
+            if (Double.isNaN(d) || (!Double.isInfinite(d) && d != Math.rint(d))) {
+                return ReportHandlerPipeline.OPTION_UNPARSEABLE; // not whole (2.5): the SDK may round it down, so no guess at the default
+            }
+        } else {
             return ReportHandlerPipeline.OPTION_UNPARSEABLE;
         }
         final Long whole = PayloadJson.integral(value);

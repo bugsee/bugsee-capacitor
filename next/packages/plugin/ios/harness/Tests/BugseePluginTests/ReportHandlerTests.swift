@@ -203,52 +203,6 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertEqual(sent.events[3].deadlineMs, 20_000)
     }
 
-    func testALongBurstOfBackToBackDeliveriesStartsANewRunInsteadOfRunningOutOfWindow() {
-        pipeline.setPhases(before: true, after: false)
-        var done = 0
-        var lowest = Int.max
-        // 60 reports one after another, each entered 500 ms after the last one ended, each answered in 500 ms: one unbroken line for 60 s
-        for i in 0..<60 {
-            now = TimeInterval(i)
-            let before = sent.events.count
-            ask(HandlerFake("b\(i)")) { done += 1 }
-            XCTAssertEqual(sent.events.count, before + 1, "report \(i) was asked")
-            lowest = min(lowest, sent.events[before].deadlineMs)
-            now += 0.5
-            pipeline.complete(handle: "rh-\(i + 1)", failed: false)
-        }
-        XCTAssertEqual(done, 60)
-        XCTAssertGreaterThanOrEqual(lowest, 10_000)
-    }
-
-    func testARunThatIsStillInFlightIsNotCutShort() {
-        pipeline.setPhases(before: true, after: false)
-        ask(HandlerFake("a")) {}   // t = 0
-        now = 11
-        ask(HandlerFake("b")) {}   // the first is still out: this one waited behind it
-        XCTAssertEqual(sent.events[1].deadlineMs, 9_000)
-    }
-
-    func testASlowAnsweredDeliveryStillCostsTheNextOneItsWaitInTheLine() {
-        pipeline.setPhases(before: true, after: false)
-        ask(HandlerFake("a")) {}   // t = 0
-        now = 15
-        pipeline.complete(handle: "rh-1", failed: false)   // answered in time, but the next report has been queued behind it since the start
-        now = 15.1
-        ask(HandlerFake("b")) {}
-        XCTAssertEqual(sent.events[1].deadlineMs, 4_900)
-    }
-
-    func testAFailedDeliveryKeepsTheRunGoingForTheNextOne() {
-        pipeline.setPhases(before: true, after: false)
-        ask(HandlerFake("a")) {}
-        now = 12
-        pipeline.complete(handle: "rh-1", failed: true)
-        now = 12.1
-        ask(HandlerFake("b")) {}
-        XCTAssertEqual(sent.events[1].deadlineMs, 7_900)
-    }
-
     func testTheMarkerIsWrittenOutsideTheStateLockAndTheLaterWriteWins() {
         final class Probe: ReportHandlerMarker {
             var state: ReportHandlerState?

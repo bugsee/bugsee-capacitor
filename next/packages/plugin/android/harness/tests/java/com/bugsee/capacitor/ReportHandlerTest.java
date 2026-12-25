@@ -268,73 +268,6 @@ public class ReportHandlerTest {
     }
 
     @Test
-    public void aLongBurstOfBackToBackDeliveriesStartsANewRunInsteadOfRunningOutOfWindow() {
-        handler(true, false);
-        final AtomicInteger done = new AtomicInteger();
-        long lowest = Long.MAX_VALUE;
-        // 60 reports one after another, each entered 500 ms after the last one ended, each answered in 500 ms: one unbroken line for 60 s
-        for (int i = 0; i < 60; i++) {
-            nowMs = i * 1_000L;
-            final int before = emitted.size();
-            pipeline.dispatch(false, report("b" + i, IssueType.Bug), false, done::incrementAndGet, LIVE);
-            assertEquals("report " + i + " was asked", before + 1, emitted.size());
-            lowest = Math.min(lowest, Long.parseLong(emitted.get(before)[4]));
-            nowMs += 500;
-            pipeline.complete("rh-" + (i + 1), false);
-        }
-        assertEquals(60, done.get());
-        assertTrue("the lowest window was " + lowest + " ms, expected at least 10000", lowest >= 10_000L);
-    }
-
-    @Test
-    public void aRunThatIsStillInFlightIsNotCutShort() {
-        handler(true, false);
-        pipeline.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE); // t = 0
-        nowMs = 11_000;
-        pipeline.dispatch(false, report("b", IssueType.Bug), false, () -> { }, LIVE); // the first is still out: this one waited behind it
-        assertEquals("9000", emitted.get(1)[4]);
-    }
-
-    @Test
-    public void aSlowAnsweredDeliveryStillCostsTheNextOneItsWaitInTheLine() {
-        handler(true, false);
-        pipeline.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE); // t = 0
-        nowMs = 15_000;
-        pipeline.complete("rh-1", false); // answered in time, but the next report has been queued behind it since the start
-        nowMs = 15_100;
-        pipeline.dispatch(false, report("b", IssueType.Bug), false, () -> { }, LIVE);
-        assertEquals("4900", emitted.get(1)[4]);
-    }
-
-    @Test
-    public void theBurstCapScalesWithAShorterOption() {
-        handler(true, false);
-        seconds = 12; // an 8 s window
-        long lowest = Long.MAX_VALUE;
-        for (int i = 0; i < 40; i++) {
-            nowMs = i * 1_000L;
-            final int before = emitted.size();
-            pipeline.dispatch(false, report("s" + i, IssueType.Bug), false, () -> { }, LIVE);
-            assertEquals("report " + i + " was asked", before + 1, emitted.size());
-            lowest = Math.min(lowest, Long.parseLong(emitted.get(before)[4]));
-            nowMs += 500;
-            pipeline.complete("rh-" + (i + 1), false);
-        }
-        assertTrue("the lowest window was " + lowest + " ms, expected at least 4000", lowest >= 4_000L);
-    }
-
-    @Test
-    public void aFailedDeliveryKeepsTheRunGoingForTheNextOne() {
-        handler(true, false);
-        pipeline.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE);
-        nowMs = 12_000;
-        pipeline.complete("rh-1", true); // JS answered failed: the report is stripped, the run is not cut
-        nowMs = 12_100;
-        pipeline.dispatch(false, report("b", IssueType.Bug), false, () -> { }, LIVE);
-        assertEquals("7900", emitted.get(1)[4]);
-    }
-
-    @Test
     public void aWindowTooShortForARoundTripIsNotOfferedToJs() {
         handler(true, false);
         seconds = 1; // 1000 less a third is 667 ms
@@ -1093,9 +1026,12 @@ public class ReportHandlerTest {
         options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, 1.5e12);
         runtime.reportHandlers.dispatch(false, report("c", IssueType.Bug), false, () -> { }, LIVE);
         assertEquals("20000", emitter.handlerEvents.get(1)[4]);
+        options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, 2.5);
+        runtime.reportHandlers.dispatch(false, report("c2", IssueType.Bug), false, () -> { }, LIVE);
+        assertEquals("2000", emitter.handlerEvents.get(2)[4]); // a number that is not whole: a short window, like text
         when(port.getLaunchOptions()).thenReturn(null);
         runtime.reportHandlers.dispatch(false, report("d", IssueType.Bug), false, () -> { }, LIVE);
-        assertEquals("20000", emitter.handlerEvents.get(2)[4]);
+        assertEquals("20000", emitter.handlerEvents.get(3)[4]);
     }
 
     @Test
@@ -1112,7 +1048,7 @@ public class ReportHandlerTest {
         runtime.reportHandlers.setClock(() -> 0L);
         final Object[][] cases = {
             {"12", "8000"}, {" 12 ", "8000"}, {"12.0", "8000"}, {"1.2e1", "8000"}, {"60", "20000"}, {"0", "20000"}, {"-3", "20000"},
-            {"1e20", "20000"}, {"12.5", "2000"}, // text that is not whole: a short window (a number that is not whole is read as before: the default)
+            {"1e20", "20000"}, {"12.5", "2000"}, // not whole: a short window, as for a number
             {"0.5", "2000"}, {"x", "2000"}, {"", "2000"}, {"12s", "2000"}, {"NaN", "2000"}, {"1d", "2000"}, {"0x10", "2000"}, {Boolean.TRUE, "2000"},
         };
         for (int i = 0; i < cases.length; i++) {

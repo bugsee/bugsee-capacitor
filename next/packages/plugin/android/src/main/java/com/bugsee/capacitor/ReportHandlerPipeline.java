@@ -31,7 +31,7 @@ final class ReportHandlerPipeline {
     /** Under this a round trip to JS cannot reliably fit: the handler is not asked. */
     static final long MIN_USEFUL_DEADLINE_MS = 1_000L;
     /**
-     * What the option reads as when it is present but is neither a number nor numeric text: the SDK may wait less than native assumes, so native
+     * What the option reads as when it is present but is not a whole number or numeric text: the SDK may wait less than native assumes, so native
      * takes a short window ({@link #UNPARSEABLE_DEADLINE_MS}) instead of the default.
      */
     static final Integer OPTION_UNPARSEABLE = Integer.MIN_VALUE;
@@ -104,8 +104,6 @@ final class ReportHandlerPipeline {
     private long chainStart;
     private long lastEnd;
     private boolean ended;
-    private boolean lastFailed;
-    private long lastStart;
     private String lastReportId = "";
 
     ReportHandlerPipeline(final ReportHandlerState state, final Page page, final Emitter emitter, final BridgeOps.Scheduler scheduler) {
@@ -314,7 +312,6 @@ final class ReportHandlerPipeline {
         synchronized (chainLock) {
             ended = true;
             lastEnd = clock.nowMs();
-            lastFailed = failed;
             lastReportId = handle.reportId;
         }
         handle.completion.run();
@@ -330,11 +327,7 @@ final class ReportHandlerPipeline {
             final boolean ownAfter = after && ended && !reportId.isEmpty() && reportId.equals(lastReportId);
             if (handles.isEmpty() && (!ended || ownAfter || now - lastEnd >= CHAIN_GAP_MS)) {
                 chainStart = now;
-            } else if (handles.isEmpty() && !lastFailed && now - chainStart >= windowMs / 2L) {
-                // A long run of answered deliveries: only the delivery just before this one is counted as time spent waiting in the line.
-                chainStart = Math.max(chainStart, lastStart);
             }
-            lastStart = now;
             return windowMs - (now - chainStart);
         }
     }
@@ -425,7 +418,7 @@ final class ReportHandlerPipeline {
     }
 
     /**
-     * Native's deadline for the SDK's option (seconds). Absent or unreadable, 0 (the SDK's per-callback timer is off) and negative mean the default; {@link #OPTION_UNPARSEABLE} (present, not a number) is a short window;
+     * Native's deadline for the SDK's option (seconds). Absent or unreadable, 0 (the SDK's per-callback timer is off) and negative mean the default; {@link #OPTION_UNPARSEABLE} is a short window;
      * otherwise the option less its margin, never more than {@link #LIVE_DEADLINE_MS}.
      */
     static long liveDeadlineMs(final Integer optionSeconds) {

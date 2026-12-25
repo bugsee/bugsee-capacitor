@@ -141,8 +141,6 @@ final class ReportHandlerPipeline {
     private var chainStart: TimeInterval = 0
     private var lastEnd: TimeInterval?
     private var lastReportId = ""
-    private var lastFailed = false
-    private var lastStart: TimeInterval = 0
 
     init(state: ReportHandlerState, page: @escaping () -> Int, scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
         self.state = state
@@ -232,13 +230,7 @@ final class ReportHandlerPipeline {
         let now = clock()
         // The after phase of the report whose delivery just ended did not exist yet while that one ran, so it cannot have waited behind it.
         let ownAfter = after && !reportId.isEmpty && reportId == lastReportId && lastEnd != nil
-        if handles.isEmpty, ownAfter || (lastEnd.map({ now - $0 >= Self.chainGap }) ?? true) {
-            chainStart = now
-        } else if handles.isEmpty, !lastFailed, now - chainStart >= Self.liveDeadline / 2 {
-            // A long run of answered deliveries: only the delivery just before this one is counted as time spent waiting in the line.
-            chainStart = max(chainStart, lastStart)
-        }
-        lastStart = now
+        if handles.isEmpty, ownAfter || (lastEnd.map({ now - $0 >= Self.chainGap }) ?? true) { chainStart = now }
         let window = Self.liveDeadline - (now - chainStart)
         counter += 1
         let id = Self.handlePrefix + String(counter)
@@ -282,7 +274,7 @@ final class ReportHandlerPipeline {
         lock.unlock()
         cancel?()
         if isFailure { remember(handle.reportId) }
-        lock.lock(); lastEnd = clock(); lastReportId = handle.reportId; lastFailed = isFailure; lock.unlock()
+        lock.lock(); lastEnd = clock(); lastReportId = handle.reportId; lock.unlock()
         handle.completion()
     }
 

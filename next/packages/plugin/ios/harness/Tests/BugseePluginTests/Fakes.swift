@@ -310,7 +310,7 @@ final class ErrorCallLog {
     func crash() { lock.lock(); crashes += 1; lock.unlock() }
 }
 
-/// The wire kind of a value handed to the SDK: string, bool, int (a signed integer of any width: the width is not told apart), double or float (a 32-bit float is its own kind, so a test that
+/// The wire kind of a value handed to the SDK: string, bool, int (an integer that fits in Int64: the width is not told apart), double or float (a 32-bit float is its own kind, so a test that
 /// expects "double" fails when the code hands the SDK a Float).
 func kind(_ v: Any) -> String {
     if v is String { return "string" }

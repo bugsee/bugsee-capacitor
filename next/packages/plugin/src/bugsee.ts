@@ -67,7 +67,7 @@ import type { Runtime } from './runtime.js';
 const NAVIGATION_BURST = 50;
 const NAVIGATION_PER_SECOND = 10;
 /** Navigation submits of one launch that may be waiting for an answer at once (console capture: 512; the bucket here allows 50, then 10 a second). */
-const NAVIGATION_MAX_OUTSTANDING = 100;
+export const NAVIGATION_MAX_OUTSTANDING = 100;
 /** Network capture: HTTP requests (one unit for a request and its later events) in a burst, then per second; WebSocket events have a bucket of their own. */
 const NETWORK_BURST = 100;
 const NETWORK_PER_SECOND = 20;

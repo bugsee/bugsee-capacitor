@@ -4,7 +4,7 @@ import { CALL_STYLE, WRAP_STYLE } from '../src/lib/call-style';
 
 // Lives in scripts/ (not next to call-style.ts): it reads a source file with node:fs, which the app's tsconfig (src only, vite types) does not cover.
 describe('call-style', () => {
-  it('breaks a call with no spaces instead of widening the page', () => {
+  it('the call line and the sections use the wrap styles', () => {
     expect(CALL_STYLE.whiteSpace).toBe('pre-wrap');
     expect(CALL_STYLE.overflowWrap).toBe('anywhere');
     expect(CALL_STYLE.wordBreak).toBe('break-word');

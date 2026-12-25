@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_URL_LENGTH, createNavigationCapture, describeLocation } from '../packages/plugin/src/navigation-capture';
 import type { NavigationEnv, NavigationRecord } from '../packages/plugin/src/navigation-capture';
-import { createBugsee } from '../packages/plugin/src/bugsee';
+import { NAVIGATION_MAX_OUTSTANDING, createBugsee } from '../packages/plugin/src/bugsee';
 import { MockBridge, flushMicrotasks } from '../packages/plugin/test/core/mock-bridge';
 
 const TOKEN = '00000000-0000-4000-8000-000000000000';
@@ -824,7 +824,7 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
           for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/h${batch}-${i}`);
           await vi.advanceTimersByTimeAsync(6000);
         }
-        expect(mock.named('channelBreadcrumb')).toHaveLength(3 + 100); // 3 held, then NAVIGATION_MAX_OUTSTANDING (100) while the native answers hang
+        expect(mock.named('channelBreadcrumb')).toHaveLength(3 + NAVIGATION_MAX_OUTSTANDING); // 3 held, then the cap while the native answers hang
       } finally {
         vi.useRealTimers();
       }

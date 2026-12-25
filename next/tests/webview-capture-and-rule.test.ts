@@ -82,9 +82,20 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
     it('the global false wins over the WebView key true', async () => {
       expect(await (await up(platform, { captureLogs: false, captureWebviewLogs: true }, false)).log()).toBe(0);
     });
+    it('the explicit log and addBreadcrumb calls are not gated by the WebView keys', async () => {
+      const r = await up(platform, { captureWebviewLogs: false, captureWebviewBreadcrumbs: false }, false);
+      await r.bugsee.log('mine');
+      await r.bugsee.addBreadcrumb({ message: 'mine', level: 'info' });
+      await flushMicrotasks();
+      expect(r.mock.named('channelLog').length).toBe(1);
+      expect(r.mock.named('channelBreadcrumb').length).toBe(1);
+    });
     it('a bare relaunch replays the key; a relaunch with new options decides again', async () => {
       const r = await up(platform, { captureWebviewLogs: false }, false);
       await r.bugsee.relaunch();
+      r.mock.emitLifecycle({ name: 'Launching', data: null });
+      r.mock.emitLifecycle({ name: 'Launched', data: null });
+      await flushMicrotasks();
       expect(await r.log()).toBe(0);
       await r.bugsee.relaunch({} as never);
       r.mock.emitLifecycle({ name: 'Launching', data: null });
@@ -128,6 +139,9 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
       expect(await (await up(platform, { [`${RAW}capture.breadcrumbs`]: false }, true)).crumb()).toBe(0);
       const r = await up(platform, { captureWebviewBreadcrumbs: false }, true);
       await r.bugsee.relaunch();
+      r.mock.emitLifecycle({ name: 'Launching', data: null });
+      r.mock.emitLifecycle({ name: 'Launched', data: null });
+      await flushMicrotasks();
       expect(await r.crumb()).toBe(0);
     });
     it('an explicit global false forbids it even with the WebView key true; setNavigationCapture(true) cannot override', async () => {
@@ -166,6 +180,11 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
       await r.bugsee.relaunch({} as never);
       expect(await r.error()).toBeGreaterThan(before);
     });
+    it('the explicit logUnhandledException call is not affected either', async () => {
+      const r = await up(platform, { captureWebviewErrors: false }, false);
+      await r.bugsee.logUnhandledException(new Error('handled'));
+      expect(r.mock.named('logUnhandledException')).toHaveLength(1);
+    });
     it('the explicit logException call is not affected', async () => {
       const r = await up(platform, { captureWebviewErrors: false }, false);
       await r.bugsee.logException(new Error('handled'));
@@ -195,8 +214,8 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
       r.mock.calls.length = 0;
       r.bugsee.setSecureRectangles([{ x: 5, y: 5, width: 1, height: 1 }]); // masking is never gated by the WebView keys
       await flushMicrotasks();
-      expect(JSON.stringify(r.mock.calls)).toContain('5');
-      expect(r.mock.calls.length).toBeGreaterThan(0);
+      const published = r.mock.named('publishSecureRectangles').map((c) => JSON.parse((c.args as { json: string }).json) as { surface: string; rects: number[][] });
+      expect(published.filter((p) => p.surface === 'main').at(-1)?.rects).toEqual([[5, 5, 6, 6]]);
     });
   });
 });

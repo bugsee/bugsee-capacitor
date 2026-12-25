@@ -70,8 +70,6 @@ const MAX_INT32 = 0x7fffffff;
 
 const V8_FRAME = /^\s*at (?:(.*?) \()?(.+?):(\d+):(\d+)\)?\s*$/;
 const LOCATION_FRAME = /^(?:(.*?)@)?(.+?):(\d+):(\d+)\s*$/;
-/** A frame with no function of its own: the whole line is the file. */
-const BARE_LOCATION_FRAME = /^(.+?):(\d+):(\d+)\s*$/;
 
 /** A line or column native can hold (a 32-bit integer); anything else becomes 0 (unknown) so the report is still sent. */
 function position(digits: string | undefined): number {
@@ -94,8 +92,8 @@ function frameFrom(m: RegExpExecArray): Frame {
 }
 
 /**
- * What a script location starts with: `https://`, `capacitor://`, `webpack-internal:///`, or an absolute path (a `/` that does not start
- * SpiderMonkey's `/<` anonymous-function marker). A function name practically never does; one that did would be read as a file.
+ * What a script location starts with: `https://`, `capacitor://`, `webpack-internal:///`, or an absolute or protocol-relative path (a `/` that does
+ * not start SpiderMonkey's `/<` anonymous-function marker). A function name practically never does; one that did would be read as a file.
  */
 const LOCATION_START = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/(?!<))/;
 
@@ -110,11 +108,8 @@ function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);
   if (m === null) return undefined;
   const fn = m[1];
-  if (fn !== undefined && LOCATION_START.test(fn)) {
-    // always matches when LOCATION_FRAME did (same tail); the null check is for the type only
-    const bare = BARE_LOCATION_FRAME.exec(line);
-    if (bare !== null) return { function: '', file: cut(bare[1] ?? '', MAX_FRAME_TEXT), line: position(bare[2]), column: position(bare[3]) };
-  }
+  // the first `@` was part of the file: the file is everything before the position
+  if (fn !== undefined && LOCATION_START.test(fn)) return { function: '', file: cut(`${fn}@${m[2] ?? ''}`, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
   return frameFrom(m);
 }
 

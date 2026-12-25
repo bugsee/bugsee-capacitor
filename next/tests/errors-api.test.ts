@@ -332,15 +332,29 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     const sig = (stack: string) => buildDocument(errorWith('E', 'm', stack), true).signature;
     expect(sig('https://h/a.js?u=a@b:1:2')).toBe(sig('https://h/a.js:1:2'));
   });
-  it('documented limits: a relative or blob: file name with an @ is read with the text before it as the function', () => {
+  it('documented limits: a relative, blob: or data: file name with an @ is read with the text before it as the function', () => {
     expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('a.js#x@y:1:2')).toEqual([{ function: 'a.js#x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
-    // a name that starts like a location is read as the file
-    expect(parseStack('/x@https://h/a.js:1:2')).toEqual([{ function: '', file: '/x@https://h/a.js', line: 1, column: 2 }]);
-    // V8 lines never take this path
-    expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('blob:https://h/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:https://h/uuid?u=a', file: 'b', line: 1, column: 2 }]);
+  });
+  it('documented limit: a function name that starts like a location is read as part of the file', () => {
+    expect(parseStack('/x@https://h/a.js:1:2')).toEqual([{ function: '', file: '/x@https://h/a.js', line: 1, column: 2 }]);
+  });
+  it('V8 lines never take the JavaScriptCore path', () => {
+    expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+  });
+  it('file: and protocol-relative locations, SpiderMonkey nested names and userinfo with a function', () => {
+    expect(parseStack('file:///var/app/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'file:///var/app/a.js', line: 1, column: 2 }]);
+    expect(parseStack('//cdn.h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: '//cdn.h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('foo/<@https://h/a.js?u=a@b:1:2')).toEqual([{ function: 'foo/<', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('global code@https://u:p@h/a.js:1:2')).toEqual([{ function: 'global code', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
+  });
+  it('a no-function frame is cut at 512 characters and a hostile line of @ stays fast', () => {
+    expect(parseStack(`https://h/${'a'.repeat(600)}@b:1:2`)[0]?.file).toHaveLength(512);
+    const t0 = Date.now();
+    parseStack(`https://${'@:1'.repeat(680)}`);
+    expect(Date.now() - t0).toBeLessThan(500);
   });
   it('parseStack handles ?v=123, #hash and both together in V8 and JavaScriptCore stacks', () => {
     expect(fileOf('E\n    at a (https://localhost/assets/app.js?v=123:10:5)\n    at b (capacitor://localhost/assets/app.js#hash:1:2)\n    at c (http://localhost:5173/src/m.ts?t=9#x:3:4)')).toEqual([

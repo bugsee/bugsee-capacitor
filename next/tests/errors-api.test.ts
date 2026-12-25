@@ -502,6 +502,14 @@ describe('debug ids', () => {
     expect(d.frames[0]?.debug_id).toBe('id-at');
     expect(d.debug_ids).toEqual({ 'https://localhost/a.js': 'id-at' });
   });
+  it('a no-function frame with an @ in its query takes the id of its exact file before the one of another query', () => {
+    registry._bugseeDebugIds = {
+      'Error\n    at x (https://localhost/a.js?v=2:1:1)': 'id-v2',
+      'https://localhost/a.js?u=a@b:1:1': 'id-at',
+    };
+    const d = buildDocument(errorWith('E', 'm', 'g@https://localhost/z.js:9:9\nhttps://localhost/a.js?u=a@b:3:4'), true);
+    expect(d.frames[1]?.debug_id).toBe('id-at');
+  });
   it('matches a registration without a query to frames that carry one, and the other way round', () => {
     registry._bugseeDebugIds = { 'Error\n    at x (https://localhost/a.js:1:1)': 'id-plain', 'Error\n    at x (https://localhost/b.js?t=9:1:1)': 'id-b' };
     const d = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/a.js?t=1:1:5)\n    at b (https://localhost/b.js:2:2)\n    at c (https://localhost/b.js#frag:2:2)'), true);

@@ -44,7 +44,7 @@ function setup() {
       ...env,
     };
     for (const k of Object.keys(merged)) if (merged[k] === undefined) delete merged[k];
-    const r = spawnSync(shell, [script], { env: merged as Record<string, string>, encoding: 'utf8', cwd: srcroot });
+    const r = spawnSync(shell, [script], { env: merged as Record<string, string>, encoding: 'utf8', cwd: srcroot, timeout: 25_000, killSignal: 'SIGKILL' });
     const calls = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('from: ')) : [];
     const file = join(env.PROJECT_TEMP_DIR ?? temp, 'bugsee-post-action.log');
     return { status: r.status, out: `${r.stdout}${r.stderr}`, calls, file: existsSync(file) ? readFileSync(file, 'utf8') : null };

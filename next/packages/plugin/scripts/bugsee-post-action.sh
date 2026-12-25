@@ -21,10 +21,12 @@
 
 # A stop signal (Xcode's Stop, a cancelled CI job) before the real handler below is installed still ends with status 0.
 trap 'exit 0' HUP INT TERM
+trap '' PIPE # a closed stdout is not a reason to end the script
 default_log="${PROJECT_TEMP_DIR:-${TMPDIR:-/tmp}}/bugsee-post-action.log"
 log="${BUGSEE_POST_ACTION_LOG:-$default_log}"
 # Prints a line and appends it to the log file (an unwritable folder is not a reason to fail).
-say() { printf '%s\n' "$1"; printf '%s\n' "$1" >> "$log" 2>/dev/null || true; }
+# The log first: a closed stdout (a reader that is gone) must not cost the record.
+say() { printf '%s\n' "$1" >> "$log" 2>/dev/null || true; printf '%s\n' "$1" 2>/dev/null || true; }
 note() { say "note: Bugsee: $*"; }
 warn() { say "warning: Bugsee: $*"; }
 
@@ -61,6 +63,10 @@ stop_tree() {
   # What the survivors started during the grace period is collected again, so that it does not escape the KILL.
   more=""
   for p in $tree; do more="$more $(descendants "$p")"; done
+  # Frozen before the last collection, so that a survivor cannot start one more process meanwhile.
+  # shellcheck disable=SC2086
+  kill -STOP $tree $more 2>/dev/null || true
+  for p in $tree $more; do more="$more $(descendants "$p")"; done
   # shellcheck disable=SC2086
   kill -KILL $tree $more 2>/dev/null || true
 }
@@ -133,12 +139,12 @@ case "$limit" in
     ;;
 esac
 while :; do case "$limit" in 0?*) limit="${limit#0}" ;; *) break ;; esac; done
+# More than six digits (over eleven days) is no limit in practice, and keeps the numeric comparisons below in range.
+if [ "${#limit}" -gt 6 ]; then limit=999999; fi
 if [ "$limit" -gt 0 ] && ! command -v ps >/dev/null 2>&1; then
   warn "ps was not found, so BUGSEE_POST_ACTION_TIMEOUT cannot be applied; the CLI runs without a time limit."
   limit=0
 fi
-# More than six digits (over eleven days) is no limit in practice, and keeps the numeric comparisons below in range.
-if [ "${#limit}" -gt 6 ]; then limit=999999; fi
 # A private folder for the CLI's output and the timeout marker (a predictable name next to a mktemp file could be planted by another user).
 work=""
 for base in "${TMPDIR:-/tmp}" "${PROJECT_TEMP_DIR:-/tmp}" /tmp; do

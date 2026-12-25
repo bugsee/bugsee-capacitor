@@ -26,15 +26,17 @@ const note = (line: string): void => {
 // A relaunch's stop reports `stopped` like an app Stop does. The tab marks its own relaunch in the record so the two can be told apart:
 // only while listening (a mark with no listener would show up after the next Start listening cleared the record).
 const relaunchWithMarks = async (api: LifecycleHarness, options?: Readonly<Record<string, unknown>>): Promise<string> => {
-  const listening = subs.length > 0;
-  if (listening) note('-- relaunch requested (the status changes up to the matching "relaunch done" line belong to it)');
+  const mine = subs; // a Start listening during the relaunch replaces the record: then the later marks would be orphans
+  const listening = mine.length > 0;
+  const mark = (line: string): void => void (listening && subs === mine && note(line));
+  if (listening) note('-- relaunch requested (its status changes follow; a late `launched` may come after the done line)');
   try {
     await (options === undefined ? api.relaunch() : api.relaunch(options));
   } catch (e) {
-    if (listening) note('-- relaunch failed');
+    mark('-- relaunch failed');
     throw e;
   }
-  if (listening) note('-- relaunch done');
+  mark('-- relaunch done');
   return `relaunched (status: ${api.getStatus() ?? 'unknown'})`;
 };
 
@@ -58,7 +60,7 @@ export const lifecycleActions: ReadonlyArray<Action<LifecycleHarness>> = [
     id: 'heard',
     title: 'Show what was heard',
     call: 'listener output since Start listening',
-    expect: 'Lists events and status changes in arrival order. Nothing from before "Start listening" is replayed, except that a listener added before launch hears the status native already holds (for example `launched` after a page reload while the SDK kept running).',
+    expect: 'Lists events, status changes and the relaunch marks ("-- relaunch ..." lines) in arrival order. Nothing from before "Start listening" is replayed, except that a listener added before launch hears the status native already holds (for example `launched` after a page reload while the SDK kept running).',
     run: async () => (heard.length === 0 ? 'nothing yet' : heard.join('\n')),
   },
   {

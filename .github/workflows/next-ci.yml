@@ -360,6 +360,23 @@ jobs:
           for lib in libbugsee-native libbugsee-crashcp libbugsee-crashpad-handler libbugsee-crashpad-trampoline; do
             grep -Eq "lib/[^/]+/$lib\.so$" "$RUNNER_TEMP/apk.lst" || { echo "$lib.so is not in the release APK"; exit 1; }
           done
+      # A minified release: R8 writes a mapping and the plugin's mapping upload runs. The upload goes to an address nothing listens on (the setup's block passes
+      # BUGSEE_ENDPOINT to the plugin), with a placeholder token that belongs to no application, so it fails with a refused connection and only warns:
+      # what is checked is that the mapping exists and that the plugin's mapping task ran on it and reached for the endpoint, not that anything was stored.
+      # The build file is edited here, after the checks above, because the Capacitor template builds release unminified.
+      - name: Minified release build, the mapping upload runs (placeholder token, unreachable endpoint)
+        working-directory: next/examples/playground/android
+        run: |
+          set -euo pipefail
+          # Never run with a token unless the generated block can redirect the uploads: otherwise they would go to the production API.
+          grep -q "System.getenv('BUGSEE_ENDPOINT')" app/build.gradle || { echo "the generated block does not read BUGSEE_ENDPOINT"; exit 1; }
+          grep -q 'minifyEnabled false' app/build.gradle || { echo "the template no longer says minifyEnabled false: update this step"; exit 1; }
+          perl -pi -e 's/minifyEnabled false/minifyEnabled true/' app/build.gradle
+          BUGSEE_APP_TOKEN=ci-placeholder-token BUGSEE_ENDPOINT=http://127.0.0.1:9 ./gradlew assembleRelease --console=plain 2>&1 | tee "$RUNNER_TEMP/minified.log"
+          test -s app/build/outputs/mapping/release/mapping.txt || { echo "no R8 mapping was written"; exit 1; }
+          grep -q '^> Task :app:uploadBugseeReleaseMapping$' "$RUNNER_TEMP/minified.log" || { echo "the mapping upload task did not run"; exit 1; }
+          grep -q 'processing mapping path=.*mapping\.txt' "$RUNNER_TEMP/minified.log" || { echo "the plugin did not process the mapping"; exit 1; }
+          grep -q 'Connection refused' "$RUNNER_TEMP/minified.log" || { echo "no upload reached for the unreachable endpoint"; exit 1; }
 
   playground-ios:
     needs: changes

@@ -71,16 +71,25 @@ export function checkMergedManifest(xml) {
 
 /**
  * Problems with the Bugsee artefacts in a `gradlew :app:dependencies [--configuration releaseRuntimeClasspath]` listing: every
- * com.bugsee:bugsee-android and bugsee-android-ndk node must be the pinned version, with no version conflict resolution (`->`) in either direction.
+ * com.bugsee:bugsee-android and bugsee-android-ndk node must be the pinned version, with no version conflict resolution (`->`) in either direction
+ * and no node that failed to resolve (`FAILED`). A version written as a rich constraint (`{strictly 7.7.0}`, `{require 7.7.0}`, `{prefer 7.7.0}`) is
+ * read as that version: `{strictly 7.7.0} -> 7.7.0` is a pin that held, not a conflict, while a result other than the requested version is.
  */
 export function checkSdkConvergence(listing, pinned) {
   const problems = [];
   const seen = new Set();
-  for (const m of listing.matchAll(/com\.bugsee:(bugsee-android(?:-ndk)?):([^\s]+)(?:\s+->\s+([^\s]+))?/g)) {
-    seen.add(m[1]);
-    const resolved = m[3] ?? m[2];
-    if (m[3] !== undefined) problems.push(`${m[1]} was requested as ${m[2]} and resolved to ${m[3]}`);
-    if (resolved !== pinned) problems.push(`${m[1]} resolves to ${resolved}, the pin is ${pinned}`);
+  for (const m of listing.matchAll(/com\.bugsee:(bugsee-android(?:-ndk)?)(?![\w-])(?::(\{[^}\n]*\}|[^\s{]+))?([^\n]*)/g)) {
+    const [, artefact, written, rest] = m;
+    seen.add(artefact);
+    const rich = written?.startsWith('{') ? /(?:strictly|require|prefer)\s+([^\s;}]+)/.exec(written) : null;
+    const requested = rich ? rich[1] : written?.startsWith('{') ? undefined : written;
+    const arrow = /->\s*([^\s]+)/.exec(rest)?.[1];
+    const failed = /\bFAILED\b/.test(rest);
+    if (failed) problems.push(`${artefact}${requested ? `:${requested}` : ''} failed to resolve (FAILED in the dependency listing)`);
+    const resolved = arrow ?? requested;
+    if (arrow !== undefined && requested !== undefined && (!rich || arrow !== requested)) problems.push(`${artefact} was requested as ${requested} and resolved to ${arrow}`);
+    if (resolved !== undefined && resolved !== pinned) problems.push(`${artefact} resolves to ${resolved}, the pin is ${pinned}`);
+    if (resolved === undefined && !failed) problems.push(`${artefact} has no readable version in the dependency listing`);
   }
   for (const artefact of ['bugsee-android', 'bugsee-android-ndk']) {
     if (!seen.has(artefact)) problems.push(`no com.bugsee:${artefact} artefact in the dependency listing`);

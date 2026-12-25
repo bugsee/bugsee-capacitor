@@ -155,7 +155,7 @@ final class DataRequestBroker {
                 return;
             }
             final long emittedAt = clock.wallMillis();
-            // Read BEFORE the placement is sampled: a page change in between is then seen at reply time (conservative).
+            // Read BEFORE the placement is read: a page change in between is then seen at reply time (conservative).
             final int placedUnder = currentPage();
             if (placedUnder == -1) {
                 answer(callback, null); // the generation cannot be read: the reply could never be trusted, so JS is not asked to walk the page
@@ -200,7 +200,7 @@ final class DataRequestBroker {
         final Pending entry = pending.remove(id);
         if (entry != null) {
             // A page change since the request was placed: the boxes would land where the earlier page or view was.
-            final boolean samePage = currentPage() == entry.page && entry.page != -1;
+            final boolean samePage = currentPage() == entry.page; // a request is never stored with -1 (answered null at once)
             answer(entry.callback, hasPayload && samePage ? payload : null);
         }
     }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CALL_STYLE, WRAP_STYLE } from './call-style';
+import { CALL_STYLE, WRAP_STYLE } from '../src/lib/call-style';
 
 describe('call-style', () => {
   it('pins the values that break a call with no spaces instead of widening the page', () => {
@@ -11,7 +11,7 @@ describe('call-style', () => {
   });
 
   it('is what the action list uses (a source check: the playground has no DOM test setup)', () => {
-    const source = readFileSync(new URL('../ActionList.tsx', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../src/ActionList.tsx', import.meta.url), 'utf8');
     expect(source).toMatch(/<pre\s+style=\{CALL_STYLE\}/);
     expect(source).toMatch(/<section[^>]*\.\.\.WRAP_STYLE/);
   });

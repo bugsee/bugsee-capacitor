@@ -1,6 +1,6 @@
 // Performance spans (contract A40): `Bugsee.startTransaction()` and the child spans below it. Native owns the span objects; JS holds
 // opaque handles. Every value is validated here before anything crosses the bridge; a reject carries a code only. A span that native no
-// longer holds (finished, evicted at the handle limit, a stop of the SDK, a page reload, the destruction of the plugin) answers
+// longer holds (finished, evicted at the handle limit, a stop of the SDK, a page reload, the destruction of the plugin instance) answers
 // `bugsee.<op>.stale`. There is deliberately no "active span": the SDKs keep it per native thread, and calls from JS do not run on a
 // thread the app controls, so a span is always reached through the object `startTransaction` or `startChild` returned.
 import { BugseeError, codeOf } from './core/index.js';
@@ -73,7 +73,7 @@ export interface ApmApi {
    * Starts a transaction (the root of a trace). `name` and `operation` are 1 to 1024 UTF-16 units; `attributes` are strings, finite
    * numbers or booleans. A bad argument rejects `bugsee.startTransaction.invalid`; native failing rejects `bugsee.startTransaction.failed`.
    * Native keeps at most 128 open spans: starting one more cancels the oldest, so a span that is never finished cannot pile up. A stop
-   * of the SDK, a page reload and the destruction of a plugin instance (both platforms) cancel its own open spans.
+   * of the SDK and a page reload cancel every open span; the destruction of a plugin instance cancels the spans it started (both platforms).
    */
   startTransaction(name: string, operation: string, attributes?: Readonly<Record<string, Scalar>>): Promise<Transaction>;
 }

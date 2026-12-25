@@ -1,7 +1,7 @@
 // Performance spans (A40): the four operations behind the bridge methods `startTransaction`, `startChildSpan`, `updateSpan` and
 // `finishSpan`. Native owns the spans; JS holds opaque handles. Every operation validates its input (a malformed argument is
 // `invalid`), then looks the handle up (`stale` when it is gone: finished, cancelled with its parent, evicted at the limit, or released
-// by a stop of the SDK or a page reload) and answers a code only. Nothing from an SDK object or a user value is carried out.
+// by a stop of the SDK, a page reload or the deallocation of the plugin instance that owns it) and answers a code only. Nothing from an SDK object or a user value is carried out.
 //
 // The SDK is called on main, in the order the calls arrived, and each operation answers from inside the hop. Spans are reached only
 // through their handle: nothing here reads or sets the SDK's per-thread active span.

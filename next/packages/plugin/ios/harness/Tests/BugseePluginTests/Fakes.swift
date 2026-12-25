@@ -445,6 +445,8 @@ final class FakeSpan: SpanModel {
     private(set) var status = 0
     var isFinished = false
     var noChild = false
+    /// Runs inside the SDK's child start.
+    var onStartChild: (() -> Void)?
     var childrenBornFinished = false
     /// Setters this SDK build lacks (`setDescription`, `setStatus`): the call is recorded and answers false.
     var lacksDescriptionSetter = false
@@ -464,6 +466,7 @@ final class FakeSpan: SpanModel {
     func startChild(operation: String, description: String?) -> SpanModel? {
         record("startChild:\(operation)|\(description ?? "nil")")
         if noChild { return nil }
+        onStartChild?()
         let child = FakeSpan(id: "\(spanId).\(children.count)", sampled: nil)
         child.isFinished = childrenBornFinished
         children.append(child)
@@ -484,6 +487,8 @@ final class SpanCallLog {
     private let lock = NSLock()
     var gives = true
     var bornFinished = false
+    /// Runs inside the SDK's start (the window between the SDK making a span and the plugin holding it).
+    var onStart: (() -> Void)?
     private(set) var started: [FakeSpan] = []
     private(set) var args: [String] = []
     private(set) var attributes: [[String: Any]?] = []
@@ -493,6 +498,7 @@ final class SpanCallLog {
         lock.lock(); defer { lock.unlock() }
         args.append("\(name)|\(operation)"); attributes.append(attrs); onMain.append(Thread.isMainThread)
         guard gives else { return nil }
+        onStart?()
         let span = FakeSpan(id: "s\(started.count + 1)", sampled: true)
         span.isFinished = bornFinished
         started.append(span)

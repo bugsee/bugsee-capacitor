@@ -136,7 +136,7 @@ export interface BugseeWrapperBridge {
    * the handle. `startTransaction` and `startChildSpan` reject `bugsee.<op>.unavailable` when the SDK gives no span (performance monitoring
    * off); on iOS `updateSpan` also rejects `bugsee.updateSpan.unavailable` when the SDK lacks the description or status setter (the other fields are still
    * applied and the handle stays held); every call that takes a handle rejects `bugsee.<op>.stale` once it is gone: finished, cancelled with its parent, evicted at the
-   * limit of 128 open spans, or released by a stop of the SDK, a page reload or the destruction of the plugin instance that started it.
+   * limit of 128 open spans, or released by a stop of the SDK, a page reload or the destruction of the plugin instance that started it (a child: its parent's).
    */
   startTransaction(options: { name: string; operation: string; attributesJson: string | null }): Promise<{ handle: string; spanId: string; traceId: string; sampled: boolean }>;
   startChildSpan(options: { handle: string; operation: string; description: string | null }): Promise<{ handle: string; spanId: string; traceId: string }>;

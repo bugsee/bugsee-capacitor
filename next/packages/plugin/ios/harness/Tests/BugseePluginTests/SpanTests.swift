@@ -426,7 +426,27 @@ final class SpanTests: XCTestCase {
         XCTAssertEqual(log.started.count, 0)
     }
 
-    func testAddingForAReleasedOwnerHoldsNothingAndTheAdmissionCancelsTheSpan() {
+    func testAnOwnerReleasedWhileTheSdkMakesTheSpanGetsItCancelledAndFailed() {
+        log.onStart = { [ops] in ops.releaseOwned(by: 971) }
+        XCTAssertFailure(run { ops.startTransaction(name: "n", operation: "o", attributesJson: nil, owner: 971, completion: $0) },
+                         "bugsee.startTransaction.failed")
+        drainMain()
+        XCTAssertEqual(log.started.count, 1)
+        XCTAssertEqual(log.started[0].status, 3, "the span the SDK made is cancelled")
+        XCTAssertEqual(rig.state.spanHandles.count, 0)
+    }
+
+    func testAnOwnerReleasedWhileTheSdkMakesAChildGetsItCancelledAndStale() {
+        let parent = beginOwned(981)
+        log.started[0].onStartChild = { [ops] in ops.releaseOwned(by: 981) }
+        XCTAssertFailure(child(parent), "bugsee.startChildSpan.stale")
+        drainMain()
+        XCTAssertEqual(log.started[0].children.count, 1)
+        XCTAssertEqual(log.started[0].children[0].status, 3)
+        XCTAssertEqual(rig.state.spanHandles.count, 0)
+    }
+
+    func testAddingForAReleasedOwnerHoldsNothing() {
         let table = SpanHandles()
         _ = table.removeOwned(by: 961)
         XCTAssertTrue(table.isReleased(owner: 961))

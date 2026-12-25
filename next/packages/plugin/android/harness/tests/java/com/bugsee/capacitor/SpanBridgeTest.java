@@ -37,6 +37,7 @@ public class SpanBridgeTest {
         SpanStatus status = SpanStatus.OK;
         boolean throwOnCall;
         boolean noChild;
+        Runnable onChild;
         boolean childrenBornFinished;
         boolean throwOnGetter;
         boolean throwOnIsFinished;
@@ -70,6 +71,9 @@ public class SpanBridgeTest {
             return child();
         }
         private Span child() {
+            if (onChild != null) {
+                onChild.run();
+            }
             if (noChild) {
                 return null;
             }
@@ -569,6 +573,51 @@ public class SpanBridgeTest {
         spans.releaseOwned(other);
         assertEquals(0, runtime.spans.size());
         spans.releaseOwned(other); // twice: nothing happens
+    }
+
+    @Test
+    public void aStartAfterTheInstanceIsDestroyedIsRefusedWithoutAskingTheSdk() {
+        final String parent = begin();
+        spans.releaseOwned(owner);
+        final int asked = startArgs.size();
+        assertReason(Outcome.Reason.FAILED, spans.startTransaction(owner, "late", "op", null));
+        assertEquals("the SDK is not asked", asked, startArgs.size());
+        assertReason(Outcome.Reason.STALE, spans.startChild(parent, "c", null));
+        assertEquals(0, runtime.spans.size());
+        assertTrue(started.get(0).finished);
+        assertEquals(1, started.size());
+        assertEquals("a refused start is still validated first", Outcome.Reason.INVALID, reasonOf(spans.startTransaction(owner, "", "op", null)));
+        final Object other = new Object();
+        assertTrue("another instance is unaffected", spans.startTransaction(other, "n", "o", null).isOk());
+    }
+
+    @Test
+    public void aTransactionTheSdkMadeWhileTheInstanceWasDestroyedIsCancelledAndRefused() {
+        doAnswer(inv -> {
+            final FakeSpan span = new FakeSpan("s" + nextId++, true);
+            started.add(span);
+            spans.releaseOwned(owner); // the destruction lands while the SDK is making the span
+            return span;
+        }).when(sdk).startTransaction(anyString(), anyString(), any());
+        assertReason(Outcome.Reason.FAILED, spans.startTransaction(owner, "n", "o", null));
+        assertEquals(SpanStatus.CANCELLED, started.get(0).status);
+        assertTrue(started.get(0).finished);
+        assertEquals(0, runtime.spans.size());
+    }
+
+    @Test
+    public void aChildTheSdkMadeWhileTheInstanceWasDestroyedIsCancelledAndAnswersStale() {
+        final String parent = begin();
+        started.get(0).onChild = () -> spans.releaseOwned(owner);
+        assertReason(Outcome.Reason.STALE, spans.startChild(parent, "c", null));
+        assertEquals(1, started.get(0).children.size());
+        assertTrue(started.get(0).children.get(0).finished);
+        assertEquals(SpanStatus.CANCELLED, started.get(0).children.get(0).status);
+        assertEquals(0, runtime.spans.size());
+    }
+
+    private static Outcome.Reason reasonOf(final Outcome o) {
+        return o.reason;
     }
 
     @Test

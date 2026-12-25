@@ -42,8 +42,22 @@ final class SpanHandles {
     private int stopSeq;
     private long evictions;
 
-    /** Holds {@code span}; entries evicted to make room are appended to {@code evicted} (oldest first) for the caller to cancel. */
+    /** The plugin instances that were destroyed (compared by identity, weakly held so a destroyed instance can be collected). */
+    private final java.util.Set<Object> released = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Object, Boolean>());
+
+    /** True once {@link #removeOwned} ran for {@code owner}: a start for it is refused. */
+    synchronized boolean isReleased(final Object owner) {
+        return owner != null && released.contains(owner);
+    }
+
+    /**
+     * Holds {@code span}; entries evicted to make room are appended to {@code evicted} (oldest first) for the caller to cancel.
+     * Null (nothing held, nothing evicted) when {@code owner} was destroyed: nobody could ever finish the span.
+     */
     synchronized String add(final Span span, final Object owner, final List<Entry> evicted) {
+        if (isReleased(owner)) {
+            return null;
+        }
         while (byHandle.size() >= MAX_LIVE) {
             final Iterator<Entry> oldest = byHandle.values().iterator();
             evicted.add(oldest.next());
@@ -91,7 +105,11 @@ final class SpanHandles {
         return gone;
     }
 
+    /** Marks {@code owner} destroyed (later adds for it are refused) and removes what it holds; returns the entries for the caller to cancel. */
     synchronized List<Entry> removeOwned(final Object owner) {
+        if (owner != null) {
+            released.add(owner);
+        }
         final List<Entry> gone = new ArrayList<>();
         final Iterator<Entry> it = byHandle.values().iterator();
         while (it.hasNext()) {

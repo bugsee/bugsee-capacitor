@@ -1524,6 +1524,17 @@ public class BridgeGlueTest {
     }
 
     @Test
+    public void aSpanStartAfterDestroyIsRefusedBeforeTheSdkIsAsked() {
+        final FakeCall before = new FakeCall().with("name", "n").with("operation", "o");
+        glue.startTransaction(before);
+        assertEquals("the SDK answers no span here", java.util.Arrays.asList("bugsee.startTransaction.unavailable"), before.rejects);
+        glue.onDestroy();
+        final FakeCall late = new FakeCall().with("name", "n").with("operation", "o");
+        glue.startTransaction(late);
+        assertEquals(java.util.Arrays.asList("bugsee.startTransaction.failed"), late.rejects);
+    }
+
+    @Test
     public void testNativeCrashResolvesAndTheSdkThrowIsNotSwallowed() {
         throwOnData = true;
         final FakeCall c = new FakeCall();

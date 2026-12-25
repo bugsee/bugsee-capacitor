@@ -96,15 +96,16 @@ trap '
   # the pids kept above, which a signal between starting a job and recording its pid would miss. Frozen first, so that nothing forks meanwhile.
   first=$(descendants "$$")
   # shellcheck disable=SC2086
-  kill -STOP $first 2>/dev/null || true
+  kill -STOP $first $pid $watchdog 2>/dev/null || true
   # Both lists: a process that exited between the two has left its children to pid 1, and they were stopped.
   # shellcheck disable=SC2086,SC2046
-  kill -KILL $first $(descendants "$$") 2>/dev/null || true
+  kill -KILL $first $(descendants "$$") $pid $watchdog 2>/dev/null || true # the recorded pids too: without ps the process table finds nothing
   # The record: what the CLI had printed and why the run ended. A run whose CLI was already reaped (the grace period of a timeout) has no
   # "stopped before it finished"; its timeout is what is told.
   # (An output that was being written when the signal came is not written again: a log that ends early is better than one that repeats itself.)
   if [ -z "$emitted" ] && [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
   if [ -n "$work" ] && [ -e "$work/timeout" ]; then warn "bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT (${limit}s) and was being stopped when the script itself received a stop signal."; fi
+  if [ "$stage" = finished ] && [ -n "$emitted" ] && [ ! -e "$work/timeout" ]; then warn "the script received a stop signal while it wrote the result; the log may end early."; fi
   if [ "$stage" = running ]; then warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."; fi
   cleanup
   exit 0

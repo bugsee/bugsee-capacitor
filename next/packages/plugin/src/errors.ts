@@ -93,17 +93,20 @@ function frameFrom(m: RegExpExecArray): Frame {
   return { function: cut(m[1] ?? '', MAX_FRAME_TEXT), file: cut(m[2] ?? '', MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
 }
 
+/** What a script location starts with (`https://`, `capacitor://`, `webpack-internal:///`, or an absolute path): no function name does. */
+const LOCATION_START = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/)/;
+
 /**
- * A JavaScriptCore / SpiderMonkey frame line (#188). When the text before the first `@` looks like a script location (it holds a `?` or a `://`,
- * which a function name practically never does), the frame has no function of its own and that `@` belongs to the file (an `@` in its query,
- * `https://h/a.js?u=a@b:1:2`, or in its path, `http://localhost:5173/@vite/client:1:2`): the whole line is the file. Not told apart: an `@` in
- * a path-only or relative file name (`/@fs/x/a.js:1:2`, `a.js#x@y:1:2`), and a function whose computed name contains `?` or `://`.
+ * A JavaScriptCore / SpiderMonkey frame line (#188). When the text before the first `@` starts like a script location (`https://`, any
+ * `scheme://`, or `/`), the frame has no function of its own and that `@` belongs to the file (an `@` in its query, `https://h/a.js?u=a@b:1:2`,
+ * in its path, `http://localhost:5173/@vite/client:1:2`, or userinfo): the whole line is the file. Not told apart: an `@` in a relative file name
+ * (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`; the text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped).
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);
   if (m === null) return undefined;
   const fn = m[1];
-  if (fn !== undefined && (fn.includes('?') || fn.includes('://'))) {
+  if (fn !== undefined && LOCATION_START.test(fn)) {
     const bare = BARE_LOCATION_FRAME.exec(line);
     if (bare !== null) return { function: '', file: cut(bare[1] ?? '', MAX_FRAME_TEXT), line: position(bare[2]), column: position(bare[3]) };
   }

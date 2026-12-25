@@ -309,6 +309,11 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('http://localhost:5173/@vite/client:1:2')).toEqual([{ function: '', file: 'http://localhost:5173/@vite/client', line: 1, column: 2 }]);
     expect(fileOf('/a.js?u=a@b:3:4\nf@https://h/c.js?u=a@b:5:6\ng@https://h/d.js?u=x:7:8')).toEqual(['/a.js', 'https://h/c.js', 'https://h/d.js']);
+    expect(parseStack('https://u:p@h/a.js:1:2')).toEqual([{ function: '', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('webpack-internal:///./src/@scope/a.js:1:2')).toEqual([{ function: '', file: 'webpack-internal:///./src/@scope/a.js', line: 1, column: 2 }]);
+    expect(parseStack('/@fs/x/a.js:1:2')).toEqual([{ function: '', file: '/@fs/x/a.js', line: 1, column: 2 }]);
+    // a function name with a `?` is still a function (only a location-looking start counts)
+    expect(parseStack('Foo?.bar@https://h/a.js:1:2')).toEqual([{ function: 'Foo?.bar', file: 'https://h/a.js', line: 1, column: 2 }]);
     // with a function, the first @ still splits
     expect(parseStack('f@https://h/c.js?u=a@b:5:6')).toEqual([{ function: 'f', file: 'https://h/c.js', line: 5, column: 6 }]);
     expect(parseStack('a/b<@https://h/e.js:1:1')).toEqual([{ function: 'a/b<', file: 'https://h/e.js', line: 1, column: 1 }]);
@@ -428,6 +433,12 @@ describe('debug ids', () => {
     const d = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/assets/app.js?v=2:1:5)\n    at b (https://localhost/assets/app.js?v=1:2:5)'), true);
     expect(d.frames.map((f) => f.debug_id)).toEqual(['id-v2', 'id-v1']);
     expect(d.debug_ids).toEqual({ 'https://localhost/assets/app.js': 'id-v2' });
+  });
+  it('a registration whose top JavaScriptCore frame has no function and an @ in its URL matches a frame of the same file', () => {
+    registry._bugseeDebugIds = { 'https://localhost/a.js?u=a@b:1:1\nf@https://localhost/z.js:2:2': 'id-at' };
+    const d = buildDocument(errorWith('E', 'm', 'g@https://localhost/a.js?u=c@d:3:4'), true);
+    expect(d.frames[0]?.debug_id).toBe('id-at');
+    expect(d.debug_ids).toEqual({ 'https://localhost/a.js': 'id-at' });
   });
   it('matches a registration without a query to frames that carry one, and the other way round', () => {
     registry._bugseeDebugIds = { 'Error\n    at x (https://localhost/a.js:1:1)': 'id-plain', 'Error\n    at x (https://localhost/b.js?t=9:1:1)': 'id-b' };

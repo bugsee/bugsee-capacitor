@@ -87,10 +87,10 @@ export function checkSdkConvergence(listing, pinned) {
     // The version a rich constraint names: its preference when it has one (`{strictly [7.0,8.0[; prefer 7.7.0}`), else the first strictly/require/prefer.
     const rich = isRich ? (/prefer\s+([^\s;}]+)/.exec(written) ?? /(?:strictly|require)\s+([^\s;}]+)/.exec(written)) : null;
     const requested = rich ? rich[1] : isRich ? undefined : written;
-    const arrow = /->\s*([^\s]+)/.exec(rest)?.[1];
+    const arrow = /->\s*(project\s+\S+|\S+)/.exec(rest)?.[1];
     const failed = /\bFAILED\b/.test(rest);
-    // A range (`[7.0,8.0[`, `7.+`) is not a version to compare with the result: only what it resolved to counts.
-    const range = requested !== undefined && /[[\]()+,]/.test(requested);
+    // A range (`[7.0,8.0[`, `7.+`, `latest.release`) is not a version to compare with the result: only what it resolved to counts.
+    const range = requested !== undefined && (/[[\]()+,]/.test(requested) || /^latest\./.test(requested));
     if (failed) problems.push(`${artefact}${requested ? `:${requested}` : ''} failed to resolve (FAILED in the dependency listing)`);
     const resolved = arrow ?? requested;
     if (arrow !== undefined && requested !== undefined && !range && (!rich || arrow !== requested)) problems.push(`${artefact} was requested as ${requested} and resolved to ${arrow}`);

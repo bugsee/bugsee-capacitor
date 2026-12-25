@@ -112,10 +112,16 @@ describe('checkSdkConvergence', () => {
     expect(checkSdkConvergence(moved, '7.7.0')).toEqual(['bugsee-android resolves to 7.9.0, the pin is 7.7.0']);
   });
   it('judges a plain dynamic version only by what it resolved to', () => {
-    for (const written of ['7.+', '[7.0,8.0)']) {
+    for (const written of ['7.+', '[7.0,8.0)', 'latest.release']) {
       expect(checkSdkConvergence(LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', `+--- com.bugsee:bugsee-android:${written} -> 7.7.0\n`), '7.7.0')).toEqual([]);
       expect(checkSdkConvergence(LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', `+--- com.bugsee:bugsee-android:${written} -> 7.9.0\n`), '7.7.0')).toEqual(['bugsee-android resolves to 7.9.0, the pin is 7.7.0']);
     }
+  });
+  it('names a project substitution as such', () => {
+    expect(checkSdkConvergence(LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:7.7.0 -> project :sdk\n'), '7.7.0')).toEqual([
+      'bugsee-android was requested as 7.7.0 and resolved to project :sdk',
+      'bugsee-android resolves to project :sdk, the pin is 7.7.0',
+    ]);
   });
   it('skips a node that was only declared (n) and does not count it as seen', () => {
     expect(checkSdkConvergence('+--- com.bugsee:bugsee-android (n)\n+--- com.bugsee:bugsee-android-ndk:7.6.0 (n)\n', '7.7.0')).toEqual([

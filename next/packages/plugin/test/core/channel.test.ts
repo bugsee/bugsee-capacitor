@@ -1411,6 +1411,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await status('Launching');
     await flushMicrotasks(20);
     expect(b.events).toEqual(['begin', 'submitted']); // the breadcrumb flush is not held back by the slow log filter
+    expect(logCalls).toBe(1); // A's filter has started
     await status('Stopping'); // closes while A's decision is pending: A goes back
     gateA.resolve({ drop: false, event: { tag: '', message: 'A', level: LOG_LEVEL.Info } });
     await flushMicrotasks(50);
@@ -1489,6 +1490,8 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     f.set('log', (() => ((filterCalls += 1), gate.promise)) as never);
     const w = watcher();
     const outcome = channel.log({ message: 'D', level: LOG_LEVEL.Info }, w.watch); // direct: the filter is slow
+    await Promise.resolve();
+    expect(filterCalls).toBe(1); // the filter has started
     await status('Stopping');
     gate.resolve({ drop: false, event: { tag: '', message: 'D', level: LOG_LEVEL.Info } });
     expect(await outcome).toBe('queued');

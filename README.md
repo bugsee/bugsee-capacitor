@@ -20,7 +20,7 @@ What the package does is described in [`next/docs/status.md`](next/docs/status.m
 ## Versions
 
 All pinned in [`next/versions.json`](next/versions.json), the one place they are set (`next/tests/pins.test.ts` fails when a copy disagrees,
-and `next/tests/readme.test.ts` fails when this README disagrees).
+and `next/tests/readme.test.ts` fails when the versions, minimums and links in the tables, lists and API overview of this README disagree with the pinned files and the facade).
 
 | What | Version |
 |---|---|
@@ -53,12 +53,12 @@ The package is ESM only: import it through your bundler (Vite, webpack, Rollup).
 
 ### iOS: Swift Package Manager or CocoaPods
 
-- **SPM**: `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
+- **SPM** (Capacitor 7 and 8 hosts; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
   `exact: "7.2.0"`. The wrapper uses an SDK interface that has no compatibility promise, so the SDK version is exact, not a range.
-- **CocoaPods** (a Capacitor 6 project that still uses Pods): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
+- **CocoaPods** (Capacitor 6): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
   checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
   The plugin folder must be writable. `BUGSEE_IOS_SDK_ZIP` points it at a local copy of the zip to install offline.
-- Deployment target 15.0: the Capacitor 6 and 7 templates default to lower values, so raise it in your app.
+- Deployment target 15.0: the Capacitor 6 template defaults to 13.0, so raise it in your app (the Capacitor 7 template was not checked).
 
 ### Android
 
@@ -75,7 +75,7 @@ npx bugsee-capacitor setup --undo      # removes exactly what it added
 `npx bugsee-capacitor setup --help` lists the options (`--android`, `--ios`, `--ios-mode post-action|dsym-phase|both`, `--ios-target`,
 `--ios-configuration`, `--root`). The command is idempotent and never writes your app token: it tells you where the token goes.
 It refuses, without changing a file, when it cannot edit a project safely (for example an Android Gradle plugin older than 8.6.0 or a Kotlin
-script build file); the docs below give the manual steps.
+script build file); the docs below give the manual steps (the Bugsee Gradle plugin also needs the Kotlin Gradle plugin on the build classpath, even in a Java-only app, which the command adds).
 
 - **Android Gradle plugin** (`com.bugsee.android.gradle` 4.1.2, required for build-time upload of the R8 mapping, native symbols and build
   registration; the app, not the Capacitor plugin, applies it; it needs Android Gradle plugin 8.6.0 or later and Gradle 8.7 or later, so a Capacitor 6
@@ -106,7 +106,7 @@ Failures reject with a code only (`bugsee.<op>.<invalid|unavailable|failed|stale
 
 ### API at a glance
 
-`src/index.ts` is the whole public API: the values `Bugsee`, `LogLevel`, `BugseeError`, `LIFECYCLE_EVENT_NAMES`, and the types of the facade.
+`next/packages/plugin/src/index.ts` is the whole public API: the values `Bugsee`, `LogLevel`, `BugseeError`, `LIFECYCLE_EVENT_NAMES`, and the types of the facade.
 (`bugsee-capacitor/testing` is a separate entry point for tests that inject a mock bridge.)
 
 ```ts
@@ -157,7 +157,7 @@ options and then do nothing; the web platform as a whole is listed as not starte
 ### Known limits
 
 - Console lines of the WebView can reach the native log capture as well, so a line can appear twice, and `setLogFilter` does not reach the native
-  copy (redaction gap, tracked as [#158](https://github.com/bugsee/bugsee-capacitor/issues/158); details in [`next/docs/design.md`](next/docs/design.md)).
+  copy (redaction gap, tracked as [#158](https://github.com/bugsee/bugsee-capacitor/issues/158) for Android and [#163](https://github.com/bugsee/bugsee-capacitor/issues/163) for the iOS copy; details in [`next/docs/design.md`](next/docs/design.md)).
 - Capacitor logs plugin payloads in debug builds, so a token passed to `launch` can show up in logcat or the Xcode console of a debug build.
 - Nothing has run against a real token yet; the current verification state is in [`next/docs/status.md`](next/docs/status.md).
 

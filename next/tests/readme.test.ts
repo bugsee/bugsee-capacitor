@@ -1,5 +1,7 @@
-// Drift guard for the root README.md: the versions it states equal versions.json and the pinned build files, every `Bugsee.<name>(` of its
-// API overview exists on the facade, and every relative link points at a file that exists.
+// Drift guard for the root README.md. It checks: the rows of its version table and the version texts of its install section against
+// versions.json and the pinned build files; the minimums it states for the Gradle plugin against the setup command; the package state it states
+// (private, 0.0.0); that every `Bugsee.<name>(` of its API overview is a function of the facade; and that every relative link and every
+// code-formatted `next/` path exists. Other prose is not checked.
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -10,15 +12,16 @@ const repo = resolve(root, '..');
 const pins = JSON.parse(readFileSync(join(root, 'versions.json'), 'utf8'));
 const plugin = join(root, 'packages/plugin');
 const readme = readFileSync(join(repo, 'README.md'), 'utf8');
+/** The table row whose first cell starts with `label`. */
 const row = (label: string): string => {
-  const line = readme.split('\n').find((l) => l.startsWith('| ') && l.includes(label));
+  const line = readme.split('\n').find((l) => l.startsWith(`| ${label}`));
   if (!line) throw new Error(`README table row not found: ${label}`);
   return line;
 };
 
 describe('README.md matches the pinned files', () => {
   it('iOS SDK and SPM tag', () => {
-    const r = row('Bugsee iOS SDK');
+    const r = row('Bugsee iOS SDK |');
     expect(r).toContain(`| ${pins.ios.sdk} (`);
     expect(r).toContain(pins.ios.spmUrl);
     expect(r).toContain(`tag ${pins.ios.spmTag}`);
@@ -27,22 +30,27 @@ describe('README.md matches the pinned files', () => {
   });
   it('Android SDK and NDK artifact, as declared in android/build.gradle', () => {
     const gradle = readFileSync(join(plugin, 'android/build.gradle'), 'utf8');
-    expect(row('Bugsee Android SDK')).toMatch(new RegExp(`\\| ${pins.android.sdk.replace(/\./g, '\\.')} \\*?\\|?$`));
+    expect(row('Bugsee Android SDK (')).toContain(`| ${pins.android.sdk} |`);
     expect(pins.android.ndk).toBe(pins.android.sdk);
     expect(gradle).toContain(`"com.bugsee:bugsee-android:${pins.android.sdk}"`);
     expect(gradle).toContain(`"com.bugsee:bugsee-android-ndk:${pins.android.ndk}"`);
     expect(readme).toContain(`both ${pins.android.sdk}`);
   });
   it('Gradle plugin, in the table and wherever the text names it', () => {
-    expect(row('Gradle plugin')).toContain(`| ${pins.android.gradlePlugin} |`);
-    expect([...readme.matchAll(/com\.bugsee\.android\.gradle`? ([0-9]+\.[0-9]+\.[0-9]+[^\s,)]*)/g)].map((m) => m[1])).toEqual([pins.android.gradlePlugin]);
+    expect(row('Bugsee Android Gradle plugin (')).toContain(`| ${pins.android.gradlePlugin} |`);
+    // Every dotted version number on a line that names the plugin (`com.bugsee.android.gradle`, "Gradle plugin") must be the pin; the
+    // minimums on those lines (AGP 8.6.0, Gradle 8.7) are the setup command's and are checked in the next test.
+    const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Android Gradle plugin|Gradle plugin/.test(l) && !/8\.6\.0|8\.7/.test(l));
+    const versions = lines.flatMap((l) => [...l.matchAll(/\b\d+\.\d+\.\d+\b/g)].map((m) => m[0]));
+    expect(versions.length).toBeGreaterThan(1);
+    for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
   });
   it('iOS deployment target, minSdk floor, peer range and Node range', () => {
-    expect(row('iOS deployment target')).toContain(`| ${pins.ios.deploymentTarget} |`);
+    expect(row('iOS deployment target |')).toContain(`| ${pins.ios.deploymentTarget} |`);
     expect(readme).toContain(`Deployment target ${pins.ios.deploymentTarget}:`);
-    expect(row('Android `minSdk`')).toContain(`floor is ${pins.android.minSdkFloor};`);
-    expect(row('@capacitor/core')).toContain(`| ${pins.hosts.capacitorCore} |`);
-    expect(row('Node')).toContain(`| ${pins.hosts.node} |`);
+    expect(row('Android `minSdk` |')).toContain(`floor is ${pins.android.minSdkFloor};`);
+    expect(row('`@capacitor/core` (peer)')).toContain(`| ${pins.hosts.capacitorCore} |`);
+    expect(row('Node (')).toContain(`| ${pins.hosts.node} |`);
     const pkg = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
     expect(pkg.peerDependencies['@capacitor/core']).toBe(pins.hosts.capacitorCore);
     expect(pkg.engines.node).toBe(pins.hosts.node);
@@ -52,10 +60,22 @@ describe('README.md matches the pinned files', () => {
     expect(pinsFile).toContain('MIN_AGP = [8, 6, 0]');
     expect(pinsFile).toContain('MIN_GRADLE = [8, 7, 0]');
     expect(readme).toContain('8.6.0 or later and Gradle 8.7 or later');
+    expect(readme).toContain('older than 8.6.0');
   });
-  it('the legacy package it points to is the root one and is not published by this package', () => {
-    expect(existsSync(join(repo, 'version.txt'))).toBe(true);
-    expect(JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8')).private).toBe(true);
+  it('the install section: SDK zip version, swift-pm range, Node for the workspace, package state and tarball name', () => {
+    const pod = readFileSync(join(plugin, 'BugseeCapacitor.podspec'), 'utf8');
+    expect(pod).toContain(`Bugsee-${pins.ios.sdk}.zip`);
+    expect(readme).toContain(`xcframework zip for ${pins.ios.sdk}`);
+    expect(readFileSync(join(plugin, 'Package.swift'), 'utf8')).toContain('"6.0.0"..<"9.0.0"');
+    expect(readme).toContain('(6.0.0 up to, not including, 9.0.0)');
+    const workspaceNode = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).engines.node as string;
+    expect(workspaceNode).toBe('>=22.12.0');
+    expect(readme).toContain('Node 22.12 or later');
+    const pkg = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
+    expect(pkg.private).toBe(true);
+    expect(readme).toContain(`version \`${pkg.version}\``);
+    expect(readme.match(/bugsee-capacitor-([0-9.]+)\.tgz/g)).toEqual([`bugsee-capacitor-${pkg.version}.tgz`, `bugsee-capacitor-${pkg.version}.tgz`]);
+    expect(readFileSync(join(repo, 'version.txt'), 'utf8')).toContain('ANDROID_GRADLE_PLUGIN_VERSION');
   });
 });
 

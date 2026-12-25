@@ -96,7 +96,7 @@ function frameFrom(m: RegExpExecArray): Frame {
  * protocol-relative path (a `/` that does not start SpiderMonkey's `/<` anonymous-function marker, or `//<`). A function name practically never does;
  * one that did would be read as a file.
  */
-const LOCATION_START = /^(?:(?:blob:)?[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/(?!\/?<))/;
+const LOCATION_START = /^(?:(?:blob:)?[a-z][a-z0-9+.-]*:\/\/|\/(?!\/?<))/i;
 
 /**
  * A JavaScriptCore / SpiderMonkey frame line (#188). When the text before the first `@` (the first one that still leaves a `:line:col`
@@ -104,9 +104,9 @@ const LOCATION_START = /^(?:(?:blob:)?[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/(?!\/?<))/;
  * (`https://h/a.js?u=a@b:1:2`), path (`http://localhost:5173/@vite/client:1:2`), fragment or userinfo. The whole line before `:line:col` is
  * then the file, and the userinfo of a URL is kept as written.
  *
- * Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a URL without `//` (`data:`, `about:`, `javascript:`), in a line with leading whitespace or
- * a BOM (engines do not indent these frames), behind an upper-case `BLOB:` or in an opaque `blob:null/` URL. The text before the `@` is
- * then read as the function, so a query there reaches `function`, which is not stripped.
+ * Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a URL without `//` (`data:`, `about:`,
+ * `javascript:`), in a line with leading whitespace or a BOM (engines do not indent these frames) or in an opaque `blob:null/` URL. The
+ * text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);

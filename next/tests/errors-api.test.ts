@@ -339,11 +339,11 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('\ufeffhttps://h/a.js?u=a@b:1:2')).toEqual([{ function: '\ufeffhttps://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('about:srcdoc?x=a@b:1:2')).toEqual([{ function: 'about:srcdoc?x=a', file: 'b', line: 1, column: 2 }]);
-    expect(parseStack('BLOB:HTTPS://h/a.js?u=a@b:1:2')).toEqual([{ function: 'BLOB:HTTPS://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('blob:null/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:null/uuid?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('  https://h/a.js?u=a@b:1:2')).toEqual([{ function: '  https://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
   });
-  it('a blob: URL with an @ in its query or fragment is a location', () => {
+  it('a blob: URL with an @ in its query or fragment is a location, whatever the case of the scheme', () => {
+    expect(parseStack('BLOB:HTTPS://h/a.js?u=a@b:1:2')[0]?.file).toBe('BLOB:HTTPS://h/a.js');
     expect(parseStack('blob:https://h/uuid?u=a@b:1:2')[0]).toEqual({ function: '', file: 'blob:https://h/uuid', line: 1, column: 2 });
     expect(parseStack('blob:https://h/uuid#a@b:1:2')[0]?.file).toBe('blob:https://h/uuid');
   });

@@ -121,7 +121,7 @@ bugsee {
 ```
 
 - **The plugin does not read `BUGSEE_ENDPOINT` by itself**, unlike the iOS helpers (see [`ios-dsym-upload.md`](ios-dsym-upload.md)). Without a setting in
-  the block it uploads to the production API, and a token that belongs to another backend is rejected there. The block that
+  the block (or in `android/bugsee.properties`, below) it uploads to the production API, and a token that belongs to another backend is rejected there. The block that
   `npx bugsee-capacitor setup` writes passes `BUGSEE_ENDPOINT` on when the variable is set in the build's environment (empty or blank counts as unset), the same way it passes
   `BUGSEE_APP_TOKEN`: `BUGSEE_ENDPOINT=https://<backend base URL> ./gradlew assembleRelease`. A block written by hand or by an earlier version of the setup has
   no such line: run `npx bugsee-capacitor setup --android` again (it replaces its own block), or add the lines yourself:
@@ -200,6 +200,8 @@ Gradle plugin and `ndk { enabled = true }`. It writes no token or endpoint: set 
 Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playground release build is not minified, so it uploads no mapping.
 
 ## Not verified
+
+The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and rests on the plugin's documented `endpoint` setting; no Gradle build has run with it yet.
 
 A real upload to the Bugsee backend and a symbolicated crash report were not run: the checks above ran with no token, and the token path only against a stand-in
 `bugsee-cli` that recorded its arguments. Not run, with or without the plugin: an upload of the crash bundle, a crash that is symbolicated after a real upload, a native crash on a physical device (the run above was on an emulator), a native crash before `Bugsee.launch`, a fault raised inside native code (the run sent a signal to the app from outside), Android versions other than API 35, ABIs other than arm64, crash-signal masks other than 63, a build with `ndk { enabled = false }` (the Playground sets it to true), and non-default NDK launch options other than `detectCrashNdk: false`.

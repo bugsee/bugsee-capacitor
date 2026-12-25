@@ -283,16 +283,55 @@ public class ReportHandlerTest {
             pipeline.complete("rh-" + (i + 1), false);
         }
         assertEquals(60, done.get());
-        assertTrue("no window fell under " + ReportHandlerPipeline.MIN_USEFUL_DEADLINE_MS + " ms: " + lowest, lowest >= ReportHandlerPipeline.LIVE_DEADLINE_MS - ReportHandlerPipeline.MAX_CHAIN_MS);
+        assertTrue("the lowest window was " + lowest + " ms, expected at least 10000", lowest >= 10_000L);
     }
 
     @Test
     public void aRunThatIsStillInFlightIsNotCutShort() {
         handler(true, false);
         pipeline.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE); // t = 0
-        nowMs = ReportHandlerPipeline.MAX_CHAIN_MS + 1_000;
+        nowMs = 11_000;
         pipeline.dispatch(false, report("b", IssueType.Bug), false, () -> { }, LIVE); // the first is still out: this one waited behind it
-        assertEquals(Long.toString(ReportHandlerPipeline.LIVE_DEADLINE_MS - nowMs), emitted.get(1)[4]);
+        assertEquals("9000", emitted.get(1)[4]);
+    }
+
+    @Test
+    public void aSlowAnsweredDeliveryStillCostsTheNextOneItsWaitInTheLine() {
+        handler(true, false);
+        pipeline.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE); // t = 0
+        nowMs = 15_000;
+        pipeline.complete("rh-1", false); // answered in time, but the next report has been queued behind it since the start
+        nowMs = 15_100;
+        pipeline.dispatch(false, report("b", IssueType.Bug), false, () -> { }, LIVE);
+        assertEquals("4900", emitted.get(1)[4]);
+    }
+
+    @Test
+    public void theBurstCapScalesWithAShorterOption() {
+        handler(true, false);
+        seconds = 12; // an 8 s window
+        long lowest = Long.MAX_VALUE;
+        for (int i = 0; i < 40; i++) {
+            nowMs = i * 1_000L;
+            final int before = emitted.size();
+            pipeline.dispatch(false, report("s" + i, IssueType.Bug), false, () -> { }, LIVE);
+            assertEquals("report " + i + " was asked", before + 1, emitted.size());
+            lowest = Math.min(lowest, Long.parseLong(emitted.get(before)[4]));
+            nowMs += 500;
+            pipeline.complete("rh-" + (i + 1), false);
+        }
+        assertTrue("the lowest window was " + lowest + " ms, expected at least 4000", lowest >= 4_000L);
+    }
+
+    @Test
+    public void aFailedDeliveryKeepsTheRunGoingForTheNextOne() {
+        handler(true, false);
+        pipeline.dispatch(false, report("a", IssueType.Bug), false, () -> { }, LIVE);
+        nowMs = 12_000;
+        pipeline.complete("rh-1", true); // JS answered failed: the report is stripped, the run is not cut
+        nowMs = 12_100;
+        pipeline.dispatch(false, report("b", IssueType.Bug), false, () -> { }, LIVE);
+        assertEquals("7900", emitted.get(1)[4]);
     }
 
     @Test
@@ -1073,8 +1112,8 @@ public class ReportHandlerTest {
         runtime.reportHandlers.setClock(() -> 0L);
         final Object[][] cases = {
             {"12", "8000"}, {" 12 ", "8000"}, {"12.0", "8000"}, {"1.2e1", "8000"}, {"60", "20000"}, {"0", "20000"}, {"-3", "20000"},
-            {"1e20", "20000"}, {"12.5", "20000"}, // not whole: as a number, the default
-            {"x", "2000"}, {"", "2000"}, {"12s", "2000"}, {"NaN", "2000"}, {"1d", "2000"}, {"0x10", "2000"}, {Boolean.TRUE, "2000"},
+            {"1e20", "20000"}, {"12.5", "2000"}, // text that is not whole: a short window (a number that is not whole is read as before: the default)
+            {"0.5", "2000"}, {"x", "2000"}, {"", "2000"}, {"12s", "2000"}, {"NaN", "2000"}, {"1d", "2000"}, {"0x10", "2000"}, {Boolean.TRUE, "2000"},
         };
         for (int i = 0; i < cases.length; i++) {
             options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, cases[i][0]);

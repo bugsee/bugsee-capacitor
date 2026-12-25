@@ -1011,11 +1011,10 @@ final class BridgeOps {
         });
     }
 
-    /** What the pipeline reads for its deadline: the option the host or the SDK holds, or null when it cannot be read. */
     private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern.compile("[+-]?\\d+(\\.\\d+)?([eE][+-]?\\d+)?");
 
     /**
-     * The SDK's per-callback timeout in seconds: a number, or text holding one (a host may supply the option as text). Absent: null (the default).
+     * What the pipeline reads for its deadline: the SDK's per-callback timeout in seconds: a number, or text holding one (a host may supply the option as text). Absent: null (the default).
      * Present but neither: {@link ReportHandlerPipeline#OPTION_UNPARSEABLE}, because the SDK may then wait less than native assumes, so native takes a short window.
      */
     private Integer handlerTimeoutSeconds() {
@@ -1032,6 +1031,9 @@ final class BridgeOps {
             }
             try {
                 value = Double.valueOf(text);
+                if (((Double) value) != Math.rint((Double) value)) {
+                    return ReportHandlerPipeline.OPTION_UNPARSEABLE; // not whole ("0.5"): the SDK may round it down, so no guess at the default
+                }
             } catch (final NumberFormatException e) {
                 return ReportHandlerPipeline.OPTION_UNPARSEABLE;
             }
@@ -1039,7 +1041,7 @@ final class BridgeOps {
             return ReportHandlerPipeline.OPTION_UNPARSEABLE;
         }
         final Long whole = PayloadJson.integral(value);
-        return whole == null || whole > Integer.MAX_VALUE || whole < Integer.MIN_VALUE ? null : Integer.valueOf(whole.intValue());
+        return whole == null || whole > Integer.MAX_VALUE || whole <= Integer.MIN_VALUE ? null : Integer.valueOf(whole.intValue());
     }
 
     /** The shared deadline thread, for the pieces that arm a timer without owning a {@link BridgeOps}. */

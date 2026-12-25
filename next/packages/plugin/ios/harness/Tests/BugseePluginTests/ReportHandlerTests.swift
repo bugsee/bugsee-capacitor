@@ -218,15 +218,35 @@ final class ReportHandlerTests: XCTestCase {
             pipeline.complete(handle: "rh-\(i + 1)", failed: false)
         }
         XCTAssertEqual(done, 60)
-        XCTAssertGreaterThanOrEqual(lowest, Int((ReportHandlerPipeline.liveDeadline - ReportHandlerPipeline.maxChain) * 1000))
+        XCTAssertGreaterThanOrEqual(lowest, 10_000)
     }
 
     func testARunThatIsStillInFlightIsNotCutShort() {
         pipeline.setPhases(before: true, after: false)
         ask(HandlerFake("a")) {}   // t = 0
-        now = ReportHandlerPipeline.maxChain + 1
+        now = 11
         ask(HandlerFake("b")) {}   // the first is still out: this one waited behind it
-        XCTAssertEqual(sent.events[1].deadlineMs, Int((ReportHandlerPipeline.liveDeadline - now) * 1000))
+        XCTAssertEqual(sent.events[1].deadlineMs, 9_000)
+    }
+
+    func testASlowAnsweredDeliveryStillCostsTheNextOneItsWaitInTheLine() {
+        pipeline.setPhases(before: true, after: false)
+        ask(HandlerFake("a")) {}   // t = 0
+        now = 15
+        pipeline.complete(handle: "rh-1", failed: false)   // answered in time, but the next report has been queued behind it since the start
+        now = 15.1
+        ask(HandlerFake("b")) {}
+        XCTAssertEqual(sent.events[1].deadlineMs, 4_900)
+    }
+
+    func testAFailedDeliveryKeepsTheRunGoingForTheNextOne() {
+        pipeline.setPhases(before: true, after: false)
+        ask(HandlerFake("a")) {}
+        now = 12
+        pipeline.complete(handle: "rh-1", failed: true)
+        now = 12.1
+        ask(HandlerFake("b")) {}
+        XCTAssertEqual(sent.events[1].deadlineMs, 7_900)
     }
 
     func testTheMarkerIsWrittenOutsideTheStateLockAndTheLaterWriteWins() {

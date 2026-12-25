@@ -107,10 +107,6 @@ final class ReportHandlerPipeline {
     /// The SDK runs its callbacks one at a time and counts the time a callback waits in the line against that callback's own bound, so a delivery
     /// that follows another straight away has less of the window than a fresh one. Deliveries closer together than this are one run of the line.
     static let chainGap: TimeInterval = 2
-    /// A run of the line whose last delivery was answered in time is counted for at most this long: a longer burst of back-to-back deliveries starts
-    /// a new run, so a late report of a burst is not left under the minimum window for time it did not spend waiting. A run whose last delivery
-    /// failed (the deadline, a page start) is not cut: the next one really did wait behind a hung one.
-    static let maxChain: TimeInterval = 10
     /// How long after a JS `launch` the page has to call `setReportHandler` before a handler kept from the run before is dropped.
     static let launchGrace: TimeInterval = 10
 
@@ -146,6 +142,7 @@ final class ReportHandlerPipeline {
     private var lastEnd: TimeInterval?
     private var lastReportId = ""
     private var lastFailed = false
+    private var lastStart: TimeInterval = 0
 
     init(state: ReportHandlerState, page: @escaping () -> Int, scheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
         self.state = state
@@ -235,7 +232,13 @@ final class ReportHandlerPipeline {
         let now = clock()
         // The after phase of the report whose delivery just ended did not exist yet while that one ran, so it cannot have waited behind it.
         let ownAfter = after && !reportId.isEmpty && reportId == lastReportId && lastEnd != nil
-        if handles.isEmpty, ownAfter || (!lastFailed && now - chainStart >= Self.maxChain) || (lastEnd.map({ now - $0 >= Self.chainGap }) ?? true) { chainStart = now }
+        if handles.isEmpty, ownAfter || (lastEnd.map({ now - $0 >= Self.chainGap }) ?? true) {
+            chainStart = now
+        } else if handles.isEmpty, !lastFailed, now - chainStart >= Self.liveDeadline / 2 {
+            // A long run of answered deliveries: only the delivery just before this one is counted as time spent waiting in the line.
+            chainStart = max(chainStart, lastStart)
+        }
+        lastStart = now
         let window = Self.liveDeadline - (now - chainStart)
         counter += 1
         let id = Self.handlePrefix + String(counter)

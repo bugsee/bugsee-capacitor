@@ -47,12 +47,6 @@ final class ReportHandlerPipeline {
      * follows another straight away has less of the window than a fresh one. Deliveries closer together than this are one run of the line.
      */
     static final long CHAIN_GAP_MS = 2_000L;
-    /**
-     * A run of the line whose last delivery was answered in time is counted for at most this long: a longer burst of back-to-back deliveries starts
-     * a new run, so a late report of a burst is not left under the minimum window for time it did not spend waiting. A run whose last delivery
-     * failed (the deadline, a page start) is not cut: the next one really did wait behind a hung one.
-     */
-    static final long MAX_CHAIN_MS = 10_000L;
     /** How long after a JS {@code launch} the page has to call {@code setReportHandler} before a handler kept from the run before is dropped. */
     static final long LAUNCH_GRACE_MS = 10_000L;
 
@@ -111,6 +105,7 @@ final class ReportHandlerPipeline {
     private long lastEnd;
     private boolean ended;
     private boolean lastFailed;
+    private long lastStart;
     private String lastReportId = "";
 
     ReportHandlerPipeline(final ReportHandlerState state, final Page page, final Emitter emitter, final BridgeOps.Scheduler scheduler) {
@@ -333,9 +328,13 @@ final class ReportHandlerPipeline {
         final long now = clock.nowMs();
         synchronized (chainLock) {
             final boolean ownAfter = after && ended && !reportId.isEmpty() && reportId.equals(lastReportId);
-            if (handles.isEmpty() && (!ended || ownAfter || now - lastEnd >= CHAIN_GAP_MS || (!lastFailed && now - chainStart >= MAX_CHAIN_MS))) {
+            if (handles.isEmpty() && (!ended || ownAfter || now - lastEnd >= CHAIN_GAP_MS)) {
                 chainStart = now;
+            } else if (handles.isEmpty() && !lastFailed && now - chainStart >= windowMs / 2L) {
+                // A long run of answered deliveries: only the delivery just before this one is counted as time spent waiting in the line.
+                chainStart = Math.max(chainStart, lastStart);
             }
+            lastStart = now;
             return windowMs - (now - chainStart);
         }
     }

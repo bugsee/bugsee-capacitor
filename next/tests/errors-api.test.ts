@@ -402,6 +402,10 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('f@https://h/a.js?r=x@https://y:1:2')).toEqual([{ function: 'f', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('https://u:p@h/a.js?r=x@https://y:1:2')).toEqual([{ function: '', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
   });
+  it('documented limit: a URL-like function name that holds an @ and then a ? is read as a frame with no function; a query on the file of a name with @ is stripped', () => {
+    expect(parseStack('https://a/x@y?z@capacitor://localhost/a.js:1:2')).toEqual([{ function: '', file: 'https://a/x@y', line: 1, column: 2 }]);
+    expect(parseStack('/users/@me@capacitor://localhost/a.js?v=1&u=a@b:1:2')).toEqual([{ function: '/users/@me', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+  });
   it('a function name that holds an @ and then a ? or # keeps its function before a scheme:// file; documented limit: when it then looks like a location', () => {
     expect(parseStack('a@b?c@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a@b?c', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
     expect(parseStack('/u/@me?tab@capacitor://localhost/a.js:1:2')).toEqual([{ function: '/u/@me?tab', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);

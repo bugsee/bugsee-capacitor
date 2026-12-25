@@ -106,7 +106,7 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * can hold an `@` too: JavaScriptCore names `{ '/users/@me': () => {} }` after its key (`/users/@me@capacitor://localhost/a.js:1:2`,
  * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a `scheme://`, unless what
  * follows the first `@` looks like a location (a `/` path or a `scheme:`), or the line starts with a `scheme://`, with a `?` or `#`
- * between it and that `@scheme://` (then it is part of a query or fragment of the file: `f@/a.js?r=x@https://y`). When there is none, a line that starts with a `scheme://` is the
+ * between the first `@` and a later `@scheme://` (then that one is part of a query or fragment of the file: `f@/a.js?r=x@https://y`). When there is none, a line that starts with a `scheme://` is the
  * file with no function of its own (the form `file:1:2`), so an `@` in its query (`https://h/a.js?u=a@b:1:2`), path
  * (`http://localhost:5173/@vite/client:1:2`, `http://h/@/x.js:1:2`), fragment or userinfo no longer puts part of the file into
  * `function`. Any other line is cut at the first `@` followed by a `/` path when the text before it holds no `?` or `#` (a query may
@@ -118,7 +118,8 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * told apart: in a file with no function, an `@` followed by a `scheme://` in the query (`https://h/a.js?r=a@https://x:1:2`, the query
  * then reaches `function`); a function name that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`), which is cut inside the
  * name; a function name that holds an `@` and then something that looks like a location with a `?` or `#` (`a@b:c?d@capacitor://...`),
- * which is cut at its first `@`; a URL-like function name before a path-only file; and an opaque `blob:null/` URL.
+ * which is cut at its first `@`; a URL-like function name that holds an `@` and then a `?` or `#` (`https://a/x@y?z@capacitor://localhost/a.js`),
+ * read as a frame with no function; a URL-like function name before a path-only file; and an opaque `blob:null/` URL.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);

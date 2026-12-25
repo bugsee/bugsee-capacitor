@@ -57,21 +57,23 @@ final class SpanOps {
     }
 
     /// A span that is finished the moment it is made is the SDK's no-op span (performance monitoring is off): there is nothing to hold.
-    private func admitted(_ span: SpanModel, op: String) -> BridgeResult {
+    private func admitted(_ span: SpanModel, owner: Int, op: String) -> BridgeResult {
         if span.isFinished { return .failure(.unavailable(op)) }
-        let added = table.add(span)
+        let added = table.add(span, owner: owner)
         Self.cancel(added.evicted)
+        // The instance that asked was deallocated while the start was queued: the span is cancelled, nobody could ever finish it.
+        guard let handle = added.handle else { Self.cancel([SpanHandles.Entry(handle: "", span: span, stop: 0, owner: owner)]); return .failure(.failed(op)) }
         // Cancelling an evicted parent cancels the children still open under it (the span being made may be one of them): their handles go too.
         _ = table.removeFinished()
-        if table.get(added.handle) == nil { return .failure(.stale(op)) } // its parent was the span evicted for it
-        var result: [String: Any] = ["handle": added.handle, "spanId": span.spanId, "traceId": span.traceId]
+        if table.get(handle) == nil { return .failure(.stale(op)) } // its parent was the span evicted for it
+        var result: [String: Any] = ["handle": handle, "spanId": span.spanId, "traceId": span.traceId]
         if let sampled = span.sampled { result["sampled"] = sampled }
         return .success(result)
     }
 
     // MARK: start
 
-    func startTransaction(name: Any?, operation: Any?, attributesJson: Any?, completion: @escaping (BridgeResult) -> Void) {
+    func startTransaction(name: Any?, operation: Any?, attributesJson: Any?, owner: Int = 0, completion: @escaping (BridgeResult) -> Void) {
         let op = "startTransaction"
         var attributes: [String: Any]?
         if let raw = attributesJson, !(raw is NSNull) {
@@ -88,7 +90,7 @@ final class SpanOps {
             guard let transaction = driver.startTransaction(name: n, operation: o, attributes: attributes) else {
                 completion(.failure(.unavailable(op))); return // the SDK gives no span (performance monitoring is off)
             }
-            completion(admitted(transaction, op: op))
+            completion(admitted(transaction, owner: owner, op: op))
         }
     }
 
@@ -105,7 +107,7 @@ final class SpanOps {
             guard let child = parent.span.startChild(operation: o, description: text) else {
                 completion(.failure(.unavailable(op))); return
             }
-            completion(admitted(child, op: op))
+            completion(admitted(child, owner: parent.owner, op: op))
         }
     }
 
@@ -190,6 +192,12 @@ final class SpanOps {
 
     private func release(endingPage: Bool) {
         let gone = table.removeAll(endingPage: endingPage)
+        if !gone.isEmpty { BridgeCore.onMain { Self.cancel(gone) } }
+    }
+
+    /// The plugin instance `owner` is deallocated: its open spans (and no one else's) are cancelled on main, and a start of its still queued is refused.
+    func releaseOwned(by owner: Int) {
+        let gone = table.removeOwned(by: owner)
         if !gone.isEmpty { BridgeCore.onMain { Self.cancel(gone) } }
     }
 

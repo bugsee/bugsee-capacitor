@@ -355,6 +355,78 @@ final class SpanTests: XCTestCase {
         drainMain()
     }
 
+    // MARK: owner release (the plugin instance is deallocated)
+
+    private func beginOwned(_ owner: Int) -> String {
+        handle(run { ops.startTransaction(name: "n", operation: "o", attributesJson: nil, owner: owner, completion: $0) })
+    }
+
+    func testReleasingAnOwnerCancelsItsSpansAndChildrenAndLeavesOthers() {
+        let mine = beginOwned(901)
+        let kid = handle(child(mine))
+        let theirs = beginOwned(902)
+        let none = begin()
+        ops.releaseOwned(by: 901)
+        drainMain()
+        XCTAssertEqual(log.started[0].status, 3, "the owner's transaction is cancelled")
+        XCTAssertEqual(log.started[0].children[0].status, 3, "so is its child")
+        XCTAssertFailure(update(mine, "{}"), "bugsee.updateSpan.stale")
+        XCTAssertFailure(update(kid, "{}"), "bugsee.updateSpan.stale")
+        XCTAssertSuccess(update(theirs, "{}"))
+        XCTAssertSuccess(update(none, "{}"))
+        XCTAssertEqual(rig.state.spanHandles.count, 2)
+        XCTAssertFalse(log.started[1].isFinished)
+        XCTAssertFalse(log.started[2].isFinished)
+        ops.releaseOwned(by: 901) // repeated: harmless
+        drainMain()
+    }
+
+    func testAChildBelongsToItsParentsOwnerWhoeverStartsIt() {
+        let parent = beginOwned(911)
+        let kid = handle(child(parent))
+        ops.releaseOwned(by: 911)
+        drainMain()
+        XCTAssertEqual(log.started[0].children[0].status, 3)
+        XCTAssertFailure(update(kid, "{}"), "bugsee.updateSpan.stale")
+    }
+
+    func testAFinishedSpanIsNotCancelledAgainByItsOwnersRelease() {
+        let a = beginOwned(921)
+        XCTAssertSuccess(finish(a, 0))
+        ops.releaseOwned(by: 921)
+        drainMain()
+        XCTAssertEqual(log.started[0].calls, ["finish:0"])
+    }
+
+    func testAStartQueuedForAnOwnerThatWasReleasedIsCancelledAndRefused() {
+        let exp = expectation(description: "answer")
+        var out: BridgeResult?
+        // The start is queued for main from another thread, and the owner is released before main gets to it (main is held meanwhile).
+        DispatchQueue.main.async {
+            let queued = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async {
+                self.ops.startTransaction(name: "n", operation: "o", attributesJson: nil, owner: 931) { r in out = r; exp.fulfill() }
+                self.ops.releaseOwned(by: 931)
+                queued.signal()
+            }
+            queued.wait()
+        }
+        wait(for: [exp], timeout: 10)
+        drainMain()
+        guard let result = out else { return XCTFail("no answer") }
+        XCTAssertFailure(result, "bugsee.startTransaction.failed")
+        XCTAssertEqual(log.started.count, 1)
+        XCTAssertEqual(log.started[0].status, 3, "the span the SDK made is cancelled")
+        XCTAssertEqual(rig.state.spanHandles.count, 0)
+    }
+
+    func testAnOwnerReleasedBeforeItsFirstStartAddsNothing() {
+        ops.releaseOwned(by: 941)
+        XCTAssertFailure(run { ops.startTransaction(name: "n", operation: "o", attributesJson: nil, owner: 941, completion: $0) },
+                         "bugsee.startTransaction.failed")
+        XCTAssertEqual(log.started[0].status, 3)
+    }
+
     func testAStopCancelsTheOpenSpansAtOnceAndWhenItAnswers() {
         let before = begin()
         rig.driver.completeStop = false

@@ -33,6 +33,8 @@ final class SpanHandles {
         let handle: String
         let span: SpanModel
         let stop: Int
+        /// The plugin instance whose deallocation cancels the span (0 = none); a child has its parent's.
+        let owner: Int
     }
 
     private let lock = NSLock()
@@ -42,10 +44,14 @@ final class SpanHandles {
     private var stopSeq = 0
     private var epoch = 0
     private var evictionCount = 0
+    /// Owners (plugin instances) that were deallocated: a start still in flight for one adds nothing. Tokens are never reused, so the set only grows by one int per such instance.
+    private var releasedOwners = Set<Int>()
 
     /// Holds `span`; the entries evicted to make room come back (oldest first) for the caller to cancel.
-    func add(_ span: SpanModel) -> (handle: String, evicted: [Entry]) {
+    /// A nil handle means the owner was deallocated meanwhile: nothing was added.
+    func add(_ span: SpanModel, owner: Int = 0) -> (handle: String?, evicted: [Entry]) {
         lock.lock(); defer { lock.unlock() }
+        if owner != 0 && releasedOwners.contains(owner) { return (nil, []) }
         var evicted: [Entry] = []
         while order.count >= Self.maxLive {
             let oldest = order.removeFirst()
@@ -54,7 +60,7 @@ final class SpanHandles {
         let handle = "sp-\(next)"
         next += 1
         order.append(handle)
-        byHandle[handle] = Entry(handle: handle, span: span, stop: stopSeq)
+        byHandle[handle] = Entry(handle: handle, span: span, stop: stopSeq, owner: owner)
         return (handle, evicted)
     }
 
@@ -94,6 +100,13 @@ final class SpanHandles {
         lock.lock(); defer { lock.unlock() }
         if endingPage { epoch += 1 }
         return removeLocked { _ in true }
+    }
+
+    /// The plugin instance `owner` is deallocated: its spans (and no one else's) are removed, and it can add no more.
+    func removeOwned(by owner: Int) -> [Entry] {
+        lock.lock(); defer { lock.unlock() }
+        releasedOwners.insert(owner)
+        return removeLocked { $0.owner == owner }
     }
 
     /// A stop begins: what is held now belongs to a run that is ending. Returns the number to hand to `removeUpTo` when the stop answers.

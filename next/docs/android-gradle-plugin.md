@@ -107,6 +107,9 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
 By default the plugin uploads to the production Bugsee API. To send the mapping, native symbols and build information to another backend (a staging
 or self-hosted one), set `endpoint` in the `bugsee { }` block to that backend's base URL. Use the token of an application that exists on that backend.
 
+Put these settings in a `bugsee { }` block of your own, below the closing `bugsee gradle plugin` comment of the generated block (Gradle merges
+several blocks for the same extension): `npx bugsee-capacitor setup --android` replaces everything between its two comments on every run, and `--undo` removes it.
+
 ```groovy
 bugsee {
     endpoint = 'https://<backend base URL>'
@@ -131,7 +134,7 @@ bugsee {
   if (bugseeEndpoint != null && !bugseeEndpoint.trim().isEmpty()) endpoint = bugseeEndpoint.trim()
   ```
 
-- **Debuggable build types** (`debug`, or any type with `debuggable true`): the mapping upload is not skipped, but the native symbols
+- **Debuggable build types** (`debug`, any type with `debuggable true`, or a type whose name contains `debug`): the mapping upload is not skipped, but the native symbols
   (`ndk { allBuildTypes = true }`) and the build information (`buildInfo { allBuildTypes = true }`) are, each unless its switch is set. A
   minified build that has to be checked end to end against another backend, and is debuggable so that the app can send runtime reports there, needs both.
 - **Without editing the build file:** `android/bugsee.properties` (the file of step 3) accepts `plugin.endpoint=<base URL>`, `plugin.ndk.allBuildTypes=true` and

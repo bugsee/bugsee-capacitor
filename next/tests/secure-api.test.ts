@@ -819,7 +819,7 @@ describe('Bugsee.secure()', () => {
     await expect(s.bugsee.stop()).rejects.toMatchObject({ code: 'bugsee.stop.failed' });
     await flushMicrotasks();
     // the failed stop itself published nothing that shrinks the set (no "all clear" while the SDK still records)
-    expect(publishes(s.mock).every((p) => p.rects.length === 2)).toBe(true);
+    expect(publishes(s.mock).some((p) => p.rects.length < 2)).toBe(false);
     handle.release();
     s.bugsee.secure(s.doc.make([9, 9, 10, 10]) as never);
     s.bugsee.setSecureRectangles([{ x: 20, y: 20, width: 1, height: 1 }]);

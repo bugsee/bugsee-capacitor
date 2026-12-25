@@ -588,6 +588,31 @@ describe('more stop and launch edges', () => {
     expect(mock.named('launch')).toHaveLength(3);
   });
 
+  it('a stop() called before a callback launch() ends first; the launch then really launches and a later launch() shares it', async () => {
+    const { mock, bugsee, fail } = failingLaunch();
+    let second: Promise<void> | undefined;
+    let stopped: Promise<void> | undefined;
+    bugsee.onStatusChange((s) => {
+      if (s === 'stopped' && !second) {
+        stopped = bugsee.stop();
+        second = bugsee.launch(TOKEN);
+      }
+    });
+    const first = bugsee.launch(TOKEN);
+    first.catch(() => undefined);
+    await flushMicrotasks();
+    mock.emitLifecycle({ name: 'Launched' });
+    fail();
+    await expect(first).rejects.toBeDefined();
+    await expect(stopped).resolves.toBeUndefined();
+    await expect(second).resolves.toBeUndefined();
+    expect(bugsee.isLaunched()).toBe(false); // no Launched event was emitted for the second launch
+    const third = bugsee.launch(TOKEN);
+    await expect(third).resolves.toBeUndefined();
+    expect(mock.named('launch')).toHaveLength(2);
+    expect(mock.listeners['lifecycle']).toHaveLength(1);
+  });
+
   it('a stop() in the catch of the failed launch, after a callback launch(), does not deadlock either', async () => {
     const { mock, bugsee, fail } = failingLaunch();
     let second: Promise<void> | undefined;

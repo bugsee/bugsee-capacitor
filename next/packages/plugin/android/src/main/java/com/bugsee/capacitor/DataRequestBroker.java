@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * request is answered null at once and nothing is emitted: JS would only be able to place boxes wrongly.
  *
  * <p>A request is also bound to the page generation (A21) it was placed under: a reply that arrives after the generation moved (a new
- * page start or renderer loss, which is also what a replaced web view's first page start is, when the page-start hook is installed) is
+ * page start or renderer loss, which is also what a replaced web view's first page start is, when the page-start hook is installed; on Android in commit mode the bump is at the document commit, so a reply made by the new document before its commit is not caught) is
  * answered null, because the placement was sampled from the earlier page or view and the tree would sit in the wrong place.
  */
 final class DataRequestBroker {

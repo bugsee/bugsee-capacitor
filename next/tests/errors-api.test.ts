@@ -380,6 +380,7 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
   });
   it('a no-function frame with an @/ in its path is one file; documented limit: an @scheme:// in its query splits there', () => {
     expect(parseStack('http://h/@/x.js:1:2')).toEqual([{ function: '', file: 'http://h/@/x.js', line: 1, column: 2 }]);
+    expect(parseStack('https://h/a.js#x@https://y:1:2')).toEqual([{ function: 'https://h/a.js#x', file: 'https://y', line: 1, column: 2 }]);
     expect(parseStack('https://h/a.js?r=a@https://x/y:1:2')).toEqual([{ function: 'https://h/a.js?r=a', file: 'https://x/y', line: 1, column: 2 }]);
     expect(parseStack('https://api/x@/assets/a.js:1:2')).toEqual([{ function: '', file: 'https://api/x@/assets/a.js', line: 1, column: 2 }]);
   });

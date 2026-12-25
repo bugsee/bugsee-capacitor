@@ -58,7 +58,7 @@ final class DataRequestBroker {
         Placement current();
     }
 
-    /** The current page generation (A21). Any thread; must not block. */
+    /** The current page generation (A21). Any thread; must not block for long. */
     interface PageSource {
         int current();
     }
@@ -127,7 +127,7 @@ final class DataRequestBroker {
         }
     }
 
-    /** The page generation, or -1 when it cannot be read (never equal to a later read that works: the reply is then answered null). */
+    /** The page generation, or -1 when it cannot be read (the request is then answered null at once). */
     private int currentPage() {
         try {
             return page.current();

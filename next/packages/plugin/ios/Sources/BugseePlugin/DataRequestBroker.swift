@@ -102,7 +102,7 @@ final class DataRequestBroker {
     /// Where the web view sits now; nil = unknown (answer nil at once). Any thread; must not block.
     private let placement: () -> DataRequestPlacement?
     private let clock: () -> Double
-    /// The current page generation (any thread; must not block). Set by the owning state; until then every request is bound to 0.
+    /// The current page generation (any thread; must not block for long). Set by the owning state; until then every request is bound to 0.
     private var page: () -> Int = { 0 }
 
     init(deadline: TimeInterval = WrapperConstants.dataRequestDeadline,

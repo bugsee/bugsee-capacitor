@@ -372,14 +372,13 @@ jobs:
           grep -Eq "^[[:space:]]*if \(bugseeEndpoint != null .*\) endpoint = bugseeEndpoint\.trim\(\)" app/build.gradle || { echo "the generated block does not read BUGSEE_ENDPOINT"; exit 1; }
           grep -q 'minifyEnabled false' app/build.gradle || { echo "the template no longer says minifyEnabled false: update this step"; exit 1; }
           perl -pi -e 's/minifyEnabled false/minifyEnabled true/' app/build.gradle
-          # Belt and braces: even if an upload ignored the endpoint, the production API host would resolve to this machine and refuse the connection.
-          echo '127.0.0.1 api.bugsee.com' | sudo tee -a /etc/hosts > /dev/null
           BUGSEE_APP_TOKEN=ci-placeholder-token BUGSEE_ENDPOINT=http://127.0.0.1:9 ./gradlew assembleRelease --console=plain 2>&1 | tee "$RUNNER_TEMP/minified.log"
           test -s app/build/outputs/mapping/release/mapping.txt || { echo "no R8 mapping was written"; exit 1; }
           section() { awk -v t="> Task :app:$1" '$0 == t { f = 1; next } /^> Task / { f = 0 } f' "$RUNNER_TEMP/minified.log"; }
           # Every upload task of the release variant must have reached for the unreachable endpoint: the mapping (either uploader), the native symbols
-          # and the build registration. Nothing else may be contacted but the CLI's download and update check (download.bugsee.com): if one of the
-          # checks below fails, look first at whether the CLI could be downloaded.
+          # and the build registration. A refused connection is what a task that went to the production API could not have printed, which is why no
+          # host is redirected through /etc/hosts here: that would make a refused connection prove nothing. Nothing else may be contacted but the CLI's
+          # download and update check (download.bugsee.com): if one of the checks below fails, look first at whether the CLI could be downloaded.
           grep -q '^> Task :app:uploadBugseeReleaseMapping$' "$RUNNER_TEMP/minified.log" || { echo "the mapping upload task did not run"; exit 1; }
           for t in uploadBugseeReleaseMapping uploadBugseeReleaseNative; do
             section "$t" | grep 'Connection refused' >/dev/null || { echo "$t did not try the unreachable endpoint"; exit 1; }

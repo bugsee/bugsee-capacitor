@@ -29,7 +29,7 @@ function setup() {
   const tmpDir = join(root, 'tmp');
   mkdirSync(tmpDir);
   // Records each `sleep` the script starts (its watchdog's included), then sleeps for real.
-  writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho "sleep $*" >> "$STUB_LOG"\nexec /bin/sleep "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho "sleep $* pid $$" >> "$STUB_LOG"\nexec /bin/sleep "$@"\n`, { mode: 0o755 });
   const run = (env: Record<string, string | undefined> = {}, script = SCRIPT, shell = '/bin/sh') => {
     const merged: Record<string, string | undefined> = {
       PATH: `${bin}:/usr/bin:/bin`,
@@ -50,8 +50,11 @@ function setup() {
     return { status: r.status, out: `${r.stdout}${r.stderr}`, calls, file: existsSync(file) ? readFileSync(file, 'utf8') : null };
   };
   const leftovers = () => readdirSync(tmpDir);
-  const sleeps = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('sleep ')) : []);
-  return { srcroot, bin, temp, log, run, leftovers, sleeps };
+  const sleepLines = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('sleep ')) : []);
+  // The arguments of each `sleep` the script started, and the pid of each, in order.
+  const sleeps = () => sleepLines().map((l) => l.replace(/ pid \d+$/, ''));
+  const sleepPids = () => sleepLines().map((l) => Number(l.replace(/^.* pid /, '')));
+  return { srcroot, bin, temp, log, run, leftovers, sleeps, sleepPids };
 }
 
 describe('bugsee-post-action.sh', () => {
@@ -214,11 +217,11 @@ describe('bugsee-post-action.sh', () => {
       expect(Date.now() - t0).toBeLessThan(15_000);
       expect(r.status).toBe(0);
       expect(r.out).toContain('CLI started');
-      expect(r.out).toContain('warning: Bugsee: bugsee-cli did not finish within 1 seconds and was stopped');
+      expect(r.out).toContain('warning: Bugsee: bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT (1s) and was stopped');
       expect(r.out).toContain('BUGSEE_POST_ACTION_TIMEOUT');
       expect(r.out).not.toContain('did not complete (bugsee-cli exit status');
       expect(r.out).not.toContain(SECRET);
-      expect(r.file).toContain('did not finish within 1 seconds');
+      expect(r.file).toContain('ran longer than BUGSEE_POST_ACTION_TIMEOUT (1s)');
       expect(gone(Number(readFileSync(`${s.log}.pid`, 'utf8')))).toBe(true);
       expect(s.leftovers()).toEqual([]);
     }, 30_000);
@@ -231,61 +234,87 @@ describe('bugsee-post-action.sh', () => {
       const r = s.run({ BUGSEE_POST_ACTION_TIMEOUT: '1' }, SCRIPT, shell);
       expect(Date.now() - t0).toBeLessThan(15_000);
       expect(r.status).toBe(0);
-      expect(r.out).toContain('did not finish within 1 seconds and was stopped');
+      expect(r.out).toContain('ran longer than BUGSEE_POST_ACTION_TIMEOUT (1s) and was stopped');
       expect(gone(Number(readFileSync(`${s.log}.inner`, 'utf8')))).toBe(true);
       expect(s.leftovers()).toEqual([]);
     }, 30_000);
 
-    it('takes the CLI down with it when the script itself is stopped, leaving no temporary file', async () => {
+    it.each(['TERM', 'INT', 'HUP'] as const)('takes the CLI down with it on %s to the script, logs what happened and leaves no temporary file or watchdog', async (signal) => {
       const s = setup();
-      stub(join(s.bin, 'bugsee-cli'), 'echo $$ > "$STUB_LOG.pid"\n/bin/sleep 30');
-      const child = spawn(shell, [SCRIPT], {
-        env: { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log },
-        stdio: 'ignore',
-      });
+      stub(join(s.bin, 'bugsee-cli'), 'echo "CLI progress"\necho $$ > "$STUB_LOG.pid"\n/bin/sleep 30');
+      const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log };
+      const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
       const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
-      for (let i = 0; i < 100 && !existsSync(`${s.log}.pid`); i++) await new Promise((r) => setTimeout(r, 50));
+      for (let i = 0; i < 200 && !existsSync(`${s.log}.pid`); i++) await new Promise((r) => setTimeout(r, 50));
       expect(existsSync(`${s.log}.pid`)).toBe(true);
       const cli = Number(readFileSync(`${s.log}.pid`, 'utf8'));
-      child.kill('SIGTERM');
+      child.kill(`SIG${signal}`);
       expect(await exited).toBe(0);
       expect(gone(cli)).toBe(true);
+      for (const w of s.sleepPids()) expect(gone(w)).toBe(true);
       expect(s.leftovers()).toEqual([]);
+      const log = readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8');
+      expect(log).toContain('CLI progress');
+      expect(log).toContain('warning: Bugsee: the build registration was stopped before it finished');
+      expect(log).not.toContain(SECRET);
     }, 30_000);
 
     it('has no watchdog with BUGSEE_POST_ACTION_TIMEOUT=0, the default of 900 seconds otherwise, and a value that is not a number falls back to it with a warning', () => {
+      // The stub CLI waits until the script's watchdog has started its sleep (the shim logs it), so that the run is not decided by a race.
+      const waitForSleep = '/bin/sleep 0.2\ni=0\nuntil grep -q "^sleep " "$STUB_LOG" || [ "$i" -ge 100 ]; do /bin/sleep 0.1; i=$((i+1)); done';
       const s = setup();
-      stub(join(s.bin, 'bugsee-cli'), '/bin/sleep 1'); // long enough for the watchdog to have started its sleep
+      stub(join(s.bin, 'bugsee-cli'), '/bin/sleep 1');
       const none = s.run({ BUGSEE_POST_ACTION_TIMEOUT: '0' }, SCRIPT, shell);
       expect(none.status).toBe(0);
       expect(none.out).not.toContain('warning:');
       expect(s.sleeps()).toEqual([]);
-      const dflt = s.run({}, SCRIPT, shell);
-      expect(dflt.out).not.toContain('warning:');
-      expect(s.sleeps()).toEqual(['sleep 900']);
-      const bad = s.run({ BUGSEE_POST_ACTION_TIMEOUT: 'soon' }, SCRIPT, shell);
-      expect(bad.status).toBe(0);
-      expect(bad.out).toContain("warning: Bugsee: BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds ('soon' is not); using 900.");
-      expect(bad.out).not.toContain('was stopped');
-      // A value with too many digits is clamped, not a failed comparison that silently drops the limit.
-      const huge = s.run({ BUGSEE_POST_ACTION_TIMEOUT: '99999999999999999999' }, SCRIPT, shell);
-      expect(huge.status).toBe(0);
-      expect(huge.out).not.toContain('warning:');
-      expect(s.sleeps().slice(-1)).toEqual(['sleep 999999']);
-      expect(s.leftovers()).toEqual([]);
-    }, 30_000);
+      for (const [value, expected, warning] of [
+        [undefined, 'sleep 900', false],
+        ['soon', 'sleep 900', true],
+        ['0000', null, false],
+        ['0007', 'sleep 7', false],
+        ['99999999999999999999', 'sleep 999999', false],
+      ] as const) {
+        const t = setup();
+        stub(join(t.bin, 'bugsee-cli'), expected === null ? '/bin/sleep 1' : waitForSleep);
+        const r = t.run({ BUGSEE_POST_ACTION_TIMEOUT: value }, SCRIPT, shell);
+        expect(r.status, String(value)).toBe(0);
+        expect(t.sleeps(), String(value)).toEqual(expected === null ? [] : [expected]);
+        expect(r.out.includes("warning: Bugsee: BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds ('soon' is not); using 900."), String(value)).toBe(warning);
+        expect(r.out).not.toContain('was stopped');
+        expect(t.leftovers()).toEqual([]);
+        for (const w of t.sleepPids()) expect(gone(w), String(value)).toBe(true);
+      }
+    }, 60_000);
   });
 
   it('does not hold the archive for a grandchild that outlives the CLI (no pipe is waiting for it)', () => {
     const s = setup();
-    stub(join(s.bin, 'bugsee-cli'), '/bin/sleep 6 &\necho done');
-    const t0 = Date.now();
+    stub(join(s.bin, 'bugsee-cli'), '/bin/sleep 8 &\necho $! > "$STUB_LOG.grandchild"\necho done');
     const r = s.run();
-    expect(Date.now() - t0).toBeLessThan(5_500);
-    expect(r.status).toBe(0);
-    expect(r.out).toContain('done');
-    expect(r.out).not.toContain('was stopped');
+    const grandchild = Number(readFileSync(`${s.log}.grandchild`, 'utf8'));
+    try {
+      // The run returned while the grandchild is still running: nothing waited for it.
+      expect(alive(grandchild)).toBe(true);
+      expect(r.status).toBe(0);
+      expect(r.out).toContain('done');
+      expect(r.out).not.toContain('was stopped');
+    } finally {
+      process.kill(grandchild, 'SIGKILL');
+    }
   }, 30_000);
+
+  it('says so and writes the default log when BUGSEE_POST_ACTION_LOG cannot be written', () => {
+    const s = setup();
+    stub(join(s.bin, 'bugsee-cli'), 'echo "CLI says hello"');
+    const missing = join(dirname(s.temp), 'no-such-folder', 'registration.log');
+    const r = s.run({ BUGSEE_POST_ACTION_LOG: missing });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`warning: Bugsee: BUGSEE_POST_ACTION_LOG (${missing}) cannot be written; the log is ${join(s.temp, 'bugsee-post-action.log')} instead.`);
+    expect(r.file).toContain('CLI says hello');
+    expect(r.file).toContain('cannot be written');
+    expect(existsSync(missing)).toBe(false);
+  });
 
   it('writes the log where BUGSEE_POST_ACTION_LOG says', () => {
     const s = setup();

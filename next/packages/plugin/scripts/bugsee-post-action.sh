@@ -19,14 +19,49 @@
 # This script never fails the archive: a missing token, a missing CLI or a failed registration is reported as a note or a warning and the
 # exit status is 0. The token is read from the environment only; it is never put on a command line or printed.
 
-log="${BUGSEE_POST_ACTION_LOG:-${PROJECT_TEMP_DIR:-${TMPDIR:-/tmp}}/bugsee-post-action.log}"
+default_log="${PROJECT_TEMP_DIR:-${TMPDIR:-/tmp}}/bugsee-post-action.log"
+log="${BUGSEE_POST_ACTION_LOG:-$default_log}"
 # Prints a line and appends it to the log file (an unwritable folder is not a reason to fail).
 say() { printf '%s\n' "$1"; printf '%s\n' "$1" >> "$log" 2>/dev/null || true; }
 note() { say "note: Bugsee: $*"; }
 warn() { say "warning: Bugsee: $*"; }
 
 # A fresh log for every run. `true` rather than `:`: a failed redirection on a special built-in ends a POSIX shell such as dash.
-true > "$log" 2>/dev/null || true
+bad_log=""
+if ! true > "$log" 2>/dev/null; then
+  # A log path of the user's own that cannot be written (a folder that does not exist, a typo) must not leave no trace at all.
+  if [ "$log" != "$default_log" ]; then
+    bad_log="$log"
+    log="$default_log"
+    true > "$log" 2>/dev/null || true
+  fi
+fi
+if [ -n "$bad_log" ]; then warn "BUGSEE_POST_ACTION_LOG ($bad_log) cannot be written; the log is $log instead."; fi
+
+# State of the run, for the traps below. The traps come first so that a stop signal at any later point still ends with status 0.
+work=""
+pid=""
+watchdog=""
+output=""
+cleanup() { if [ -n "$work" ]; then rm -rf "$work"; fi; }
+# Prints the CLI's output the way it is logged: its `error:` lines rewritten to `warning:`, like the dSYM phase does, so that Xcode does not
+# count them as build errors.
+emit() { printf '%s\n' "$1" | sed -e 's/^\([[:space:]]*\)error:/\1warning:/' -e 's/: error:/: warning:/g' | while IFS= read -r line; do say "$line"; done; }
+trap cleanup EXIT
+# Xcode's Stop or a CI job's cancellation (HUP, INT, TERM): take the CLI down with this script instead of leaving it (and its token) running,
+# keep what it had written in the log, and exit 0.
+trap '
+  if [ -n "$watchdog" ]; then
+    kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true
+    wait "$watchdog" 2>/dev/null || true
+  fi
+  if [ -n "$pid" ]; then stop_tree "$pid" 0; fi
+  if [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
+  warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."
+  cleanup
+  exit 0
+' HUP INT TERM
+
 token=$(printf '%s' "${BUGSEE_APP_TOKEN:-}" | tr -d '[:space:]')
 if [ -z "$token" ]; then
   note "BUGSEE_APP_TOKEN is not set; skipping the build registration and the dSYM upload."
@@ -46,7 +81,6 @@ if [ -z "$cli" ]; then
   exit 0
 fi
 
-# The CLI's `error:` lines are rewritten to `warning:`, like the dSYM phase does, so that Xcode does not count them as build errors.
 note "registering the build with $cli"
 export BUGSEE_APP_TOKEN="$token"
 # The CLI runs in the background with its output in a file, so that a wall-clock limit can stop it (a hung upload would otherwise hold the
@@ -58,13 +92,16 @@ case "$limit" in
     limit=900
     ;;
 esac
+while :; do case "$limit" in 0?*) limit="${limit#0}" ;; *) break ;; esac; done
 # More than six digits (over eleven days) is no limit in practice, and keeps the numeric comparisons below in range.
 if [ "${#limit}" -gt 6 ]; then limit=999999; fi
-out_file=$(mktemp "${TMPDIR:-/tmp}/bugsee-post-action.XXXXXX" 2>/dev/null) || out_file=""
-if [ -z "$out_file" ]; then
-  warn "could not create a temporary file for the CLI's output, so the build was not registered."
+# A private folder for the CLI's output and the timeout marker (a predictable name next to a mktemp file could be planted by another user).
+work=$(mktemp -d "${TMPDIR:-/tmp}/bugsee-post-action.XXXXXX" 2>/dev/null) || work=""
+if [ -z "$work" ]; then
+  warn "could not create a temporary folder for the CLI's output, so the build was not registered."
   exit 0
 fi
+out_file="$work/out"
 
 # Prints the pids of everything that runs under process $1 (children, their children, ...), from the process table. Process groups are not
 # an option: a script run by Xcode or a CI job has no terminal, and without one a POSIX shell cannot put a job in a group of its own.
@@ -84,21 +121,13 @@ stop_tree() {
   # shellcheck disable=SC2086 # a list of pids, word splitting intended
   kill -TERM $tree 2>/dev/null || true
   if [ "${2:-0}" -gt 0 ]; then sleep "$2"; fi
+  # What the survivors started during the grace period is collected again, so that it does not escape the KILL.
+  more=""
+  for p in $tree; do more="$more $(descendants "$p")"; done
   # shellcheck disable=SC2086
-  kill -KILL $tree 2>/dev/null || true
+  kill -KILL $tree $more 2>/dev/null || true
 }
 
-pid=""
-watchdog=""
-cleanup() { rm -f "$out_file" "$out_file.timeout"; }
-trap cleanup EXIT
-# Xcode's Stop or a CI job's cancellation: take the CLI down with this script instead of leaving it (and its token) running, and exit 0.
-trap '
-  if [ -n "$watchdog" ]; then kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true; fi
-  if [ -n "$pid" ]; then stop_tree "$pid" 0; fi
-  cleanup
-  exit 0
-' HUP INT TERM
 rc=0
 "$cli" xcode post-action --force-foreground >"$out_file" 2>&1 &
 pid=$!
@@ -107,15 +136,16 @@ pid=$!
 if [ "$limit" -gt 0 ]; then
   (
     sleep "$limit" || exit 0 # killed early (the CLI finished): nothing to do
-    : > "$out_file.timeout"
+    : > "$work/timeout"
     stop_tree "$pid" 2
   ) >/dev/null 2>&1 &
   watchdog=$!
 fi
 wait "$pid" 2>/dev/null || rc=$?
+pid="" # reaped: its number may be reused now
 timed_out=0
 if [ -n "$watchdog" ]; then
-  if [ -e "$out_file.timeout" ]; then
+  if [ -e "$work/timeout" ]; then
     # The limit passed (a run that ended in the same instant is reported as stopped too). Let the watchdog finish forcing what ignored the request.
     timed_out=1
     wait "$watchdog" 2>/dev/null || true
@@ -124,11 +154,10 @@ if [ -n "$watchdog" ]; then
     kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true
     wait "$watchdog" 2>/dev/null || true
   fi
+  watchdog="" # reaped: its number may be reused now
 fi
 output=$(cat "$out_file" 2>/dev/null)
-if [ -n "$output" ]; then
-  printf '%s\n' "$output" | sed -e 's/^\([[:space:]]*\)error:/\1warning:/' -e 's/: error:/: warning:/g' | while IFS= read -r line; do say "$line"; done
-fi
+if [ -n "$output" ]; then emit "$output"; fi
 # The CLI exits 0 when the network is down and ends the run with a one-line JSON summary (build_registered, dsym_uploaded, ...); a false in it is
 # a warning too. A run the CLI gates out (a Debug configuration, for example) prints no summary and gets no warning.
 case "$output" in
@@ -138,7 +167,7 @@ case "$output" in
   *'"dsym_uploaded":false'*) warn "the dSYMs were not uploaded (see the CLI's output above). Native crashes of this build may be unsymbolicated." ;;
 esac
 if [ "$timed_out" = 1 ]; then
-  warn "bugsee-cli did not finish within $limit seconds and was stopped; the build may not be registered and its dSYMs may not be uploaded. The archive is unaffected. Raise BUGSEE_POST_ACTION_TIMEOUT (seconds, 0 for no limit) if the upload needs longer."
+  warn "bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT (${limit}s) and was stopped; the build may not be registered and its dSYMs may not be uploaded. The archive is unaffected. Raise BUGSEE_POST_ACTION_TIMEOUT (seconds, 0 for no limit) if the upload needs longer."
 elif [ "$rc" -ne 0 ]; then
   warn "the build registration did not complete (bugsee-cli exit status $rc); the archive is unaffected."
 fi

@@ -41,6 +41,8 @@ if ! true > "$log" 2>/dev/null; then
     true > "$log" 2>/dev/null || true
   fi
 fi
+# A log of the user's own leaves the default one behind from an earlier run: say where this run's is (it would otherwise read as this run's).
+if [ "$log" != "$default_log" ]; then printf 'The log of the latest run is %s\n' "$log" > "$default_log" 2>/dev/null || true; fi
 if [ -n "$bad_log" ]; then warn "BUGSEE_POST_ACTION_LOG ($bad_log) cannot be written; the log is $log instead."; fi
 
 # Prints the pids of everything that runs under process $1 (children, their children, ...), from the process table. Process groups are not
@@ -133,6 +135,7 @@ export BUGSEE_APP_TOKEN="$token"
 # The CLI runs in the background with its output in a file, so that a wall-clock limit can stop it (a hung upload would otherwise hold the
 # archive for ever, and a CI job with it). Nothing is piped: a child that outlives the CLI cannot keep this script waiting for the output.
 limit="${BUGSEE_POST_ACTION_TIMEOUT:-900}"
+limit=$(printf '%s' "$limit" | tr -d '[:space:]')
 case "$limit" in
   '' | *[!0-9]*)
     warn "BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds ('$limit' is not); using 900."

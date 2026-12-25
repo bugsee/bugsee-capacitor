@@ -313,7 +313,7 @@ describe('bugsee-post-action.sh', () => {
       const marked = () => readdirSync(tmp).some((d) => existsSync(join(tmp, d, 'timeout')));
       for (let i = 0; i < 200 && !marked(); i++) await new Promise((r) => setTimeout(r, 20));
       expect(marked()).toBe(true);
-      await new Promise((r) => setTimeout(r, 300)); // the CLI ignores the TERM, so the script is still waiting for it
+      await new Promise((r) => setTimeout(r, 100)); // the CLI ignores the TERM, so the script is still waiting for it
       child.kill('SIGTERM');
       expect(await exited).toBe(0);
       expect(gone(Number(readFileSync(`${s.log}.pid`, 'utf8')))).toBe(true);
@@ -381,6 +381,7 @@ describe('bugsee-post-action.sh', () => {
         ['soon', 'sleep 900', true],
         ['0000', null, false],
         ['0007', 'sleep 7', false],
+        [' 12 ', 'sleep 12', false],
         ['99999999999999999999', 'sleep 999999', false],
       ] as const) {
         const t = setup();
@@ -455,7 +456,7 @@ describe('bugsee-post-action.sh', () => {
     expect(r.status).toBe(0);
     expect(readFileSync(custom, 'utf8')).toBe(r.out);
     expect(readFileSync(custom, 'utf8')).toContain('CLI says hello');
-    expect(r.file).toBeNull();
+    expect(r.file).toBe(`The log of the latest run is ${custom}\n`); // the default log only points to it, so an earlier run's result is not mistaken for this one
   });
 
   it('keeps backslashes in the CLI output as they are (macOS sh would expand them in echo)', () => {

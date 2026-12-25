@@ -1,7 +1,7 @@
 // Drift guard for the root README.md. It checks: the rows of its version table and the version texts of its install section against
 // versions.json and the pinned build files; the minimums it states for the Gradle plugin against the setup command; the package state it states
 // (private, 0.0.0); that every `Bugsee.<name>(` of its API overview is a function of the facade; and that every relative link and every
-// code-formatted `next/` path exists; and that version.txt (which example/README.md and MIGRATION_PLAN.md point to) still names the legacy Gradle plugin pin. Other prose is not checked.
+// code-formatted `next/` path exists; the Node version CI runs, the Capacitor 6 minSdk and template target it states; that the overview lists every facade function; that the docs which point at its Install section have resolvable links; and that version.txt (which example/README.md and MIGRATION_PLAN.md point to) still names the legacy Gradle plugin pin. Other prose is not checked.
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -42,7 +42,7 @@ describe('README.md matches the pinned files', () => {
     // minimums on those lines (AGP 8.6.0, Gradle 8.7) are the setup command's and are checked in the next test.
     const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Gradle plugin/i.test(l.replace(/Kotlin Gradle plugin/gi, '')));
     const withoutMinimums = (l: string): string => l.replace(/(?:older than|AGP) 8\.6\.0|Gradle 8\.7(?![\d.])/g, '');
-    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?![\d.])/g)].map((m) => m[0]));
+    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?![\d.\w-])/g)].map((m) => m[0]));
     expect(versions.length).toBeGreaterThan(1);
     for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
   });
@@ -62,6 +62,19 @@ describe('README.md matches the pinned files', () => {
     expect(pinsFile).toMatch(/MIN_GRADLE\s*=\s*\[\s*8,\s*7,\s*0\s*\]/);
     expect(readme).toContain('AGP 8.6.0 or later and Gradle 8.7 or later');
     expect(readme).toContain('older than 8.6.0');
+  });
+  it('the Node version CI runs, the Capacitor 6 minSdk and the Capacitor 6 template target', () => {
+    const ci = readFileSync(join(repo, '.github/workflows/next-ci.yml'), 'utf8');
+    const nodes = new Set([...ci.matchAll(/node-version:\s*"([^"]+)"/g)].map((m) => m[1]));
+    expect([...nodes]).toEqual(['22.12']);
+    expect(row('Node |')).toContain('CI runs Node 22.12');
+    const gradle = readFileSync(join(plugin, 'android/build.gradle'), 'utf8');
+    expect(gradle).toMatch(/Capacitor 6 raises it to 22/);
+    expect(gradle).toMatch(/minSdkVersion[^\n]*: 22\b/);
+    expect(row('Android `minSdk` |')).toContain('Capacitor 6 raises it to 22');
+    const pbx = readFileSync(join(root, 'tests/fixtures/capacitor-projects/capacitor6/ios/App/App.xcodeproj/project.pbxproj'), 'utf8');
+    expect([...new Set([...pbx.matchAll(/IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);/g)].map((m) => m[1]))]).toEqual(['13.0']);
+    expect(readme).toContain('Capacitor 6 template defaults to 13.0');
   });
   it('the install section: SDK zip version, swift-pm range, Node for the workspace, package state and tarball name', () => {
     const pod = readFileSync(join(plugin, 'BugseeCapacitor.podspec'), 'utf8');
@@ -88,6 +101,21 @@ describe('README.md API overview and links', () => {
     const names = new Set([...block!.matchAll(/Bugsee\.([A-Za-z]+)\(/g)].map((m) => m[1]!));
     expect(names.size).toBeGreaterThan(40);
     for (const n of names) expect(typeof (Bugsee as unknown as Record<string, unknown>)[n], n).toBe('function');
+  });
+  it('every Bugsee function is in the overview', () => {
+    const block = /### API at a glance[\s\S]*?```ts\n([\s\S]*?)```/.exec(readme)![1]!;
+    const listed = new Set([...block.matchAll(/Bugsee\.([A-Za-z]+)\(/g)].map((m) => m[1]!));
+    const functions = Object.keys(Bugsee).filter((k) => typeof (Bugsee as unknown as Record<string, unknown>)[k] === 'function');
+    expect(functions.filter((f) => !listed.has(f))).toEqual([]);
+  });
+  it('the docs and notes that point at the README: relative links resolve and the README has the Install heading they name', () => {
+    expect(readme).toMatch(/^## Install$/m);
+    for (const f of ['example/README.md', 'MIGRATION_PLAN.md', 'next/docs/ios-dsym-upload.md', 'next/docs/ios-build-registration.md', 'next/docs/android-gradle-plugin.md']) {
+      const text = readFileSync(join(repo, f), 'utf8');
+      for (const m of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)/g)) expect(existsSync(resolve(dirname(join(repo, f)), m[1]!)), `${f}: ${m[1]}`).toBe(true);
+    }
+    for (const f of ['next/docs/ios-dsym-upload.md', 'next/docs/ios-build-registration.md', 'next/docs/android-gradle-plugin.md'])
+      expect(readFileSync(join(repo, f), 'utf8')).toContain('"Install" in the [README](../../README.md)');
   });
   it('every relative link and code-formatted next/ path exists', () => {
     const links = [...readme.matchAll(/\]\((?!https?:|#)([^)#\s]+)/g)].map((m) => m[1]!);

@@ -20,7 +20,7 @@ What the package does is described in [`next/docs/status.md`](next/docs/status.m
 ## Versions
 
 All pinned in [`next/versions.json`](next/versions.json), the one source of truth (`next/tests/pins.test.ts` fails when a copy disagrees,
-and `next/tests/readme.test.ts` checks this version table, the version texts of the install section, the Gradle plugin minimums, that the names in the API
+and `next/tests/readme.test.ts` checks this version table (including the Node version CI runs, the Android minSdk of Capacitor 6 and the Capacitor 6 template's iOS target), the version texts of the install section, the Gradle plugin minimums, that the names in the API
 overview are facade functions, and that the relative links and code-formatted `next/` paths exist; other prose is not checked).
 
 | What | Version |
@@ -56,7 +56,7 @@ The package is ESM only: import it through your bundler (Vite, webpack, Rollup).
 
 - **SPM** (Capacitor 7 and 8 hosts, though per `next/docs/status.md` Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
   `exact: "7.2.0"`. The wrapper uses an SDK interface that has no compatibility promise, so the SDK version is exact, not a range.
-- **CocoaPods** (Capacitor 6; CocoaPods on Capacitor 7 or 8 is possible per `next/docs/ios-dsym-upload.md` but has not been run here): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
+- **CocoaPods** (Capacitor 6; CocoaPods on Capacitor 7 or 8 has not been tried here): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
   checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
   The plugin folder must be writable. `BUGSEE_IOS_SDK_ZIP` points it at a local copy of the zip to install offline.
 - Deployment target 15.0: the Capacitor 6 template defaults to 13.0, so raise it in your app (`next/docs/design.md` says the Capacitor 7 template defaults to 14; that was not checked here).
@@ -76,7 +76,7 @@ npx bugsee-capacitor setup --undo      # removes exactly what it added
 `npx bugsee-capacitor setup --help` lists the options (`--android`, `--ios`, `--ios-mode post-action|dsym-phase|both`, `--ios-target`,
 `--ios-configuration`, `--root`). The command is idempotent and never writes your app token: it tells you where the token goes.
 It refuses, without changing a file, when it cannot edit a project safely (for example an Android Gradle Plugin (AGP) older than 8.6.0 or a Kotlin
-script build file); the docs below give the manual steps (the Bugsee Gradle plugin also needs the Kotlin Gradle plugin on the build classpath, even in a Java-only app, which the command adds).
+script build file); the docs below give the manual steps (the Bugsee Gradle plugin also needs the Kotlin Gradle plugin on the build classpath, even in a Java-only app, which the command adds unless the project already declares one).
 
 - **Bugsee Gradle plugin** (`com.bugsee.android.gradle` 4.1.2, required for build-time upload of the R8 mapping, native symbols and build
   registration; the app, not the Capacitor plugin, applies it; it needs AGP 8.6.0 or later and Gradle 8.7 or later, so a Capacitor 6
@@ -153,7 +153,7 @@ Bugsee.startTransaction(name, operation, attributes?)   // then span.startChild(
 
 Every name above is in `BugseeApi` (`next/packages/plugin/src/bugsee.ts` and the `*Api` interfaces it extends). The bridge to the native
 plugins is documented in [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md) (the contract) and
-[`next/docs/bridge-semantics.md`](next/docs/bridge-semantics.md) (a measured experiment on how Capacitor carries nulls, numbers, lone surrogates and call order, and which thread each iOS SDK call runs on); which calls are bridged and which run in
+[`next/docs/bridge-semantics.md`](next/docs/bridge-semantics.md) (a measured experiment on how Capacitor carries nulls, numbers, lone surrogates and call order; it also lists which thread the plugin makes each iOS SDK call on); which calls are bridged and which run in
 JavaScript only is in [`next/docs/gap-audit.md`](next/docs/gap-audit.md) (its bridged-method list is pinned by a test; its notes lag behind `status.md`). In a browser (no native SDK) `launch()` and `relaunch()` check their
 options and then do nothing; the web platform as a whole is listed as not started in `status.md` (step P2-6), so treat other calls there as untested.
 

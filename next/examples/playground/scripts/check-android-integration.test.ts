@@ -103,6 +103,27 @@ describe('checkSdkConvergence', () => {
     const required = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{require 7.6.0; reject 7.7.0} -> 7.9.0\n');
     expect(checkSdkConvergence(required, '7.7.0').join('\n')).toMatch(/requested as 7.6.0 and resolved to 7.9.0/);
   });
+  it('reads the preferred version of a range constraint, and judges a range only by what it resolved to', () => {
+    const preferred = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{strictly [7.0,8.0[; prefer 7.7.0} -> 7.7.0\n');
+    expect(checkSdkConvergence(preferred, '7.7.0')).toEqual([]);
+    const range = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{strictly [7.0,8.0[} -> 7.7.0\n');
+    expect(checkSdkConvergence(range, '7.7.0')).toEqual([]);
+    const moved = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{strictly [7.0,8.0[} -> 7.9.0\n');
+    expect(checkSdkConvergence(moved, '7.7.0')).toEqual(['bugsee-android resolves to 7.9.0, the pin is 7.7.0']);
+  });
+  it('reads the markers Gradle appends: (*), (c), (n), and reports both a conflict and a failure on one node', () => {
+    const marked = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:{strictly 7.7.0} -> 7.7.0 (c)\n').replace('com.bugsee:bugsee-android-ndk:7.7.0 (*)', 'com.bugsee:bugsee-android-ndk:7.7.0 (n)');
+    expect(checkSdkConvergence(marked, '7.7.0')).toEqual([]);
+    const both = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:7.8.0 -> 7.9.0 FAILED\n');
+    expect(checkSdkConvergence(both, '7.7.0')).toEqual([
+      'bugsee-android:7.8.0 failed to resolve (FAILED in the dependency listing)',
+      'bugsee-android was requested as 7.8.0 and resolved to 7.9.0',
+      'bugsee-android resolves to 7.9.0, the pin is 7.7.0',
+    ]);
+    const open = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android:+ FAILED\n');
+    expect(checkSdkConvergence(open, '7.7.0')).toEqual(['bugsee-android:+ failed to resolve (FAILED in the dependency listing)']);
+    expect(checkSdkConvergence(`${LISTING}+--- com.bugsee:bugsee-android:7.7.0 -> 7.9.0 (*)\n`, '7.7.0').join()).toMatch(/resolved to 7.9.0/);
+  });
   it('reads a versionless node settled by a constraint, and does not take the Gradle plugin\'s own artefact for the SDK', () => {
     const versionless = LISTING.replace('+--- com.bugsee:bugsee-android:7.7.0\n', '+--- com.bugsee:bugsee-android -> 7.7.0\n');
     expect(checkSdkConvergence(versionless, '7.7.0')).toEqual([]);

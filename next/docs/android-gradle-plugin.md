@@ -94,7 +94,7 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
      }
      ```
 
-   A value set in the `bugsee { }` block wins over `bugsee.properties`. When neither gives a token, the plugin falls back, at upload time, to a `<meta-data android:name="com.bugsee.android.APP_TOKEN" android:value="..."/>` entry (or a `@string/...` reference) of the merged manifest. This package never writes that entry and the setup command does not either; avoid it for a Capacitor app, because the manifest ships inside the APK, which is no place for a build secret, and because the build token check (below) cannot see it. If one is present, the plugin uses it. **With no token the plugin does nothing at upload time and the build passes**
+   A value set in the `bugsee { }` block wins over `bugsee.properties`. When neither gives a token, the plugin falls back, at upload time, to a `<meta-data android:name="com.bugsee.android.APP_TOKEN" android:value="..."/>` entry (or a `@string/...` reference) of the merged manifest. This package never writes that entry and the setup command does not either; avoid it for a Capacitor app: it is one more place to keep the token in step with the one `launch()` gets, and the build token check (below) cannot see it (see [`build-token-check.md`](build-token-check.md)). If one is present, the plugin uses it. **With no token the plugin does nothing at upload time and the build passes**
    (the log says it skipped the upload). For debuggable build types the native symbols and the build information are not uploaded unless you set the `allBuildTypes` switches (see [Testing against another backend](#testing-against-another-backend)); the mapping is.
 
    **Token check.** This package records a fingerprint (never the token) of the token in `bugsee.properties` (`app_token`) in release builds, and `launch()` warns in your diagnostic sink when it is given another token. See [`build-token-check.md`](build-token-check.md) for what it can and cannot see.
@@ -195,9 +195,9 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 ## Verifying your setup
 
 - `./gradlew :app:tasks --all | grep -i bugsee` lists the `createBugsee...`, `resolveBugsee...`, `injectBugsee...` and `uploadBugsee...` tasks of every variant.
-- After `assembleRelease`, `assets/bugsee_build_id.properties` is in the APK. A build can produce several APKs (ABI or density splits, product flavors, which put them under `apk/<flavor>/release/`), and `unzip -l` takes only one archive, so check each:
-  `for apk in app/build/outputs/apk/*/release/*.apk app/build/outputs/apk/release/*.apk; do [ -f "$apk" ] && { echo "$apk"; unzip -l "$apk" | grep bugsee_build_id; }; done`
-  (each APK of the build should list the asset; an app bundle is checked with `unzip -l app/build/outputs/bundle/release/*.aab`).
+- After `assembleRelease`, `assets/bugsee_build_id.properties` is in the APK. A build can produce several APKs (ABI or density splits, product flavors), and `unzip -l` takes only one archive, so check each (this works in bash and zsh, with or without flavors):
+  `find app/build/outputs/apk -iname '*release*.apk' -o -path '*/release/*.apk' | while read -r apk; do echo "$apk"; unzip -l "$apk" | grep bugsee_build_id; done`
+  (each APK of the build should list the asset; an app bundle is checked the same way with `find app/build/outputs/bundle -name '*.aab'`).
 - `./gradlew :app:processReleaseManifest`, then look for `WrapperEarlyRegistrationProvider` in
   `app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml`.
 - `./gradlew :app:dependencies --configuration releaseRuntimeClasspath | grep bugsee` shows a single version of each Bugsee artefact.
@@ -210,7 +210,7 @@ Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playgro
 
 ## Not verified
 
-The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and by the CI build of a minified release (above), where the uploads were refused at `127.0.0.1:9` instead of reaching the production API.
+The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and by the CI build of a minified release (above). In a local run of that build (2026-12-25, a dummy token, outbound network other than loopback denied) the three upload tasks tried `127.0.0.1:9` and were refused, instead of reaching the production API.
 
 Capacitor 7 was not built with the plugin.
 

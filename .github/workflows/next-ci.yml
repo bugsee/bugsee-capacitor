@@ -374,9 +374,15 @@ jobs:
           perl -pi -e 's/minifyEnabled false/minifyEnabled true/' app/build.gradle
           BUGSEE_APP_TOKEN=ci-placeholder-token BUGSEE_ENDPOINT=http://127.0.0.1:9 ./gradlew assembleRelease --console=plain 2>&1 | tee "$RUNNER_TEMP/minified.log"
           test -s app/build/outputs/mapping/release/mapping.txt || { echo "no R8 mapping was written"; exit 1; }
+          section() { awk -v t="> Task :app:$1" '$0 == t { f = 1; next } /^> Task / { f = 0 } f' "$RUNNER_TEMP/minified.log"; }
+          # Every upload task of the release variant must have reached for the unreachable endpoint: the mapping (either uploader), the native symbols
+          # and the build registration. Nothing else may be contacted but the CLI's own update check.
           grep -q '^> Task :app:uploadBugseeReleaseMapping$' "$RUNNER_TEMP/minified.log" || { echo "the mapping upload task did not run"; exit 1; }
-          grep -q 'processing mapping path=.*mapping\.txt' "$RUNNER_TEMP/minified.log" || { echo "the plugin did not process the mapping"; exit 1; }
-          grep -q 'Connection refused' "$RUNNER_TEMP/minified.log" || { echo "no upload reached for the unreachable endpoint"; exit 1; }
+          for t in uploadBugseeReleaseMapping uploadBugseeReleaseNative; do
+            section "$t" | grep 'Connection refused' >/dev/null || { echo "$t did not try the unreachable endpoint"; exit 1; }
+          done
+          section uploadBugseeReleaseApk | grep '127.0.0.1:9' >/dev/null || { echo "uploadBugseeReleaseApk did not try the unreachable endpoint"; exit 1; }
+          if grep -Eo 'https?://[A-Za-z0-9.-]*bugsee\.com' "$RUNNER_TEMP/minified.log" | grep -v '^https\?://download\.bugsee\.com$'; then echo "the build contacted a Bugsee host"; exit 1; fi
 
   playground-ios:
     needs: changes

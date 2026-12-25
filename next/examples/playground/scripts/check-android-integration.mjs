@@ -81,14 +81,18 @@ export function checkSdkConvergence(listing, pinned) {
   for (const m of listing.matchAll(/com\.bugsee:(bugsee-android(?:-ndk)?)(?![\w-])(?::(\{[^}\n]*\}|[^\s{]+))?([^\n]*)/g)) {
     const [, artefact, written, rest] = m;
     seen.add(artefact);
-    const rich = written?.startsWith('{') ? /(?:strictly|require|prefer)\s+([^\s;}]+)/.exec(written) : null;
-    const requested = rich ? rich[1] : written?.startsWith('{') ? undefined : written;
+    const isRich = written?.startsWith('{') ?? false;
+    // The version a rich constraint names: its preference when it has one (`{strictly [7.0,8.0[; prefer 7.7.0}`), else the first strictly/require/prefer.
+    const rich = isRich ? (/prefer\s+([^\s;}]+)/.exec(written) ?? /(?:strictly|require)\s+([^\s;}]+)/.exec(written)) : null;
+    const requested = rich ? rich[1] : isRich ? undefined : written;
     const arrow = /->\s*([^\s]+)/.exec(rest)?.[1];
     const failed = /\bFAILED\b/.test(rest);
+    // A range (`[7.0,8.0[`, `7.+`) is not a version to compare with the result: only what it resolved to counts.
+    const range = requested !== undefined && /[[\]()+,]/.test(requested);
     if (failed) problems.push(`${artefact}${requested ? `:${requested}` : ''} failed to resolve (FAILED in the dependency listing)`);
     const resolved = arrow ?? requested;
-    if (arrow !== undefined && requested !== undefined && (!rich || arrow !== requested)) problems.push(`${artefact} was requested as ${requested} and resolved to ${arrow}`);
-    if (resolved !== undefined && resolved !== pinned) problems.push(`${artefact} resolves to ${resolved}, the pin is ${pinned}`);
+    if (arrow !== undefined && requested !== undefined && !(range && isRich) && (!rich || arrow !== requested)) problems.push(`${artefact} was requested as ${requested} and resolved to ${arrow}`);
+    if (resolved !== undefined && resolved !== pinned && !(failed && arrow === undefined)) problems.push(`${artefact} resolves to ${resolved}, the pin is ${pinned}`);
     if (resolved === undefined && !failed) problems.push(`${artefact} has no readable version in the dependency listing`);
   }
   for (const artefact of ['bugsee-android', 'bugsee-android-ndk']) {

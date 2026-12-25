@@ -666,18 +666,50 @@ describe('Bugsee.logException and logUnhandledException', () => {
     expect(d).toMatchObject({ name: 'Error', message: 'bad' });
     expect(d.frames[0]).toEqual({ function: 'render', file: 'https://app.example.test/assets/index.js', line: 10, column: 15 });
   });
-  it('logUnhandledException uses its own method', async () => {
+  it('logUnhandledException files an error report (the bridge logException), never a crash report that would take the run\'s crash slot (#193, A55)', async () => {
+    for (const platform of ['ios', 'android'] as const) {
+      const { mock, bugsee } = setup(platform);
+      await bugsee.logUnhandledException(new Error('x'));
+      expect(mock.named('logException')).toHaveLength(1);
+      expect(mock.named('logUnhandledException')).toHaveLength(0);
+    }
+  });
+  it('every logUnhandledException call is its own report and none uses the crash method', async () => {
     const { mock, bugsee } = setup('ios');
-    await bugsee.logUnhandledException(new Error('x'));
-    expect(mock.named('logUnhandledException')).toHaveLength(1);
-    expect(mock.named('logException')).toHaveLength(0);
+    for (let i = 0; i < 10; i += 1) await bugsee.logUnhandledException(new Error(`u${i}`));
+    expect(mock.named('logException')).toHaveLength(10);
+    expect(mock.named('logUnhandledException')).toHaveLength(0);
+  });
+  it('the report of logUnhandledException carries the unhandled signature and takes no options', async () => {
+    const { mock, bugsee } = setup();
+    const e = errorWith('TypeError', 'x', STACK_A);
+    await bugsee.logUnhandledException(e);
+    const p = payload(mock, 'logException');
+    expect(Object.keys(p).sort()).toEqual(['document']);
+    expect(p.document).toBe(buildPayload(e, false).document);
+    expect(p.document).not.toBe(buildPayload(e, true).document);
+  });
+  it('logUnhandledException rejects with its own code, also when the bridge rejects as logException, and names itself in the diagnostic', async () => {
+    const lines: string[] = [];
+    const mock = new MockBridge();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', sink: (l: string) => lines.push(l), ready: () => Promise.resolve() });
+    for (const reason of ['failed', 'stale', 'invalid', 'unavailable'] as const) {
+      mock.rejects['logException'] = { code: `bugsee.logException.${reason}`, message: 'native text' };
+      await expect(bugsee.logUnhandledException(new Error('a'))).rejects.toMatchObject({ code: `bugsee.logUnhandledException.${reason}` });
+    }
+    expect(lines).toEqual(['bugsee: logUnhandledException bugsee.logUnhandledException.failed', 'bugsee: logUnhandledException bugsee.logUnhandledException.stale', 'bugsee: logUnhandledException bugsee.logUnhandledException.invalid', 'bugsee: logUnhandledException bugsee.logUnhandledException.unavailable']);
+    const web = setup('web');
+    await web.bugsee.logUnhandledException(new Error('a'));
+    expect(web.mock.calls).toHaveLength(0);
   });
   it('handled and unhandled calls of one error carry different signatures', async () => {
     const { mock, bugsee } = setup();
     const e = errorWith('TypeError', 'x', STACK_A);
     await bugsee.logException(e);
     await bugsee.logUnhandledException(e);
-    expect(documentOf(mock, 'logException').signature).not.toBe(documentOf(mock, 'logUnhandledException').signature);
+    const docs = mock.named('logException').map((c) => JSON.parse(JSON.parse((c.args as { json: string }).json).document));
+    expect(docs).toHaveLength(2);
+    expect(docs[0].signature).not.toBe(docs[1].signature);
   });
   it('a native failure rejects with a code only; a platform without a native SDK resolves', async () => {
     const { mock, bugsee } = setup();
@@ -843,8 +875,8 @@ describe('query and fragment are stripped on every reporting path (#121)', () =>
     win.fire('error', { error: errorWith('E', 'window', STACK) });
     win.fire('unhandledrejection', { reason: errorWith('E', 'rejection', STACK) });
     await flush();
-    expect(files(mock, 'logException')).toEqual([['https://localhost/assets/app.js'], ['https://localhost/assets/app.js'], ['https://localhost/assets/app.js']]);
-    expect(files(mock, 'logUnhandledException')).toEqual([['https://localhost/assets/app.js']]);
+    expect(files(mock, 'logException')).toEqual([['https://localhost/assets/app.js'], ['https://localhost/assets/app.js'], ['https://localhost/assets/app.js'], ['https://localhost/assets/app.js']]);
+    expect(mock.named('logUnhandledException')).toHaveLength(0);
     for (const c of [...mock.named('logException'), ...mock.named('logUnhandledException')]) expect((c.args as { json: string }).json).not.toContain('v=123');
   });
   it('the duplicate throttle compares the stripped name: errors that differ only by a query are one error', async () => {
@@ -940,6 +972,21 @@ describe('global error capture', () => {
     await flush();
     expect(messages('logUnhandledException')).toEqual(['C1', 'C2', 'C3', 'C4']);
     expect(messages('logException')).toEqual(['U1', 'U2', 'U3', 'U4']);
+  });
+  it('with the opt-in on, the capture uses the crash method and the customer\'s own logUnhandledException still files an error report (A55, #193)', async () => {
+    const { mock, win, bugsee } = withWindow();
+    await bugsee.launch(TOKEN);
+    bugsee.setGlobalErrorsAsCrash(true);
+    win.fire('error', { error: new Error('C1') });
+    await flush();
+    await bugsee.logUnhandledException(new Error('own'));
+    const messages = (method: string) => mock.named(method).map((c) => JSON.parse(JSON.parse((c.args as { json: string }).json).document).message);
+    expect(messages('logUnhandledException')).toEqual(['C1']);
+    expect(messages('logException')).toEqual(['own']);
+  });
+  it('the crash-type filing is not part of the public object', () => {
+    const { bugsee } = withWindow();
+    expect(Object.keys(bugsee).filter((k) => /crash/i.test(k)).sort()).toEqual(['setGlobalErrorsAsCrash', 'testJsCrash', 'testNativeCrash']);
   });
   it('setGlobalErrorsAsCrash rejects a non-boolean synchronously and changes nothing', async () => {
     const { mock, win, bugsee } = withWindow();
@@ -1165,7 +1212,7 @@ describe('global error capture is throttled', () => {
     for (let i = 0; i < 100; i += 1) win.fire('error', { error: loopError() });
     for (let i = 0; i < 30; i += 1) await bugsee.logException(loopError());
     for (let i = 0; i < 30; i += 1) await bugsee.logUnhandledException(loopError());
-    expect(mock.named('logException')).toHaveLength(31);
-    expect(mock.named('logUnhandledException')).toHaveLength(30);
+    expect(mock.named('logException')).toHaveLength(61);
+    expect(mock.named('logUnhandledException')).toHaveLength(0);
   });
 });

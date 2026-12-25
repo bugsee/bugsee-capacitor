@@ -183,7 +183,8 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
     it('the explicit logUnhandledException call is not affected either', async () => {
       const r = await up(platform, { captureWebviewErrors: false }, false);
       await r.bugsee.logUnhandledException(new Error('handled'));
-      expect(r.mock.named('logUnhandledException')).toHaveLength(1);
+      expect(r.mock.named('logException')).toHaveLength(1);
+      expect(r.mock.named('logUnhandledException')).toHaveLength(0);
     });
     it('the explicit logException call is not affected', async () => {
       const r = await up(platform, { captureWebviewErrors: false }, false);

@@ -239,14 +239,39 @@ describe('bugsee-post-action.sh', () => {
       expect(s.leftovers()).toEqual([]);
     }, 30_000);
 
-    it.each(['TERM', 'INT', 'HUP'] as const)('takes the CLI down with it on %s to the script, logs what happened and leaves no temporary file or watchdog', async (signal) => {
+    it('still forces what ignores TERM when the script is stopped during the grace period of a timeout', async () => {
       const s = setup();
-      stub(join(s.bin, 'bugsee-cli'), 'echo "CLI progress"\necho $$ > "$STUB_LOG.pid"\n/bin/sleep 30');
-      const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log };
+      writeFileSync(join(s.bin, 'inner'), '#!/bin/sh\ntrap \'\' TERM\necho $$ > "$STUB_LOG.inner"\nwhile :; do /bin/sleep 1; done\n', { mode: 0o755 });
+      stub(join(s.bin, 'bugsee-cli'), '"$(dirname "$0")/inner"');
+      const tmp = join(dirname(s.temp), 'tmp');
+      const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: tmp, BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log, BUGSEE_POST_ACTION_TIMEOUT: '1' };
       const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
       const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
-      for (let i = 0; i < 200 && !existsSync(`${s.log}.pid`); i++) await new Promise((r) => setTimeout(r, 50));
+      // The watchdog leaves a marker in the script's work folder when the limit has passed: signal right then, inside the grace period.
+      const marked = () => readdirSync(tmp).some((d) => existsSync(join(tmp, d, 'timeout')));
+      for (let i = 0; i < 200 && !marked(); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(marked()).toBe(true);
+      child.kill('SIGTERM');
+      expect(await exited).toBe(0);
+      expect(gone(Number(readFileSync(`${s.log}.inner`, 'utf8')))).toBe(true);
+      expect(s.leftovers()).toEqual([]);
+    }, 30_000);
+
+    it.each([
+      ['TERM', '900'],
+      ['INT', '900'],
+      ['HUP', '900'],
+      ['TERM', '0'],
+    ] as const)('takes the CLI down with it on %s to the script (timeout %s), logs what happened and leaves no temporary file or watchdog', async (signal, timeout) => {
+      const s = setup();
+      stub(join(s.bin, 'bugsee-cli'), 'echo "CLI progress"\necho $$ > "$STUB_LOG.pid"\n/bin/sleep 30');
+      const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log, BUGSEE_POST_ACTION_TIMEOUT: timeout };
+      const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
+      const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
+      // The CLI has started and, with a limit, the watchdog is sleeping (the shim logged it).
+      for (let i = 0; i < 200 && !(existsSync(`${s.log}.pid`) && (timeout === '0' || s.sleeps().length > 0)); i++) await new Promise((r) => setTimeout(r, 50));
       expect(existsSync(`${s.log}.pid`)).toBe(true);
+      expect(timeout === '0' || s.sleeps().length > 0).toBe(true);
       const cli = Number(readFileSync(`${s.log}.pid`, 'utf8'));
       child.kill(`SIG${signal}`);
       expect(await exited).toBe(0);
@@ -290,7 +315,7 @@ describe('bugsee-post-action.sh', () => {
 
   it('does not hold the archive for a grandchild that outlives the CLI (no pipe is waiting for it)', () => {
     const s = setup();
-    stub(join(s.bin, 'bugsee-cli'), '/bin/sleep 8 &\necho $! > "$STUB_LOG.grandchild"\necho done');
+    stub(join(s.bin, 'bugsee-cli'), '/bin/sleep 30 &\necho $! > "$STUB_LOG.grandchild"\necho done');
     const r = s.run();
     const grandchild = Number(readFileSync(`${s.log}.grandchild`, 'utf8'));
     try {

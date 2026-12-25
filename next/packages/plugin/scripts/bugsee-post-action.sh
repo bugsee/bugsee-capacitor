@@ -43,6 +43,7 @@ work=""
 pid=""
 watchdog=""
 output=""
+stage="" # "running" while the CLI is started and not yet reaped
 cleanup() { if [ -n "$work" ]; then rm -rf "$work"; fi; }
 # Prints the CLI's output the way it is logged: its `error:` lines rewritten to `warning:`, like the dSYM phase does, so that Xcode does not
 # count them as build errors.
@@ -51,13 +52,15 @@ trap cleanup EXIT
 # Xcode's Stop or a CI job's cancellation (HUP, INT, TERM): take the CLI down with this script instead of leaving it (and its token) running,
 # keep what it had written in the log, and exit 0.
 trap '
-  if [ -n "$watchdog" ]; then
-    kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true
-    wait "$watchdog" 2>/dev/null || true
+  if [ "$stage" = running ]; then
+    if [ -n "$watchdog" ]; then
+      kill -TERM "$watchdog" 2>/dev/null || true
+      wait "$watchdog" 2>/dev/null || true
+    fi
+    if [ -n "$pid" ]; then stop_tree "$pid" 0; fi
+    if [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
+    warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."
   fi
-  if [ -n "$pid" ]; then stop_tree "$pid" 0; fi
-  if [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
-  warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."
   cleanup
   exit 0
 ' HUP INT TERM
@@ -129,13 +132,22 @@ stop_tree() {
 }
 
 rc=0
+stage=running
 "$cli" xcode post-action --force-foreground >"$out_file" 2>&1 &
 pid=$!
 # The watchdog is a subshell with no output of its own (an orphaned `sleep` must not hold Xcode's pipe open). When the limit passes it leaves a
 # marker file, asks the CLI and what it started to stop and, after a short grace period, forces them.
 if [ "$limit" -gt 0 ]; then
   (
-    sleep "$limit" || exit 0 # killed early (the CLI finished): nothing to do
+    # The sleep is a job of its own that a stop request takes down with the watchdog (it cannot be left behind holding anything).
+    napper=""
+    trap 'if [ -n "$napper" ]; then kill "$napper" 2>/dev/null; fi; exit 0' HUP INT TERM
+    sleep "$limit" &
+    napper=$!
+    wait "$napper" || exit 0 # killed early (the CLI finished): nothing to do
+    # From here the watchdog finishes what it started even when the script is stopped meanwhile: the stop trap waits for it, so that the grace
+    # period ends with the KILL of everything that ignored the request.
+    trap '' HUP INT TERM
     : > "$work/timeout"
     stop_tree "$pid" 2
   ) >/dev/null 2>&1 &
@@ -150,12 +162,13 @@ if [ -n "$watchdog" ]; then
     timed_out=1
     wait "$watchdog" 2>/dev/null || true
   else
-    # shellcheck disable=SC2046
-    kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true
+    # TERM, not KILL: the watchdog's own trap takes its sleep down with it (a KILL would leave the sleep behind).
+    kill -TERM "$watchdog" 2>/dev/null || true
     wait "$watchdog" 2>/dev/null || true
   fi
   watchdog="" # reaped: its number may be reused now
 fi
+stage=done
 output=$(cat "$out_file" 2>/dev/null)
 if [ -n "$output" ]; then emit "$output"; fi
 # The CLI exits 0 when the network is down and ends the run with a one-line JSON summary (build_registered, dsym_uploaded, ...); a false in it is

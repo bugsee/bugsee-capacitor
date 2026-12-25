@@ -547,6 +547,85 @@ describe('more stop and launch edges', () => {
     expect(mock.named('launch')).toHaveLength(2);
   });
 
+  const failingLaunch = () => {
+    const mock = new MockBridge();
+    let fail!: () => void;
+    let calls = 0;
+    const ready = (): Promise<void> => {
+      calls += 1;
+      return calls === 1 ? new Promise<void>((_, reject) => (fail = () => reject(new Error('x')))) : Promise.resolve();
+    };
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', window: { devicePixelRatio: 1, visualViewport: { scale: 1 } }, ready, eventTarget: { addEventListener() {}, removeEventListener() {} } });
+    return { mock, bugsee, fail: () => fail() };
+  };
+
+  it('a stop() called after a callback launch() waits for it and ends it, without deadlock', async () => {
+    const { mock, bugsee, fail } = failingLaunch();
+    let second: Promise<void> | undefined;
+    let stopped: Promise<void> | undefined;
+    bugsee.onStatusChange((s) => {
+      if (s === 'stopped' && !second) {
+        second = bugsee.launch(TOKEN);
+        stopped = bugsee.stop();
+      }
+    });
+    const first = bugsee.launch(TOKEN);
+    first.catch(() => undefined);
+    await flushMicrotasks();
+    mock.emitLifecycle({ name: 'Launched' });
+    fail();
+    await expect(first).rejects.toBeDefined();
+    await expect(second).resolves.toBeUndefined();
+    await expect(stopped).resolves.toBeUndefined();
+    expect(mock.named('launch')).toHaveLength(2);
+    expect(mock.named('stop')).toHaveLength(2);
+    expect(bugsee.isLaunched()).toBe(false);
+  });
+
+  it('a stop() in the catch of the failed launch, after a callback launch(), does not deadlock either', async () => {
+    const { mock, bugsee, fail } = failingLaunch();
+    let second: Promise<void> | undefined;
+    bugsee.onStatusChange((s) => {
+      if (s === 'stopped' && !second) second = bugsee.launch(TOKEN);
+    });
+    const first = bugsee.launch(TOKEN);
+    const done = first.catch(() => bugsee.stop());
+    await flushMicrotasks();
+    mock.emitLifecycle({ name: 'Launched' });
+    fail();
+    await done;
+    await expect(second).resolves.toBeUndefined();
+    expect(mock.named('stop')).toHaveLength(2);
+  });
+
+  it('a relaunch() called after a callback launch() completes without deadlock', async () => {
+    const { mock, bugsee, fail } = failingLaunch();
+    let second: Promise<void> | undefined;
+    let third: Promise<void> | undefined;
+    bugsee.onStatusChange((s) => {
+      if (s === 'stopped' && !second) {
+        second = bugsee.launch(TOKEN);
+        third = bugsee.relaunch();
+      }
+    });
+    const first = bugsee.launch(TOKEN);
+    first.catch(() => undefined);
+    await flushMicrotasks();
+    mock.emitLifecycle({ name: 'Launched' });
+    fail();
+    await expect(first).rejects.toBeDefined();
+    await expect(second).resolves.toBeUndefined();
+    await expect(third).resolves.toBeUndefined();
+  });
+
+  it('a delivered stale same-run event does not break the next run, and a stale event is reported by code only', async () => {
+    const { mock, bugsee, lines } = setup();
+    await bugsee.launch(TOKEN);
+    mock.emitLifecycle({ name: 'Launching', data: null, run: 2 });
+    mock.emitLifecycle({ name: 'Stopped', data: null, run: 1 });
+    expect(lines.filter((l) => l.includes('lifecycle.receive'))).toEqual(['bugsee: lifecycle.receive stale']);
+  });
+
   it('two launch() calls from callbacks of one failed launch share one new attempt', async () => {
     const { mock, bugsee } = setup();
     const promises: Promise<void>[] = [];

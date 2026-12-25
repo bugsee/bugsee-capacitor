@@ -460,8 +460,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   const ready = deps.ready ?? domSettled;
   let runtime: Runtime | undefined;
   let launching: Promise<void> | undefined;
-  // True from a successful native launch until a native stop succeeds. The runtime can be gone while native still runs (a failure
-  // after native launch, a failed native stop), so stop() must not judge by the runtime alone.
+  // True from a successful native launch until a native stop succeeds. The runtime can be gone while native still runs (while a
+  // native stop is in flight), so stop() must not judge by the runtime alone.
   let nativeActive = false;
   // The stop in progress, if any: a launch waits for it, and a second stop runs after it.
   let stopping: Promise<void> | undefined;
@@ -999,7 +999,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     bridge: () => deps.bridge ?? nativeBridge(),
     supported: platform === 'android' || platform === 'ios',
     platform,
-    // Native is running from a successful native launch until a native stop succeeds (also when the runtime is gone after a failed stop).
+    // Native is running from a successful native launch until a native stop succeeds (also when a failed launch's runtime is gone).
     active: () => nativeActive,
     ...(sink ? { sink } : {}),
   });
@@ -1116,24 +1116,30 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   };
 
   // Starts a launch for `source`, shared with a launch already in progress for the same stop, queued behind a stop in progress.
-  const begin = (op: 'launch' | 'relaunch', source: LaunchSource): Promise<void> => {
+  // `after`: the stop this attempt queues behind, when the caller already decided it (a deferred launch keeps the stop that was running when it
+  // was called, so a stop() called later waits for it instead of the other way round).
+  const begin = (op: 'launch' | 'relaunch', source: LaunchSource, after?: { stop: Promise<void> | undefined }): Promise<void> => {
     // The current launch failed and is cleaning up (its listeners may already be running, a `stopped` callback may call launch() from
     // there): joining it would hand back that failure, so wait for it to settle and start a new attempt then, from the state it left.
-    if (launching && launchingFailing) {
+    if (!after && launching && launchingFailing) {
       const failed = launching;
+      const atCall = { stop: stopping };
       const deferred: Promise<void> = failed.then(undefined, () => undefined).then(() => {
         if (launching === deferred) launching = undefined;
-        return begin(op, source);
+        // A stop() called meanwhile waits for this launch; if native still runs (the cleanup stop failed) that stop is the one to retry it, and
+        // this launch cannot also queue a retry behind it.
+        if (nativeActive && stopping !== atCall.stop) throw new BugseeError('bugsee.launch.failed');
+        return begin(op, source, atCall);
       });
       launching = deferred;
       launchingFailing = false;
-      launchingAfter = stopping;
+      launchingAfter = atCall.stop;
       deferred.catch(() => {
         if (launching === deferred) launching = undefined;
       });
       return deferred;
     }
-    let prior = stopping;
+    let prior = after ? after.stop : stopping;
     if (launching && launchingAfter === prior) return launching;
     // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
     // through stop() itself so concurrent calls keep sharing one native stop.

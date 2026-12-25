@@ -807,7 +807,7 @@ describe('Bugsee.secure()', () => {
     expect(order.lastIndexOf('publishSecureRectangles')).toBeLessThan(order.indexOf('stop'));
   });
 
-  it('after a failed native stop the runtime is gone: released handles and new requests wait for the next launch, which applies them', async () => {
+  it('after a failed native stop the secure requests are no longer followed: released handles and new requests wait for the next launch, which applies them', async () => {
     const s = setup();
     const kept = s.doc.make([1, 1, 2, 2]);
     const dropped = s.doc.make([5, 5, 6, 6]);

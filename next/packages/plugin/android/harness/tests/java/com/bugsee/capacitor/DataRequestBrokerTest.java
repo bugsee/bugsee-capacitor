@@ -416,4 +416,19 @@ public class DataRequestBrokerTest {
         assertEquals("no sample for main: answered null at once", java.util.Collections.singletonList(null), answers);
         assertEquals(1, emitter.requests.size());
     }
+
+    @Test
+    public void theRuntimeBindsTheBrokerToTheStoresPageGeneration() {
+        final TestSupport.FakeEnv env = new TestSupport.FakeEnv();
+        env.origin(1, 2);
+        env.density(2.0);
+        final WrapperRuntime runtime = new WrapperRuntime(env, wrapper -> { });
+        final Recording emitter = new Recording();
+        runtime.hub.setEmitter(emitter);
+        final List<String> answers = new ArrayList<>();
+        runtime.data.request("vh", answers::add);
+        runtime.secure.startNewPage(); // a page start
+        runtime.data.reply(emitter.requests.get(0)[0], true, "{}");
+        assertEquals(java.util.Collections.singletonList(null), answers);
+    }
 }

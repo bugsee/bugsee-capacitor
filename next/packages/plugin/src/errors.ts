@@ -114,7 +114,7 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * userinfo no longer puts part of the file into `function`. Any other line is cut at the first `@` followed by a `/` path when the text
  * before it holds no `?` or `#` (a query may hold `@/`), and otherwise at its first `@`. The userinfo of a URL is kept as written.
  *
- * Not told apart: an `@` in a relative or path-only file name (`a.js?u=a@b:1:2`, `/a.js?u=a@b:1:2`), in a URL without `//` (`data:`,
+ * Not told apart: an `@` in a relative or path-only file name (`a.js?u=a@b:1:2`, `/a.js?u=a@b:1:2`, `f@a.js?u=x@https://y:1:2`), in a URL without `//` (`data:`,
  * `about:`, `javascript:`) when no `@` comes before it, or in a line with leading whitespace or a BOM (engines do not indent these
  * frames); the text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped. Also not
  * told apart: in a file with no function, an `@` followed by a `scheme://` in the query (`https://h/a.js?r=a@https://x:1:2`, the query

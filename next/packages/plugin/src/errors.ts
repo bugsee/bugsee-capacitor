@@ -92,16 +92,17 @@ function frameFrom(m: RegExpExecArray): Frame {
 }
 
 /**
- * What a script location starts with: `https://`, `capacitor://`, `webpack-internal:///`, or an absolute or protocol-relative path (a `/` that does
- * not start SpiderMonkey's `/<` anonymous-function marker). A function name practically never does; one that did would be read as a file.
+ * What a script location starts with: `https://`, `capacitor://`, `webpack-internal:///` (also behind `blob:`), or an absolute or
+ * protocol-relative path (a `/` that does not start SpiderMonkey's `/<` anonymous-function marker). A function name practically never does;
+ * one that did would be read as a file.
  */
-const LOCATION_START = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/(?!<))/;
+const LOCATION_START = /^(?:(?:blob:)?[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/(?!\/?<))/;
 
 /**
- * A JavaScriptCore / SpiderMonkey frame line (#188). When the text before the first `@` starts like a script location, the frame has no
- * function of its own and that `@` belongs to the file (an `@` in its query, `https://h/a.js?u=a@b:1:2`, in its path,
+ * A JavaScriptCore / SpiderMonkey frame line (#188). When the text before the first `@` (the first one that still leaves a `:line:col`
+ * tail) starts like a script location, the frame has no function of its own and that `@` belongs to the file (an `@` in its query, `https://h/a.js?u=a@b:1:2`, in its path,
  * `http://localhost:5173/@vite/client:1:2`, in its fragment, or in userinfo): the whole line before `:line:col` is the file. The userinfo
- * of a URL is kept as written. Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a `blob:` / `data:` URL
+ * of a URL is kept as written. Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a `data:` URL
  * or after leading whitespace (engines do not indent these frames); the text before the `@` is then read as the function, so a query there
  * reaches `function`, which is not stripped.
  */

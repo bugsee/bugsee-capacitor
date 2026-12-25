@@ -333,21 +333,28 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     const sig = (stack: string) => buildDocument(errorWith('E', 'm', stack), true).signature;
     expect(sig('https://h/a.js?u=a@b:1:2')).toBe(sig('https://h/a.js:1:2'));
   });
-  it('documented limits: a relative, blob: or data: file name with an @ is read with the text before it as the function', () => {
+  it('documented limits: a relative or data: file name with an @ is read with the text before it as the function', () => {
     expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('a.js#x@y:1:2')).toEqual([{ function: 'a.js#x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
-    expect(parseStack('blob:https://h/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:https://h/uuid?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('  https://h/a.js?u=a@b:1:2')).toEqual([{ function: '  https://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
+  });
+  it('a blob: URL with an @ in its query or fragment is a location', () => {
+    expect(parseStack('blob:https://h/uuid?u=a@b:1:2')[0]).toEqual({ function: '', file: 'blob:https://h/uuid', line: 1, column: 2 });
+    expect(parseStack('blob:https://h/uuid#a@b:1:2')[0]?.file).toBe('blob:https://h/uuid');
+  });
+  it('a no-function frame with trailing whitespace, and a //< name that is not a location', () => {
+    expect(parseStack('https://h/a.js?u=a@b:1:2 \t')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('//<@https://h/a.js:1:2')).toEqual([{ function: '//<', file: 'https://h/a.js', line: 1, column: 2 }]);
   });
   it('documented limit: a function name that starts like a location is read as part of the file', () => {
     expect(parseStack('/x@https://h/a.js:1:2')).toEqual([{ function: '', file: '/x@https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('/@https://h/a.js:1:2')[0]?.file).toBe('/@https://h/a.js');
   });
   it('V8 lines never take the JavaScriptCore path', () => {
     expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
   });
   it('file: and protocol-relative locations, SpiderMonkey nested names and userinfo with a function', () => {
-    expect(parseStack('/@https://h/a.js:1:2')[0]?.file).toBe('/@https://h/a.js');
     expect(parseStack('Ab+c.d-e://h/a.js?u=a@b:1:2')[0]?.file).toBe('Ab+c.d-e://h/a.js');
     expect(parseStack('file:///var/app/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'file:///var/app/a.js', line: 1, column: 2 }]);
     expect(parseStack('ionic://localhost/a.js?u=a@b:1:2\r\nf@ionic://localhost/b.js?u=c@d:3:4\r\n')).toEqual([

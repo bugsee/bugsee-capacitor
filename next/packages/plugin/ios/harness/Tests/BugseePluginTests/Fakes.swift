@@ -320,7 +320,7 @@ func kind(_ v: Any) -> String {
     case "q", "i", "l", "s", "c": return "int"
     case "d": return "double"
     case "f": return "float"
-    default: return "other" // including the unsigned codes, which no test expects
+    default: return "other" // e.g. "Q" (a UInt64), which no test expects
     }
 }
 

@@ -1406,7 +1406,8 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await channel.log({ message: 'A', level: LOG_LEVEL.Info }, a.watch);
     await channel.breadcrumb({ message: 'B', level: 'info' }, b.watch);
     const gateA = deferred<FilterDecision<{ tag: string; message: string; level: number }>>();
-    f.set('log', (() => gateA.promise) as never);
+    let logCalls = 0;
+    f.set('log', (() => ((logCalls += 1), gateA.promise)) as never);
     await status('Launching');
     await flushMicrotasks(20);
     expect(b.events).toEqual(['begin', 'submitted']); // the breadcrumb flush is not held back by the slow log filter
@@ -1418,6 +1419,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
     expect(a.events).toEqual(['begin', 'submitted']);
+    expect(logCalls).toBe(1); // A's landed pass was reused at the reopen
     expect(logs(m).map((l) => l.message)).toEqual(['A']);
     expect(b.events).toEqual(['begin', 'submitted']);
     // another close and reopen sends and reports nothing twice
@@ -1461,6 +1463,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await flushMicrotasks(50);
     expect([a.events, b.events, c.events]).toEqual([[], [], []]);
     expect(channel.stats().queued.log).toBe(2);
+    expect(channel.stats().queued.breadcrumb).toBe(1);
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
     expect(logs(m).map((l) => l.message)).toEqual(['A', 'B']);

@@ -31,7 +31,7 @@ overview are facade functions, and that the relative links and code-formatted `n
 | iOS deployment target | 15.0 |
 | Android `minSdk` | the host app's (the SDK's floor is 21; Capacitor 6 raises it to 22) |
 | `@capacitor/core` (peer) | >=6.0.0 |
-| Node (to run the bundler and the CLI) | >=18 |
+| Node | >=18 (the `engines` declaration; CI runs Node 22.12) |
 
 ## Install
 
@@ -54,7 +54,7 @@ The package is ESM only: import it through your bundler (Vite, webpack, Rollup).
 
 ### iOS: Swift Package Manager or CocoaPods
 
-- **SPM** (Capacitor 7 and 8 hosts, though Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
+- **SPM** (Capacitor 7 and 8 hosts, though per `next/docs/status.md` Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
   `exact: "7.2.0"`. The wrapper uses an SDK interface that has no compatibility promise, so the SDK version is exact, not a range.
 - **CocoaPods** (Capacitor 6; CocoaPods on Capacitor 7 or 8 is possible per `next/docs/ios-dsym-upload.md` but has not been run here): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
   checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
@@ -102,7 +102,7 @@ await Bugsee.launch('<your-app-token>', {
 ```
 
 `LaunchOptions` has typed camelCase names shared by both platforms, plus `ios` and `android` sections for options that exist on one platform
-only. An option no platform accepts, or a wrong value, rejects with `bugsee.launch.invalid`. A `launch()` while the SDK is launching or launched, or after it stopped on its own and before `stop()` is called, returns the first result and ignores the new token and options; to change options,
+only. An option no platform accepts, or a wrong value, rejects with `bugsee.launch.invalid`. A `launch()` while the SDK is launching or launched, or after it stopped on its own and before `stop()` is called, returns the first result and ignores the new token and options (options that are not an object still reject `bugsee.launch.invalid`); to change options,
 `await Bugsee.stop()` and launch again, or call `Bugsee.relaunch(options)`.
 
 Failures reject, or throw for the synchronous methods, with a code only (`bugsee.<op>.<invalid|unavailable|failed|stale>`, class `BugseeError`); native error text never reaches JavaScript.
@@ -166,7 +166,7 @@ options and then do nothing; the web platform as a whole is listed as not starte
   (`production` keeps logging on in every build; that this stops the native copy has not been checked on a device); see A13 in
   [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md).
 - Network filters: `setNetworkFilter` applies to the requests the wrapper records from the WebView (`fetch`, `XMLHttpRequest`, WebSocket). Traffic the native SDK
-  records itself (CapacitorHttp-routed requests, other plugins' native HTTP) passes only the native filter and the SDK's default sanitizer, and while the SDK's own
+  records itself (CapacitorHttp-routed requests, other plugins' native HTTP) passes the native filter if one is set, otherwise the SDK's default sanitizer (when `captureNetworkDefaultSanitizer` is on), and while the SDK's own
   in-page capture is active (Android) a page request is also recorded by it without passing the JS filter. For the same reason `captureWebviewNetwork: false` or
   `captureWebviewWebsocket: false` stops only the wrapper's capture and is not a privacy opt-out; `captureNetwork: false` is the off switch for all network capture.
 - Nothing has run against a real token yet; the current verification state is in [`next/docs/status.md`](next/docs/status.md).

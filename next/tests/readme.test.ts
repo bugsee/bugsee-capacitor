@@ -51,7 +51,7 @@ describe('README.md matches the pinned files', () => {
     expect(readme).toContain(`Deployment target ${pins.ios.deploymentTarget}:`);
     expect(row('Android `minSdk` |')).toContain(`floor is ${pins.android.minSdkFloor};`);
     expect(row('`@capacitor/core` (peer)')).toContain(`| ${pins.hosts.capacitorCore} |`);
-    expect(row('Node (')).toContain(`| ${pins.hosts.node} |`);
+    expect(row('Node |')).toContain(`| ${pins.hosts.node} (`);
     const pkg = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
     expect(pkg.peerDependencies['@capacitor/core']).toBe(pins.hosts.capacitorCore);
     expect(pkg.engines.node).toBe(pins.hosts.node);

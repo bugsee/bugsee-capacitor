@@ -104,8 +104,9 @@ test it explicitly.
 ### Android
 
 - Add the Bugsee Gradle plugin to your generated `android/app/build.gradle`.
-  Without it, log capture / OkHttp interception / APM instrumentation do not
-  fire on Android. The plugin version recorded for the legacy plugin is
+  (The legacy README said that without it log capture / OkHttp interception /
+  APM instrumentation do not fire on Android; that was not re-checked here, and
+  for the current SDK see the doc below.) The plugin version recorded for the legacy plugin is
   `ANDROID_GRADLE_PLUGIN_VERSION` in [`version.txt`](../version.txt); the
   steps for the current SDK are in
   [`next/docs/android-gradle-plugin.md`](../next/docs/android-gradle-plugin.md).

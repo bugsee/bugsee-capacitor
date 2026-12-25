@@ -15,8 +15,14 @@ const track = (child: ChildProcess): ChildProcess => {
   spawned.push(child);
   return child;
 };
-afterEach(() => {
-  for (const c of spawned.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL');
+afterEach(async () => {
+  // TERM first: the script's own handler then takes its CLI, what that started and its watchdog down. KILL only when it does not end.
+  for (const c of spawned.splice(0)) {
+    if (c.exitCode !== null || c.signalCode !== null) continue;
+    c.kill('SIGTERM');
+    for (let i = 0; i < 100 && c.exitCode === null && c.signalCode === null; i++) await new Promise((r) => setTimeout(r, 50));
+    if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL');
+  }
 });
 afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
 

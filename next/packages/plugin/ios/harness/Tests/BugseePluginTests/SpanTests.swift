@@ -390,6 +390,7 @@ final class SpanTests: XCTestCase {
         ops.releaseOwned(by: 911)
         drainMain()
         XCTAssertEqual(log.started[0].children[0].status, 3)
+        XCTAssertEqual(rig.state.spanHandles.count, 0, "the child's own entry went with its parent's owner (a stored owner 0 would leave it)")
         XCTAssertFailure(update(kid, "{}"), "bugsee.updateSpan.stale")
     }
 

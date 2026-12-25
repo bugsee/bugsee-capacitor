@@ -104,9 +104,9 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
 /**
  * A JavaScriptCore / SpiderMonkey frame line (#188). The first `@` normally separates the function from the file, but a function name
  * can hold an `@` too: JavaScriptCore names `{ '/users/@me': () => {} }` after its key (`/users/@me@capacitor://localhost/a.js:1:2`,
- * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a `scheme://`, unless what
- * follows the first `@` looks like a location (a `/` path or a `scheme:`), or the line starts with a `scheme://`, with a `?` or `#`
- * between the first `@` and a later `@scheme://` (then that one is part of a query or fragment of the file:
+ * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a `scheme://`, except for a
+ * later `@scheme://` when both hold: what follows the first `@` looks like a location (a `/` path or a `scheme:`) or the line starts with
+ * a `scheme://`, and a `?` or `#` lies between the first `@` and that later one (it is then part of a query or fragment of the file:
  * `f@/a.js?r=x@https://y`).
  *
  * When there is no such `@`, a line that starts with a `scheme://` is the file with no function of its own (the form `file:1:2`), so an
@@ -119,8 +119,10 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * frames); the text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped. Also not
  * told apart: in a file with no function, an `@` followed by a `scheme://` in the query (`https://h/a.js?r=a@https://x:1:2`, the query
  * then reaches `function`); a function name that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`), which is cut inside the
- * name; a function name that holds an `@` and then something that looks like a location with a `?` or `#` (`a@b:c?d@capacitor://...`),
- * which is cut at its first `@` (its file is then wrong too, `@/foo?bar@capacitor://localhost/a.js` gives the file `/foo`); a URL-like function name that holds an `@` and then a `?` or `#`
+ * name; a function name that holds an `@` and then something that looks like a location with a `?` or `#`
+ * (`a@b:c?d@capacitor://...`), which is cut at its first `@` (its file is then wrong too: `@/foo?bar@capacitor://localhost/a.js` gives the
+ * file `/foo`); a function name with an `@` before a path-only file whose query holds `@scheme://` (`x@y@/a.js?q=1@https://z`), which puts
+ * that query into `function`; a URL-like function name that holds an `@` and then a `?` or `#`
  * (`https://a/x@y?z@capacitor://localhost/a.js`), read as a frame with no function; a URL-like function name before a path-only file; and
  * an opaque `blob:null/` URL.
  */

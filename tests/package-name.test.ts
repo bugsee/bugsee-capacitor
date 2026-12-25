@@ -23,6 +23,8 @@ describe('the scoped package name', () => {
     expect(pkg.name).toBe('@bugsee/capacitor');
     expect(Object.keys(pkg.bin)).toEqual(['bugsee-capacitor']);
   });
+  // Skipped only without the Playground's dependencies (CI installs them); with the CLI present, a moved or changed file fails the check.
+  const hasCli = existsSync(join(root, 'examples/playground/node_modules/@capacitor/cli/package.json'));
   const cliGradle = join(root, 'examples/playground/node_modules/@capacitor/cli/dist/android/update.js');
   it('derives the native names the plugin files declare (podspec, Swift package and product, Gradle project)', () => {
     expect(nativeName(pkg.name)).toBe('BugseeCapacitor');
@@ -35,10 +37,10 @@ describe('the scoped package name', () => {
   });
   // The Playground's dependencies hold the Capacitor CLI the app is synced with (CI installs them before the suite runs).
   const cli = join(root, 'examples/playground/node_modules/@capacitor/cli/dist/plugin.js');
-  it.skipIf(!existsSync(cliGradle))('the Gradle project name is derived by the installed Capacitor CLI as the test assumes', () => {
+  it.skipIf(!hasCli)('the Gradle project name is derived by the installed Capacitor CLI as the test assumes', () => {
     expect(readFileSync(cliGradle, 'utf8')).toContain("return id.replace('@', '').replace('/', '-');");
   });
-  it.skipIf(!existsSync(cli))('agrees with the installed Capacitor CLI on the native name', () => {
+  it.skipIf(!hasCli)('agrees with the installed Capacitor CLI on the native name', () => {
     const { fixName } = createRequire(import.meta.url)(cli) as { fixName: (name: string) => string };
     expect(fixName(pkg.name)).toBe(nativeName(pkg.name));
     expect(fixName(pkg.name)).toBe('BugseeCapacitor');
@@ -58,9 +60,10 @@ describe('the scoped package name', () => {
       .split('\n').filter((f) => f !== '' && !f.endsWith('package-lock.json'));
     // A module specifier in either quote style (import, require, alias and paths keys, a dependency key), a node_modules path, an npm command.
     const stale = new RegExp([
-      String.raw`(?:from |import\(|require\(|import |mock\()\s*['"]bugsee-capacitor`, // module specifiers, either quote style
+      String.raw`(?:from |import\(|require\(|require\.resolve\(|import |mock\()\s*['"]bugsee-capacitor`, // module specifiers, either quote style
       String.raw`find: \/\^bugsee-capacitor`, // a vitest alias regex
       String.raw`['"]bugsee-capacitor(?:\/testing)?['"]\s*:\s*(?:\[|['"](?:file:|workspace:|latest|\*|[\^~]?\d)|fileURLToPath)`, // a paths key, a dependency, an alias key
+      String.raw`includePlugins['"]?\s*:\s*\[[^\]]*['"]bugsee-capacitor['"]`, // a Capacitor config plugin list
       String.raw`node_modules\/bugsee-capacitor`,
       String.raw`['"]node_modules['"],\s*['"]bugsee-capacitor['"]`, // a path joined in segments
       String.raw`(?:npm (?:install|i|view)|yarn add|pnpm add) bugsee-capacitor`,

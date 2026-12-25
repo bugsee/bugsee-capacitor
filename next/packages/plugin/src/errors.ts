@@ -383,7 +383,7 @@ export interface ErrorApi {
    * Files an exception the app did not handle, as an ERROR report whose document carries the unhandled signature (contract A55). It does NOT
    * file a crash report and does not use the run's single crash slot: the iOS SDK keeps ONE stored crash report per run, and a crash-type
    * report filed here while the app keeps running would displace a later genuine native crash of the same run (issue 193). So a later native crash is kept.
-   * In effect it is `logException` with one difference: the document's `signature` starts from "unhandled" instead of "handled", so an unhandled
+   * In effect it is `logException` with one difference: the document's `signature` is built with "unhandled" instead of "handled" in its hashed input (the value is a hash, not a readable prefix), so an unhandled
    * report and a handled one of the same error are different issues (the public SDK API has no other marker for an unhandled error report). This call takes no `ExceptionOptions`.
    * Before contract A55 the call filed a crash report; it no longer does, on iOS and on Android alike, so it is no longer counted as a crash in crash-free statistics. Web: nothing is sent, as before.
    *
@@ -393,7 +393,7 @@ export interface ErrorApi {
    * Ordering: it is filed through the same path as `logException` (on Android the handled lane, so reports keep their order among themselves and
    * await the promise to order it against other calls; a full queue rejects `bugsee.logUnhandledException.failed`, and a report still queued when the wrapper stops the SDK
    * (`stop()`, the stop inside `relaunch()`, or the one `launch()` runs to retry a failed stop or to clean up after a failed launch; whether or not the stop succeeds) rejects `bugsee.logUnhandledException.stale`). iOS runs it in call order.
-   * Every call becomes its own report (no single-slot limit applies to error reports).
+   * Every call becomes its own report (no single-slot limit applies to error reports: seen on an iPhone for handled reports; not checked on Android).
    */
   logUnhandledException(error: unknown): Promise<void>;
   /** Crashes the app through the SDK, to check crash reporting. */

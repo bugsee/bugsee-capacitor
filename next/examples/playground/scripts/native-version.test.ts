@@ -21,6 +21,7 @@ function project(files: Record<string, string>): string {
 
 const gradle = (config: string) => `apply plugin: 'com.android.application'\nandroid {\n    namespace "x"\n    defaultConfig {\n        applicationId "x"\n${config}\n    }\n}\n`;
 
+const after = (line: string) => androidVersion(gradle(`        ${line}\n        versionCode 7\n        versionName "1.2"`));
 describe('androidVersion', () => {
   it('reads the Capacitor template (Groovy, no equals sign)', () => {
     expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0"'))).toEqual({ version: '1.0', build: '1' });
@@ -72,19 +73,70 @@ describe('androidVersion', () => {
     expect(() => androidVersion(gradle('        versionCode 4\n        versionName "1.2"\n        buildConfigField "String", "versionName", "\\"x\\""\n        versionNameSuffix "-x"'))).toThrow(/versionNameSuffix is set/);
   });
   it('refuses a string it cannot scan (slashy, triple-quoted) rather than let it hide an assignment', () => {
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def s = /it\'s/ ; versionName "9.9" } }'))).toThrow(/not closed on its line/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def s = /it\'s/ ; versionName "9.9" } }'))).toThrow(/slashy or dollar-slashy/);
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        def t = """a\nb"""'))).toThrow(/triple-quoted/);
   });
+  it('refuses a slashy or dollar-slashy string instead of misreading a comment marker inside it', () => {
+    const refused = /slashy or dollar-slashy/;
+    const refusedOrInterp = /slashy or dollar-slashy|interpolation other than a plain name/;
+    expect(() => after('def r = /a/*2')).toThrow(refused);
+    expect(() => after('def r = /http:\\/\\/x\\/\\/y/')).toThrow(refused);
+    expect(() => after('def r = /a//b/')).toThrow(refused);
+    expect(() => after('def r = $/a/*2 // b/$')).toThrow(refused);
+    expect(() => after("def r = $/it's \"x\"/$")).toThrow(refused);
+    expect(() => after('println(/x/)')).toThrow(refused);
+    expect(() => after('def r = x ==~ /a/*2/')).toThrow(refused);
+    expect(() => after('return /a/*2')).toThrow(refused);
+    expect(() => after('foo /a/*2')).toThrow(refused);
+    expect(() => after('return/a/*2')).toThrow(refused);
+    expect(() => after('def b = "x" in/a/*2')).toThrow(refused);
+    expect(() => after('def x = 1\n        / a/*2')).toThrow(refused);
+    expect(() => androidVersion(gradle('        versionCode 7\n        versionName "1.0"\n        def a = 1 /*\n*/ / b/*2\n        versionName "2.0"\n        def z = 1 /* */'))).toThrow(refused);
+    expect(after('def a = 1 /*\n*/ b / 2')).toEqual({ version: '1.2', build: '7' });
+    expect(after('def a = 1 /* one line */ / 2')).toEqual({ version: '1.2', build: '7' });
+    expect(() => after('def s = "${/"/*2}"')).toThrow(refusedOrInterp);
+    expect(() => after('def a = "${ [1].collect { it }.join(" /* ") }"')).toThrow(refusedOrInterp);
+    expect(() => after('def a = "${ /}/ + " /* " }"')).toThrow(refusedOrInterp);
+    expect(() => after('var/a/*2')).toThrow(refused);
+    expect(() => after('def b = 1Lin/ a/*2')).toThrow(refused);
+    for (const pad of [1, 77, 78, 79, 80, 81, 170]) expect(() => after(`def b = "x" in${' '.repeat(pad)}/ a/*2`)).toThrow(refused);
+    expect(() => after(`def b = 1Lin${' '.repeat(77)}/ a/*2`)).toThrow(refused);
+    expect(() => after('def b = 1_0Lin/ a/*2')).toThrow(refused);
+    expect(() => after('def b = 1.5din/ a/*2')).toThrow(refused);
+    expect(() => androidVersion(gradle('        versionCode 7\n        versionName "1.2"\n        def u = 1 /* not closed'))).toThrow(/no closing/);
+    expect(() => after('def a = "\\${x} ${y.z}" + 1')).not.toThrow();
+    expect(() => androidVersion(gradle('        def r = /a/*2\n        versionCode 7\n        versionName "1.2" /* c */ // d'))).toThrow(refused);
+  });
+  it('refuses a lone carriage return, which Groovy treats as a line break', () => {
+    const lone = /carriage return/;
+    expect(() => androidVersion(gradle('        versionCode 7\n        versionName \'1.2\'\n        def x = 1\r/ a/*2\r        versionCode 9 // */'))).toThrow(lone);
+    expect(() => androidVersion(gradle('        versionCode 7\n        versionName "1.2"\n        // c\r        versionCode 9'))).toThrow(lone);
+    expect(androidVersion(gradle('        versionCode 7\n        versionName "1.2"').replace(/\n/g, '\r\n'))).toEqual({ version: '1.2', build: '7' });
+  });
+  it('scans a large file with many divisions in linear time', () => {
+    const many = Array.from({ length: 100_000 }, () => '        def q = a/a').join('\n');
+    const started = Date.now();
+    expect(after(many)).toEqual({ version: '1.2', build: '7' });
+    expect(after(`def q = ${'a/'.repeat(100_000)}a`)).toEqual({ version: '1.2', build: '7' });
+    expect(after(`def q = ${'a'.repeat(200_000)})/2`)).toEqual({ version: '1.2', build: '7' });
+    expect(() => after(`def q = ${'a'.repeat(200_000)}/2`)).toThrow(/slashy or dollar-slashy/);
+    expect(Date.now() - started).toBeLessThan(20_000);
+  });
+  it('still reads a project whose code has a division, comments, and slashes only in strings and comments', () => {
+    expect(after('def h = 10 / 2')).toEqual({ version: '1.2', build: '7' });
+    expect(after('def h = (10)/2\n        def k = n/2\n        def m = 1.5/2 + 0x1F/2 + 10L / 2 + 1.5d/2 + x$y / 2')).toEqual({ version: '1.2', build: '7' });
+    expect(after('def u = "a/*b" + \'c//d\' // /x/*\n        /* /y/ */')).toEqual({ version: '1.2', build: '7' });
+  });
   it('refuses a version key that a string or an interpolation hides outside buildConfigField and resValue', () => {
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { println "${versionName = \'9.9\'}" } }'))).toThrow(/appears inside a string|quote inside a/);
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def s = /\'/; versionName "9.9"; def t = /\'/ } }'))).toThrow(/appears inside a string/);
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "V", "${versionName = 1}"'))).toThrow(/appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { println "${versionName = \'9.9\'}" } }'))).toThrow(/appears inside a string|quote inside a|interpolation other than a plain name/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def s = /\'/; versionName "9.9"; def t = /\'/ } }'))).toThrow(/slashy or dollar-slashy|appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "V", "${versionName = 1}"'))).toThrow(/appears inside a string|interpolation other than a plain name/);
     expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        resValue "string", "versionName", "x"'))).toEqual({ version: '1.0', build: '1' });
   });
   it('refuses a hidden key after a buildConfigField call on the same line', () => {
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "A", "\\"a\\""; def s = /\'/; versionName "9.9"; def t = /\'/'.replace('""; def', '"" ; def')))).toThrow(/appears inside a string/);
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            buildConfigField "String", "A", "1"; def s = /"/; versionCode 9; def u = /"/\n        } }'))).toThrow(/appears inside a string/);
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "versionName", "x"; versionName "2.0"'))).toThrow(/appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "A", "\\"a\\""; def s = /\'/; versionName "9.9"; def t = /\'/'.replace('""; def', '"" ; def')))).toThrow(/slashy or dollar-slashy|appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            buildConfigField "String", "A", "1"; def s = /"/; versionCode 9; def u = /"/\n        } }'))).toThrow(/slashy or dollar-slashy|appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildConfigField "String", "versionName", "x"; versionName "2.0"'))).toThrow(/appears inside a string|interpolation other than a plain name/);
   });
   it('refuses a triple-quote that makes the line scanner pair the wrong quotes', () => {
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def t = """x"\nbuildConfigField """+ { versionName \'9.9\' }.call() + \'"\' + \'\\\'\' } }'))).toThrow(/triple-quoted/);
@@ -93,10 +145,10 @@ describe('androidVersion', () => {
     const rel = (line: string) => androidVersion(gradle(`        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            ${line}\n        } }`));
     expect(() => rel('buildConfigField "String", "A", "\\"" + setProperty("versionNameSuffix", "-x") + "\\""')).toThrow(/appears inside a string|setVersion|versionNameSuffix/);
     expect(() => rel('buildConfigField("String", "A", "\\"" + delegate."versionNameSuffix"("-x") + "\\"")')).toThrow(/appears inside a string|versionNameSuffix/);
-    expect(() => rel('buildConfigField "String", "A", "B" + (it."versionCode" = 9)')).toThrow(/appears inside a string/);
+    expect(() => rel('buildConfigField "String", "A", "B" + (it."versionCode" = 9)')).toThrow(/appears inside a string|interpolation other than a plain name/);
   });
   it('refuses a hidden key on a line with a slash or a semicolon, since a multi-line slashy string could close there', () => {
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            def s = /abc\n            buildConfigField "S/; versionNameSuffix \'-x\' //", "x"\n        } }'))).toThrow(/appears inside a string/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            def s = /abc\n            buildConfigField "S/; versionNameSuffix \'-x\' //", "x"\n        } }'))).toThrow(/slashy or dollar-slashy|appears inside a string/);
     // A read-only interpolation cannot assign, so a slash or a semicolon on its line does not matter.
     expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        archivesBaseName = "out/${versionName}"; x = 1'))).toEqual({ version: '1.0', build: '1' });
   });
@@ -112,11 +164,11 @@ describe('androidVersion', () => {
     const ok = (line: string) => androidVersion(gradle(`        versionCode 2\n        versionName "1.1"\n        ${line}`));
     expect(ok('buildConfigField "String", "V", "\\"${versionName}\\""')).toEqual({ version: '1.1', build: '2' });
     expect(ok('buildConfigField("String", "V", "\\"${defaultConfig.versionName}\\"")')).toEqual({ version: '1.1', build: '2' });
-    expect(() => ok('buildConfigField "String", "V", "${versionName = 5}"')).toThrow(/appears inside a string/);
-    expect(() => ok('buildConfigField "String", "A_${x = 1}", "\\"versionName\\""')).toThrow(/appears inside a string/);
+    expect(() => ok('buildConfigField "String", "V", "${versionName = 5}"')).toThrow(/appears inside a string|interpolation other than a plain name/);
+    expect(() => ok('buildConfigField "String", "A_${x = 1}", "\\"versionName\\""')).toThrow(/appears inside a string|interpolation other than a plain name/);
   });
   it('refuses a quote inside an interpolation on a line that names a version key', () => {
-    expect(() => androidVersion(gradle('        versionCode 1\n        buildConfigField "String", "V", "${m["versionName"]}"'))).toThrow(/quote inside a/);
+    expect(() => androidVersion(gradle('        versionCode 1\n        buildConfigField "String", "V", "${m["versionName"]}"'))).toThrow(/quote inside a|interpolation other than a plain name|slashy or dollar-slashy/);
   });
   it('reads a Kotlin buildConfigField with an interpolation inside defaultConfig', () => {
     expect(androidVersion(gradle('        versionCode = 2\n        versionName = "1.1"\n        buildConfigField("String", "V", "\\"$versionName\\"")'))).toEqual({ version: '1.1', build: '2' });

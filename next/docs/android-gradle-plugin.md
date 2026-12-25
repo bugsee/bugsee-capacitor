@@ -150,7 +150,7 @@ Capacitor's templates build release with `minifyEnabled false`, so there is no m
 by the same plugin with no further setting. Check your keep rules for the Capacitor bridge and your own plugins before shipping a minified build.
 
 CI builds a minified release of the Playground with a placeholder token and `BUGSEE_ENDPOINT` set to an address nothing listens on: it checks that R8 writes
-`mapping.txt`, that the plugin's `uploadBugsee<Variant>Mapping` task runs on it and reaches for the endpoint (the connection is refused, so nothing is stored).
+`mapping.txt`, that the plugin's `uploadBugsee<Variant>Mapping` task runs and reaches for the endpoint (the connection is refused, so nothing is stored).
 The native-symbol and build-registration tasks must try the endpoint too, and no Bugsee host other than `download.bugsee.com` (where the CLI comes from) may appear in the log. It does not check that the backend accepts the mapping.
 
 ## What the plugin changes in your manifest
@@ -197,7 +197,7 @@ The CLI requires `--uuid`, and it has to be the build id the app reports at run 
 - `./gradlew :app:tasks --all | grep -i bugsee` lists the `createBugsee...`, `resolveBugsee...`, `injectBugsee...` and `uploadBugsee...` tasks of every variant.
 - After `assembleRelease`, `assets/bugsee_build_id.properties` is in the APK. A build can produce several APKs (ABI or density splits, product flavors), and `unzip -l` takes only one archive, so check each (this works in bash and zsh, with or without flavors):
   `find app/build/outputs/apk -iname '*release*.apk' -o -path '*/release/*.apk' | while read -r apk; do if unzip -l "$apk" | grep bugsee_build_id >/dev/null; then echo "ok       $apk"; else echo "MISSING  $apk"; fi; done`
-  (every APK should print `ok`; run it after a clean build, or it also lists APKs left by earlier builds; an app bundle is checked the same way with `find app/build/outputs/bundle -name '*.aab'`).
+  (every APK should print `ok`; run it after a clean build, or it also lists APKs left by earlier builds; an app bundle is checked the same way with `find app/build/outputs/bundle -path '*elease*' -name '*.aab'`).
 - `./gradlew :app:processReleaseManifest`, then look for `WrapperEarlyRegistrationProvider` in
   `app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml`.
 - `./gradlew :app:dependencies --configuration releaseRuntimeClasspath | grep bugsee` shows a single version of each Bugsee artefact.
@@ -210,7 +210,7 @@ Without one, `./gradlew assembleRelease` builds and uploads nothing. The Playgro
 
 ## Not verified
 
-The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and by the CI build of a minified release (above). In a local run of that build (2026-12-25, a dummy token, outbound network other than loopback denied) the three upload tasks tried `127.0.0.1:9` and were refused, instead of reaching the production API.
+The generated `endpoint = ...` line (from `BUGSEE_ENDPOINT`) is checked by the setup command's tests and by the CI build of a minified release (above). In a local run of that build (2026-12-25, a dummy token, `BUGSEE_ENDPOINT=http://127.0.0.1:9`) the three upload tasks tried `127.0.0.1:9` and were refused.
 
 Capacitor 7 was not built with the plugin.
 

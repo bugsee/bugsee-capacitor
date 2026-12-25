@@ -40,11 +40,37 @@ if ! true > "$log" 2>/dev/null; then
 fi
 if [ -n "$bad_log" ]; then warn "BUGSEE_POST_ACTION_LOG ($bad_log) cannot be written; the log is $log instead."; fi
 
+# Prints the pids of everything that runs under process $1 (children, their children, ...), from the process table. Process groups are not
+# an option: a script run by Xcode or a CI job has no terminal, and without one a POSIX shell cannot put a job in a group of its own.
+descendants() {
+  ps -A -o pid= -o ppid= 2>/dev/null | awk -v root="$1" '
+    { kids[$2] = kids[$2] " " $1 }
+    END {
+      n = 1; q[1] = root
+      for (i = 1; i <= n; i++) { m = split(kids[q[i]], c, " "); for (j = 1; j <= m; j++) q[++n] = c[j] }
+      for (k = 2; k <= n; k++) print q[k]
+    }'
+}
+# Stops process $1 and everything under it: the whole tree is collected first (a child is reparented once its parent dies), asked to stop,
+# and, after a short grace period (the second argument, in seconds), forced.
+stop_tree() {
+  tree="$1 $(descendants "$1")"
+  # shellcheck disable=SC2086 # a list of pids, word splitting intended
+  kill -TERM $tree 2>/dev/null || true
+  if [ "${2:-0}" -gt 0 ]; then sleep "$2"; fi
+  # What the survivors started during the grace period is collected again, so that it does not escape the KILL.
+  more=""
+  for p in $tree; do more="$more $(descendants "$p")"; done
+  # shellcheck disable=SC2086
+  kill -KILL $tree $more 2>/dev/null || true
+}
+
 # State of the run, for the traps below. The traps come first so that a stop signal at any later point still ends with status 0.
 work=""
 pid=""
 watchdog=""
 output=""
+emitted="" # set once the CLI's output is in the log
 stage="" # "running" while the CLI is started and not yet reaped
 cleanup() { if [ -n "$work" ]; then rm -rf "$work"; fi; }
 # Prints the CLI's output the way it is logged: its `error:` lines rewritten to `warning:`, like the dSYM phase does, so that Xcode does not
@@ -63,9 +89,7 @@ trap '
   kill -KILL $(descendants "$$") 2>/dev/null || true
   # The record: what the CLI had printed and why the run ended. A run whose CLI was already reaped (the grace period of a timeout) has no
   # "stopped before it finished"; its timeout is what is told.
-  if [ "$stage" = running ] || { [ -n "$work" ] && [ -e "$work/timeout" ]; }; then
-    if [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
-  fi
+  if [ -z "$emitted" ] && [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
   if [ -n "$work" ] && [ -e "$work/timeout" ]; then warn "bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT and was being stopped when the script itself received a stop signal."; fi
   if [ "$stage" = running ]; then warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."; fi
   cleanup
@@ -117,31 +141,6 @@ fi
 out_file="$work/out"
 note "registering the build with $cli"
 
-# Prints the pids of everything that runs under process $1 (children, their children, ...), from the process table. Process groups are not
-# an option: a script run by Xcode or a CI job has no terminal, and without one a POSIX shell cannot put a job in a group of its own.
-descendants() {
-  ps -A -o pid= -o ppid= 2>/dev/null | awk -v root="$1" '
-    { kids[$2] = kids[$2] " " $1 }
-    END {
-      n = 1; q[1] = root
-      for (i = 1; i <= n; i++) { m = split(kids[q[i]], c, " "); for (j = 1; j <= m; j++) q[++n] = c[j] }
-      for (k = 2; k <= n; k++) print q[k]
-    }'
-}
-# Stops process $1 and everything under it: the whole tree is collected first (a child is reparented once its parent dies), asked to stop,
-# and, after a short grace period (the second argument, in seconds), forced.
-stop_tree() {
-  tree="$1 $(descendants "$1")"
-  # shellcheck disable=SC2086 # a list of pids, word splitting intended
-  kill -TERM $tree 2>/dev/null || true
-  if [ "${2:-0}" -gt 0 ]; then sleep "$2"; fi
-  # What the survivors started during the grace period is collected again, so that it does not escape the KILL.
-  more=""
-  for p in $tree; do more="$more $(descendants "$p")"; done
-  # shellcheck disable=SC2086
-  kill -KILL $tree $more 2>/dev/null || true
-}
-
 rc=0
 stage=running
 "$cli" xcode post-action --force-foreground >"$out_file" 2>&1 &
@@ -154,7 +153,9 @@ if [ "$limit" -gt 0 ]; then
     # From here the watchdog finishes what it started even when the script is stopped meanwhile: the stop trap waits for it, so that the grace
     # period ends with the KILL of everything that ignored the request.
     trap '' HUP INT TERM
-    : > "$work/timeout" || exit 0 # the script's work folder is gone: this run is over, and its pids may belong to someone else now
+    # The run must still be this script's: when the script was killed (no trap ran) or the CLI is gone, its pid may belong to someone else now.
+    [ "$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d '[:space:]')" = "$$" ] || exit 0
+    : > "$work/timeout" || exit 0 # the script's work folder is gone: this run is over
     stop_tree "$pid" 2
   ) >/dev/null 2>&1 &
   watchdog=$!
@@ -177,6 +178,7 @@ if [ -n "$watchdog" ]; then
   watchdog="" # reaped: its number may be reused now
 fi
 output=$(cat "$out_file" 2>/dev/null)
+emitted=1
 if [ -n "$output" ]; then emit "$output"; fi
 # The CLI exits 0 when the network is down and ends the run with a one-line JSON summary (build_registered, dsym_uploaded, ...); a false in it is
 # a warning too. A run the CLI gates out (a Debug configuration, for example) prints no summary and gets no warning.

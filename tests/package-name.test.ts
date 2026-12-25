@@ -31,11 +31,13 @@ describe('the scoped package name', () => {
     expect(swift).toContain(`name: "${nativeName(pkg.name)}",\n    platforms`);
     expect(swift).toContain(`.library(name: "${nativeName(pkg.name)}"`);
     expect(gradleProject(pkg.name)).toBe('bugsee-capacitor');
-    if (existsSync(cliGradle)) expect(readFileSync(cliGradle, 'utf8')).toContain("return id.replace('@', '').replace('/', '-');");
     expect(text('README.md')).toContain(`the Gradle project is \`:${gradleProject(pkg.name)}\``);
   });
   // The Playground's dependencies hold the Capacitor CLI the app is synced with (CI installs them before the suite runs).
   const cli = join(root, 'examples/playground/node_modules/@capacitor/cli/dist/plugin.js');
+  it.skipIf(!existsSync(cliGradle))('the Gradle project name is derived by the installed Capacitor CLI as the test assumes', () => {
+    expect(readFileSync(cliGradle, 'utf8')).toContain("return id.replace('@', '').replace('/', '-');");
+  });
   it.skipIf(!existsSync(cli))('agrees with the installed Capacitor CLI on the native name', () => {
     const { fixName } = createRequire(import.meta.url)(cli) as { fixName: (name: string) => string };
     expect(fixName(pkg.name)).toBe(nativeName(pkg.name));
@@ -58,7 +60,7 @@ describe('the scoped package name', () => {
     const stale = new RegExp([
       String.raw`(?:from |import\(|require\(|import |mock\()\s*['"]bugsee-capacitor`, // module specifiers, either quote style
       String.raw`find: \/\^bugsee-capacitor`, // a vitest alias regex
-      String.raw`['"]bugsee-capacitor['"]\s*:\s*(?:\[|['"](?:file:|[\^~]?\d)|fileURLToPath)`, // a paths key, a dependency, an alias key
+      String.raw`['"]bugsee-capacitor(?:\/testing)?['"]\s*:\s*(?:\[|['"](?:file:|workspace:|latest|\*|[\^~]?\d)|fileURLToPath)`, // a paths key, a dependency, an alias key
       String.raw`node_modules\/bugsee-capacitor`,
       String.raw`['"]node_modules['"],\s*['"]bugsee-capacitor['"]`, // a path joined in segments
       String.raw`npm (?:install|i|view) bugsee-capacitor`,

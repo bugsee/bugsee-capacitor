@@ -1023,30 +1023,32 @@ final class BridgeOps {
         if (raw == null) {
             return null;
         }
-        Object value = raw;
+        final double d;
         if (raw instanceof CharSequence) {
             final String text = raw.toString().trim();
             if (!PLAIN_NUMBER.matcher(text).matches()) {
                 return ReportHandlerPipeline.OPTION_UNPARSEABLE;
             }
             try {
-                value = Double.valueOf(text);
-                if (((Double) value) != Math.rint((Double) value)) {
-                    return ReportHandlerPipeline.OPTION_UNPARSEABLE; // not whole ("0.5"): the SDK may round it down, so no guess at the default
-                }
+                d = Double.parseDouble(text);
             } catch (final NumberFormatException e) {
                 return ReportHandlerPipeline.OPTION_UNPARSEABLE;
             }
         } else if (raw instanceof Number) {
-            final double d = ((Number) raw).doubleValue();
-            if (Double.isNaN(d) || (!Double.isInfinite(d) && d != Math.rint(d))) {
-                return ReportHandlerPipeline.OPTION_UNPARSEABLE; // not whole (2.5): the SDK may round it down, so no guess at the default
-            }
+            d = ((Number) raw).doubleValue();
         } else {
             return ReportHandlerPipeline.OPTION_UNPARSEABLE;
         }
-        final Long whole = PayloadJson.integral(value);
-        return whole == null || whole > Integer.MAX_VALUE || whole <= Integer.MIN_VALUE ? null : Integer.valueOf(whole.intValue());
+        if (Double.isNaN(d)) {
+            return ReportHandlerPipeline.OPTION_UNPARSEABLE;
+        }
+        double whole = d;
+        if (!Double.isInfinite(d) && d != Math.rint(d)) {
+            // Not a whole number: the SDK may round it down, so native takes the lower whole number (a value under 1 s is stripped at once).
+            whole = d < 0 ? Math.floor(d) : Math.max(1.0, Math.floor(d)); // negative: the default, as for a whole negative
+        }
+        final Long integral = PayloadJson.integral(whole);
+        return integral == null || integral > Integer.MAX_VALUE || integral <= Integer.MIN_VALUE ? null : Integer.valueOf(integral.intValue());
     }
 
     /** The shared deadline thread, for the pieces that arm a timer without owning a {@link BridgeOps}. */

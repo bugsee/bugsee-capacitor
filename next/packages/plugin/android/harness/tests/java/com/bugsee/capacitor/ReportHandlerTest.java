@@ -1028,7 +1028,7 @@ public class ReportHandlerTest {
         assertEquals("20000", emitter.handlerEvents.get(1)[4]);
         options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, 2.5);
         runtime.reportHandlers.dispatch(false, report("c2", IssueType.Bug), false, () -> { }, LIVE);
-        assertEquals("2000", emitter.handlerEvents.get(2)[4]); // a number that is not whole: a short window, like text
+        assertEquals("1334", emitter.handlerEvents.get(2)[4]); // not whole: the lower whole number (2 s)
         when(port.getLaunchOptions()).thenReturn(null);
         runtime.reportHandlers.dispatch(false, report("d", IssueType.Bug), false, () -> { }, LIVE);
         assertEquals("20000", emitter.handlerEvents.get(3)[4]);
@@ -1048,8 +1048,9 @@ public class ReportHandlerTest {
         runtime.reportHandlers.setClock(() -> 0L);
         final Object[][] cases = {
             {"12", "8000"}, {" 12 ", "8000"}, {"12.0", "8000"}, {"1.2e1", "8000"}, {"60", "20000"}, {"0", "20000"}, {"-3", "20000"},
-            {"1e20", "20000"}, {"12.5", "2000"}, // not whole: a short window, as for a number
-            {"0.5", "2000"}, {"x", "2000"}, {"", "2000"}, {"12s", "2000"}, {"NaN", "2000"}, {"1d", "2000"}, {"0x10", "2000"}, {Boolean.TRUE, "2000"},
+            {"1e20", "20000"}, {"12.5", "8000"}, // not whole: the lower whole number
+            {"2.9", "1334"}, {"-0.5", "20000"}, {"1e400", "20000"}, {"2147483648", "20000"}, {"-2147483648", "20000"},
+            {Double.NaN, "2000"}, {Double.POSITIVE_INFINITY, "20000"}, {Integer.MIN_VALUE, "20000"}, {"x", "2000"}, {"", "2000"}, {"12s", "2000"}, {"NaN", "2000"}, {"1d", "2000"}, {"0x10", "2000"}, {Boolean.TRUE, "2000"},
         };
         for (int i = 0; i < cases.length; i++) {
             options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, cases[i][0]);
@@ -1057,6 +1058,13 @@ public class ReportHandlerTest {
             assertEquals("option " + cases[i][0], cases[i][1], emitter.handlerEvents.get(i)[4]);
             runtime.reportHandlers.complete("rh-" + (i + 1), false);
         }
+        // Under a second (0.5 is read as 1 s, less its margin) the handler is not asked: the report is stripped at once.
+        options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, "0.5");
+        final int asked = emitter.handlerEvents.size();
+        final Report tight = report("tight", IssueType.Bug);
+        runtime.reportHandlers.dispatch(false, tight, false, () -> { }, LIVE);
+        assertEquals(asked, emitter.handlerEvents.size());
+        assertStripped(tight);
     }
 
     @Test

@@ -1011,11 +1011,11 @@ final class BridgeOps {
         });
     }
 
-    private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern.compile("[+-]?\\d+(\\.\\d+)?([eE][+-]?\\d+)?");
+    private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?");
 
     /**
-     * What the pipeline reads for its deadline: the SDK's per-callback timeout in seconds: a whole number, or text holding one (a host may supply the option as text). Absent: null (the default).
-     * Present but neither: {@link ReportHandlerPipeline#OPTION_UNPARSEABLE}, because the SDK may then wait less than native assumes, so native takes a short window.
+     * What the pipeline reads for its deadline: the SDK's per-callback timeout in seconds: a number, or plain numeric text (a host may supply the option as text; a number that is not whole is read as the lower whole number). Absent: null (the default).
+     * Present but neither (not a number, not plain numeric text, NaN): {@link ReportHandlerPipeline#OPTION_UNPARSEABLE}, because the SDK may then wait less than native assumes, so native takes a short window.
      */
     private Integer handlerTimeoutSeconds() {
         final Map<String, ?> options = sdk.getLaunchOptions();
@@ -1044,7 +1044,7 @@ final class BridgeOps {
         }
         double whole = d;
         if (!Double.isInfinite(d) && d != Math.rint(d)) {
-            // Not a whole number: the SDK may round it down, so native takes the lower whole number (a value under 1 s is stripped at once).
+            // Not a whole number: the SDK may round it down, so native takes the lower whole number (an option under 2 s leaves under a second after its margin: stripped at once).
             whole = d < 0 ? Math.floor(d) : Math.max(1.0, Math.floor(d)); // negative: the default, as for a whole negative
         }
         final Long integral = PayloadJson.integral(whole);

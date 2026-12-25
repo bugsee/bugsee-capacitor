@@ -248,7 +248,7 @@ public class ReportHandlerTest {
         assertEquals(20_000L, ReportHandlerPipeline.liveDeadlineMs(60)); // never more than the default window
         assertEquals(8_000L, ReportHandlerPipeline.liveDeadlineMs(12));
         assertEquals(1_334L, ReportHandlerPipeline.liveDeadlineMs(2));
-        assertEquals(ReportHandlerPipeline.UNPARSEABLE_DEADLINE_MS, ReportHandlerPipeline.liveDeadlineMs(ReportHandlerPipeline.OPTION_UNPARSEABLE));
+        assertEquals(1_334L, ReportHandlerPipeline.liveDeadlineMs(ReportHandlerPipeline.OPTION_UNPARSEABLE));
         assertEquals(20_000L, ReportHandlerPipeline.liveDeadlineMs(Integer.MAX_VALUE));
         assertEquals(10_000L, ReportHandlerPipeline.marginMs(100_000L));
         assertEquals(1_000L, ReportHandlerPipeline.marginMs(3_000L));
@@ -1049,8 +1049,8 @@ public class ReportHandlerTest {
         final Object[][] cases = {
             {"12", "8000"}, {" 12 ", "8000"}, {"12.0", "8000"}, {"1.2e1", "8000"}, {"60", "20000"}, {"0", "20000"}, {"-3", "20000"},
             {"1e20", "20000"}, {"12.5", "8000"}, // not whole: the lower whole number
-            {"2.9", "1334"}, {"-0.5", "20000"}, {"1e400", "20000"}, {"2147483648", "20000"}, {"-2147483648", "20000"},
-            {Double.NaN, "2000"}, {Double.POSITIVE_INFINITY, "20000"}, {Integer.MIN_VALUE, "20000"}, {"x", "2000"}, {"", "2000"}, {"12s", "2000"}, {"NaN", "2000"}, {"1d", "2000"}, {"0x10", "2000"}, {Boolean.TRUE, "2000"},
+            {"2.9", "1334"}, {"12.", "8000"}, {"Infinity", "1334"}, {"-0.5", "20000"}, {"1e400", "20000"}, {"2147483648", "20000"}, {"-2147483648", "20000"},
+            {Double.NaN, "1334"}, {Double.POSITIVE_INFINITY, "20000"}, {Integer.MIN_VALUE, "20000"}, {"x", "1334"}, {"", "1334"}, {"12s", "1334"}, {"NaN", "1334"}, {"1d", "1334"}, {"0x10", "1334"}, {Boolean.TRUE, "1334"},
         };
         for (int i = 0; i < cases.length; i++) {
             options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, cases[i][0]);

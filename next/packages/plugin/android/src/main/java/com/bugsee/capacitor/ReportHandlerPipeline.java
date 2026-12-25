@@ -31,11 +31,11 @@ final class ReportHandlerPipeline {
     /** Under this a round trip to JS cannot reliably fit: the handler is not asked. */
     static final long MIN_USEFUL_DEADLINE_MS = 1_000L;
     /**
-     * What the option reads as when it is present but is not a whole number or numeric text: the SDK may wait less than native assumes, so native
-     * takes a short window ({@link #UNPARSEABLE_DEADLINE_MS}) instead of the default.
+     * What the option reads as when it is present but is not a number or numeric text: the SDK may wait less than native assumes, so native
+     * takes the window of a 2 s option ({@link #UNPARSEABLE_SECONDS}, margin included) instead of the default.
      */
     static final Integer OPTION_UNPARSEABLE = Integer.MIN_VALUE;
-    static final long UNPARSEABLE_DEADLINE_MS = 2_000L;
+    static final int UNPARSEABLE_SECONDS = 2;
     static final int MAX_PENDING = 16;
     /** How many reports whose before phase failed are remembered, so the after phase strips again without asking. */
     static final int FAILED_MEMORY = 64;
@@ -423,7 +423,7 @@ final class ReportHandlerPipeline {
      */
     static long liveDeadlineMs(final Integer optionSeconds) {
         if (optionSeconds != null && optionSeconds.equals(OPTION_UNPARSEABLE)) {
-            return UNPARSEABLE_DEADLINE_MS;
+            return liveDeadlineMs(UNPARSEABLE_SECONDS);
         }
         if (optionSeconds == null || optionSeconds <= 0) {
             return LIVE_DEADLINE_MS;

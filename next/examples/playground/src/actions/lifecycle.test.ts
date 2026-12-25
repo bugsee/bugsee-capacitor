@@ -88,6 +88,17 @@ describe('lifecycle actions', () => {
     await pending2;
     expect(await run('heard', f.api)).toBe('-- relaunch requested');
   });
+  it('writes no marks for a relaunch that began while not listening, even if listening starts meanwhile', async () => {
+    const f = fake();
+    let release!: () => void;
+    const slow: LifecycleHarness = { ...f.api, relaunch: () => new Promise<void>((r) => (release = r)) };
+    const pending = run('relaunch', slow);
+    await run('listen', f.api);
+    release();
+    await pending;
+    expect(await run('heard', f.api)).toBe('nothing yet');
+    await run('unlisten', f.api);
+  });
   it('puts the relaunch marks around the status changes the relaunch causes', async () => {
     const f = fake();
     await run('listen', f.api);

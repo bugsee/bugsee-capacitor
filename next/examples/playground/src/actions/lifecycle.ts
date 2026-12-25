@@ -74,7 +74,7 @@ export const lifecycleActions: ReadonlyArray<Action<LifecycleHarness>> = [
     id: 'relaunch',
     title: 'Relaunch with the same options',
     call: 'Bugsee.relaunch()',
-    expect: 'The SDK stops and launches again with the token and options of the last Launch (Setup) or relaunch (after "Relaunch with only crash signals and logs off" it replays those two options). With Start listening on, the record gets a "relaunch requested" line, then the status goes (stopping,) stopped, launching, launched, then a "relaunch done" line (or "relaunch failed"), so this stopped is not mistaken for a Stop from Setup. Launch must have been pressed first, otherwise the row shows bugsee.relaunch.unavailable.',
+    expect: 'The SDK stops and launches again with the token and options of the last Launch (Setup) or relaunch (after "Relaunch with only crash signals and logs off" it replays those two options). With Start listening on, the record gets a "relaunch requested" line, then the status goes (stopping,) stopped, launching, launched, and a "relaunch done" line (or "relaunch failed"; a late launched may follow the done line), so this stopped is not mistaken for a Stop from Setup. Launch must have been pressed first, otherwise the row shows bugsee.relaunch.unavailable.',
     run: (api) => relaunchWithMarks(api),
   },
   {

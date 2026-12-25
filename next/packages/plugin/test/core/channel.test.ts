@@ -1457,6 +1457,8 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     f.set('breadcrumb', ((e: unknown) => ((crumb = e), (crumbCalls += 1), gated ? gateC.promise : { drop: false, event: e })) as never);
     await status('Launching');
     await flushMicrotasks(100);
+    expect(calls).toEqual(['A', 'B']); // the log filters have started
+    expect(crumbCalls).toBe(1); // and the breadcrumb filter
     gated = false;
     await status('Stopping'); // closes while all three decisions are pending
     gateB.resolve({ drop: false, event: { tag: '', message: 'B', level: LOG_LEVEL.Info } }); // B notices the close first: A is put back still pending
@@ -1487,9 +1489,11 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     const a = watcher();
     await channel.log({ message: 'A', level: LOG_LEVEL.Info }, a.watch);
     const gate = deferred<FilterDecision<{ tag: string; message: string; level: number }>>();
-    f.set('log', (() => gate.promise) as never);
+    let filterCalls = 0;
+    f.set('log', (() => ((filterCalls += 1), gate.promise)) as never);
     await status('Launching');
     await flushMicrotasks(100);
+    expect(filterCalls).toBe(1); // the filter has started
     await status('Stopping');
     gate.resolve({ drop: false, event: { tag: '', message: 'A', level: LOG_LEVEL.Info } });
     await flushMicrotasks(100);
@@ -1497,6 +1501,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     m.rejects['channelLog'] = new Error('native');
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
+    expect(filterCalls).toBe(1); // the finished decision was reused
     expect(a.events).toEqual(['begin', 'dropped-failed']);
     expect(m.named('channelLog')).toHaveLength(1); // a failed submit is not retried
     await status('Stopping');

@@ -4,13 +4,14 @@
 #
 #   BUGSEE_APP_TOKEN   the app token. Unset or empty: the post-action does nothing and the archive is unaffected.
 #   BUGSEE_POST_ACTION_TIMEOUT   seconds the CLI may run before it is stopped (default 900; 0 = no limit). A stopped run is a warning, never a failed archive.
-#   BUGSEE_POST_ACTION_LOG   the path of the log file below, when it should be somewhere you can collect it (a CI job's artifacts folder, say).
+#   BUGSEE_POST_ACTION_LOG   the absolute path of the log file below, when it should be somewhere you can collect it (a CI job's artifacts folder, say).
 #   BUGSEE_*           the CLI's own switches (`bugsee-cli xcode post-action --help`), for example BUGSEE_BUILD_INFO_ENABLED=0 to switch it off.
 #
 # It calls `bugsee-cli xcode post-action --force-foreground` (the public @bugsee/cli package), found as bugsee-find-cli.sh describes. The CLI
 # itself decides whether the archive is registered (an Archive of a Release configuration, by default), registers it with its VCS, machine
 # and Xcode version, collects the dependency graph and uploads the dSYMs. It runs in the foreground so that the result is in the archive log
-# (the CLI's default is a detached process that logs to a file) and so that nothing is still running when a CI job ends.
+# (the CLI's default is a detached process that logs to a file) and so that nothing is meant to be running when a CI job ends: a run that
+# takes longer than BUGSEE_POST_ACTION_TIMEOUT is stopped together with the processes it started.
 #
 # xcodebuild does not print the output of a scheme post-action, so the script also writes its notes, the CLI's output and its warnings to
 # $PROJECT_TEMP_DIR/bugsee-post-action.log (the system temporary folder when Xcode does not set it; BUGSEE_POST_ACTION_LOG replaces the path).
@@ -57,38 +58,73 @@ case "$limit" in
     limit=900
     ;;
 esac
+# More than six digits (over eleven days) is no limit in practice, and keeps the numeric comparisons below in range.
+if [ "${#limit}" -gt 6 ]; then limit=999999; fi
 out_file=$(mktemp "${TMPDIR:-/tmp}/bugsee-post-action.XXXXXX" 2>/dev/null) || out_file=""
 if [ -z "$out_file" ]; then
   warn "could not create a temporary file for the CLI's output, so the build was not registered."
   exit 0
 fi
-trap 'rm -f "$out_file" "$out_file.timeout"' EXIT
+
+# Prints the pids of everything that runs under process $1 (children, their children, ...), from the process table. Process groups are not
+# an option: a script run by Xcode or a CI job has no terminal, and without one a POSIX shell cannot put a job in a group of its own.
+descendants() {
+  ps -A -o pid= -o ppid= 2>/dev/null | awk -v root="$1" '
+    { kids[$2] = kids[$2] " " $1 }
+    END {
+      n = 1; q[1] = root
+      for (i = 1; i <= n; i++) { m = split(kids[q[i]], c, " "); for (j = 1; j <= m; j++) q[++n] = c[j] }
+      for (k = 2; k <= n; k++) print q[k]
+    }'
+}
+# Stops process $1 and everything under it: the whole tree is collected first (a child is reparented once its parent dies), asked to stop,
+# and, after a short grace period (the second argument, in seconds), forced.
+stop_tree() {
+  tree="$1 $(descendants "$1")"
+  # shellcheck disable=SC2086 # a list of pids, word splitting intended
+  kill -TERM $tree 2>/dev/null || true
+  if [ "${2:-0}" -gt 0 ]; then sleep "$2"; fi
+  # shellcheck disable=SC2086
+  kill -KILL $tree 2>/dev/null || true
+}
+
+pid=""
+watchdog=""
+cleanup() { rm -f "$out_file" "$out_file.timeout"; }
+trap cleanup EXIT
+# Xcode's Stop or a CI job's cancellation: take the CLI down with this script instead of leaving it (and its token) running, and exit 0.
+trap '
+  if [ -n "$watchdog" ]; then kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true; fi
+  if [ -n "$pid" ]; then stop_tree "$pid" 0; fi
+  cleanup
+  exit 0
+' HUP INT TERM
 rc=0
 "$cli" xcode post-action --force-foreground >"$out_file" 2>&1 &
 pid=$!
-# The watchdog is a subshell with no output of its own (an orphaned `sleep` must not hold Xcode's pipe open). It leaves a marker file when it
-# had to act; the CLI may be a Node wrapper around the real work, so its children are stopped first, then it, and it is forced if it ignores that.
-watchdog=""
+# The watchdog is a subshell with no output of its own (an orphaned `sleep` must not hold Xcode's pipe open). When the limit passes it leaves a
+# marker file, asks the CLI and what it started to stop and, after a short grace period, forces them.
 if [ "$limit" -gt 0 ]; then
   (
     sleep "$limit" || exit 0 # killed early (the CLI finished): nothing to do
     : > "$out_file.timeout"
-    pkill -TERM -P "$pid" 2>/dev/null || true
-    kill -TERM "$pid" 2>/dev/null || true
-    sleep 2
-    pkill -KILL -P "$pid" 2>/dev/null || true
-    kill -KILL "$pid" 2>/dev/null || true
+    stop_tree "$pid" 2
   ) >/dev/null 2>&1 &
   watchdog=$!
 fi
 wait "$pid" 2>/dev/null || rc=$?
-if [ -n "$watchdog" ]; then
-  pkill -KILL -P "$watchdog" 2>/dev/null || true
-  kill -KILL "$watchdog" 2>/dev/null || true
-  wait "$watchdog" 2>/dev/null || true
-fi
 timed_out=0
-if [ -e "$out_file.timeout" ]; then timed_out=1; fi
+if [ -n "$watchdog" ]; then
+  if [ -e "$out_file.timeout" ]; then
+    # The limit passed (a run that ended in the same instant is reported as stopped too). Let the watchdog finish forcing what ignored the request.
+    timed_out=1
+    wait "$watchdog" 2>/dev/null || true
+  else
+    # shellcheck disable=SC2046
+    kill -KILL $(descendants "$watchdog") "$watchdog" 2>/dev/null || true
+    wait "$watchdog" 2>/dev/null || true
+  fi
+fi
 output=$(cat "$out_file" 2>/dev/null)
 if [ -n "$output" ]; then
   printf '%s\n' "$output" | sed -e 's/^\([[:space:]]*\)error:/\1warning:/' -e 's/: error:/: warning:/g' | while IFS= read -r line; do say "$line"; done

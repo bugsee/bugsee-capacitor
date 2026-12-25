@@ -14,7 +14,7 @@ Plugin Portal.
 
 ## Quick setup: `npx bugsee-capacitor setup`
 
-From the root of your app (the folder that holds `android/`), with `bugsee-capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../README.md)):
+From the root of your app (the folder that holds `android/`), with `@bugsee/capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../README.md)):
 
 ```sh
 npx bugsee-capacitor setup --android --dry-run   # prints a diff of what would change, writes nothing

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reportActions } from './reports';
 import { checkCatalogue } from './types';
-import type { ReportApi, ReportHandler, ReportHandlerApi } from 'bugsee-capacitor';
+import type { ReportApi, ReportHandler, ReportHandlerApi } from '@bugsee/capacitor';
 
 function makeHandle(calls: unknown[][]) {
   const rec = (name: string) => (...a: unknown[]) => (calls.push([`handle.${name}`, ...a]), Promise.resolve());

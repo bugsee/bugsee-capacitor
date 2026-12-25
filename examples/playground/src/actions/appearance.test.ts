@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { appearanceActions } from './appearance';
 import { checkCatalogue } from './types';
-import type { AppearanceApi } from 'bugsee-capacitor';
+import type { AppearanceApi } from '@bugsee/capacitor';
 
 function fake(held: Record<string, string> = {}, reject?: unknown) {
   const calls: unknown[][] = [];

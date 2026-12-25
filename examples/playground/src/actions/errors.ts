@@ -1,4 +1,4 @@
-import type { BugseeApi, ErrorApi } from 'bugsee-capacitor';
+import type { BugseeApi, ErrorApi } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 export interface ErrorsApi extends ErrorApi, Pick<BugseeApi, 'setGlobalErrorsAsCrash'> {

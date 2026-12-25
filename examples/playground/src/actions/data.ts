@@ -1,4 +1,4 @@
-import type { DataApi } from 'bugsee-capacitor';
+import type { DataApi } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 const done = (): string => 'done';

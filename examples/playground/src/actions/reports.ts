@@ -1,4 +1,4 @@
-import type { ReportApi, ReportHandlerApi } from 'bugsee-capacitor';
+import type { ReportApi, ReportHandlerApi } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 const done = (): string => 'done';

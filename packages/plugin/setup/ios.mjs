@@ -14,7 +14,7 @@ export const DSYM_PHASE_INPUTS = [
   '${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist',
 ];
 /** The usual place of the package, seen from ios/App: the app's own node_modules. A hoisted install gets another relative path. */
-export const DEFAULT_PACKAGE_PATH = '../../node_modules/bugsee-capacitor';
+export const DEFAULT_PACKAGE_PATH = '../../node_modules/@bugsee/capacitor';
 
 export const dsymPhaseScript = (packagePath = DEFAULT_PACKAGE_PATH) =>
   [
@@ -253,7 +253,7 @@ function wantedSettings(configs, release, { phase, skip }) {
  * that list in a file next to the project): a setting the project had before is never removed, one that this setup added is removed when it is
  * no longer wanted. A setting that the project already has with another value is a refusal.
  *
- * wanted: { phase, skip } booleans; target/release/configs from the functions above; packagePath: where bugsee-capacitor is, seen from ios/App.
+ * wanted: { phase, skip } booleans; target/release/configs from the functions above; packagePath: where @bugsee/capacitor is, seen from ios/App.
  * Returns { text, recorded, notes }.
  */
 export function patchProject(text, { target, configs, release, wanted, recorded = [], packagePath = DEFAULT_PACKAGE_PATH }) {

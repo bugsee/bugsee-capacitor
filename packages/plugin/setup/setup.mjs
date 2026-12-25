@@ -216,17 +216,17 @@ function planAndroidIn(root, opts, dir) {
 }
 
 // ---- iOS ----------------------------------------------------------------------------------------------------------------------------
-/** Where bugsee-capacitor is, seen from ios/App: the first node_modules/bugsee-capacitor at or above it. */
+/** Where @bugsee/capacitor is, seen from ios/App: the first node_modules/@bugsee/capacitor at or above it. */
 function findPackagePath(iosDir, scripts, shown = 'ios/App') {
   for (let dir = iosDir; ; dir = dirname(dir)) {
-    const pkg = join(dir, 'node_modules', 'bugsee-capacitor');
+    const pkg = join(dir, 'node_modules', '@bugsee', 'capacitor');
     if (existsSync(join(pkg, 'package.json'))) {
-      for (const s of scripts) if (!existsSync(join(pkg, 'scripts', s))) throw refuse(`the installed bugsee-capacitor has no scripts/${s}; update the package (npm install bugsee-capacitor@latest), then run the setup again.`);
+      for (const s of scripts) if (!existsSync(join(pkg, 'scripts', s))) throw refuse(`the installed @bugsee/capacitor has no scripts/${s}; update the package (npm install @bugsee/capacitor@latest), then run the setup again.`);
       return relative(iosDir, pkg).split(sep).join('/');
     }
     if (dirname(dir) === dir) break;
   }
-  throw refuse(`bugsee-capacitor is not installed in a node_modules folder at or above ${shown}; run \`npm install bugsee-capacitor\` first, because the Xcode project calls scripts shipped in the package.`);
+  throw refuse(`@bugsee/capacitor is not installed in a node_modules folder at or above ${shown}; run \`npm install @bugsee/capacitor\` first, because the Xcode project calls scripts shipped in the package.`);
 }
 
 function cliInstalled(iosDir) {

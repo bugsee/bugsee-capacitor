@@ -148,7 +148,7 @@ describe('the dSYM phase', () => {
   it('writes a phase that runs the shipped script, hides the environment and carries no token', () => {
     const out = run(PBX, PHASE).text;
     const phase = /B5EE0D5E00000000000A0001 \/\* [^*]* \*\/ = \{[\s\S]*?\n\t\t\};/.exec(out)![0];
-    expect(phase).toContain('node_modules/bugsee-capacitor/scripts/bugsee-upload-dsyms.sh');
+    expect(phase).toContain('node_modules/@bugsee/capacitor/scripts/bugsee-upload-dsyms.sh');
     expect(phase).toContain('showEnvVarsInLog = 0;');
     for (const input of DSYM_PHASE_INPUTS) expect(phase).toContain(`\t\t\t\t"${input}",`);
     expect(phase).toContain('alwaysOutOfDate = 1;');
@@ -158,8 +158,8 @@ describe('the dSYM phase', () => {
   });
 
   it('uses the path where the package is installed, when it is not the app\'s own node_modules', () => {
-    const out = run(PBX, PHASE, { packagePath: '../../../node_modules/bugsee-capacitor' }).text;
-    expect(out).toContain('${SRCROOT}/../../../node_modules/bugsee-capacitor/scripts/bugsee-upload-dsyms.sh');
+    const out = run(PBX, PHASE, { packagePath: '../../../node_modules/@bugsee/capacitor' }).text;
+    expect(out).toContain('${SRCROOT}/../../../node_modules/@bugsee/capacitor/scripts/bugsee-upload-dsyms.sh');
   });
 
   it('sets the sandbox off on both target configurations and dSYMs on the target Release, not on the project ones, and records what it added', () => {
@@ -407,8 +407,8 @@ describe('the Archive post-action', () => {
 
   it('refreshes the action when the package moved', () => {
     const once = addPostAction(xcodeScheme(ARCHIVE_WITH_OTHER), INFO);
-    const moved = addPostAction(once, INFO, '../../../node_modules/bugsee-capacitor');
-    expect(moved).toContain('../../../node_modules/bugsee-capacitor/scripts/bugsee-post-action.sh');
+    const moved = addPostAction(once, INFO, '../../../node_modules/@bugsee/capacitor');
+    expect(moved).toContain('../../../node_modules/@bugsee/capacitor/scripts/bugsee-post-action.sh');
     expect(moved.match(/Bugsee: Register the build/g)).toHaveLength(1);
     expect(removePostAction(moved)).toBe(xcodeScheme(ARCHIVE_WITH_OTHER));
   });

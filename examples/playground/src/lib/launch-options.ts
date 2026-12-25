@@ -1,7 +1,7 @@
 // The launch options the sample's owner picks in Setup, typed with the plugin's `LaunchOptions` (readable names, no raw
 // `com.bugsee.option.*` strings). The crash-signals mask is optional: left unchosen, nothing is sent and each native SDK applies its own
 // default. A choice made here is stored with the other options.
-import type { LaunchOptions, SharedLaunchOptions } from 'bugsee-capacitor';
+import type { LaunchOptions, SharedLaunchOptions } from '@bugsee/capacitor';
 
 export type { LaunchOptions };
 

@@ -1,5 +1,5 @@
-import { LogLevel } from 'bugsee-capacitor';
-import type { CaptureApi, LogFilter } from 'bugsee-capacitor';
+import { LogLevel } from '@bugsee/capacitor';
+import type { CaptureApi, LogFilter } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 export interface CaptureHarness extends CaptureApi {

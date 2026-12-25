@@ -1,4 +1,4 @@
-import type { AppearanceApi } from 'bugsee-capacitor';
+import type { AppearanceApi } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 const SAMPLE = { backgroundColor: '#1a1a2e', textColor: '#ffd700', hintColor: '#8888aa', versionColor: '#ff6699', actionBarColor: '#aa3355' } as const;

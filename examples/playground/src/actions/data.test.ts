@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DataApi } from 'bugsee-capacitor';
+import type { DataApi } from '@bugsee/capacitor';
 import { dataActions } from './data';
 import { checkCatalogue } from './types';
 

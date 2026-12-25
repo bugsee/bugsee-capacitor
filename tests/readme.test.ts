@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { Bugsee } from 'bugsee-capacitor';
+import { Bugsee } from '@bugsee/capacitor';
 
 const root = resolve(__dirname, '..');
 const repo = root;

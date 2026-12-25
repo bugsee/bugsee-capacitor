@@ -6,7 +6,7 @@ The same steps apply whether the app uses Swift Package Manager (the default of 
 
 ## Quick setup: `npx bugsee-capacitor setup --ios-mode dsym-phase`
 
-From the root of your app, with `bugsee-capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../README.md)):
+From the root of your app, with `@bugsee/capacitor` installed (it is not on the npm registry yet: see "Install" in the [README](../README.md)):
 
 ```sh
 npx bugsee-capacitor setup --ios --ios-mode dsym-phase --dry-run   # prints a diff, writes nothing
@@ -14,7 +14,7 @@ npx bugsee-capacitor setup --ios --ios-mode dsym-phase             # does steps 
 npx bugsee-capacitor setup --ios --undo                            # removes exactly what the setup added
 ```
 
-It adds the "Bugsee: Upload dSYMs" phase as the last phase of the app target, turns user script sandboxing off for the target and makes sure Release produces dSYMs. It works on a Swift Package Manager and a CocoaPods project and is safe to run again. It records the build settings it added (and any scheme file it created, with `--ios-mode both`) in `ios/App/.bugsee-capacitor-setup.json`, so that `--undo` removes those and nothing the project had before; commit that file with the project. The phase serves one application target (a second target is refused: use the post-action, which works for each). The path to the script follows where `bugsee-capacitor` is installed (a hoisted monorepo install works). It never writes your token (step 5 is yours), and `npm install --save-dev @bugsee/cli` (step 1) is still yours too.
+It adds the "Bugsee: Upload dSYMs" phase as the last phase of the app target, turns user script sandboxing off for the target and makes sure Release produces dSYMs. It works on a Swift Package Manager and a CocoaPods project and is safe to run again. It records the build settings it added (and any scheme file it created, with `--ios-mode both`) in `ios/App/.bugsee-capacitor-setup.json`, so that `--undo` removes those and nothing the project had before; commit that file with the project. The phase serves one application target (a second target is refused: use the post-action, which works for each). The path to the script follows where `@bugsee/capacitor` is installed (a hoisted monorepo install works). It never writes your token (step 5 is yours), and `npm install --save-dev @bugsee/cli` (step 1) is still yours too.
 
 Without `--ios-mode` the command installs the Archive post-action instead, which is what [`ios-build-registration.md`](ios-build-registration.md) recommends for archives; use `--ios-mode both` to have both (the phase then leaves archives to the post-action). If the project has several application targets, pass `--ios-target <name>`; if no configuration has "Release" in its name, pass `--ios-configuration <name>` for the one you archive. It refuses, with the reason and without changing any file, when the project file is not in the layout Xcode writes, or when the target already sets `ENABLE_USER_SCRIPT_SANDBOXING` or `DEBUG_INFORMATION_FORMAT` to a value that conflicts (change it by hand). The manual steps follow.
 
@@ -43,7 +43,7 @@ Without `--ios-mode` the command installs the Archive post-action instead, which
 
    <!-- keep in step with DSYM_PHASE_SCRIPT in packages/plugin/setup/ios.mjs (a test compares them) -->
    ```sh
-   script="${SRCROOT}/../../node_modules/bugsee-capacitor/scripts/bugsee-upload-dsyms.sh"
+   script="${SRCROOT}/../../node_modules/@bugsee/capacitor/scripts/bugsee-upload-dsyms.sh"
    if [ -f "$script" ]; then
      /bin/sh "$script" || true
    else
@@ -51,7 +51,7 @@ Without `--ios-mode` the command installs the Archive post-action instead, which
    fi
    ```
 
-   `SRCROOT` is `ios/App`, so the path is the usual `node_modules/bugsee-capacitor` of the app. Change it if your `node_modules` is elsewhere (a monorepo root, for example).
+   `SRCROOT` is `ios/App`, so the path is the usual `node_modules/@bugsee/capacitor` of the app. Change it if your `node_modules` is elsewhere (a monorepo root, for example).
 
 5. **Give the build your app token** in the environment variable `BUGSEE_APP_TOKEN`. Use the token of the application for the iOS platform, from the Bugsee dashboard. Do not commit it.
 
@@ -68,7 +68,7 @@ Archive the app (archiving in the Xcode app's Organizer flow was not run either;
 - **No dSYMs in this build** (`DEBUG_INFORMATION_FORMAT` is not `dwarf-with-dsym`): prints a note and succeeds; nothing is uploaded, and a token fingerprint an earlier build left in the app is removed.
 - **A token and dSYMs:** before the upload, and before the archive skip below, it records a fingerprint of the token in the built app's `Info.plist` (`BugseeBuildTokenFingerprint`, see [`build-token-check.md`](build-token-check.md)) and prints `note: Bugsee: recorded a fingerprint of BUGSEE_APP_TOKEN ...`.
 - **Otherwise** it runs `bugsee-cli xcode upload-dsyms --fail --no-background` with the token in the environment (never on a command line, never printed), and turns a non-zero exit into a warning. The CLI uploads every `.dSYM` bundle in the build's dSYM folder (`DWARF_DSYM_FOLDER_PATH`). That includes the dSYM of the Bugsee framework and of the other frameworks the app embeds, such as Capacitor's. `--no-background` makes the build wait for the upload, so the result is in the build log and an archive cannot finish before the symbols are sent.
-- **A copy of the script:** `bugsee-upload-dsyms.sh` loads `bugsee-find-cli.sh` from its own folder. If you keep a copy outside the `bugsee-capacitor` package, copy that file next to it too; without it the script warns that the file was not found and uploads nothing.
+- **A copy of the script:** `bugsee-upload-dsyms.sh` loads `bugsee-find-cli.sh` from its own folder. If you keep a copy outside the `@bugsee/capacitor` package, copy that file next to it too; without it the script warns that the file was not found and uploads nothing.
 - **No CLI found:** the script prints `warning: Bugsee: bugsee-cli was not found ...` and the build still succeeds.
 - **The upload fails** (a rejected token, no network, a server error, a sandboxed phase): the script prints a `warning:` line with the CLI's exit status, shows the CLI's own output (its `error:` lines are rewritten to `warning:`, so Xcode does not count them as build errors), and the build still succeeds. A rejected token, for example, shows up as a warning with the CLI's reason and exit status, not as a failed archive. If you want a failed upload to fail the build instead, call `bugsee-cli xcode upload-dsyms` yourself: by default it exits non-zero when the upload fails; see `bugsee-cli xcode upload-dsyms --help`.
 - To upload the dSYMs to another Bugsee endpoint, set `BUGSEE_ENDPOINT` in the build environment (the CLI reads it; the Android Gradle plugin does not, see [`android-gradle-plugin.md`](android-gradle-plugin.md#testing-against-another-backend)). It does not change where the app sends its reports.
@@ -82,7 +82,7 @@ The CLI is looked up in this order, searching `node_modules` from `ios/App` upwa
 | `BUGSEE_APP_TOKEN is not set` | The build did not get the variable. See step 5. |
 | `there are no dSYMs to upload for this build` | The configuration has `DEBUG_INFORMATION_FORMAT` other than `dwarf-with-dsym`. Archive in Release, or set it. |
 | `bugsee-cli was not found` | Run `npm install --save-dev @bugsee/cli`, or put `bugsee-cli` on the `PATH` of the build. |
-| `bugsee-capacitor/scripts/bugsee-upload-dsyms.sh was not found` | The path in the phase does not match where `bugsee-capacitor` is installed (step 4). |
+| `@bugsee/capacitor/scripts/bugsee-upload-dsyms.sh was not found` | The path in the phase does not match where `@bugsee/capacitor` is installed (step 4). |
 | the CLI logs `skipping an unreadable path while scanning` | User script sandboxing is on (step 3). |
 | a warning with `exit status 10` or `11` | A dSYM bundle or the dSYM folder could not be read. Check user script sandboxing (step 3) and the disk. |
 | a warning with `exit status 20` or `21` | The token is missing or rejected. Check that it is the token of this application and platform. |

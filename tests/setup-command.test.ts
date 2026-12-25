@@ -70,7 +70,7 @@ function tree(dir: string, base = dir, out: Tree = {}): Tree {
 }
 
 interface Opts { raiseAndroid?: boolean; modules?: string }
-/** A copy of a fixture project with bugsee-capacitor installed under `modules` (default: the app's node_modules). */
+/** A copy of a fixture project with @bugsee/capacitor installed under `modules` (default: the app's node_modules). */
 function project(name: 'capacitor6' | 'capacitor8', { raiseAndroid = true, modules }: Opts = {}): string {
   const top = mkdtempSync(join(tmpdir(), 'bugsee-setup-'));
   made.push(top);
@@ -84,9 +84,9 @@ function project(name: 'capacitor6' | 'capacitor8', { raiseAndroid = true, modul
     const w = join(root, 'android/gradle/wrapper/gradle-wrapper.properties');
     writeFileSync(w, readFileSync(w, 'utf8').replace('gradle-8.2.1-all', 'gradle-8.7-all'));
   }
-  const pkg = join(modules ? top : root, 'node_modules/bugsee-capacitor');
+  const pkg = join(modules ? top : root, 'node_modules', '@bugsee', 'capacitor');
   mkdirSync(join(pkg, 'scripts'), { recursive: true });
-  writeFileSync(join(pkg, 'package.json'), '{"name":"bugsee-capacitor"}\n');
+  writeFileSync(join(pkg, 'package.json'), '{"name":"@bugsee/capacitor"}\n');
   for (const s of ['bugsee-find-cli.sh', 'bugsee-post-action.sh', 'bugsee-upload-dsyms.sh']) writeFileSync(join(pkg, 'scripts', s), '#!/bin/sh\n');
   return root;
 }
@@ -235,12 +235,12 @@ describe('refusals leave the project untouched', () => {
     const plan = planSetup({ root });
     expect(plan.notes.join('\n')).toContain('ios: no ios/App project here; skipped.');
   });
-  it('bugsee-capacitor not installed, or too old to have the scripts', () => {
+  it('@bugsee/capacitor not installed, or too old to have the scripts', () => {
     const root = project('capacitor8');
-    rmSync(join(root, 'node_modules/bugsee-capacitor/scripts/bugsee-post-action.sh'));
-    expect(() => planSetup({ root, ios: true })).toThrow(/no scripts\/bugsee-post-action\.sh/);
+    rmSync(join(root, 'node_modules/@bugsee/capacitor/scripts/bugsee-post-action.sh'));
+    expect(() => planSetup({ root, ios: true })).toThrow(/no scripts\/bugsee-post-action\.sh; update the package \(npm install @bugsee\/capacitor@latest\)/);
     rmSync(join(root, 'node_modules'), { recursive: true });
-    expect(() => planSetup({ root, ios: true })).toThrow(/not installed in a node_modules folder/);
+    expect(() => planSetup({ root, ios: true })).toThrow(/@bugsee\/capacitor is not installed in a node_modules folder.*npm install @bugsee\/capacitor\`/);
     // Android needs no package
     expect(() => planSetup({ root, android: true })).not.toThrow();
   });
@@ -354,8 +354,8 @@ describe('iOS projects with more than one target, or other configuration names',
     const original = tree(root);
     setup(root, { ios: true, iosMode: 'both' });
     const pbx = readFileSync(join(root, 'ios/App/App.xcodeproj/project.pbxproj'), 'utf8');
-    expect(pbx).toContain('${SRCROOT}/../../../node_modules/bugsee-capacitor/scripts/bugsee-upload-dsyms.sh');
-    expect(readFileSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8')).toContain('../../../node_modules/bugsee-capacitor/scripts/bugsee-post-action.sh');
+    expect(pbx).toContain('${SRCROOT}/../../../node_modules/@bugsee/capacitor/scripts/bugsee-upload-dsyms.sh');
+    expect(readFileSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8')).toContain('../../../node_modules/@bugsee/capacitor/scripts/bugsee-post-action.sh');
     setup(root, { ios: true, undo: true });
     expect(tree(root)).toEqual(original);
   });
@@ -661,6 +661,8 @@ describe('the command', () => {
 describe('the shipped package', () => {
   const pkg = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
   it('declares the bin and ships it with the setup code, but no test or fixture', () => {
+    expect(pkg.name).toBe('@bugsee/capacitor');
+    // One bin only: `npx @bugsee/capacitor setup` runs the sole bin of a package, so it works next to `npx bugsee-capacitor setup`.
     expect(pkg.bin).toEqual({ 'bugsee-capacitor': 'bin/bugsee-capacitor.mjs' });
     expect(pkg.files).toContain('bin/');
     expect(pkg.files).toContain('setup/');
@@ -849,7 +851,7 @@ export default config;
       const first = setup(root, { iosMode: 'both' });
       expect(first.changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/droid/app/build.gradle');
       expect(first.changes.map((c: { path: string }) => relative(root, c.path))).toContain('native/ios/App/App.xcodeproj/project.pbxproj');
-      expect(readFileSync(join(root, 'native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8')).toContain('${SRCROOT}/../../../node_modules/bugsee-capacitor');
+      expect(readFileSync(join(root, 'native/ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8')).toContain('${SRCROOT}/../../../node_modules/@bugsee/capacitor');
       expect(planSetup({ root, iosMode: 'both' }).changes).toEqual([]);
       setup(root, { undo: true });
       expect(tree(root)).toEqual(original);

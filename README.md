@@ -1,15 +1,15 @@
-# bugsee-capacitor
+# @bugsee/capacitor
 
 Bugsee SDK for Capacitor: crash and bug reporting with video, network and logs.
 Sign up at [https://www.bugsee.com](https://www.bugsee.com).
 
 ## Status of the package
 
-The package in [`packages/plugin`](packages/plugin) is marked `"private": true` (version `0.0.0`), so `npm publish` refuses it by design. The release
+The package `@bugsee/capacitor` in [`packages/plugin`](packages/plugin) is marked `"private": true` (version `0.0.0`), so `npm publish` refuses it by design. The release
 workflow is tracked in [#20](https://github.com/bugsee/bugsee-capacitor/issues/20). Nothing from this repository was ever published, and the earlier plugin was removed
 (see [`docs/design.md`](docs/design.md), "Packaging decisions").
 
-There is no release to install from a registry: when this README was last checked (2026-12-25), `npm view bugsee-capacitor` found no package on the npm
+There is no release to install from a registry: when this README was last checked (2026-12-25), `npm view @bugsee/capacitor` found no package on the npm
 registry. Build and install it from this repository, as below.
 What the package does is described in [`docs/status.md`](docs/status.md), including what has and has not been run
 (nothing has run against a real token yet).
@@ -39,21 +39,25 @@ git clone https://github.com/bugsee/bugsee-capacitor.git
 cd bugsee-capacitor
 npm ci                            # workspace tooling needs Node 22.12 or later
 npx tsc -b packages/plugin        # builds packages/plugin/dist, which the tarball carries
-cd packages/plugin && npm pack    # writes bugsee-capacitor-0.0.0.tgz
+cd packages/plugin && npm pack    # writes bugsee-capacitor-0.0.0.tgz (npm drops the scope from the file name)
 
 cd /path/to/your-app
 npm install /path/to/bugsee-capacitor/packages/plugin/bugsee-capacitor-0.0.0.tgz
 npx cap sync
 ```
 
+Once it is published, the install is `npm install @bugsee/capacitor`. The package name is scoped; what `npx cap sync` derives from it was checked with Capacitor 6.2.4 and 8.7.1:
+the Gradle project is `:bugsee-capacitor` (the Capacitor CLI drops the `@` and turns the `/` into `-`), the CocoaPods pod and the Swift package and product are `BugseeCapacitor`
+(the CLI camel-cases the package name, which is why `BugseeCapacitor.podspec` and `Package.swift` keep that name), and the plugin is found at `node_modules/@bugsee/capacitor`.
+
 The package is ESM only: import it through your bundler (Vite, webpack, Rollup). The sample app in
-[`examples/playground`](examples/playground) uses the workspace folder directly (`"bugsee-capacitor": "file:../../packages/plugin"`).
+[`examples/playground`](examples/playground) uses the workspace folder directly (`"@bugsee/capacitor": "file:../../packages/plugin"`).
 
 ### iOS: Swift Package Manager or CocoaPods
 
 - **SPM** (Capacitor 7 and 8 hosts, though per `docs/status.md` Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
   `exact: "7.2.0"`. The wrapper uses an SDK interface that has no compatibility promise, so the SDK version is exact, not a range.
-- **CocoaPods** (Capacitor 6; CocoaPods on Capacitor 7 or 8 has not been tried here): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
+- **CocoaPods** (Capacitor 6; CocoaPods on Capacitor 7 or 8 has not been tried here): `packages/plugin/BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
   checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
   The plugin folder must be writable. `BUGSEE_IOS_SDK_ZIP` points it at a local copy of the zip to install offline.
 - Deployment target 15.0: the Capacitor 6 template defaults to 13.0 (and its Podfile has `platform :ios, '13.0'`), so raise it in your app (`docs/design.md` says the Capacitor 7 template defaults to 14; that was not checked here).
@@ -63,6 +67,10 @@ The package is ESM only: import it through your bundler (Vite, webpack, Rollup).
 The plugin declares `com.bugsee:bugsee-android` and `com.bugsee:bugsee-android-ndk`, both 7.7.0. Nothing else to add for the SDK itself.
 
 ## Set up the build integrations
+
+The command is the `bugsee-capacitor` binary of the package (its name is not the scoped package name). Run it from your app's root, after `npm install @bugsee/capacitor`,
+so that `npx` finds the installed binary: outside an app that has the package, `npx bugsee-capacitor` would look the unscoped name up on the registry, which is not this package.
+`npx @bugsee/capacitor setup` runs the same command.
 
 ```sh
 npx bugsee-capacitor setup --dry-run   # prints a diff of what it would change, writes nothing
@@ -90,7 +98,7 @@ script build file); the docs below give the manual steps (the Bugsee Gradle plug
 ## Use it
 
 ```ts
-import { Bugsee } from 'bugsee-capacitor';
+import { Bugsee } from '@bugsee/capacitor';
 
 await Bugsee.launch('<your-app-token>', {
   reportingTriggersShake: true,
@@ -107,7 +115,7 @@ Failures reject, or throw for the synchronous methods, with a code only (`bugsee
 ### API at a glance
 
 `packages/plugin/src/index.ts` is the whole public API: the values `Bugsee`, `LogLevel`, `BugseeError`, `LIFECYCLE_EVENT_NAMES`, and the types of the facade.
-(`bugsee-capacitor/testing` is a separate entry point for tests that inject a mock bridge.)
+(`@bugsee/capacitor/testing` is a separate entry point for tests that inject a mock bridge.)
 
 ```ts
 // Lifecycle

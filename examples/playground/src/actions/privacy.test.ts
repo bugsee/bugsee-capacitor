@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { BlackoutApi, SecureApi } from 'bugsee-capacitor';
+import type { BlackoutApi, SecureApi } from '@bugsee/capacitor';
 import { SECURE_RECT_SAMPLE_ID, SECURE_SAMPLE_ID, privacyActions } from './privacy';
 import { checkCatalogue } from './types';
 

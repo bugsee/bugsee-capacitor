@@ -1,4 +1,4 @@
-import type { BugseeApi } from 'bugsee-capacitor';
+import type { BugseeApi } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 /** The calls and requests the network rows make. The requests are real (public echo endpoints), so the capture has something to show. */

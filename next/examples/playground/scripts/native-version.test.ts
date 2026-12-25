@@ -97,9 +97,10 @@ describe('androidVersion', () => {
   });
   it('refuses a hidden key on a line with a slash or a semicolon, since a multi-line slashy string could close there', () => {
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            def s = /abc\n            buildConfigField "S/; versionNameSuffix \'-x\' //", "x"\n        } }'))).toThrow(/appears inside a string/);
-    expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        archivesBaseName = "out/${versionName}"'))).toThrow(/appears inside a string/);
+    // A read-only interpolation cannot assign, so a slash or a semicolon on its line does not matter.
+    expect(androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        archivesBaseName = "out/${versionName}"; x = 1'))).toEqual({ version: '1.0', build: '1' });
   });
-  it('refuses a unicode escape anywhere, since Groovy may expand it before parsing', () => {
+  it('refuses a unicode escape anywhere, which the string scan does not read', () => {
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            buildConfigField "String", "A\\u0022; versionCode 9; def z = \\u0022"\n        } }'))).toThrow(/unicode escape/);
   });
   it('reads read-only interpolations of the version outside buildConfigField (APK renaming)', () => {

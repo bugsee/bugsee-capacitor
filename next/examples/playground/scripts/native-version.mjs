@@ -81,7 +81,7 @@ function hasUnclosedQuote(text) {
 }
 
 const ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '\\': '\\', '"': '"', "'": "'", $: '$' };
-/** The value of the body of a quoted Groovy or Kotlin string (`\"`, `\\`, `\$` and the usual control escapes; `\u` is refused, Groovy may expand it before parsing); undefined for any other escape. */
+/** The value of the body of a quoted Groovy or Kotlin string (`\"`, `\\`, `\$` and the usual control escapes; `\u` is refused: not read, to keep the string scan simple); undefined for any other escape. */
 function decodeEscapes(body) {
   let out = '';
   for (let i = 0; i < body.length; i++) {
@@ -130,7 +130,7 @@ export function androidVersion(gradleText, where = 'build.gradle') {
   if (/"""|'''/.test(text)) fail(`${where}: a triple-quoted string, which this helper does not read. ${HAND}`);
   if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line (a slashy or triple-quoted string?), which this helper does not read. ${HAND}`);
   const code = maskStrings(text);
-  // Groovy may expand a unicode escape before it parses, so the string scan could disagree with it about where a string ends.
+  // A unicode escape could stand for a quote or a backslash; the string scan does not read it, so it refuses (conservative).
   if (/\\u[0-9a-fA-F]{4}/.test(text)) fail(`${where}: a unicode escape, which this helper does not read. ${HAND}`);
   // A quote inside an interpolation on a line with a version key makes the line scan pair the wrong quotes.
   for (const l of text.split('\n')) if (/\bversion(?:Name|Code)\b/.test(l) && /\$\{[^}\n]*["']/.test(l)) fail(`${where}: a quote inside a \${...} interpolation on a line that names versionName or versionCode, which this helper does not read. ${HAND}`);
@@ -147,10 +147,11 @@ export function androidVersion(gradleText, where = 'build.gradle') {
     const readForm = /\$\{\s*(?:[A-Za-z_]\w*\.)*$/;
     const read = readForm.test(prefix) && /^\s*\}/.test(text.slice(k.index + k[0].length));
     const others = (read ? prefix.replace(readForm, '') : prefix).replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*\s*\}/g, '');
-    // The raw line (strings included) has no `;` and no `/`, so no second statement and no slashy string can open or close on it. Then either a read-only interpolation, or the key is in a buildConfigField or
-    // resValue call whose arguments are nothing but string literals (no `+`, no method call, no backticked name next to it).
+    // Either a read-only interpolation (it cannot assign, whatever surrounds it), or the key is in a buildConfigField or
+    // resValue call whose arguments are nothing but string literals (no `+`, no method call, no backticked name next to it), on a raw line with no `;` and no `/`,
+    // so that no second statement and no slashy string can open or close on it.
     const call = /^\s*(?:buildConfigField|resValue)\s*\(?\s*(?:"\s*"|'\s*')(?:\s*,\s*(?:"\s*"|'\s*'))*\s*\)?\s*$/.test(maskedLine);
-    if (others.includes('${') || /[;/]/.test(line) || !(read || call)) fail(`${where}: ${k[0]} appears inside a string, and not in the plain string arguments of a buildConfigField or resValue call alone on its line, nor in a read-only \${...}, which this helper does not read. ${HAND}`);
+    if (others.includes('${') || !(read || (call && !/[;/]/.test(line)))) fail(`${where}: ${k[0]} appears inside a string, and not in the plain string arguments of a buildConfigField or resValue call alone on its line, nor in a read-only \${...}, which this helper does not read. ${HAND}`);
   }
   // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.

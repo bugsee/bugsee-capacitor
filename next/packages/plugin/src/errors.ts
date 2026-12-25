@@ -98,21 +98,18 @@ function frameFrom(m: RegExpExecArray): Frame {
  */
 const LOCATION_START = /^(?:(?:blob:)?[a-z][a-z0-9+.-]*:\/\/|\/(?!\/?<))/i;
 
-/** A `?` or `#`: what a script URL carries and a function name does not. */
-const QUERY_OR_FRAGMENT = /[?#]/;
-
 /**
  * A JavaScriptCore / SpiderMonkey frame line (#188). When the text before the first `@` (the first one that still leaves a `:line:col`
- * tail) starts like a script location, and either carries a `?` or `#` or is not followed by another location, the frame has no function
- * of its own and that `@` belongs to the file: an `@` in its query (`https://h/a.js?u=a@b:1:2`), path
- * (`http://localhost:5173/@vite/client:1:2`), fragment or userinfo. The whole line before `:line:col` is then the file, and the userinfo
- * of a URL is kept as written. A function named after a path-like object key (`/home@capacitor://localhost/a.js:1:2`, JavaScriptCore names
- * `{ '/home': () => {} }` that way) keeps its function.
+ * tail) starts like a script location and is not followed by another location, the frame has no function of its own and that `@`
+ * belongs to the file: an `@` in its query (`https://h/a.js?u=a@b:1:2`), path (`http://localhost:5173/@vite/client:1:2`), fragment or
+ * userinfo. The whole line before `:line:col` is then the file, and the userinfo of a URL is kept as written. A function named after a
+ * path-like object key (`/home@capacitor://localhost/a.js:1:2`, JavaScriptCore names `{ '/home': () => {} }` that way, `?` or `#`
+ * included) keeps its function.
  *
  * Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a URL without `//` (`data:`, `about:`,
- * `javascript:`), in a line with leading whitespace or a BOM (engines do not indent these frames) or in an opaque `blob:null/` URL; the
- * text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped. Also not told apart: a
- * path-like function name that holds a `?` or `#`.
+ * `javascript:`), in a line with leading whitespace or a BOM (engines do not indent these frames), in an opaque `blob:null/` URL or
+ * followed by `/` (`http://h/@/x.js:1:2`); the text before the `@` is then read as the function, so a query there reaches `function`,
+ * which is not stripped.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);
@@ -120,7 +117,7 @@ function locationFrame(line: string): Frame | undefined {
   const fn = m[1];
   const rest = m[2] ?? '';
   // the first `@` was part of the file: the file is everything before the position
-  if (fn !== undefined && LOCATION_START.test(fn) && (QUERY_OR_FRAGMENT.test(fn) || !LOCATION_START.test(rest))) {
+  if (fn !== undefined && LOCATION_START.test(fn) && !LOCATION_START.test(rest)) {
     return { function: '', file: cut(`${fn}@${rest}`, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
   }
   return frameFrom(m);

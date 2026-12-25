@@ -51,7 +51,7 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 |---|---|---|
 | 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists) |
 | 20 | Log a thrown string | A report for a `CapacitorWebException` whose document carries the string as its `message`, with no frames |
-| 21 | Log an unhandled exception | A crash-type report (always, whatever the choice in 23b) |
+| 21 | Log an unhandled exception | An ERROR report with the unhandled signature, not a crash report (always, whatever the choice in 23b; #193) |
 | 22 | Throw an uncaught JavaScript error | App keeps running; an ERROR report (not a crash) for `Uncaught demo error`; the crash-free statistics do not count it |
 | 23 | Reject a promise nobody handles | App keeps running; an ERROR report for `Unhandled rejection demo` |
 | 23a | Test the JavaScript crash path (tap once; tap again within 30 s) | App keeps running; exactly one ERROR report for `Bugsee test JS crash`, the second tap adds nothing |

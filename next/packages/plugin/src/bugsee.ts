@@ -218,11 +218,11 @@ export interface CaptureApi {
    * Chooses how the global error capture files what it catches (contract A51): window `error` events and unhandled promise rejections,
    * after a successful launch and unless the launch option `com.bugsee.option.detect.crash` is `false`. Default `false`: they are filed as
    * ERROR reports (`logException`), so crash-free statistics stay meaningful and (the owner's reason) the iOS SDK's single stored crash report is not used up
-   * by a page error. `true` files them as CRASH reports (`logUnhandledException`), as `reportAsCrash: true` does in the Flutter wrapper.
+   * by a page error. `true` files them as CRASH reports (the SDK's crash path; your own `logUnhandledException` no longer does, A55), as `reportAsCrash: true` does in the Flutter wrapper.
    * It takes effect at once, also for a launch already running, and is remembered across stop and relaunch, but not across app restarts (call it at each start, ideally before `launch()`). Your own `logException` and
    * `logUnhandledException` calls are not affected. The capture drops the same error (name, message, top frame) for 30 s after it was
    * sent and sends at most 10 reports per 60 s (contract A30; both per launch: stop and relaunch start from zero); the count of dropped ones goes to the diagnostic sink. A report that is sent and fails still counts against both limits.
-   * With `true`, on iOS only the LAST crash report filed in a run (by this capture or by your own `logUnhandledException`) becomes a report: the SDK keeps one stored crash report per run (observed on a device, iOS SDK 7.2.0; the wrapper passes every call through). With the default every distinct error is sent as its own error report (within the limits above); the customer's own `logException` calls each became a report on the same device.
+   * With `true`, on iOS only the LAST crash report filed in a run by this capture becomes a report: the SDK keeps one stored crash report per run (observed on a device, iOS SDK 7.2.0; the wrapper passes every call through). That opt-in is unchanged by A55 and can still displace a later genuine native crash of the same run (issue 193); `logUnhandledException` no longer takes that slot, it files an error report. With the default every distinct error is sent as its own error report (within the limits above); the customer's own `logException` calls each became a report on the same device.
    * The capture itself is off for a launch made with `detectCrash: false` or `captureWebviewErrors: false` (contract A53); this switch only decides crash versus error report.
    * Throws `bugsee.setGlobalErrorsAsCrash.invalid` (synchronously) for a non-boolean.
    */
@@ -879,7 +879,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (jsCrash) {
         const target = deps.eventTarget ?? (typeof (globalThis as { addEventListener?: unknown }).addEventListener === 'function' ? (globalThis as unknown as EventTargetLike) : undefined);
         removeCapture?.();
-        removeCapture = target ? installGlobalCapture(target, (thrown) => (globalErrorsAsCrash ? errors.logUnhandledException(thrown) : errors.logException(thrown)), sink ? { sink } : {}) : undefined;
+        removeCapture = target ? installGlobalCapture(target, (thrown) => (globalErrorsAsCrash ? reportErrorAsCrash(thrown) : errors.logException(thrown)), sink ? { sink } : {}) : undefined;
       }
       // After launch, like the other captures: lines printed before it are not recorded. A line printed before the SDK reports its first status is held.
       // A39: effective = `capture.logs` AND `captureWebviewLogs` (A53).
@@ -966,7 +966,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     }
   };
 
-  const errors = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}), ...(deps.schedule ? { schedule: deps.schedule } : {}) });
+  const { api: errors, crash: reportErrorAsCrash } = createErrorApi({ bridge: () => deps.bridge ?? nativeBridge(), supported: platform === 'android' || platform === 'ios', ...(sink ? { sink } : {}), ...(deps.schedule ? { schedule: deps.schedule } : {}) });
   const blackoutBookkeeping = {
     begin: (on: boolean): number => {
       blackoutWanted = on;

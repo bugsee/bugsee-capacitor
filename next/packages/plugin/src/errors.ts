@@ -380,10 +380,20 @@ export interface ErrorApi {
    */
   logException(error: unknown, options?: ExceptionOptions): Promise<void>;
   /**
-   * Files an unhandled exception, as a crash report (what the global handlers use only after `setGlobalErrorsAsCrash(true)`, A51; by default they file error reports through `logException`). On Android it has its own thread and queue, so it is not held up by
-   * handled reports, and the same ordering caveat as `logException` applies (await it to order it); a full queue rejects
-   * `bugsee.logUnhandledException.failed`, and a report still queued when the wrapper stops the SDK (`stop()`, the stop inside `relaunch()`, or the one `launch()` runs to retry a failed stop or to clean up after a failed launch; whether or not the stop succeeds) rejects `bugsee.logUnhandledException.stale`. iOS runs it in call order.
-   * iOS keeps ONE stored crash report per run: when you call this several times in one run only the LAST one becomes a report (observed on a device, iOS SDK 7.2.0); each call still resolves. Use `logException` for reports that must each survive.
+   * Files an exception the app did not handle, as an ERROR report whose document carries the unhandled signature (contract A55). It does NOT
+   * file a crash report and does not use the run's single crash slot: the iOS SDK keeps ONE stored crash report per run, and a crash-type
+   * report filed here while the app keeps running would displace a later genuine native crash of the same run (issue 193). So a later native crash is kept.
+   * In effect it is `logException` with one difference: the document's `signature` starts from "unhandled" instead of "handled", so an unhandled
+   * report and a handled one of the same error are different issues (the public SDK API has no other marker for an unhandled error report). This call takes no `ExceptionOptions`.
+   * Before contract A55 the call filed a crash report; it no longer does, on iOS and on Android alike, so it is no longer counted as a crash in crash-free statistics. Web: nothing is sent, as before.
+   *
+   * What still files crash reports: `setGlobalErrorsAsCrash(true)` makes the global capture (window errors, unhandled rejections) use the SDK's crash
+   * path. That opt-in is unchanged: on iOS only the last crash report of a run is kept, so with it on a crash filed by the capture can still displace a later native crash.
+   *
+   * Ordering: it is filed through the same path as `logException` (on Android the handled lane, so reports keep their order among themselves and
+   * await the promise to order it against other calls; a full queue rejects `bugsee.logUnhandledException.failed`, and a report still queued when the wrapper stops the SDK
+   * (`stop()`, the stop inside `relaunch()`, or the one `launch()` runs to retry a failed stop or to clean up after a failed launch; whether or not the stop succeeds) rejects `bugsee.logUnhandledException.stale`). iOS runs it in call order.
+   * Every call becomes its own report (no single-slot limit applies to error reports).
    */
   logUnhandledException(error: unknown): Promise<void>;
   /** Crashes the app through the SDK, to check crash reporting. */
@@ -391,7 +401,7 @@ export interface ErrorApi {
   /**
    * Throws an uncaught `Error` from a fresh task (a zero-delay timer), to check the JavaScript crash path end to end. It returns at once;
    * the error is thrown after the caller has returned, so it cannot be caught by the caller's own `try` / `catch`.
-   * After `launch()` the global capture reports it once (an error report, or a crash report after `setGlobalErrorsAsCrash(true)`, A51), unless the `com.bugsee.option.detect.crash` launch
+   * After `launch()` the global capture reports it once (an error report, or a crash report after `setGlobalErrorsAsCrash(true)`, A51; your own `logUnhandledException` calls are error reports since A55), unless the `com.bugsee.option.detect.crash` launch
    * option is `false`. Before launch, after `stop()` and on the web nothing is capturing, so the error only reaches the page's own handlers
    * (it is still thrown, so the app's handlers are tested too).
    */
@@ -409,25 +419,40 @@ export interface ErrorDeps {
 /** The message of the error `testJsCrash` throws. */
 export const TEST_JS_CRASH_MESSAGE = 'Bugsee test JS crash';
 
-export function createErrorApi(deps: ErrorDeps): ErrorApi {
-  const send = async (op: 'logException' | 'logUnhandledException', thrown: unknown, options?: ExceptionOptions): Promise<void> => {
+/** What the facade needs besides the public API: the crash-type filing the opt-in global capture uses (A51, A55). Never part of the public object. */
+export interface ErrorApis {
+  readonly api: ErrorApi;
+  /** Files a CRASH report through the bridge's `logUnhandledException` (only `setGlobalErrorsAsCrash(true)` does). */
+  readonly crash: (error: unknown) => Promise<void>;
+}
+
+export function createErrorApi(deps: ErrorDeps): ErrorApis {
+  /**
+   * `publicOp` names the public call (reject codes and diagnostics use it); `bridgeOp` is the bridge method used; `handled` only picks the
+   * signature of the document. Since A55 the public `logUnhandledException` goes through the bridge's `logException` (an error report with
+   * the unhandled signature); only the opt-in global capture uses the bridge's `logUnhandledException` (a crash report).
+   */
+  const send = async (publicOp: 'logException' | 'logUnhandledException', bridgeOp: 'logException' | 'logUnhandledException', handled: boolean, thrown: unknown, options?: ExceptionOptions): Promise<void> => {
     if (!deps.supported) return;
     try {
-      const json = toJsonText(buildPayload(thrown, op === 'logException', options));
-      await deps.bridge()[op]({ json });
+      const json = toJsonText(buildPayload(thrown, handled, options));
+      await deps.bridge()[bridgeOp]({ json });
     } catch (caught) {
-      const code = codeOf(caught, op);
+      let code = codeOf(caught, publicOp);
+      // A native reject names the bridge method; the caller called the public one.
+      if (bridgeOp !== publicOp && code.startsWith(`bugsee.${bridgeOp}.`)) code = `bugsee.${publicOp}.${code.slice(`bugsee.${bridgeOp}.`.length)}`;
       try {
-        deps.sink?.(`bugsee: ${op} ${code}`);
+        deps.sink?.(`bugsee: ${publicOp} ${code}`);
       } catch {
         // a broken sink must not break the caller
       }
       throw new BugseeError(code);
     }
   };
-  return {
-    logException: (error, options) => send('logException', error, options),
-    logUnhandledException: (error) => send('logUnhandledException', error),
+  const api: ErrorApi = {
+    logException: (error, options) => send('logException', 'logException', true, error, options),
+    // A55: an ERROR report with the unhandled signature; never the run's single crash slot.
+    logUnhandledException: (error) => send('logUnhandledException', 'logException', false, error),
     async testNativeCrash() {
       if (!deps.supported) return;
       try {
@@ -444,6 +469,7 @@ export function createErrorApi(deps: ErrorDeps): ErrorApi {
       });
     },
   };
+  return { api, crash: (error) => send('logUnhandledException', 'logUnhandledException', false, error) };
 }
 
 export interface EventTargetLike {

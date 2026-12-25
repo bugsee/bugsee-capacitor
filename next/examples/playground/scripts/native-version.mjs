@@ -81,7 +81,7 @@ function hasUnclosedQuote(text) {
 }
 
 const ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '\\': '\\', '"': '"', "'": "'", $: '$' };
-/** The value of the body of a quoted Groovy or Kotlin string (`\"`, `\\`, `\$`, `\uXXXX` and the usual control escapes); undefined for any other escape. */
+/** The value of the body of a quoted Groovy or Kotlin string (`\"`, `\\`, `\$` and the usual control escapes; `\u` is refused, Groovy may expand it before parsing); undefined for any other escape. */
 function decodeEscapes(body) {
   let out = '';
   for (let i = 0; i < body.length; i++) {
@@ -90,10 +90,7 @@ function decodeEscapes(body) {
       continue;
     }
     const n = body[++i];
-    if (n === 'u' && /^[0-9a-fA-F]{4}$/.test(body.slice(i + 1, i + 5))) {
-      out += String.fromCharCode(Number.parseInt(body.slice(i + 1, i + 5), 16));
-      i += 4;
-    } else if (n !== undefined && Object.hasOwn(ESCAPES, n)) out += ESCAPES[n];
+    if (n !== undefined && Object.hasOwn(ESCAPES, n)) out += ESCAPES[n];
     else return undefined;
   }
   return out;
@@ -131,8 +128,15 @@ export function androidVersion(gradleText, where = 'build.gradle') {
   const text = stripGradleComments(gradleText);
   // Slashy and triple-quoted strings are not read: a quote that is not closed on its line could hide a real assignment from the key scan.
   if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line (a slashy or triple-quoted string?), which this helper does not read. ${HAND}`);
-  // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   const code = maskStrings(text);
+  // A version key that the masking hid must sit in a buildConfigField or resValue argument list (and not in a `${...}`, which is code): anything else
+  // (a `${versionName = ...}` interpolation, a slashy string whose quote pairs with a later one) could hide a real assignment.
+  for (const k of text.matchAll(/\b(?:versionName|versionCode|setVersionName|setVersionCode)\w*/g)) {
+    if (code.startsWith(k[0], k.index)) continue;
+    const prefix = text.slice(text.lastIndexOf('\n', k.index) + 1, k.index);
+    if (!/^\s*(?:buildConfigField|resValue)\b/.test(prefix) || prefix.includes('${')) fail(`${where}: ${k[0]} appears inside a string that is not a buildConfigField or resValue argument, which this helper does not read. ${HAND}`);
+  }
+  // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.
   if (/\bversion(?:Code|Name)Override\b/.test(code)) fail(`${where}: versionCodeOverride or versionNameOverride is set, so the installed version depends on the variant. ${HAND}`);
   // The setter form can assign a value anywhere (`release { setVersionName("9.9") }`), and the key scan below does not see it.

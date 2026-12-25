@@ -180,6 +180,7 @@ describe('patchAppGradle', () => {
   });
   it('reads an optional endpoint from the environment, set only when present, and never writes one', () => {
     const out = patchAppGradle(APP_GRADLE);
+    expect(out).toContain('by default it wins over a plugin.endpoint in android/bugsee.properties (the plugin can be configured to read the settings file first)');
     expect(out).toContain("def bugseeEndpoint = System.getenv('BUGSEE_ENDPOINT')");
     expect(out).toContain('if (bugseeEndpoint != null && !bugseeEndpoint.trim().isEmpty()) endpoint = bugseeEndpoint.trim()');
     expect(out).not.toMatch(/endpoint\s*=\s*['"]/);

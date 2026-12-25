@@ -71,7 +71,7 @@ pid=""
 watchdog=""
 output=""
 emitted="" # set when the CLI's output is being written to the log
-stage="" # "running" while the CLI is started and not yet reaped
+stage="" # "running" while the CLI is started and not yet reaped, then "finished"
 cleanup() { if [ -n "$work" ]; then rm -rf "$work"; fi; }
 # Prints the CLI's output the way it is logged: its `error:` lines rewritten to `warning:`, like the dSYM phase does, so that Xcode does not
 # count them as build errors.
@@ -87,8 +87,12 @@ trap '
   if [ -n "$work" ] && [ -e "$work/timeout" ] && [ -n "$watchdog" ]; then wait "$watchdog" 2>/dev/null || true; fi
   # Everything under this script goes (the CLI and what it started, the watchdog and its sleep), found from the process table rather than from
   # the pids kept above, which a signal between starting a job and recording its pid would miss. Frozen first, so that nothing forks meanwhile.
-  kill -STOP $(descendants "$$") 2>/dev/null || true
-  kill -KILL $(descendants "$$") 2>/dev/null || true
+  first=$(descendants "$$")
+  # shellcheck disable=SC2086
+  kill -STOP $first 2>/dev/null || true
+  # Both lists: a process that exited between the two has left its children to pid 1, and they were stopped.
+  # shellcheck disable=SC2086,SC2046
+  kill -KILL $first $(descendants "$$") 2>/dev/null || true
   # The record: what the CLI had printed and why the run ended. A run whose CLI was already reaped (the grace period of a timeout) has no
   # "stopped before it finished"; its timeout is what is told.
   # (An output that was being written when the signal came is not written again: a log that ends early is better than one that repeats itself.)
@@ -129,6 +133,10 @@ case "$limit" in
     ;;
 esac
 while :; do case "$limit" in 0?*) limit="${limit#0}" ;; *) break ;; esac; done
+if [ "$limit" -gt 0 ] && ! command -v ps >/dev/null 2>&1; then
+  warn "ps was not found, so BUGSEE_POST_ACTION_TIMEOUT cannot be applied; the CLI runs without a time limit."
+  limit=0
+fi
 # More than six digits (over eleven days) is no limit in practice, and keeps the numeric comparisons below in range.
 if [ "${#limit}" -gt 6 ]; then limit=999999; fi
 # A private folder for the CLI's output and the timeout marker (a predictable name next to a mktemp file could be planted by another user).
@@ -165,7 +173,7 @@ if [ "$limit" -gt 0 ]; then
 fi
 wait "$pid" 2>/dev/null || rc=$?
 pid="" # reaped: its number may be reused now
-stage=done
+stage=finished
 timed_out=0
 if [ -n "$watchdog" ]; then
   if [ -e "$work/timeout" ]; then
@@ -178,6 +186,7 @@ if [ -n "$watchdog" ]; then
     w="$watchdog"
     watchdog=""
     kill -STOP "$w" 2>/dev/null || true
+    # shellcheck disable=SC2046
     kill -KILL $(descendants "$w") "$w" 2>/dev/null || true
     wait "$w" 2>/dev/null || true
   fi

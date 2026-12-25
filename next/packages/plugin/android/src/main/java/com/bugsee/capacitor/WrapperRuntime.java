@@ -28,8 +28,8 @@ final class WrapperRuntime {
     WrapperRuntime(final DisplayEnvironment environment, final WrapperRegistry.Sink sink) {
         this.environment = environment;
         this.hub = new EmitterHub();
-        this.data = new DataRequestBroker(hub, DataRequestBroker.mainSurface(environment));
         this.secure = new SecureRectangleStore(environment);
+        this.data = new DataRequestBroker(hub, DataRequestBroker.mainSurface(environment), DataRequestBroker.DEADLINE_MS, System::currentTimeMillis, secure::page);
         this.reportHandlers = new ReportHandlerPipeline(new ReportHandlerState(), () -> secure.page(), hub::reportHandler, BridgeOps.deadlineScheduler());
         this.registry = new WrapperRegistry(sink, identity -> new CapacitorWrapper(identity, this));
     }

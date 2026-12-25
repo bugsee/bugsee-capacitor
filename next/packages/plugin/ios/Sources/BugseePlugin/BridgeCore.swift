@@ -62,6 +62,7 @@ final class BridgeState {
         self.dataRequests = dataRequests
         let generation = PageGeneration()
         self.page = generation
+        dataRequests.setPageSource { generation.current }
         self.reportHandlers = ReportHandlerPipeline(state: ReportHandlerState(marker: reportHandlerMarker), page: { generation.current },
                                                     scheduler: reportHandlerScheduler)
         self.rectangles = SecureRectangleStore(source: rectangleSource, generation: generation)

@@ -220,6 +220,124 @@ public class DataRequestBrokerTest {
     }
 
     @Test
+    public void aReplyAfterThePageGenerationMovedIsAnsweredNull() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger page = new AtomicInteger(4);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, System::currentTimeMillis, page::get);
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        page.incrementAndGet(); // a new page start, or a replaced web view's first one: the placement is from the earlier one
+        broker.reply(emitter.requests.get(0)[0], true, "{\"tree\":1}");
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+        assertEquals(0, broker.pendingCount());
+    }
+
+    @Test
+    public void aSlowGenerationReadAtReplyTimeCannotKeepTheDeadlineFromAnswering() throws Exception {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger reads = new AtomicInteger();
+        final CountDownLatch blocked = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 1_500, System::currentTimeMillis, () -> {
+            if (reads.incrementAndGet() > 1) {
+                blocked.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return 3;
+        });
+        final List<String> answers = Collections.synchronizedList(new ArrayList<String>());
+        broker.request("vh", answers::add);
+        final String id = emitter.requests.get(0)[0];
+        final Thread replier = new Thread(() -> broker.reply(id, true, "{}"));
+        replier.start();
+        assertTrue(blocked.await(5, TimeUnit.SECONDS)); // the reply is inside its (slow) generation read, the id not yet claimed
+        final long until = System.currentTimeMillis() + 5_000;
+        while (answers.isEmpty() && System.currentTimeMillis() < until) {
+            Thread.sleep(10);
+        }
+        assertEquals("the deadline answered while the read waited", 1, answers.size());
+        assertNull(answers.get(0));
+        release.countDown();
+        replier.join(5_000);
+        assertEquals("the late reply is discarded", 1, answers.size());
+    }
+
+    @Test
+    public void aReplyInTheSamePageGenerationIsReturned() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger page = new AtomicInteger(4);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, System::currentTimeMillis, page::get);
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        broker.reply(emitter.requests.get(0)[0], true, "{\"tree\":1}");
+        assertEquals(Collections.singletonList("{\"tree\":1}"), answers);
+    }
+
+    @Test
+    public void aPageChangeBetweenTheGenerationReadAndThePlacementIsSeenAtReplyTime() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger page = new AtomicInteger(1);
+        // The sample is the slow step and the page changes during it: the generation was read first, so the reply is dropped.
+        final DataRequestBroker broker = new DataRequestBroker(hub, () -> {
+            page.incrementAndGet();
+            return TestSupport.PLACED.current();
+        }, 5_000, System::currentTimeMillis, page::get);
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        broker.reply(emitter.requests.get(0)[0], true, "{}");
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+    }
+
+    @Test
+    public void aPageSourceThatThrowsFailsClosed() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, System::currentTimeMillis, () -> {
+            throw new IllegalStateException("x");
+        });
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        assertEquals("answered null at once, JS is not asked", 1, answers.size());
+        assertNull(answers.get(0));
+        assertTrue(emitter.requests.isEmpty());
+        assertEquals(0, broker.pendingCount());
+    }
+
+    @Test
+    public void aPageSourceThatThrowsOnlyAtReplyTimeFailsClosed() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger reads = new AtomicInteger();
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, System::currentTimeMillis, () -> {
+            if (reads.incrementAndGet() > 1) {
+                throw new IllegalStateException("x");
+            }
+            return 3;
+        });
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        broker.reply(emitter.requests.get(0)[0], true, "{}");
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+    }
+
+    @Test
     public void theClockIsReadBeforeThePlacementIsLookedUp() {
         final EmitterHub hub = new EmitterHub();
         final Recording emitter = new Recording();
@@ -353,5 +471,20 @@ public class DataRequestBrokerTest {
         runtime.data.request("vh", answers::add);
         assertEquals("no sample for main: answered null at once", java.util.Collections.singletonList(null), answers);
         assertEquals(1, emitter.requests.size());
+    }
+
+    @Test
+    public void theRuntimeBindsTheBrokerToTheStoresPageGeneration() {
+        final TestSupport.FakeEnv env = new TestSupport.FakeEnv();
+        env.origin(1, 2);
+        env.density(2.0);
+        final WrapperRuntime runtime = new WrapperRuntime(env, wrapper -> { });
+        final Recording emitter = new Recording();
+        runtime.hub.setEmitter(emitter);
+        final List<String> answers = new ArrayList<>();
+        runtime.data.request("vh", answers::add);
+        runtime.secure.startNewPage(); // a page start
+        runtime.data.reply(emitter.requests.get(0)[0], true, "{}");
+        assertEquals(java.util.Collections.singletonList(null), answers);
     }
 }

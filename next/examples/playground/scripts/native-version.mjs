@@ -134,7 +134,9 @@ export function androidVersion(gradleText, where = 'build.gradle') {
   for (const k of text.matchAll(/\b(?:versionName|versionCode|setVersionName|setVersionCode)\w*/g)) {
     if (code.startsWith(k[0], k.index)) continue;
     const prefix = text.slice(text.lastIndexOf('\n', k.index) + 1, k.index);
-    if (!/^\s*(?:buildConfigField|resValue)\b/.test(prefix) || prefix.includes('${')) fail(`${where}: ${k[0]} appears inside a string that is not a buildConfigField or resValue argument, which this helper does not read. ${HAND}`);
+    const line = text.slice(text.lastIndexOf('\n', k.index) + 1, (text.indexOf('\n', k.index) + 1 || text.length + 1) - 1);
+    // Nothing but the call on its line: no `;` and no `/`, so no second statement and no slashy string can sit after it.
+    if (!/^\s*(?:buildConfigField|resValue)\b[^;/]*$/.test(line) || prefix.includes('${')) fail(`${where}: ${k[0]} appears inside a string that is not a buildConfigField or resValue argument, which this helper does not read. ${HAND}`);
   }
   // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.
@@ -279,6 +281,8 @@ export function iosVersion(pbxText, readPlist, { target, configuration } = {}) {
     // With preprocessing on, the plist is run through the C preprocessor and a bare name in it may be a macro.
     if (/^(?:YES|TRUE|1)$/i.test(settings.INFOPLIST_PREPROCESS ?? '')) fail(`${where2}: INFOPLIST_PREPROCESS is on, so the plist values are not literals. ${HAND}`);
     if (own[name].base && own[name].settings.INFOPLIST_FILE === undefined && own[name].settings.GENERATE_INFOPLIST_FILE === undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets neither INFOPLIST_FILE nor GENERATE_INFOPLIST_FILE in the project file. ${HAND}`);
+    // The target's .xcconfig outranks the project's settings: an INFOPLIST_FILE that only the project sets could be overridden there.
+    if (own[name].base && own[name].settings.INFOPLIST_FILE === undefined && settings.INFOPLIST_FILE !== undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets INFOPLIST_FILE only in the project settings. ${HAND}`);
     const plistPath = settings.INFOPLIST_FILE === undefined ? undefined : resolveSetting(settings.INFOPLIST_FILE, { ...settings, SRCROOT: '.', PROJECT_DIR: '.' }, 'INFOPLIST_FILE', where2).replace(/^\.\//, '');
     const plist = plistPath === undefined ? undefined : readPlist(plistPath)?.replace(/<!--[\s\S]*?-->/g, '');
     if (plistPath !== undefined && plist === undefined) fail(`${where2}: ${plistPath} (INFOPLIST_FILE) not found. ${HAND}`);

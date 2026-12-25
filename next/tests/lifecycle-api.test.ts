@@ -584,6 +584,8 @@ describe('more stop and launch edges', () => {
     expect(mock.named('launch')).toHaveLength(2);
     expect(mock.named('stop')).toHaveLength(2);
     expect(bugsee.isLaunched()).toBe(false);
+    await bugsee.launch(TOKEN); // nothing stale is left current: this one really launches
+    expect(mock.named('launch')).toHaveLength(3);
   });
 
   it('a stop() in the catch of the failed launch, after a callback launch(), does not deadlock either', async () => {

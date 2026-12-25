@@ -1161,7 +1161,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       : run(op, source, failing);
     attempt = started;
     // A deferred launch runs when its failed predecessor settles; a launch queued meanwhile (behind a stop called after it) stays the current one.
-    if (!after || launching === undefined) {
+    // A stop() called after the deferred launch waits for it (it holds the deferred promise as its launch): the inner attempt must not stay current after that stop.
+    if (!after || (launching === undefined && stopping === after.stop)) {
       launching = started;
       launchingFailing = false;
       launchingAfter = prior;

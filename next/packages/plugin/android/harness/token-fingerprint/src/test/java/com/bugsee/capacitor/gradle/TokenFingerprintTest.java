@@ -28,7 +28,9 @@ import org.junit.Test;
  * One throwaway project is shared by the tests of this class: the library under test is a copy of android/build.gradle (so the checked-in
  * script is what runs, and nothing is written into the source tree), beside an empty stand-in for the Capacitor Android module and an app
  * project that applies a stand-in for the Bugsee Gradle plugin when the build is given -PapplyBugseePlugin. Only the plugin ID matters to
- * the script, and the stand-in registers it with a harmless implementation class that Gradle ships (BasePlugin, so the app project of the fixture must apply nothing else that applies it first, such as the Android Gradle plugin; the build without -PapplyBugseePlugin is the control that shows the ID is not registered by anything else).
+ * the script, and the stand-in registers it with a harmless implementation class that Gradle ships (BasePlugin). The app project of the
+ * fixture must therefore apply nothing that applies BasePlugin first, such as the Android Gradle plugin. The build without
+ * -PapplyBugseePlugin is the control that shows the ID is not registered by anything else.
  */
 public class TokenFingerprintTest {
     private static final String TOKEN = "BGSAPT:11111111-2222-3333-4444-555555555555";
@@ -140,7 +142,7 @@ public class TokenFingerprintTest {
 
     @Test
     public void anEmptyPerVariantTokenIsNotOne() throws IOException {
-        properties("app_token=" + TOKEN + "\nvariant.staging.app_token=\n");
+        properties("app_token=" + TOKEN + "\nvariant.staging.app_token=\nvariant.beta.app_token=   \n");
         assertEquals(fingerprint(TOKEN), run(true, env()));
     }
 
@@ -192,7 +194,7 @@ public class TokenFingerprintTest {
 
     @Test
     public void theFingerprintOfTheTestTokenIsTheSameValueAsTheFacadeComputes() {
-        // The vector of tests/build-token-check.test.ts (sha256 of this token, first 16 hex characters), so that both sides are tied to one value.
+        // The value tests/build-token-check.test.ts expects of the facade for this token (sha256, first 16 hex characters), so both sides are tied to one value.
         assertEquals("4272d53bbf664c49", fingerprint(TOKEN));
     }
 

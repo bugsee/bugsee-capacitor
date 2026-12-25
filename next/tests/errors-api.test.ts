@@ -390,6 +390,9 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('/users/:id?@/assets/a.js:1:2')).toEqual([{ function: '/users/:id?', file: '/assets/a.js', line: 1, column: 2 }]);
     expect(parseStack('foo@/bar@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'foo@/bar', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
   });
+  it('documented limit: a function name that holds @scheme:// is cut inside the name', () => {
+    expect(parseStack('a@https://x@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a', file: 'https://x@capacitor://localhost/a.js', line: 1, column: 2 }]);
+  });
   it('V8 lines never take the JavaScriptCore path', () => {
     expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
   });

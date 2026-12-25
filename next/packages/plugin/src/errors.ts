@@ -118,7 +118,8 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * is then read as the function, so a query there reaches `function`, which is not stripped. Also not told apart: in a file with no
  * function, an `@` followed by `/` in the path (`http://h/@/x.js:1:2`) or by a `scheme://` in the query (`https://h/a.js?r=a@https://x`,
  * the query then reaches `function`); a function name that holds `@/` (`foo@/bar@capacitor://localhost/a.js`) before an `@` followed
- * by a `scheme://` is cut correctly, one with a relative file is not; and an opaque `blob:null/` URL.
+ * by a `scheme://` is cut correctly, one with a relative file is not, and one that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`)
+ * is cut inside the name; and an opaque `blob:null/` URL.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);

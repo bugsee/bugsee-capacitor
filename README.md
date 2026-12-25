@@ -30,7 +30,7 @@ overview are facade functions, and that the relative links and code-formatted `n
 | Bugsee Gradle plugin for Android (`com.bugsee.android.gradle`) | 4.1.2 |
 | iOS deployment target | 15.0 |
 | Android `minSdk` | the host app's (the SDK's floor is 21; Capacitor 6 raises it to 22) |
-| `@capacitor/core` (peer) | >=6.0.0 |
+| `@capacitor/core` (peer) | >=6.0.0 (on iOS with SPM the plugin accepts `capacitor-swift-pm` below 9.0.0 only) |
 | Node | >=18 (the `engines` declaration; CI runs Node 22.12) |
 
 ## Install

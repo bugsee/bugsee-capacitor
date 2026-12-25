@@ -4,7 +4,7 @@
 // code-formatted `next/` path exists; the Node version CI runs, the Capacitor 6 minSdk and template target it states; that the overview lists every facade function; that the docs which point at its Install section have resolvable links; and that version.txt (which example/README.md and MIGRATION_PLAN.md point to) still names the legacy Gradle plugin pin. Other prose is not checked.
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { Bugsee } from 'bugsee-capacitor';
 
 const root = resolve(__dirname, '..');
@@ -12,6 +12,15 @@ const repo = resolve(root, '..');
 const pins = JSON.parse(readFileSync(join(root, 'versions.json'), 'utf8'));
 const plugin = join(root, 'packages/plugin');
 const readme = readFileSync(join(repo, 'README.md'), 'utf8');
+// Exact case: a case-insensitive file system (macOS) would accept a link that breaks on GitHub.
+const exists = (rel: string): boolean => {
+  let dir = repo;
+  for (const part of rel.split('/').filter((x) => x && x !== '.')) {
+    if (!readdirSync(dir).includes(part)) return false;
+    dir = join(dir, part);
+  }
+  return existsSync(dir);
+};
 /** The table row whose first cell starts with `label`. */
 const row = (label: string): string => {
   const line = readme.split('\n').find((l) => l.startsWith(`| ${label}`));
@@ -42,7 +51,7 @@ describe('README.md matches the pinned files', () => {
     // minimums on those lines (AGP 8.6.0, Gradle 8.7) are the setup command's and are checked in the next test.
     const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Gradle plugin/i.test(l.replace(/Kotlin Gradle plugin/gi, '')));
     const withoutMinimums = (l: string): string => l.replace(/(?:older than|AGP) 8\.6\.0|Gradle 8\.7(?![\d.])/g, '');
-    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?![\d.\w-])/g)].map((m) => m[0]));
+    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?(?![\d.\w-])/g)].map((m) => m[0]));
     expect(versions.length).toBeGreaterThan(1);
     for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
   });
@@ -50,7 +59,7 @@ describe('README.md matches the pinned files', () => {
     expect(row('iOS deployment target |')).toContain(`| ${pins.ios.deploymentTarget} |`);
     expect(readme).toContain(`Deployment target ${pins.ios.deploymentTarget}:`);
     expect(row('Android `minSdk` |')).toContain(`floor is ${pins.android.minSdkFloor};`);
-    expect(row('`@capacitor/core` (peer)')).toContain(`| ${pins.hosts.capacitorCore} |`);
+    expect(row('`@capacitor/core` (peer)')).toContain(`| ${pins.hosts.capacitorCore} (`);
     expect(row('Node |')).toContain(`| ${pins.hosts.node} (`);
     const pkg = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
     expect(pkg.peerDependencies['@capacitor/core']).toBe(pins.hosts.capacitorCore);
@@ -112,7 +121,7 @@ describe('README.md API overview and links', () => {
     expect(readme).toMatch(/^## Install$/m);
     for (const f of ['example/README.md', 'MIGRATION_PLAN.md', 'next/docs/ios-dsym-upload.md', 'next/docs/ios-build-registration.md', 'next/docs/android-gradle-plugin.md']) {
       const text = readFileSync(join(repo, f), 'utf8');
-      for (const m of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)/g)) expect(existsSync(resolve(dirname(join(repo, f)), m[1]!)), `${f}: ${m[1]}`).toBe(true);
+      for (const m of text.matchAll(/\]\((?!https?:|#)([^)#\s]+)/g)) expect(exists(relative(repo, resolve(dirname(join(repo, f)), m[1]!)).split(sep).join('/')), `${f}: ${m[1]}`).toBe(true);
     }
     for (const f of ['next/docs/ios-dsym-upload.md', 'next/docs/ios-build-registration.md', 'next/docs/android-gradle-plugin.md'])
       expect(readFileSync(join(repo, f), 'utf8')).toContain('"Install" in the [README](../../README.md)');
@@ -120,15 +129,6 @@ describe('README.md API overview and links', () => {
   it('every relative link and code-formatted next/ path exists', () => {
     const links = [...readme.matchAll(/\]\((?!https?:|#)([^)#\s]+)/g)].map((m) => m[1]!);
     expect(links.length).toBeGreaterThan(10);
-    // Exact case: a case-insensitive file system (macOS) would accept a link that breaks on GitHub.
-    const exists = (rel: string): boolean => {
-      let dir = repo;
-      for (const part of rel.split('/').filter((x) => x && x !== '.')) {
-        if (!readdirSync(dir).includes(part)) return false;
-        dir = join(dir, part);
-      }
-      return existsSync(dir);
-    };
     for (const l of links) expect(exists(l), l).toBe(true);
     for (const m of readme.matchAll(/`(next\/[A-Za-z0-9_./-]+)`/g)) expect(exists(m[1]!), m[1]).toBe(true);
   });

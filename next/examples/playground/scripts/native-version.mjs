@@ -23,24 +23,61 @@ const fail = (message) => {
 };
 const HAND = 'Set BUGSEE_APP_VERSION and BUGSEE_APP_BUILD by hand.';
 
-/** Gradle source without comments, read in one pass so that a comment marker inside a string or inside the other kind of comment is not misread. */
-function stripGradleComments(text) {
+const KEYWORDS = new Set(['abstract', 'as', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class', 'const', 'continue', 'def', 'default', 'do', 'double', 'else', 'enum', 'extends', 'final', 'finally', 'float', 'for', 'goto', 'if', 'implements', 'import', 'in', 'instanceof', 'int', 'interface', 'long', 'native', 'new', 'non', 'package', 'permits', 'private', 'protected', 'public', 'record', 'return', 'sealed', 'short', 'static', 'strictfp', 'super', 'switch', 'synchronized', 'throw', 'threadsafe', 'throws', 'trait', 'transient', 'try', 'var', 'void', 'volatile', 'while', 'yield']);
+
+/**
+ * Gradle source without comments, read in one pass so that a comment marker inside a string or inside the other kind of comment is not misread.
+ * A slashy (`/.../`) or dollar-slashy (`$/.../$`) string is not read: a `/` in code that could open one (anything but a division with a value before it
+ * on the same line (a name that is not a keyword, a number, `)`, `]` or a string) and whitespace after it when some is before it, or a comment) is refused, since a `/*` or `//` inside such a string would otherwise be taken for a comment.
+ */
+function stripGradleComments(text, where) {
+  const refuse = () => fail(`${where}: a slashy or dollar-slashy string (or a "/" that could open one), which this helper does not read. ${HAND}`);
   let out = '';
+  // The last TAIL characters of the current line of `out`, kept as `out` grows so that a `/` never reads back through the whole output (linear time).
+  const TAIL = 80;
+  let tail = '';
+  const emit = (str) => {
+    out += str;
+    tail = str.includes('\n') ? str.slice(str.lastIndexOf('\n') + 1) : tail + str;
+    if (tail.length > TAIL) tail = tail.slice(-TAIL);
+  };
   for (let i = 0; i < text.length; ) {
     const c = text[i];
     if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
-      out += text.slice(i, j + 1);
+      // Only a plain `${name}` or a dotted `${a.b.c}` is read in a double-quoted string: any other interpolation is code (a closure, a slashy string, a quote) that this scan cannot follow.
+      if (c === '"') for (const m of text.slice(i, j).matchAll(/\\.|\$\{(?!\s*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s*\})/g)) if (m[0][0] === '$') fail(`${where}: a string with an interpolation other than a plain name, which this helper does not read. ${HAND}`);
+      emit(text.slice(i, j + 1));
       i = j + 1;
     } else if (c === '/' && text[i + 1] === '/') {
       while (i < text.length && text[i] !== '\n') i++;
     } else if (c === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
-      i = end < 0 ? text.length : end + 2;
-      out += ' ';
+      // Groovy reads a `/*` with no `*/` after it as a division and a star, not as a comment.
+      if (end < 0) fail(`${where}: a "/*" with no closing "*/", which this helper does not read. ${HAND}`);
+      const multiLine = text.slice(i, end).includes('\n');
+      i = end + 2;
+      // A comment that spans lines clears the look-back: a `/` whose only operand came before such a comment is refused (Groovy reads a division there, but nothing is gained by trusting that).
+      emit(' ');
+      if (multiLine) tail = '';
+    } else if (c === '/' || (c === '$' && text[i + 1] === '/')) {
+      // Division reads `a / b` (or `a/b`): an operand before it, and whitespace after it when whitespace is before it.
+      // Only the current line is looked at (an operand on an earlier line does not count), which also keeps the scan linear in the size of the file (see `emit`).
+      const before = tail.trimEnd();
+      const gap = tail.slice(before.length);
+      // A keyword before it (`return /a/`, `x in/a/`) is not an operand: Groovy reads a slashy string there. Nor is one on an earlier line: a new statement starts.
+      // The whole run of word characters counts: `1Lin` is the number `1L` and the keyword `in`, so a run that starts with a digit must be one plain number literal.
+      const run = /\w*$/.exec(before)[0];
+      // A run that reaches the start of a full tail may have started (and be a keyword) before it, so it cannot be checked: refused.
+      if (run.length === before.length && tail.length >= TAIL) refuse();
+      const value = /^\d/.test(run) ? /^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|\d[\d_]*(?:[eE]\d+)?)[lLiIgGdDfF]?$/.test(run) : !KEYWORDS.has(run);
+      const operand = /[\w)\]"']$/.test(before) && (/[)\]"']$/.test(before) || value) && before !== '';
+      if (c === '$' || !operand || (gap !== '' && !/\s/.test(text[i + 1] ?? ' '))) refuse();
+      emit(c);
+      i++;
     } else {
-      out += c;
+      emit(c);
       i++;
     }
   }
@@ -66,7 +103,7 @@ function maskStrings(text) {
   return out;
 }
 
-/** True when a quote opens a string that does not end on its line (slashy and triple-quoted strings, which the string scan does not know). */
+/** True when a quote opens a string that does not end on its line (a fallback: triple-quoted and slashy strings are refused before this check runs). */
 function hasUnclosedQuote(text) {
   for (let i = 0; i < text.length; ) {
     const c = text[i];
@@ -125,17 +162,19 @@ function distinct(values, what, where) {
 
 /** `{ version, build }` from the text of an app module's build.gradle or build.gradle.kts. */
 export function androidVersion(gradleText, where = 'build.gradle') {
-  const text = stripGradleComments(gradleText);
-  // Slashy and triple-quoted strings are not read: a quote that is not closed on its line could hide a real assignment from the key scan.
+  // Groovy ends a line at a lone carriage return too, while this scan counts only \n: a comment or a slashy string could end or begin there unseen.
+  if (/\r(?!\n)/.test(gradleText)) fail(`${where}: a carriage return that is not part of a line break, which this helper does not read. ${HAND}`);
+  const text = stripGradleComments(gradleText, where);
+  // Triple-quoted strings are not read (a slashy one is refused earlier, in the comment stripper): a quote that is not closed on its line could hide a real assignment from the key scan.
   if (/"""|'''/.test(text)) fail(`${where}: a triple-quoted string, which this helper does not read. ${HAND}`);
-  if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line (a slashy or triple-quoted string?), which this helper does not read. ${HAND}`);
+  if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line, which this helper does not read. ${HAND}`);
   const code = maskStrings(text);
   // A unicode escape could stand for a quote or a backslash; the string scan does not read it, so it refuses (conservative).
   if (/\\u[0-9a-fA-F]{4}/.test(text)) fail(`${where}: a unicode escape, which this helper does not read. ${HAND}`);
   // A quote inside an interpolation on a line with a version key makes the line scan pair the wrong quotes.
   for (const l of text.split('\n')) if (/\bversion(?:Name|Code)\b/.test(l) && /\$\{[^}\n]*["']/.test(l)) fail(`${where}: a quote inside a \${...} interpolation on a line that names versionName or versionCode, which this helper does not read. ${HAND}`);
   // A version key that the masking hid must sit in a buildConfigField or resValue argument list (and not in a `${...}`, which is code): anything else
-  // (a `${versionName = ...}` interpolation, a slashy string whose quote pairs with a later one) could hide a real assignment.
+  // (a `${versionName = ...}` interpolation; a slashy string is refused earlier, but this stays as a second line of defence) could hide a real assignment.
   for (const k of text.matchAll(/\b(?:versionName|versionCode|setVersionName|setVersionCode)\w*/g)) {
     if (code.startsWith(k[0], k.index)) continue;
     const prefix = text.slice(text.lastIndexOf('\n', k.index) + 1, k.index);
@@ -149,7 +188,7 @@ export function androidVersion(gradleText, where = 'build.gradle') {
     const others = (read ? prefix.replace(readForm, '') : prefix).replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*\s*\}/g, '');
     // Either a read-only interpolation (it cannot assign, whatever surrounds it), or the key is in a buildConfigField or
     // resValue call whose arguments are nothing but string literals (no `+`, no method call, no backticked name next to it), on a raw line with no `;` and no `/`,
-    // so that no second statement and no slashy string can open or close on it.
+    // so that no second statement and no slashy string can open or close on it (a slashy string is refused earlier; this stays as a second line of defence).
     const call = /^\s*(?:buildConfigField|resValue)\s*\(?\s*(?:"\s*"|'\s*')(?:\s*,\s*(?:"\s*"|'\s*'))*\s*\)?\s*$/.test(maskedLine);
     if (others.includes('${') || !(read || (call && !/[;/]/.test(line)))) fail(`${where}: ${k[0]} appears inside a string, and not in the plain string arguments of a buildConfigField or resValue call alone on its line, nor in a read-only \${...}, which this helper does not read. ${HAND}`);
   }

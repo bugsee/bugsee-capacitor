@@ -197,10 +197,13 @@ final class DataRequestBroker {
 
     /** JS reply. A reply for an unknown or expired id is discarded. */
     void reply(final String id, final boolean hasPayload, final String payload) {
+        // The generation is read BEFORE the id is claimed: the read can wait for the store's lock (a page change in progress), and until the
+        // id is claimed the deadline timer can still answer, so a slow read can never leave the SDK without its answer.
+        final int now = currentPage();
         final Pending entry = pending.remove(id);
         if (entry != null) {
             // A page change since the request was placed: the boxes would land where the earlier page or view was.
-            final boolean samePage = currentPage() == entry.page; // a request is never stored with -1 (answered null at once)
+            final boolean samePage = now == entry.page;
             answer(entry.callback, hasPayload && samePage ? payload : null);
         }
     }

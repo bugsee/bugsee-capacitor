@@ -276,7 +276,8 @@ describe('bugsee-post-action.sh', () => {
       // Dead when the script is done: it waited for the watchdog's KILL (a signal once the CLI has ended is ignored).
       expect(gone(Number(readFileSync(`${s.log}.inner`, 'utf8')))).toBe(true);
       expect(s.leftovers()).toEqual([]);
-      expect(readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8')).toContain('ran longer than BUGSEE_POST_ACTION_TIMEOUT (1s) and was stopped');
+      // The watchdog's TERM may not have gone out yet when the signal lands (a loaded machine): then the stop path words it "was being stopped".
+      expect(readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8')).toMatch(/ran longer than BUGSEE_POST_ACTION_TIMEOUT \(1s\) and was (being )?stopped/);
     }, 30_000);
 
     it.each([

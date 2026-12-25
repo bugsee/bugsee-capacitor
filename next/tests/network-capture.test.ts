@@ -486,6 +486,26 @@ describe('fetch wrapper', () => {
     await settle();
     expect(events).toHaveLength(4);
   });
+  it('data:, blob:, about: and javascript: URLs are never recorded, by fetch or XMLHttpRequest (A53)', async () => {
+    const host = makeHost();
+    const { events } = install(host);
+    const urls = ['data:text/plain,hi', 'blob:http://localhost/1', 'about:blank', 'javascript:void(0)', 'DATA:text/plain,x'];
+    FakeXhr.plan = { status: 200 };
+    const XHR = host.XMLHttpRequest as new () => InstanceType<typeof FakeXhr>;
+    for (const u of urls) {
+      await (host.fetch as AnyFn)(u);
+      await (host.fetch as AnyFn)(u, { method: 'POST' });
+      const xhr = new XHR();
+      xhr.open('GET', u);
+      xhr.send();
+    }
+    for (const u of ['data:text/plain,hi', 'blob:http://localhost/1', 'about:blank']) await (host.fetch as AnyFn)(new URL(u)); // URL objects too
+    await settle();
+    expect(events).toEqual([]);
+    await (host.fetch as AnyFn)('https://ok.example/after'); // the same wrapper still records what it should
+    await settle();
+    expect(events.map((e) => e['stage'])).toEqual(['before', 'complete']);
+  });
   it('a Request, a URL and relative strings resolve against the page', async () => {
     const host = makeHost();
     const { events } = install(host);
@@ -1785,7 +1805,7 @@ describe('WebView launch keys (A53)', () => {
     await bugsee.launch(TOKEN, options as never);
     expect(Object.keys(forwarded(mock)).filter((k) => k.includes('capture.webview.') && ALL.some((n) => k.endsWith(`.${n}`)))).toEqual([]);
   });
-  it('the typed names are accepted too, undefined means not set, and logs, breadcrumbs and errors have no effect on those captures', async () => {
+  it('the typed names are accepted too, undefined means not set, and logs, breadcrumbs and errors are not forwarded and do not affect network capture', async () => {
     const { mock, bugsee, host } = make();
     await bugsee.launch(TOKEN, { captureWebviewLogs: false, captureWebviewBreadcrumbs: false, captureWebviewErrors: false, captureWebviewViewHierarchy: false, captureWebviewNetwork: undefined });
     mock.emitLifecycle({ name: 'Launched', data: null });

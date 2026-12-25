@@ -3,8 +3,8 @@
 //
 // The keys are wrapper-only until the vendored option manifests carry them: the facade reads them from the options the app passes (typed name or raw
 // key), checks them, and removes them BEFORE the typed-option expansion and the option gate, so the gate (which refuses an unregistered key) never
-// sees them and nothing is forwarded to the SDK. The wrapper honours `network` and `websocket`; `logs`, `breadcrumbs`, `errors` and `view-hierarchy`
-// are accepted and have no effect yet (a launch is never refused for them).
+// sees them and nothing is forwarded to the SDK. The wrapper honours `network`, `websocket`, `logs`, `breadcrumbs` and `errors`; `view-hierarchy`
+// is accepted and has no effect (the wrapper captures no DOM; a launch is never refused for it).
 import { OptionValueError } from './privacy/index.js';
 
 export type WebviewSource = 'network' | 'websocket' | 'logs' | 'breadcrumbs' | 'viewHierarchy' | 'errors';

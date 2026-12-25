@@ -1421,7 +1421,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     expect(logs(m).map((l) => l.message)).toEqual(['A']);
     expect(b.events).toEqual(['begin', 'submitted']);
   });
-  it('items of one chunk that are still pending when another notices the close are re-held and report begin and settled once (log and breadcrumb)', async () => {
+  it('items of one chunk that are still pending when another notices the close are re-held and report begin and settled once (logs: the pending sibling; breadcrumb: the item that noticed the close)', async () => {
     const f = new JsFilters();
     const { m, channel, status } = await setup({ filters: f });
     const a = watcher();

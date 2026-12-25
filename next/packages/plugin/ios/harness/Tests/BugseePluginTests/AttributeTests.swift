@@ -48,7 +48,7 @@ final class AttributeTests: XCTestCase {
     }
 
     func testTheKindHelperTellsAFloatFromADouble() {
-        // The fake's `kind` must not call a 32-bit float a double, or the precision test above could not catch a narrowing to Float.
+        // The fake's `kind` must not call a 32-bit float a double, so a narrowing to Float is caught by the kind assertion itself, not only by a value mismatch.
         XCTAssertEqual(kind(NSNumber(value: Float(0.1))), "float")
         XCTAssertEqual(kind(NSNumber(value: Double(0.1))), "double")
         XCTAssertEqual(kind(NSNumber(value: Int64(1))), "int")

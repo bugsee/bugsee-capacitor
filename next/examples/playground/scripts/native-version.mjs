@@ -141,7 +141,9 @@ export function androidVersion(gradleText, where = 'build.gradle') {
     // Nothing but the call on its line: no `;` and no `/`, so no second statement and no slashy string can sit after it.
     // `${versionName}` and `${defaultConfig.versionName}` only read the value, so that one interpolation form is allowed.
     const read = /\$\{\s*(?:[A-Za-z_]\w*\.)*$/.test(prefix) && /^\s*\}/.test(text.slice(k.index + k[0].length));
-    if (!/^\s*(?:buildConfigField|resValue)\b[^;/]*$/.test(line) || (read ? prefix.replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*$/, '') : prefix).includes('${')) fail(`${where}: ${k[0]} appears inside a string, and not in a buildConfigField or resValue call that is alone on its line (one line, no semicolon, no slash, no interpolation), which this helper does not read. ${HAND}`);
+    const maskedLine = code.slice(text.lastIndexOf('\n', k.index) + 1, text.lastIndexOf('\n', k.index) + 1 + line.length);
+    // The call's arguments are nothing but string literals: no `+`, no method call and no backticked name can sit next to the hidden key.
+    if (!/^\s*(?:buildConfigField|resValue)\s*\(?\s*(?:"\s*"|'\s*')(?:\s*,\s*(?:"\s*"|'\s*'))*\s*\)?\s*$/.test(maskedLine) || (read ? prefix.replace(/\$\{\s*(?:[A-Za-z_]\w*\.)*$/, '') : prefix).includes('${')) fail(`${where}: ${k[0]} appears inside a string, and not in a buildConfigField or resValue call that is alone on its line (one line, no semicolon, no slash, no interpolation), which this helper does not read. ${HAND}`);
   }
   // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.
@@ -306,7 +308,7 @@ export function iosVersion(pbxText, readPlist, { target, configuration } = {}) {
       const value = resolveSetting(fromPlist === undefined ? raw : xmlUnescape(raw), settings, `${what} (${plistKey})`, where2, check);
       if (value === '') fail(`${where2}: ${what} is empty. ${HAND}`);
       // A generated value applies only to a key the plist lacks: an INFOPLIST_FILE that the target's or the project's .xcconfig sets (not read) could carry a literal for it.
-      if (fromPlist === undefined && ((own[name].base && own[name].settings.INFOPLIST_FILE === undefined) || (inherited[name]?.base && settings.INFOPLIST_FILE === undefined))) {
+      if (fromPlist === undefined && ((own[name].base && own[name].settings.INFOPLIST_FILE === undefined) || (own[name].base && own[name].settings.GENERATE_INFOPLIST_FILE === undefined) || (inherited[name]?.base && settings.INFOPLIST_FILE === undefined))) {
         fail(`${where2}: the target or the project uses an .xcconfig, which is not read, and no INFOPLIST_FILE is set in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
       }
       return value;

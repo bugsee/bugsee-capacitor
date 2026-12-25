@@ -89,6 +89,12 @@ describe('androidVersion', () => {
   it('refuses a triple-quote that makes the line scanner pair the wrong quotes', () => {
     expect(() => androidVersion(gradle('        versionCode 1\n        versionName "1.0"\n        buildTypes { release { def t = """x"\nbuildConfigField """+ { versionName \'9.9\' }.call() + \'"\' + \'\\\'\' } }'))).toThrow(/triple-quoted/);
   });
+  it('refuses a version key hidden in a call that is more than string arguments', () => {
+    const rel = (line: string) => androidVersion(gradle(`        versionCode 1\n        versionName "1.0"\n        buildTypes { release {\n            ${line}\n        } }`));
+    expect(() => rel('buildConfigField "String", "A", "\\"" + setProperty("versionNameSuffix", "-x") + "\\""')).toThrow(/appears inside a string|setVersion|versionNameSuffix/);
+    expect(() => rel('buildConfigField("String", "A", "\\"" + delegate."versionNameSuffix"("-x") + "\\"")')).toThrow(/appears inside a string|versionNameSuffix/);
+    expect(() => rel('buildConfigField "String", "A", "B" + (it."versionCode" = 9)')).toThrow(/appears inside a string/);
+  });
   it('reads a buildConfigField that only reads the version in an interpolation, and refuses other interpolations', () => {
     const ok = (line: string) => androidVersion(gradle(`        versionCode 2\n        versionName "1.1"\n        ${line}`));
     expect(ok('buildConfigField "String", "V", "\\"${versionName}\\""')).toEqual({ version: '1.1', build: '2' });
@@ -210,6 +216,10 @@ describe('iosVersion', () => {
   it('refuses an INFOPLIST_FILE that only the project sets when the target uses an .xcconfig', () => {
     const text = pbx({ Debug: 'MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;\nGENERATE_INFOPLIST_FILE = NO;' }, { Debug: 'INFOPLIST_FILE = App/Info.plist;' }).replace('buildSettings = {\n\t\t\t\tMARKETING', 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tMARKETING');
     expect(() => iosVersion(text, () => PLIST('3.0', '30'))).toThrow(/only in the project settings/);
+  });
+  it('refuses a generated plist when the generation flag comes from the project and the target uses an .xcconfig', () => {
+    const text = pbx({ Debug: 'INFOPLIST_FILE = App/Info.plist;\nMARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }, { Debug: 'GENERATE_INFOPLIST_FILE = YES;' }).replace('buildSettings = {\n\t\t\t\tINFOPLIST', 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tINFOPLIST');
+    expect(() => iosVersion(text, () => '<plist><dict></dict></plist>')).toThrow(/uses an .xcconfig, which is not read/);
   });
   it('refuses a project without an Info.plist path that does not generate one, and a preprocessed plist', () => {
     expect(() => iosVersion(pbx({ Debug: 'MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }), none)).toThrow(/no INFOPLIST_FILE, and GENERATE_INFOPLIST_FILE is not YES/);

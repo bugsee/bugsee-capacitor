@@ -96,9 +96,7 @@ public class TokenFingerprintTest {
         assertFalse(result.getOutput().contains(TOKEN));
         try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build"))) {
             for (Path p : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
-                // Every text file the build left (the build folder holds no binary that could carry the token in the clear but a class or a jar, which are skipped).
-                String name = p.getFileName().toString();
-                if (name.endsWith(".class") || name.endsWith(".jar") || name.endsWith(".bin")) continue;
+                // Every file the build left, read byte for byte as ISO-8859-1.
                 assertFalse(p.toString(), Files.readString(p, StandardCharsets.ISO_8859_1).contains(TOKEN));
             }
         }
@@ -182,6 +180,23 @@ public class TokenFingerprintTest {
     }
 
     @Test
+    public void theAssetReachesTheMergedReleaseAssets() throws IOException {
+        properties("app_token=" + TOKEN);
+        build(true, env(), ":bugsee-plugin:mergeReleaseAssets");
+        try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build/intermediates"))) {
+            Path merged = files.filter(p -> p.getFileName().toString().equals(ASSET) && p.toString().contains("/assets/release")).findFirst().orElse(null);
+            assertNotNull("the asset is not in the merged release assets", merged);
+            assertEquals(fingerprint(TOKEN), Files.readString(merged).trim());
+        }
+    }
+
+    @Test
+    public void theFingerprintOfTheTestTokenIsTheSameValueAsTheFacadeComputes() {
+        // The vector of tests/build-token-check.test.ts (sha256 of this token, first 16 hex characters), so that both sides are tied to one value.
+        assertEquals("4272d53bbf664c49", fingerprint(TOKEN));
+    }
+
+    @Test
     public void onlyReleaseVariantsGetTheTask() throws IOException {
         String tasks = build(true, env(), ":bugsee-plugin:tasks", "--all").getOutput();
         assertTrue(tasks.contains("writeReleaseBugseeTokenFingerprint"));
@@ -244,7 +259,7 @@ public class TokenFingerprintTest {
 
     private static String read() throws IOException {
         try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build"))) {
-            File[] found = files.filter(p -> p.getFileName().toString().equals(ASSET)).map(Path::toFile).toArray(File[]::new);
+            File[] found = files.filter(p -> p.getFileName().toString().equals(ASSET) && p.toString().contains("/build/generated/")).map(Path::toFile).toArray(File[]::new);
             assertTrue("more than one asset: " + found.length, found.length <= 1);
             return found.length == 0 ? null : Files.readString(found[0].toPath()).trim();
         }

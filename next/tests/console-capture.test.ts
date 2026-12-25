@@ -865,7 +865,7 @@ describe('Bugsee console capture (facade)', () => {
       const { mock, bugsee } = make({ sink: (l) => lines.push(l) });
       await up(bugsee, mock);
       for (let i = 0; i < 210; i += 1) console.log(`a ${i}`); // 10 dropped
-      await bugsee.stop(); // names them, and starts nothing pending
+      await bugsee.stop(); // names them, and leaves no diagnostic timer pending
       expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10']);
       await vi.advanceTimersByTimeAsync(1500); // longer than the diagnostic's one-second window; it refills only 150 of the limiter's 200 tokens, so the 5 below relies on the new launch renewing the limiter
       expect(drops(lines)).toHaveLength(1); // nothing is left pending after the stop
@@ -1477,6 +1477,7 @@ describe('Bugsee console capture (facade)', () => {
       }
     });
     it('held lines put back by a status that closes mid-flush leave the outstanding count at zero once they are sent', async () => {
+      // Begin and settled stay balanced here; that each is reported exactly once is asserted in the channel tests (FlushWatch).
       fakeTimers();
       try {
         quietConsole();

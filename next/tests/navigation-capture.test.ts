@@ -793,6 +793,7 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       }
     });
     it('held breadcrumbs put back by a status that closes mid-flush leave the outstanding count at zero once they are sent', async () => {
+      // Begin and settled stay balanced here; that each is reported exactly once is asserted in the channel tests (FlushWatch).
       fakeTimers();
       try {
         const host = fakeHost();
@@ -823,7 +824,7 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
           for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/h${batch}-${i}`);
           await vi.advanceTimersByTimeAsync(6000);
         }
-        expect(mock.named('channelBreadcrumb')).toHaveLength(3 + 100);
+        expect(mock.named('channelBreadcrumb')).toHaveLength(3 + 100); // 3 held, then NAVIGATION_MAX_OUTSTANDING (100) while the native answers hang
       } finally {
         vi.useRealTimers();
       }

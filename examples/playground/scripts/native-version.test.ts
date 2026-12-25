@@ -104,6 +104,19 @@ describe('androidVersion', () => {
     expect(() => after('def b = 1_0Lin/ a/*2')).toThrow(refused);
     expect(() => after('def b = 1.5din/ a/*2')).toThrow(refused);
     expect(() => androidVersion(gradle('        versionCode 7\n        versionName "1.2"\n        def u = 1 /* not closed'))).toThrow(/no closing/);
+    // Kotlin block comments nest (Groovy ones do not): a "/*" inside a block comment of a .kts file is refused, in any position around the version keys.
+    const kts = (config: string) => androidVersion(gradle(config), 'build.gradle.kts');
+    const nested = /"\/\*" inside a block comment.*Set BUGSEE_APP_VERSION and BUGSEE_APP_BUILD by hand/;
+    expect(() => kts('        /* a /* b */ c */\n        versionCode = 7\n        versionName = "1.2"')).toThrow(nested);
+    expect(() => kts('        /* a /* b */\n        versionCode = 9 */\n        versionCode = 7\n        versionName = "1.2"')).toThrow(nested);
+    expect(() => kts('        versionCode = 7\n        versionName = "1.2"\n        /* a /* b */ c */')).toThrow(nested);
+    expect(() => kts('        /* a /*/ c */\n        versionCode = 7\n        versionName = "1.2"')).toThrow(nested);
+    expect(() => kts('        /*\n        /* b */\n        */\n        versionCode = 7\n        versionName = "1.2"')).toThrow(nested);
+    // Not nested: plain block comments, "/*" in a line comment or a string, "/**/" and "/***/" still read.
+    expect(kts('        /* a */ versionCode = 7 /** b **/\n        // /* x\n        versionName = "1.2" /**/ /***/\n        buildConfigField("String", "A", "/* x")')).toEqual({ version: '1.2', build: '7' });
+    // Groovy (and a name that does not end in .kts) keeps the non-nesting reading, unless asked.
+    expect(androidVersion(gradle('        /* a /* b */\n        versionCode 7\n        versionName "1.2"'))).toEqual({ version: '1.2', build: '7' });
+    expect(() => androidVersion(gradle('        /* a /* b */\n        versionCode 7\n        versionName "1.2"'), 'build.gradle', { kotlin: true })).toThrow(nested);
     expect(() => after('def a = "\\${x} ${y.z}" + 1')).not.toThrow();
     expect(() => androidVersion(gradle('        def r = /a/*2\n        versionCode 7\n        versionName "1.2" /* c */ // d'))).toThrow(refused);
   });

@@ -30,7 +30,7 @@ const KEYWORDS = new Set(['abstract', 'as', 'assert', 'boolean', 'break', 'byte'
  * A slashy (`/.../`) or dollar-slashy (`$/.../$`) string is not read: a `/` in code that could open one (anything but a division with a value before it
  * on the same line (a name that is not a keyword, a number, `)`, `]` or a string) and whitespace after it when some is before it, or a comment) is refused, since a `/*` or `//` inside such a string would otherwise be taken for a comment.
  */
-function stripGradleComments(text, where) {
+function stripGradleComments(text, where, kotlin) {
   const refuse = () => fail(`${where}: a slashy or dollar-slashy string (or a "/" that could open one), which this helper does not read. ${HAND}`);
   let out = '';
   // The last TAIL characters of the current line of `out`, kept as `out` grows so that a `/` never reads back through the whole output (linear time).
@@ -56,6 +56,8 @@ function stripGradleComments(text, where) {
       const end = text.indexOf('*/', i + 2);
       // Groovy reads a `/*` with no `*/` after it as a division and a star, not as a comment.
       if (end < 0) fail(`${where}: a "/*" with no closing "*/", which this helper does not read. ${HAND}`);
+      // Kotlin block comments nest, Groovy ones do not, and the scan does not count depth: a `/*` inside a block comment of a Kotlin script (also one that shares its `*` with the closing `*/`, as in `/* a /*/`) is refused.
+      if (kotlin && text.slice(i + 2, end + 1).includes('/*')) fail(`${where}: a "/*" inside a block comment, and Kotlin block comments nest, which this helper does not read. ${HAND}`);
       const multiLine = text.slice(i, end).includes('\n');
       i = end + 2;
       // A comment that spans lines clears the look-back: a `/` whose only operand came before such a comment is refused (Groovy reads a division there, but nothing is gained by trusting that).
@@ -161,10 +163,10 @@ function distinct(values, what, where) {
 }
 
 /** `{ version, build }` from the text of an app module's build.gradle or build.gradle.kts. */
-export function androidVersion(gradleText, where = 'build.gradle') {
+export function androidVersion(gradleText, where = 'build.gradle', { kotlin = where.endsWith('.kts') } = {}) {
   // Groovy ends a line at a lone carriage return too, while this scan counts only \n: a comment or a slashy string could end or begin there unseen.
   if (/\r(?!\n)/.test(gradleText)) fail(`${where}: a carriage return that is not part of a line break, which this helper does not read. ${HAND}`);
-  const text = stripGradleComments(gradleText, where);
+  const text = stripGradleComments(gradleText, where, kotlin);
   // Triple-quoted strings are not read (a slashy one is refused earlier, in the comment stripper): a quote that is not closed on its line could hide a real assignment from the key scan.
   if (/"""|'''/.test(text)) fail(`${where}: a triple-quoted string, which this helper does not read. ${HAND}`);
   if (hasUnclosedQuote(text)) fail(`${where}: a string that is not closed on its line, which this helper does not read. ${HAND}`);

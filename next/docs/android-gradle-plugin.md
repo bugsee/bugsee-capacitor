@@ -95,7 +95,7 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
      ```
 
    A value set in the `bugsee { }` block wins over `bugsee.properties`. **With no token the plugin does nothing at upload time and the build passes**
-   (the log says it skipped the upload). Debug builds are not uploaded.
+   (the log says it skipped the upload). For debuggable build types the native symbols and the build information are not uploaded unless you set the `allBuildTypes` switches (see [Testing against another backend](#testing-against-another-backend)); the mapping is.
 
    **Token check.** This package records a fingerprint (never the token) of the token in `bugsee.properties` (`app_token`) in release builds, and `launch()` warns in your diagnostic sink when it is given another token. See [`build-token-check.md`](build-token-check.md) for what it can and cannot see.
 
@@ -108,7 +108,7 @@ By default the plugin uploads to the production Bugsee API. To send the mapping,
 or self-hosted one), set `endpoint` in the `bugsee { }` block to that backend's base URL. Use the token of an application that exists on that backend.
 
 Put these settings in a `bugsee { }` block of your own, below the closing `bugsee gradle plugin` comment of the generated block (Gradle merges
-several blocks for the same extension): `npx bugsee-capacitor setup --android` replaces everything between its two comments on every run, and `--undo` removes it.
+several blocks for the same extension; a later `endpoint = '...'` beats the generated line, so use either the variable or a fixed `endpoint`, not both): `npx bugsee-capacitor setup --android` replaces everything between its two comments on every run, and `--undo` removes it.
 
 ```groovy
 bugsee {
@@ -134,7 +134,7 @@ bugsee {
   if (bugseeEndpoint != null && !bugseeEndpoint.trim().isEmpty()) endpoint = bugseeEndpoint.trim()
   ```
 
-- **Debuggable build types** (`debug`, any type with `debuggable true`, or a type whose name contains `debug`): the mapping upload is not skipped, but the native symbols
+- **Debuggable build types** (`debug`, or any build type with `debuggable true`): the mapping upload is not skipped, but the native symbols
   (`ndk { allBuildTypes = true }`) and the build information (`buildInfo { allBuildTypes = true }`) are, each unless its switch is set. A
   minified build that has to be checked end to end against another backend, and is debuggable so that the app can send runtime reports there, needs both.
 - **Without editing the build file:** `android/bugsee.properties` (the file of step 3) accepts `plugin.endpoint=<base URL>`, `plugin.ndk.allBuildTypes=true` and

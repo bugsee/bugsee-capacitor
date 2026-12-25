@@ -362,9 +362,17 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('/</<@https://h/a.js:1:2')).toEqual([{ function: '/</<', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('//<@https://h/a.js:1:2')).toEqual([{ function: '//<', file: 'https://h/a.js', line: 1, column: 2 }]);
   });
-  it('documented limit: a function name that starts like a location is read as part of the file', () => {
-    expect(parseStack('/x@https://h/a.js:1:2')).toEqual([{ function: '', file: '/x@https://h/a.js', line: 1, column: 2 }]);
-    expect(parseStack('/@https://h/a.js:1:2')[0]?.file).toBe('/@https://h/a.js');
+  it('a function named after a path-like object key keeps its function (JavaScriptCore names `{ \'/home\': () => {} }` that way)', () => {
+    expect(parseStack('/home@capacitor://localhost/assets/index-abc.js:1:50')).toEqual([{ function: '/home', file: 'capacitor://localhost/assets/index-abc.js', line: 1, column: 50 }]);
+    expect(parseStack('/api/:id@https://h/a.js:1:2')[0]).toEqual({ function: '/api/:id', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('https://api/x@https://h/a.js:1:2')[0]).toEqual({ function: 'https://api/x', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('//cdn@https://h/a.js:1:2')[0]).toEqual({ function: '//cdn', file: 'https://h/a.js', line: 1, column: 2 });
+    // a query or fragment that holds another location stays in the file
+    expect(parseStack('https://h/a.js?r=a@/x:1:2')[0]).toEqual({ function: '', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('https://h/a.js#r@https://x/y:1:2')[0]).toEqual({ function: '', file: 'https://h/a.js', line: 1, column: 2 });
+  });
+  it('documented limit: a path-like function name that holds a ? is read as part of the file', () => {
+    expect(parseStack('/x?y@https://h/a.js:1:2')).toEqual([{ function: '', file: '/x', line: 1, column: 2 }]);
   });
   it('V8 lines never take the JavaScriptCore path', () => {
     expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);

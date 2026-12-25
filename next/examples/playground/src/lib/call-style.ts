@@ -9,4 +9,5 @@ export const WRAP_STYLE: CSSProperties = { overflowWrap: 'anywhere', wordBreak: 
  * wider than the web view, #160). `overflowWrap: 'anywhere'` lets such a line break anywhere; `wordBreak: 'break-word'` is the fallback for
  * web views older than Safari 15.4, which do not know `anywhere`.
  */
+// `WRAP_STYLE` is repeated here on purpose: the line then breaks wherever it is used, not only inside a section that sets it.
 export const CALL_STYLE: CSSProperties = { margin: '4px 0', whiteSpace: 'pre-wrap', ...WRAP_STYLE };

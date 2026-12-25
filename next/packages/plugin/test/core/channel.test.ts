@@ -1448,7 +1448,8 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
       return gated ? (e.message === 'A' ? gateA.promise : gateB.promise) : { drop: false, event: e };
     }) as never);
     let crumb: unknown;
-    f.set('breadcrumb', ((e: unknown) => ((crumb = e), gated ? gateC.promise : { drop: false, event: e })) as never);
+    let crumbCalls = 0;
+    f.set('breadcrumb', ((e: unknown) => ((crumb = e), (crumbCalls += 1), gated ? gateC.promise : { drop: false, event: e })) as never);
     await status('Launching');
     await flushMicrotasks(20);
     gated = false;
@@ -1465,6 +1466,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     expect(logs(m).map((l) => l.message)).toEqual(['A', 'B']);
     expect(calls.filter((x) => x === 'A')).toHaveLength(2); // A was filtered again at the next flush: it really was the pending sibling
     expect(calls.filter((x) => x === 'B')).toHaveLength(1); // B's landed pass was reused
+    expect(crumbCalls).toBe(1); // C's landed pass was reused too
     expect([a.events, b.events, c.events]).toEqual([['begin', 'submitted'], ['begin', 'submitted'], ['begin', 'submitted']]);
     await status('Stopping');
     await status('Stopped', 'Launching');

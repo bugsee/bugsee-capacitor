@@ -182,18 +182,18 @@ public class TokenFingerprintTest {
     }
 
     @Test
-    public void theAssetReachesTheMergedReleaseAssets() throws IOException {
+    public void theAssetReachesThePackagedLibraryAssets() throws IOException {
         properties("app_token=" + TOKEN);
-        build(true, env(), ":bugsee-plugin:mergeReleaseAssets");
+        build(true, env(), ":bugsee-plugin:packageReleaseAssets");
         try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build/intermediates"))) {
-            Path merged = files.filter(p -> p.getFileName().toString().equals(ASSET) && p.toString().contains("/assets/release")).findFirst().orElse(null);
-            assertNotNull("the asset is not in the merged release assets", merged);
+            Path merged = files.filter(p -> p.getFileName().toString().equals(ASSET) && p.toString().contains("/library_assets/release")).findFirst().orElse(null);
+            assertNotNull("the asset is not in the library assets that go into the AAR", merged);
             assertEquals(fingerprint(TOKEN), Files.readString(merged).trim());
         }
     }
 
     @Test
-    public void theFingerprintOfTheTestTokenIsTheSameValueAsTheFacadeComputes() {
+    public void theTestVectorMatchesTheFacadeTest() {
         // The value tests/build-token-check.test.ts expects of the facade for this token (sha256, first 16 hex characters), so both sides are tied to one value.
         assertEquals("4272d53bbf664c49", fingerprint(TOKEN));
     }

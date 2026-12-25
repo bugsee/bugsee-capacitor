@@ -574,6 +574,8 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/b${i}`); // 5 refused in the new launch, not 10
       await vi.advanceTimersByTimeAsync(0);
       expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 5', 'bugsee: navigationCapture dropped 5']);
+      await bugsee.stop();
+      expect(drops(lines)).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }

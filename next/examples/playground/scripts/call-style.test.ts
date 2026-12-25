@@ -12,7 +12,7 @@ describe('call-style', () => {
     // The action list:
     const source = readFileSync(new URL('../src/ActionList.tsx', import.meta.url), 'utf8');
     expect((source.match(/<pre\b/g) ?? []).length).toBe((source.match(/<pre[^>]*style=\{CALL_STYLE\}/g) ?? []).length); // every <pre> uses it
-    expect(source).toMatch(/<pre[^>]*style=\{CALL_STYLE\}/);
+    expect(source.match(/<pre\b/g)?.length ?? 0).toBeGreaterThan(0);
     expect(source).toMatch(/<section[^>]*\.\.\.WRAP_STYLE/);
   });
 });

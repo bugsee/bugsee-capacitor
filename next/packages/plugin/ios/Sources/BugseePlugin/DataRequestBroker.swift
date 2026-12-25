@@ -6,7 +6,7 @@
 //     (JS measures its own deadline from it); the placement says where the web view sits. With no placement (the web view was
 //     not sampled, or not usably) the SDK is answered nil at once and nothing is emitted;
 //   * binds a request to the page generation (A21) it was placed under: a reply that arrives after the generation moved (a new page
-//     start or renderer loss; a replaced web view's first page start is one) is answered nil, because the placement was sampled from the
+//     start or renderer loss; a replaced web view's first page start is one, when the page-start hook is installed) is answered nil, because the placement was sampled from the
 //     earlier page or view and the tree would land in the wrong place;
 //   * answers every request exactly once (the id is claimed by whoever removes it first);
 //   * a reply for an unknown or expired id is discarded.

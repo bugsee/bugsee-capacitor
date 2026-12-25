@@ -282,6 +282,25 @@ public class DataRequestBrokerTest {
     }
 
     @Test
+    public void aPageSourceThatThrowsOnlyAtReplyTimeFailsClosed() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger reads = new AtomicInteger();
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, System::currentTimeMillis, () -> {
+            if (reads.incrementAndGet() > 1) {
+                throw new IllegalStateException("x");
+            }
+            return 3;
+        });
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        broker.reply(emitter.requests.get(0)[0], true, "{}");
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+    }
+
+    @Test
     public void theClockIsReadBeforeThePlacementIsLookedUp() {
         final EmitterHub hub = new EmitterHub();
         final Recording emitter = new Recording();

@@ -724,6 +724,47 @@ describe('more stop and launch edges', () => {
     expect(r.mock.listeners['lifecycle']).toHaveLength(1);
   });
 
+  // The deferred launch's own retry stop is gated, so calls can be made while it is pending.
+  const retryWindow = async () => {
+    const r = failingCleanupStop(false);
+    const gate = deferred<void>();
+    let n = 0;
+    const wrapped = r.mock.bridge.stop;
+    r.mock.bridge.stop = async (a) => {
+      n += 1;
+      if (n === 2) await gate.promise;
+      return wrapped(a);
+    };
+    await flushMicrotasks();
+    r.mock.emitLifecycle({ name: 'Launched' });
+    r.fail();
+    await expect(r.first).rejects.toBeDefined();
+    for (let i = 0; i < 20 && n < 2; i++) await flushMicrotasks();
+    expect(n).toBe(2); // the retry stop is pending
+    return { ...r, gate };
+  };
+
+  it('a launch() made while the deferred launch retries the cleanup stop shares it: one native launch', async () => {
+    const r = await retryWindow();
+    const again = r.bugsee.launch(TOKEN);
+    r.gate.resolve();
+    await expect(r.second()).resolves.toBeUndefined();
+    await expect(again).resolves.toBeUndefined();
+    expect(r.mock.named('launch')).toHaveLength(2);
+    expect(r.mock.listeners['lifecycle']).toHaveLength(1);
+  });
+
+  it('a stop() made while the deferred launch retries the cleanup stop waits for that launch and ends it', async () => {
+    const r = await retryWindow();
+    const stopped = r.bugsee.stop();
+    r.gate.resolve();
+    await expect(r.second()).resolves.toBeUndefined();
+    await expect(stopped).resolves.toBeUndefined();
+    expect(r.mock.named('launch')).toHaveLength(2);
+    expect(r.mock.listeners['lifecycle']).toHaveLength(0);
+    expect(r.bugsee.isLaunched()).toBe(false);
+  });
+
   it('a callback launch() when the cleanup stop fails, with a stop() called meanwhile, rejects launch.failed and that stop retries', async () => {
     const r = failingCleanupStop(true);
     await flushMicrotasks();

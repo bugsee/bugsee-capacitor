@@ -1142,7 +1142,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     if (!after && launching && launchingAfter === prior) return launching;
     // No launch is current and no stop is running, yet native still runs (an earlier native stop failed): stop it again first,
     // through stop() itself so concurrent calls keep sharing one native stop.
-    if (!prior && nativeActive) prior = stop(true);
+    const ownRetry = !prior && nativeActive;
+    if (ownRetry) prior = stop(true);
     let attempt: Promise<void> | undefined;
     const failing = (): void => {
       if (launching === attempt) launchingFailing = true;
@@ -1162,7 +1163,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     attempt = started;
     // A deferred launch runs when its failed predecessor settles; a launch queued meanwhile (behind a stop called after it) stays the current one.
     // A stop() called after the deferred launch waits for it (it holds the deferred promise as its launch): the inner attempt must not stay current after that stop.
-    if (!after || (launching === undefined && stopping === after.stop)) {
+    if (!after || (launching === undefined && (stopping === after.stop || ownRetry))) {
       launching = started;
       launchingFailing = false;
       launchingAfter = prior;

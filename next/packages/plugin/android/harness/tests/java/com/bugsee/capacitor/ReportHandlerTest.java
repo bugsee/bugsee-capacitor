@@ -1065,11 +1065,18 @@ public class ReportHandlerTest {
         runtime.reportHandlers.dispatch(false, tight, false, () -> { }, LIVE);
         assertEquals(asked, emitter.handlerEvents.size());
         assertStripped(tight);
-        options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, "1e-400"); // underflows to 0: still a fraction of a second, not the default
-        final Report tiny = report("tiny", IssueType.Bug);
-        runtime.reportHandlers.dispatch(false, tiny, false, () -> { }, LIVE);
-        assertEquals(asked, emitter.handlerEvents.size());
-        assertStripped(tiny);
+        for (final String text : new String[] {"1e-400", "1e-9999999999", "0.1e-2147483648", "0.000e0"}) {
+            options.put(BridgeOps.HANDLER_TIMEOUT_OPTION, text);
+            final Report tiny = report("tiny" + text, IssueType.Bug);
+            runtime.reportHandlers.dispatch(false, tiny, false, () -> { }, LIVE);
+            if (text.equals("0.000e0")) {
+                assertEquals("zero is the default: " + text, asked + 1, emitter.handlerEvents.size());
+                runtime.reportHandlers.complete("rh-" + emitter.handlerEvents.size(), false);
+            } else {
+                assertEquals("a fraction of a second: " + text, asked, emitter.handlerEvents.size());
+                assertStripped(tiny);
+            }
+        }
     }
 
     @Test

@@ -1043,7 +1043,7 @@ final class BridgeOps {
             return ReportHandlerPipeline.OPTION_UNPARSEABLE;
         }
         double whole = d;
-        final boolean underflow = d == 0.0 && raw instanceof CharSequence && new java.math.BigDecimal(raw.toString().trim()).signum() > 0;
+        final boolean underflow = d == 0.0 && raw instanceof CharSequence && isPositiveText(raw.toString().trim());
         if (underflow) {
             whole = 1.0; // a positive text that underflows to 0 is a fraction of a second, like 0.5
         } else if (!Double.isInfinite(d) && d != Math.rint(d)) {
@@ -1052,6 +1052,23 @@ final class BridgeOps {
         }
         final Long integral = PayloadJson.integral(whole);
         return integral == null || integral > Integer.MAX_VALUE || integral <= Integer.MIN_VALUE ? null : Integer.valueOf(integral.intValue());
+    }
+
+    /** Plain numeric text (already matched by {@link #PLAIN_NUMBER}) that is positive: no minus sign and a non-zero digit before any exponent. */
+    private static boolean isPositiveText(final String text) {
+        if (text.startsWith("-")) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            final char c = text.charAt(i);
+            if (c == 'e' || c == 'E') {
+                return false;
+            }
+            if (c >= '1' && c <= '9') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The shared deadline thread, for the pieces that arm a timer without owning a {@link BridgeOps}. */

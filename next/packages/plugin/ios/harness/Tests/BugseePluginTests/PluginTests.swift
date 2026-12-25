@@ -98,6 +98,23 @@ final class PluginTests: XCTestCase {
         withExtendedLifetime(plugin) {}
     }
 
+    /// An instance that never started a span leaves the span table alone when it is deallocated.
+    func testDeallocatingAPluginThatStartedNoSpanLeavesTheSpansAlone() {
+        let table = BridgeRuntime.shared.state.spanHandles
+        _ = table.removeAll(endingPage: false)
+        let span = FakeSpan(id: "u1", sampled: true)
+        XCTAssertNotNil(table.add(span, owner: 0).handle)
+        var plugin: BugseeWrapperBridge? = BugseeWrapperBridge()
+        autoreleasepool { plugin = nil }
+        let drained = expectation(description: "main")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 10)
+        XCTAssertFalse(span.isFinished)
+        XCTAssertEqual(table.count, 1)
+        _ = table.removeAll(endingPage: false)
+        withExtendedLifetime(plugin) {}
+    }
+
     func testRejectsCarryTheStableCodeOnlyAndNothingElse() {
         let plugin = BugseeWrapperBridge()
         let cases: [(String, [String: Any], String)] = [

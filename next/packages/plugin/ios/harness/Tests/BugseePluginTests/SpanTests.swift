@@ -384,7 +384,7 @@ final class SpanTests: XCTestCase {
         drainMain()
     }
 
-    func testAChildBelongsToItsParentsOwnerWhoeverStartsIt() {
+    func testAChildIsCancelledWithItsParentsOwner() {
         let parent = beginOwned(911)
         let kid = handle(child(parent))
         ops.releaseOwned(by: 911)

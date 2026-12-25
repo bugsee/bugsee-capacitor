@@ -19,6 +19,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>The event carries the wall clock at request time (JS measures its own deadline from it) and where the web
  * view sits ({@link Placement}, A41). With no placement (the surface is unbound or was never sampled) the
  * request is answered null at once and nothing is emitted: JS would only be able to place boxes wrongly.
+ *
+ * <p>A request is also bound to the page generation (A21) it was placed under: a reply that arrives after the generation moved (a new
+ * page start or renderer loss, which is also what a replaced web view's first page start is, when the page-start hook is installed) is
+ * answered null, because the placement was sampled from the earlier page or view and the tree would sit in the wrong place.
  */
 final class DataRequestBroker {
     static final long DEADLINE_MS = 450L;
@@ -54,6 +58,11 @@ final class DataRequestBroker {
         Placement current();
     }
 
+    /** The current page generation (A21). Any thread; must not block. */
+    interface PageSource {
+        int current();
+    }
+
     /** Wall clock, as a seam for tests. */
     interface Clock {
         long wallMillis();
@@ -80,7 +89,8 @@ final class DataRequestBroker {
     private final PlacementSource placements;
     private final Clock clock;
     private final long deadlineMs;
-    private final ConcurrentHashMap<String, DataRequestResultCallback> pending = new ConcurrentHashMap<>();
+    private final PageSource page;
+    private final ConcurrentHashMap<String, Pending> pending = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
     private final Object timerLock = new Object();
     private ScheduledExecutorService timer;
@@ -94,10 +104,37 @@ final class DataRequestBroker {
     }
 
     DataRequestBroker(final EmitterHub hub, final PlacementSource placements, final long deadlineMs, final Clock clock) {
+        this(hub, placements, deadlineMs, clock, () -> 0);
+    }
+
+    /** {@code page}: the current page generation (any thread, must not block); a reply is only taken while it is what it was at request time. */
+    DataRequestBroker(final EmitterHub hub, final PlacementSource placements, final long deadlineMs, final Clock clock, final PageSource page) {
+        this.page = page;
         this.hub = hub;
         this.placements = placements;
         this.deadlineMs = deadlineMs;
         this.clock = clock;
+    }
+
+    /** A request waiting for JS: the SDK's callback and the page generation the request was placed under. */
+    private static final class Pending {
+        final DataRequestResultCallback callback;
+        final int page;
+
+        Pending(final DataRequestResultCallback callback, final int page) {
+            this.callback = callback;
+            this.page = page;
+        }
+    }
+
+    /** The page generation, or -1 when it cannot be read (never equal to a later read that works: the reply is then answered null). */
+    private int currentPage() {
+        try {
+            return page.current();
+        } catch (final Throwable t) {
+            Diag.failure("dataRequest.page", t.getClass());
+            return -1;
+        }
     }
 
     /** Never throws; always answers (now, via JS, or at the deadline). */
@@ -118,6 +155,8 @@ final class DataRequestBroker {
                 return;
             }
             final long emittedAt = clock.wallMillis();
+            // Read BEFORE the placement is sampled: a page change in between is then seen at reply time (conservative).
+            final int placedUnder = currentPage();
             final Placement placement = placements.current();
             if (placement == null) {
                 answer(callback, null);
@@ -129,7 +168,7 @@ final class DataRequestBroker {
                 // Checked and inserted together, so concurrent requests cannot overshoot the cap.
                 full = pending.size() >= MAX_PENDING;
                 if (!full) {
-                    pending.put(id, callback);
+                    pending.put(id, new Pending(callback, placedUnder));
                 }
             }
             if (full) {
@@ -154,9 +193,11 @@ final class DataRequestBroker {
 
     /** JS reply. A reply for an unknown or expired id is discarded. */
     void reply(final String id, final boolean hasPayload, final String payload) {
-        final DataRequestResultCallback callback = pending.remove(id);
-        if (callback != null) {
-            answer(callback, hasPayload ? payload : null);
+        final Pending entry = pending.remove(id);
+        if (entry != null) {
+            // A page change since the request was placed: the boxes would land where the earlier page or view was.
+            final boolean samePage = currentPage() == entry.page && entry.page != -1;
+            answer(entry.callback, hasPayload && samePage ? payload : null);
         }
     }
 
@@ -165,9 +206,9 @@ final class DataRequestBroker {
     }
 
     private void expire(final String id) {
-        final DataRequestResultCallback callback = pending.remove(id);
-        if (callback != null) {
-            answer(callback, null);
+        final Pending entry = pending.remove(id);
+        if (entry != null) {
+            answer(entry.callback, null);
         }
     }
 

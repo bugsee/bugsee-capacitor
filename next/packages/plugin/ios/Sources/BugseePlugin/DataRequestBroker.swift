@@ -5,6 +5,9 @@
 //     deadline at request time; on expiry it answers nil itself and forgets the id. `emittedAt` is the wall clock at request time
 //     (JS measures its own deadline from it); the placement says where the web view sits. With no placement (the web view was
 //     not sampled, or not usably) the SDK is answered nil at once and nothing is emitted;
+//   * binds a request to the page generation (A21) it was placed under: a reply that arrives after the generation moved (a new page
+//     start or renderer loss; a replaced web view's first page start is one) is answered nil, because the placement was sampled from the
+//     earlier page or view and the tree would land in the wrong place;
 //   * answers every request exactly once (the id is claimed by whoever removes it first);
 //   * a reply for an unknown or expired id is discarded.
 import Foundation
@@ -80,6 +83,8 @@ final class DataRequestBroker {
     private struct Pending {
         let callback: BGSDataRequestResultCallback
         let deadline: DispatchWorkItem
+        /// The page generation the request was placed under.
+        let page: Int
     }
 
     /// Emits to JS. The 450 ms deadline has its OWN queue so a slow emit can never delay it.
@@ -96,6 +101,8 @@ final class DataRequestBroker {
     /// Where the web view sits now; nil = unknown (answer nil at once). Any thread; must not block.
     private let placement: () -> DataRequestPlacement?
     private let clock: () -> Double
+    /// The current page generation (any thread; must not block). Set by the owning state; until then every request is bound to 0.
+    private var page: () -> Int = { 0 }
 
     init(deadline: TimeInterval = WrapperConstants.dataRequestDeadline,
          knownTypes: Set<String> = [DataRequestBroker.viewHierarchyType],
@@ -107,6 +114,19 @@ final class DataRequestBroker {
         self.queue = queue
         self.placement = placement
         self.clock = clock
+    }
+
+    func setPageSource(_ page: @escaping () -> Int) {
+        lock.lock()
+        self.page = page
+        lock.unlock()
+    }
+
+    private var currentPage: Int {
+        lock.lock()
+        let read = page
+        lock.unlock()
+        return read()
     }
 
     func setEmitter(_ emitter: ((DataRequestEvent) -> Void)?, hasListener: (() -> Bool)? = nil) {
@@ -137,6 +157,8 @@ final class DataRequestBroker {
         }
 
         let emittedAt = clock()
+        // Read BEFORE the placement is sampled: a page change in between is then seen at reply time (conservative).
+        let placedUnder = currentPage
         guard let place = placement() else {
             callback.onResult(nil)
             return
@@ -150,7 +172,7 @@ final class DataRequestBroker {
             callback.onResult(nil)
             return
         }
-        pending[id] = Pending(callback: callback, deadline: item)
+        pending[id] = Pending(callback: callback, deadline: item, page: placedUnder)
         lock.unlock()
         deadlineQueue.asyncAfter(deadline: .now() + deadline, execute: item)
         let event = DataRequestEvent(id: id, type: type, emittedAt: emittedAt, placement: place)
@@ -160,17 +182,18 @@ final class DataRequestBroker {
     /// JS answered. false = unknown/expired id (discarded).
     @discardableResult
     func reply(id: String, payload: String?) -> Bool {
-        complete(id: id, payload: payload)
+        complete(id: id, payload: payload, checkingPage: true)
     }
 
     @discardableResult
-    private func complete(id: String, payload: String?) -> Bool {
+    private func complete(id: String, payload: String?, checkingPage: Bool = false) -> Bool {
         lock.lock()
         let entry = pending.removeValue(forKey: id)
         lock.unlock()
         guard let entry = entry else { return false }
         entry.deadline.cancel()
-        entry.callback.onResult(payload)
+        // A page change since the request was placed: the boxes would land where the earlier page or view was.
+        entry.callback.onResult(checkingPage && currentPage != entry.page ? nil : payload)
         return true
     }
 }

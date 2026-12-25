@@ -220,6 +220,68 @@ public class DataRequestBrokerTest {
     }
 
     @Test
+    public void aReplyAfterThePageGenerationMovedIsAnsweredNull() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger page = new AtomicInteger(4);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, System::currentTimeMillis, page::get);
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        page.incrementAndGet(); // a new page start, or a replaced web view's first one: the placement is from the earlier one
+        broker.reply(emitter.requests.get(0)[0], true, "{\"tree\":1}");
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+        assertEquals(0, broker.pendingCount());
+    }
+
+    @Test
+    public void aReplyInTheSamePageGenerationIsReturned() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger page = new AtomicInteger(4);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, System::currentTimeMillis, page::get);
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        broker.reply(emitter.requests.get(0)[0], true, "{\"tree\":1}");
+        assertEquals(Collections.singletonList("{\"tree\":1}"), answers);
+    }
+
+    @Test
+    public void aPageChangeBetweenTheGenerationReadAndThePlacementIsSeenAtReplyTime() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final AtomicInteger page = new AtomicInteger(1);
+        // The sample is the slow step and the page changes during it: the generation was read first, so the reply is dropped.
+        final DataRequestBroker broker = new DataRequestBroker(hub, () -> {
+            page.incrementAndGet();
+            return TestSupport.PLACED.current();
+        }, 5_000, System::currentTimeMillis, page::get);
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        broker.reply(emitter.requests.get(0)[0], true, "{}");
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+    }
+
+    @Test
+    public void aPageSourceThatThrowsFailsClosed() {
+        final EmitterHub hub = new EmitterHub();
+        final Recording emitter = new Recording();
+        hub.setEmitter(emitter);
+        final DataRequestBroker broker = new DataRequestBroker(hub, TestSupport.PLACED, 5_000, System::currentTimeMillis, () -> {
+            throw new IllegalStateException("x");
+        });
+        final List<String> answers = new ArrayList<>();
+        broker.request("vh", answers::add);
+        broker.reply(emitter.requests.get(0)[0], true, "{}");
+        assertEquals(1, answers.size());
+        assertNull(answers.get(0));
+    }
+
+    @Test
     public void theClockIsReadBeforeThePlacementIsLookedUp() {
         final EmitterHub hub = new EmitterHub();
         final Recording emitter = new Recording();

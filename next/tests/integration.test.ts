@@ -42,7 +42,7 @@ describe('createRuntime wiring', () => {
     const lines: string[] = [];
     const rt = createRuntime({ bridge: mock.bridge, window: win, sink: (line: string) => void lines.push(line) });
     await rt.start({ context: { framework: 'capacitor' } });
-    mock.emitDataRequest({ type: 'vh' }); // no id: cannot be answered, said once
+    mock.emitDataRequest({ type: 'vh' }); // no id: cannot be answered, reported on every such request
     expect(lines.some((l) => l.includes('dataRequest.receive'))).toBe(true);
     await rt.stop();
   });

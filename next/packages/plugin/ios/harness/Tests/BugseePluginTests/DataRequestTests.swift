@@ -232,6 +232,65 @@ final class DataRequestTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(captured.value).emittedAt, 1000)
     }
 
+    func testAReplyAfterThePageGenerationMovedIsAnsweredNil() throws {
+        let page = Locked(4)
+        let broker = DataRequestBroker(deadline: 5, placement: { Rig.placed })
+        broker.setPageSource { page.value }
+        let got = expectation(description: "emitted")
+        let event = Locked<DataRequestEvent?>(nil)
+        broker.setEmitter({ e in event.value = e; got.fulfill() }, hasListener: { true })
+        let cb = FakeCallback()
+        broker.request(type: "vh", callback: cb)
+        wait(for: [got], timeout: 20)
+        page.value += 1 // a new page start, or a replaced web view's first one: the placement is from the earlier one
+        XCTAssertTrue(broker.reply(id: try XCTUnwrap(event.value).id, payload: "{\"tree\":1}"))
+        XCTAssertEqual(cb.count, 1)
+        XCTAssertNil(cb.results.first ?? nil)
+        XCTAssertEqual(broker.pendingCount, 0)
+    }
+
+    func testAReplyInTheSamePageGenerationIsReturned() throws {
+        let broker = DataRequestBroker(deadline: 5, placement: { Rig.placed })
+        broker.setPageSource { 4 }
+        let got = expectation(description: "emitted")
+        let event = Locked<DataRequestEvent?>(nil)
+        broker.setEmitter({ e in event.value = e; got.fulfill() }, hasListener: { true })
+        let cb = FakeCallback()
+        broker.request(type: "vh", callback: cb)
+        wait(for: [got], timeout: 20)
+        XCTAssertTrue(broker.reply(id: try XCTUnwrap(event.value).id, payload: "{\"tree\":1}"))
+        XCTAssertEqual(cb.results.first ?? nil, "{\"tree\":1}")
+    }
+
+    func testAPageChangeBetweenTheGenerationReadAndThePlacementIsSeenAtReplyTime() throws {
+        let page = Locked(1)
+        // The sample is the slow step and the page changes during it: the generation was read first, so the reply is dropped.
+        let broker = DataRequestBroker(deadline: 5, placement: { page.value += 1; return Rig.placed })
+        broker.setPageSource { page.value }
+        let got = expectation(description: "emitted")
+        let event = Locked<DataRequestEvent?>(nil)
+        broker.setEmitter({ e in event.value = e; got.fulfill() }, hasListener: { true })
+        let cb = FakeCallback()
+        broker.request(type: "vh", callback: cb)
+        wait(for: [got], timeout: 20)
+        broker.reply(id: try XCTUnwrap(event.value).id, payload: "{}")
+        XCTAssertNil(cb.results.first ?? nil)
+    }
+
+    func testTheStateBindsTheBrokerToItsPageGeneration() throws {
+        let broker = DataRequestBroker(deadline: 5, placement: { Rig.placed })
+        let state = BridgeState(registrar: FakeRegistrar(), rectangleSource: nil, dataRequests: broker)
+        let got = expectation(description: "emitted")
+        let event = Locked<DataRequestEvent?>(nil)
+        broker.setEmitter({ e in event.value = e; got.fulfill() }, hasListener: { true })
+        let cb = FakeCallback()
+        broker.request(type: "vh", callback: cb)
+        wait(for: [got], timeout: 20)
+        _ = state.page.bump()
+        broker.reply(id: try XCTUnwrap(event.value).id, payload: "{}")
+        XCTAssertNil(cb.results.first ?? nil)
+    }
+
     func testNoPlacementMeansNilAtOnceNothingEmittedAndNothingKept() {
         let queue = DispatchQueue(label: "test.datarequest.none")
         let broker = DataRequestBroker(deadline: 5, queue: queue, placement: { nil })

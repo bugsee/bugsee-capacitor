@@ -94,9 +94,10 @@ function frameFrom(m: RegExpExecArray): Frame {
 }
 
 /**
- * A JavaScriptCore / SpiderMonkey frame line. When the text before the first `@` looks like a script location (it holds a `?` or a `://`, which
- * a function name never does), the frame has no function of its own and that `@` belongs to the file's query (`https://h/a.js?u=a@b:1:2`):
- * the whole line is the file. An `@` in a fragment of a path-only name (`/a.js#x@y:1:2`) is not told apart.
+ * A JavaScriptCore / SpiderMonkey frame line (#188). When the text before the first `@` looks like a script location (it holds a `?` or a `://`,
+ * which a function name practically never does), the frame has no function of its own and that `@` belongs to the file (an `@` in its query,
+ * `https://h/a.js?u=a@b:1:2`, or in its path, `http://localhost:5173/@vite/client:1:2`): the whole line is the file. Not told apart: an `@` in
+ * a path-only or relative file name (`/@fs/x/a.js:1:2`, `a.js#x@y:1:2`), and a function whose computed name contains `?` or `://`.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);

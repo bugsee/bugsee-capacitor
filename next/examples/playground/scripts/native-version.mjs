@@ -314,9 +314,15 @@ export function iosVersion(pbxText, readPlist, { target, configuration } = {}) {
       };
       const value = resolveSetting(fromPlist === undefined ? raw : xmlUnescape(raw), settings, `${what} (${plistKey})`, where2, check);
       if (value === '') fail(`${where2}: ${what} is empty. ${HAND}`);
-      // A generated value applies only to a key the plist lacks: an INFOPLIST_FILE that the target's or the project's .xcconfig sets (not read) could carry a literal for it.
-      if (fromPlist === undefined && ((own[name].base && own[name].settings.INFOPLIST_FILE === undefined) || (own[name].base && own[name].settings.GENERATE_INFOPLIST_FILE === undefined) || (inherited[name]?.base && settings.INFOPLIST_FILE === undefined))) {
-        fail(`${where2}: the target or the project uses an .xcconfig, which is not read, and no INFOPLIST_FILE is set in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
+      // A generated value applies only to a key the plist lacks, and an .xcconfig that is not read could change which plist that is, or whether one is generated.
+      if (fromPlist === undefined) {
+        const own_ = own[name];
+        // The target's .xcconfig could set INFOPLIST_FILE, whose literal for this key would win over the generated one.
+        if (own_.base && own_.settings.INFOPLIST_FILE === undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets no INFOPLIST_FILE in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
+        // The target's .xcconfig could set GENERATE_INFOPLIST_FILE = NO, so that nothing generates this key.
+        if (own_.base && own_.settings.GENERATE_INFOPLIST_FILE === undefined) fail(`${where2}: the target uses an .xcconfig, which is not read, and sets no GENERATE_INFOPLIST_FILE in the project file; the .xcconfig may turn the generation off. ${HAND}`);
+        // The project's .xcconfig could set INFOPLIST_FILE when neither the target nor the project does.
+        if (inherited[name]?.base && settings.INFOPLIST_FILE === undefined) fail(`${where2}: the project uses an .xcconfig, which is not read, and no INFOPLIST_FILE is set in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
       }
       return value;
     };

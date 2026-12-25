@@ -211,7 +211,7 @@ describe('iosVersion', () => {
   it('refuses a generated plist when the target .xcconfig may name an Info.plist, also with literal versions in the target', () => {
     const base = 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tGENERATE';
     const text = pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }).replace('buildSettings = {\n\t\t\t\tGENERATE', base);
-    expect(() => iosVersion(text, none)).toThrow(/no INFOPLIST_FILE is set in the project file/);
+    expect(() => iosVersion(text, none)).toThrow(/sets no INFOPLIST_FILE in the project file/);
     // The same project without an .xcconfig is read, and with INFOPLIST_FILE in the target the plist is read as before.
     expect(iosVersion(pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }), none)).toEqual({ version: '2.0', build: '8' });
     const withPlist = pbx({ Debug: `${TEMPLATE}\nGENERATE_INFOPLIST_FILE = YES;` }).replace('buildSettings = {\n\t\t\t\tINFOPLIST', base.replace('GENERATE', 'INFOPLIST'));
@@ -219,7 +219,7 @@ describe('iosVersion', () => {
   });
   it('refuses a generated plist when only the project .xcconfig may name an Info.plist', () => {
     const text = pbx({ Debug: 'GENERATE_INFOPLIST_FILE = YES;\nMARKETING_VERSION = 2.0;\nCURRENT_PROJECT_VERSION = 8;' }, { Debug: 'SDKROOT = iphoneos;' }).replace('buildSettings = {\n\t\t\t\tSDKROOT', 'baseConfigurationReference = ABCD0002 /* p.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tSDKROOT');
-    expect(() => iosVersion(text, none)).toThrow(/the target or the project uses an .xcconfig/);
+    expect(() => iosVersion(text, none)).toThrow(/the project uses an .xcconfig/);
   });
   it('refuses a plist without the key when INFOPLIST_FILE is only set at project level and the target uses an .xcconfig', () => {
     const text = pbx({ Debug: 'MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }, { Debug: 'INFOPLIST_FILE = App/Info.plist;' }).replace('buildSettings = {\n\t\t\t\tMARKETING', 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tMARKETING');
@@ -231,7 +231,7 @@ describe('iosVersion', () => {
   });
   it('refuses a generated plist when the generation flag comes from the project and the target uses an .xcconfig', () => {
     const text = pbx({ Debug: 'INFOPLIST_FILE = App/Info.plist;\nMARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }, { Debug: 'GENERATE_INFOPLIST_FILE = YES;' }).replace('buildSettings = {\n\t\t\t\tINFOPLIST', 'baseConfigurationReference = ABCD0001 /* x.xcconfig */;\n\t\t\tbuildSettings = {\n\t\t\t\tINFOPLIST');
-    expect(() => iosVersion(text, () => '<plist><dict></dict></plist>')).toThrow(/uses an .xcconfig, which is not read/);
+    expect(() => iosVersion(text, () => '<plist><dict></dict></plist>')).toThrow(/sets no GENERATE_INFOPLIST_FILE in the project file/);
   });
   it('refuses a project without an Info.plist path that does not generate one, and a preprocessed plist', () => {
     expect(() => iosVersion(pbx({ Debug: 'MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;' }), none)).toThrow(/no INFOPLIST_FILE, and GENERATE_INFOPLIST_FILE is not YES/);

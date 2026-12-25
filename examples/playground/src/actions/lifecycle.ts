@@ -1,4 +1,4 @@
-import type { BugseeApi, SdkStatus, Subscription } from 'bugsee-capacitor';
+import type { BugseeApi, SdkStatus, Subscription } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 export interface LifecycleHarness extends Pick<BugseeApi, 'onLifecycleEvent' | 'onStatusChange' | 'isLaunched' | 'relaunch' | 'getLaunchOptions' | 'getHostLaunchOptions'> {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { Bugsee } from 'bugsee-capacitor';
+import { Bugsee } from '@bugsee/capacitor';
 import { ActionList } from './ActionList';
 import { dataActions } from './actions/data';
 import { errorActions } from './actions/errors';

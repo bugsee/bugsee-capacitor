@@ -1,10 +1,13 @@
 {
-  "name": "bugsee-capacitor",
+  "name": "@bugsee/capacitor",
   "private": true,
   "version": "0.0.0",
   "description": "Bugsee SDK for Capacitor (next generation).",
   "type": "module",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",

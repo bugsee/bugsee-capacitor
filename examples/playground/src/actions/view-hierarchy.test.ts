@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { viewHierarchyActions } from './view-hierarchy';
 import { checkCatalogue } from './types';
-import type { ViewHierarchyApi } from 'bugsee-capacitor';
+import type { ViewHierarchyApi } from '@bugsee/capacitor';
 
 describe('view hierarchy actions', () => {
   it('are a well-formed catalogue and the call text names the call the action makes', async () => {

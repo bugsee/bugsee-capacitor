@@ -1,4 +1,4 @@
-import type { ViewHierarchyApi } from 'bugsee-capacitor';
+import type { ViewHierarchyApi } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 export const viewHierarchyActions: ReadonlyArray<Action<ViewHierarchyApi>> = [

@@ -1,4 +1,4 @@
-import type { BlackoutApi, SecureApi, SecureHandle } from 'bugsee-capacitor';
+import type { BlackoutApi, SecureApi, SecureHandle } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 const done = (): string => 'done';

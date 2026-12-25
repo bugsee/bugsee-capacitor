@@ -1,4 +1,4 @@
-// Pins the public API of `bugsee-capacitor`. The root export is one
+// Pins the public API of `@bugsee/capacitor`. The root export is one
 // explicit list in src/index.ts; adding or removing a name is a deliberate API change that must edit this list in the same PR.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -101,18 +101,18 @@ const TESTING_TYPES = ['BugseeDeps', 'BugseeWrapperBridge', 'DiagnosticSink', 'S
 
 describe('public API surface', () => {
   it('root runtime exports are exactly the pinned list', () => {
-    expectSurface('The runtime exports of bugsee-capacitor', Object.keys(root).sort(), ROOT_VALUES);
+    expectSurface('The runtime exports of @bugsee/capacitor', Object.keys(root).sort(), ROOT_VALUES);
   });
   it('root type exports are exactly the pinned list', () => {
-    expectSurface('The type exports of bugsee-capacitor', declared('index.ts', 'type'), ROOT_TYPES);
+    expectSurface('The type exports of @bugsee/capacitor', declared('index.ts', 'type'), ROOT_TYPES);
   });
   it('index.ts value clause matches the runtime exports', () => {
     expect(declared('index.ts', 'value')).toEqual([...ROOT_VALUES].sort());
   });
   it('the testing subpath is exactly the pinned list', () => {
-    expectSurface('The runtime exports of bugsee-capacitor/testing', Object.keys(testing).sort(), TESTING_VALUES);
+    expectSurface('The runtime exports of @bugsee/capacitor/testing', Object.keys(testing).sort(), TESTING_VALUES);
     expect(declared('testing.ts', 'value')).toEqual([...TESTING_VALUES].sort());
-    expectSurface('The type exports of bugsee-capacitor/testing', declared('testing.ts', 'type'), TESTING_TYPES);
+    expectSurface('The type exports of @bugsee/capacitor/testing', declared('testing.ts', 'type'), TESTING_TYPES);
   });
   it('internals are not reachable from the root', () => {
     for (const name of ['createRuntime', 'createBugsee', 'codeOf', 'WrapperChannel', 'JsFilters', 'nativeBridge', 'PLUGIN_NAME']) {

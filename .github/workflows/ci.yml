@@ -315,7 +315,7 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
           (cd android && "$GITHUB_WORKSPACE/tools/ci/gradle-prime.sh")
           (cd android && ./gradlew assembleDebug --console=plain)
-      # The generated project was set up with the code of `npx bugsee-capacitor setup`: running the command on it again must change nothing.
+      # The generated project was set up with the code of `npx @bugsee/capacitor setup`: running the command on it again must change nothing.
       - name: The setup command finds nothing left to change (Android)
         working-directory: examples/playground
         run: |

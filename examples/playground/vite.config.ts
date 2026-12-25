@@ -16,7 +16,7 @@ export default defineConfig({
   // would otherwise be bundled next to the app's. `dedupe` resolves every import of it from this project, so the plugin runs against the app's core,
   // as in a customer app (the package declares it as a peer dependency only). singleCorePlugin fails the build if a second copy still gets in.
   resolve: {
-    alias: { 'bugsee-capacitor': fileURLToPath(new URL('../../packages/plugin/src/index.ts', import.meta.url)) },
+    alias: { '@bugsee/capacitor': fileURLToPath(new URL('../../packages/plugin/src/index.ts', import.meta.url)) },
     dedupe: ['@capacitor/core'],
   },
   build: { outDir: 'dist', target: 'es2020', sourcemap: Boolean(token) },

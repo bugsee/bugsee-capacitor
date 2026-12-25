@@ -1,6 +1,6 @@
 #!/bin/sh
 # Bugsee: register an Xcode archive. Run it from the Archive post-action of the app's scheme (documented in docs/ios-build-registration.md
-# of the bugsee-capacitor repository).
+# of the bugsee/bugsee-capacitor repository).
 #
 #   BUGSEE_APP_TOKEN   the app token. Unset, empty or the template placeholder token (00000000-0000-4000-8000-000000000000): the post-action does nothing and the archive is unaffected.
 #   BUGSEE_POST_ACTION_TIMEOUT   seconds the CLI may run before it is stopped (default 900; 0 = no limit). A stopped run is a warning, never a failed archive.
@@ -137,7 +137,7 @@ fi
 
 lib="$(dirname "$0")/bugsee-find-cli.sh"
 if [ ! -f "$lib" ]; then
-  warn "$lib was not found, so the build was not registered. The script needs bugsee-find-cli.sh in its own folder: a copy of it made outside the bugsee-capacitor package must be copied together with that file."
+  warn "$lib was not found, so the build was not registered. The script needs bugsee-find-cli.sh in its own folder: a copy of it made outside the @bugsee/capacitor package must be copied together with that file."
   exit 0
 fi
 . "$lib"

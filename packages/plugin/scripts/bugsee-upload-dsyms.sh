@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bugsee: upload the dSYMs of an Xcode build. Run it from a Run Script build phase of the app target (documented in docs/ios-dsym-upload.md of the bugsee-capacitor repository).
+# Bugsee: upload the dSYMs of an Xcode build. Run it from a Run Script build phase of the app target (documented in docs/ios-dsym-upload.md of the bugsee/bugsee-capacitor repository).
 #
 #   BUGSEE_APP_TOKEN   the app token. Unset, empty or the template placeholder token (00000000-0000-4000-8000-000000000000): nothing is uploaded and the build is unaffected (the phase only removes a token fingerprint an earlier build left in the app's Info.plist).
 #   BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE   a build setting; YES makes the phase upload nothing in an archive (the scheme's post-action uploads there); the fingerprint is still recorded.
@@ -84,7 +84,7 @@ fi
 # find_cli and the PATH extension (Xcode starts build phases with a minimal PATH) live in a file next to this one.
 lib="$(dirname "$0")/bugsee-find-cli.sh"
 if [ ! -f "$lib" ]; then
-  warn "$lib was not found, so the dSYMs were not uploaded. The script needs bugsee-find-cli.sh in its own folder: a copy of it made outside the bugsee-capacitor package must be copied together with that file."
+  warn "$lib was not found, so the dSYMs were not uploaded. The script needs bugsee-find-cli.sh in its own folder: a copy of it made outside the @bugsee/capacitor package must be copied together with that file."
   exit 0
 fi
 . "$lib"

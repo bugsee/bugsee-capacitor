@@ -9,7 +9,7 @@
     "skipLibCheck": true,
     "types": ["vite/client"],
     "baseUrl": ".",
-    "paths": { "bugsee-capacitor": ["../../packages/plugin/src/index.ts"] }
+    "paths": { "@bugsee/capacitor": ["../../packages/plugin/src/index.ts"] }
   },
   "include": ["src"]
 }

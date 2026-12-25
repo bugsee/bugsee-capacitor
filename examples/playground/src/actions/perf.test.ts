@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { perfActions } from './perf';
 import { checkCatalogue } from './types';
-import type { ApmApi, Span, Transaction } from 'bugsee-capacitor';
+import type { ApmApi, Span, Transaction } from '@bugsee/capacitor';
 
 function fake(opts: { rejectCode?: string; staleAfterFinish?: boolean; failSetters?: string } = {}) {
   const calls: unknown[][] = [];

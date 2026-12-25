@@ -1,4 +1,4 @@
-import type { ApmApi } from 'bugsee-capacitor';
+import type { ApmApi } from '@bugsee/capacitor';
 import type { Action } from './types';
 
 const done = (): string => 'done';

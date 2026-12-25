@@ -769,6 +769,41 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
         vi.useRealTimers();
       }
     });
+    it('held breadcrumbs put back by a status that closes mid-flush leave the outstanding count at zero once they are sent', async () => {
+      fakeTimers();
+      try {
+        const host = fakeHost();
+        const { mock, bugsee } = make(host);
+        bugsee.setNavigationCapture(true);
+        await bugsee.launch(TOKEN, { captureCrashSignals: 128 });
+        let slow = true;
+        const late: Array<() => void> = [];
+        bugsee.setBreadcrumbFilter(((e: unknown) => (slow ? new Promise((resolve) => late.push(() => resolve({ drop: false, event: e }))) : { drop: false, event: e })) as never);
+        for (let i = 0; i < 3; i++) host.history.pushState(null, '', `/held${i}`);
+        await flushMicrotasks();
+        mock.emitLifecycle({ name: 'Launching', data: null });
+        await flushMicrotasks(20);
+        slow = false;
+        mock.emitLifecycle({ name: 'Stopping', data: null }); // closes while the first decisions are pending
+        await flushMicrotasks(20);
+        for (const release of late) release();
+        await flushMicrotasks(50);
+        expect(mock.named('channelBreadcrumb')).toHaveLength(0);
+        mock.emitLifecycle({ name: 'Stopped', data: null });
+        await open(mock);
+        await flushMicrotasks(100);
+        expect(mock.named('channelBreadcrumb')).toHaveLength(3); // each once
+        // The cap is exact only if every held crumb gave its count back.
+        mock.hangs.add('channelBreadcrumb');
+        for (let batch = 0; batch < 8; batch++) {
+          for (let i = 0; i < 50; i++) host.history.pushState(null, '', `/h${batch}-${i}`);
+          await vi.advanceTimersByTimeAsync(6000);
+        }
+        expect(mock.named('channelBreadcrumb')).toHaveLength(3 + 100);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
     it('held breadcrumbs that wait for a native answer count toward the outstanding cap', async () => {
       fakeTimers();
       try {

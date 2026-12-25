@@ -867,7 +867,7 @@ describe('Bugsee console capture (facade)', () => {
       for (let i = 0; i < 210; i += 1) console.log(`a ${i}`); // 10 dropped
       await bugsee.stop(); // names them, and starts nothing pending
       expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10']);
-      await vi.advanceTimersByTimeAsync(1500);
+      await vi.advanceTimersByTimeAsync(1500); // longer than the diagnostic's one-second window (and it refills the limiter, which the new launch renews anyway)
       expect(drops(lines)).toHaveLength(1); // nothing is left pending after the stop
       await up(bugsee, mock);
       for (let i = 0; i < 205; i += 1) console.log(`b ${i}`); // 5 dropped in the new launch, not 15

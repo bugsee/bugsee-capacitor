@@ -1014,7 +1014,7 @@ final class BridgeOps {
     private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?");
 
     /**
-     * What the pipeline reads for its deadline: the SDK's per-callback timeout in seconds: a number, or plain numeric text (a host may supply the option as text; a number that is not whole is read as the lower whole number). Absent: null (the default).
+     * What the pipeline reads for its deadline: the SDK's per-callback timeout in seconds: a number, or plain numeric text (a host may supply the option as text; a number that is not whole is read as the lower whole number, at least 1). Absent: null (the default).
      * Present but neither (not a number, not plain numeric text, NaN): {@link ReportHandlerPipeline#OPTION_UNPARSEABLE}, because the SDK may then wait less than native assumes, so native takes a short window.
      */
     private Integer handlerTimeoutSeconds() {

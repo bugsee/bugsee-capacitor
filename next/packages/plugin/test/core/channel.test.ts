@@ -1503,6 +1503,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
     expect(a.events).toEqual(['begin', 'dropped-failed']);
+    expect(m.named('channelLog')).toHaveLength(1); // still not retried
   });
   it('a direct event re-held because the status closed while its filter ran reports begin and settled exactly once, at the later flush', async () => {
     const f = new JsFilters();

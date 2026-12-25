@@ -568,7 +568,7 @@ describe('Bugsee.setNavigationCapture (facade)', () => {
       for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/a${i}`); // 5 refused
       await bugsee.stop(); // names them
       expect(drops(lines)).toEqual(['bugsee: navigationCapture dropped 5']);
-      await vi.advanceTimersByTimeAsync(1500);
+      await vi.advanceTimersByTimeAsync(1500); // past the one-second window; it refills only 15 of the bucket's 50 tokens, so the 5 below relies on the new launch renewing it
       expect(drops(lines)).toHaveLength(1); // nothing is left pending after the stop
       await up(bugsee, mock);
       for (let i = 0; i < 55; i++) host.history.pushState(null, '', `/b${i}`); // 5 refused in the new launch, not 10

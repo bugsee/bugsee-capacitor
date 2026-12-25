@@ -47,7 +47,7 @@ android {
 // builds that upload), so the facade can warn at launch when the app is launched with another token. The token is never written: only the
 // first 16 hex characters of its SHA-256. Only a build that applies the Bugsee Gradle plugin (`com.bugsee.android.gradle`, in any project of
 // the build) uploads anything, so only then is anything recorded. The token comes from `app_token` in android/bugsee.properties, the only
-// one of the plugin's token sources that this script can read (by default the plugin reads the `bugsee { }` block first, then the file, and last a manifest meta-data entry; the order can be changed in the plugin's configuration). The template placeholder token counts as no token, as for the plugin.
+// one of the plugin's token sources that this script can read (by default the plugin reads the `bugsee { }` block first, then the file, and last a manifest meta-data entry; the plugin can be configured to read the file first, which then wins over the block). The template placeholder token counts as no token, as for the plugin.
 // BUGSEE_APP_TOKEN is NOT used: the plugin has no environment lookup, it reaches it only if the app's
 // `bugsee { }` block passes it on, which this script cannot see (and the same variable often holds the iOS token). Nothing is recorded when
 // the variable is set to another token than the file's (the block may then use it), when per-variant tokens (`variant.<name>.app_token`)

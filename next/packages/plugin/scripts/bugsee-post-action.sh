@@ -160,7 +160,8 @@ note "registering the build with $cli"
 
 rc=0
 stage=running
-"$cli" xcode post-action --force-foreground >"$out_file" 2>&1 &
+# The CLI gets the default SIGPIPE back (this script ignores it); `exec` keeps the pid, which the watchdog checks.
+( trap - PIPE; exec "$cli" xcode post-action --force-foreground ) >"$out_file" 2>&1 &
 pid=$!
 # The watchdog is a subshell with no output of its own (an orphaned `sleep` must not hold Xcode's pipe open). When the limit passes it leaves a
 # marker file, asks the CLI and what it started to stop and, after a short grace period, forces them.

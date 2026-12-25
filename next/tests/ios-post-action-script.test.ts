@@ -1,14 +1,23 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 // The scheme post-action helper shipped in the package (#100): no token, no CLI and a failing registration are all non-events for the archive.
 const SCRIPT = resolve(__dirname, '../packages/plugin/scripts/bugsee-post-action.sh');
 const SECRET = 'BGSAPT:11111111-2222-3333-4444-555555555555';
 
 const roots: string[] = [];
+// Scripts started with spawn(): a test that fails before it ends them must not leave them (and their CLIs and watchdogs) running.
+const spawned: ChildProcess[] = [];
+const track = (child: ChildProcess): ChildProcess => {
+  spawned.push(child);
+  return child;
+};
+afterEach(() => {
+  for (const c of spawned.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL');
+});
 afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 function stub(path: string, body = '', exit = 0): void {
@@ -245,7 +254,7 @@ describe('bugsee-post-action.sh', () => {
       stub(join(s.bin, 'bugsee-cli'), '"$(dirname "$0")/inner"');
       const tmp = join(dirname(s.temp), 'tmp');
       const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: tmp, BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log, BUGSEE_POST_ACTION_TIMEOUT: '1' };
-      const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
+      const child = track(spawn(shell, [SCRIPT], { env, stdio: 'ignore' }));
       const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
       // The watchdog leaves a marker in the script's work folder when the limit has passed: signal right then, inside the grace period.
       const marked = () => readdirSync(tmp).some((d) => existsSync(join(tmp, d, 'timeout')));
@@ -270,7 +279,7 @@ describe('bugsee-post-action.sh', () => {
       const s = setup();
       stub(join(s.bin, 'bugsee-cli'), 'echo "CLI progress"\necho $$ > "$STUB_LOG.pid"\n/bin/sleep 30 &\necho $! > "$STUB_LOG.grand"\nwait');
       const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log, BUGSEE_POST_ACTION_TIMEOUT: timeout };
-      const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
+      const child = track(spawn(shell, [SCRIPT], { env, stdio: 'ignore' }));
       const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
       // The CLI has started and, with a limit, the watchdog is sleeping (the shim logged it).
       for (let i = 0; i < 200 && !(existsSync(`${s.log}.pid`) && existsSync(`${s.log}.grand`) && (timeout === '0' || s.sleeps().length > 0)); i++) await new Promise((r) => setTimeout(r, 50));
@@ -295,7 +304,7 @@ describe('bugsee-post-action.sh', () => {
       writeFileSync(join(s.bin, 'ps'), '#!/bin/sh\n/bin/sleep 1.5\nexec /bin/ps "$@"\n', { mode: 0o755 });
       stub(join(s.bin, 'bugsee-cli'), 'echo finished > "$STUB_LOG.finished"');
       const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: join(dirname(s.temp), 'tmp'), BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log };
-      const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
+      const child = track(spawn(shell, [SCRIPT], { env, stdio: 'ignore' }));
       const exited = new Promise<number | null>((done) => child.on('exit', (code) => done(code)));
       for (let i = 0; i < 200 && !existsSync(`${s.log}.finished`); i++) await new Promise((r) => setTimeout(r, 20));
       await new Promise((r) => setTimeout(r, 300));
@@ -313,7 +322,7 @@ describe('bugsee-post-action.sh', () => {
       const tmp = join(dirname(s.temp), 'tmp');
       stub(join(s.bin, 'bugsee-cli'), 'echo $$ > "$STUB_LOG.pid"\n/bin/sleep 4');
       const env = { PATH: `${s.bin}:/usr/bin:/bin`, HOME: s.temp, SRCROOT: s.srcroot, PROJECT_TEMP_DIR: s.temp, TMPDIR: tmp, BUGSEE_APP_TOKEN: SECRET, BUGSEE_DSYM_EXTRA_PATH: '', STUB_LOG: s.log, BUGSEE_POST_ACTION_TIMEOUT: '1' };
-      const child = spawn(shell, [SCRIPT], { env, stdio: 'ignore' });
+      const child = track(spawn(shell, [SCRIPT], { env, stdio: 'ignore' }));
       const exited = new Promise<number | null>((done) => child.on('exit', (code, signal) => done(signal === 'SIGKILL' ? -9 : code)));
       for (let i = 0; i < 200 && !existsSync(`${s.log}.pid`); i++) await new Promise((r) => setTimeout(r, 20));
       const cli = Number(readFileSync(`${s.log}.pid`, 'utf8'));

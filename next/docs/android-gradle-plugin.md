@@ -107,14 +107,14 @@ the Kotlin Gradle plugin on the build classpath, **even in a Java-only app**; wi
 By default the plugin uploads to the production Bugsee API. To send the mapping, native symbols and build information to another backend (a staging
 or self-hosted one), set `endpoint` in the `bugsee { }` block to that backend's base URL. Use the token of an application that exists on that backend.
 
-Put these settings in a `bugsee { }` block of your own, below the closing `bugsee gradle plugin` comment of the generated block (Gradle merges
+If you wrote the block by hand (steps 2 and 3), put these settings in it. If you used `npx bugsee-capacitor setup`, put them in a `bugsee { }` block of your own, below the closing `bugsee gradle plugin` comment of the generated block (Gradle merges
 several blocks for the same extension; a later `endpoint = '...'` beats the generated line, so use either the variable or a fixed `endpoint`, not both): `npx bugsee-capacitor setup --android` replaces everything between its two comments on every run, and `--undo` removes it.
 
 ```groovy
 bugsee {
     endpoint = 'https://<backend base URL>'
     ndk {
-        enabled = true
+        enabled = true            // already set by the generated block
         allBuildTypes = true      // native symbols are uploaded only for non-debuggable build types unless this is set
     }
     buildInfo {
@@ -134,13 +134,13 @@ bugsee {
   if (bugseeEndpoint != null && !bugseeEndpoint.trim().isEmpty()) endpoint = bugseeEndpoint.trim()
   ```
 
-- **Debuggable build types** (`debug`, or any build type with `debuggable true`): the mapping upload is not skipped, but the native symbols
+- **Debuggable build types** (build types with `debuggable true`, which includes the default `debug`): the mapping upload is not skipped, but the native symbols
   (`ndk { allBuildTypes = true }`) and the build information (`buildInfo { allBuildTypes = true }`) are, each unless its switch is set. A
   minified build that has to be checked end to end against another backend, and is debuggable so that the app can send runtime reports there, needs both.
 - **Without editing the build file:** `android/bugsee.properties` (the file of step 3) accepts `plugin.endpoint=<base URL>`, `plugin.ndk.allBuildTypes=true` and
   `plugin.buildInfo.allBuildTypes=true`. A value in the `bugsee { }` block wins over the file, so with `BUGSEE_ENDPOINT` set the generated block's endpoint
   overrides `plugin.endpoint`.
-- For a debuggable variant the uploads run with the `assemble<Variant>` / `bundle<Variant>` tasks; a task that only installs a debug build (`installDebug`, Android Studio's Run) does not trigger them.
+- For a debuggable variant the uploads run with the `assemble<Variant>` / `bundle<Variant>` tasks; a task that only installs a debug build (`installDebug`) does not trigger them.
 - `endpoint` changes only where the build uploads. It does not change where the app sends its reports; that is the development endpoint of a debuggable app (manifest meta-data `com.bugsee.capacitor.DEBUG_ENDPOINT`, see [`bridge-contract.md`](bridge-contract.md)); a release build ignores it.
 - Do not point a build that carries a real production token at a test backend, or the other way round.
 

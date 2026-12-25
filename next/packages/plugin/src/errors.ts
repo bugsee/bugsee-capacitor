@@ -147,7 +147,7 @@ function locationFrame(line: string): Frame | undefined {
   const fileLike = /^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(afterFirst) || matchesAt(SCHEME_AT, text, 0);
   const queryBoundary = queryAfterFirst < 0 || !fileLike ? Infinity : firstAt + 1 + queryAfterFirst;
   for (let i = firstAt; i >= 0; i = text.indexOf('@', i + 1)) {
-    if (matchesAt(SCHEME_AT, text, i + 1) && (i === firstAt || i < queryBoundary)) return cutAt(i);
+    if (matchesAt(SCHEME_AT, text, i + 1) && i < queryBoundary) return cutAt(i);
   }
   // a line that starts with a `scheme://` and has no `@scheme://` is a file with no function of its own
   if (matchesAt(SCHEME_AT, text, 0)) return { function: '', file: cut(text, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };

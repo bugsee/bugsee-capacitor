@@ -822,12 +822,14 @@ describe('Bugsee.secure()', () => {
     expect(publishes(s.mock).every((p) => p.rects.length === 2)).toBe(true);
     handle.release();
     s.bugsee.secure(s.doc.make([9, 9, 10, 10]) as never);
+    s.bugsee.setSecureRectangles([{ x: 20, y: 20, width: 1, height: 1 }]);
+    s.doc.attach(s.doc.make([30, 30, 31, 31], { 'data-bugsee-secure': '' }));
     s.doc.flushObservers();
     await flushMicrotasks();
-    expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [9, 9, 10, 10]]);
+    expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [9, 9, 10, 10], [20, 20, 21, 21], [30, 30, 31, 31]]);
     delete s.mock.rejects['stop'];
     await launched(s);
-    expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [9, 9, 10, 10]]);
+    expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [9, 9, 10, 10], [20, 20, 21, 21], [30, 30, 31, 31]]);
   });
 
   it('a failed clean-up stop of a failed launch does not publish an empty set either', async () => {
@@ -837,7 +839,13 @@ describe('Bugsee.secure()', () => {
     s.mock.rejects['stop'] = { code: 'bugsee.stop.failed' };
     await expect(s.bugsee.launch(TOKEN)).rejects.toBeDefined();
     await flushMicrotasks();
+    expect(publishes(s.mock).length).toBeGreaterThan(0);
     expect(publishes(s.mock).every((p) => p.rects.length === 1)).toBe(true);
+    // the kept runtime still follows the requests
+    s.bugsee.secure(s.doc.make([9, 9, 10, 10]) as never);
+    s.doc.flushObservers();
+    await flushMicrotasks();
+    expect(lastMain(s.mock)!.rects).toEqual([[1, 1, 2, 2], [9, 9, 10, 10]]);
   });
 
   it('rejects what it cannot measure with a code only, and logs the code only', () => {

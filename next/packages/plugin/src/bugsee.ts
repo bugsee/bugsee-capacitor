@@ -300,8 +300,8 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * `await stop()` and then call launch() (or call `relaunch()`). A launch called while stop() is still running waits for it.
    *
    * If an earlier native stop failed, the SDK is still running: launch() first tries that stop again (shared with any concurrent
-   * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (or `bugsee.launch.failed`, for a launch made during a failed launch's clean-up while a later stop() was called, which then retries the stop) (normally
-   * `bugsee.stop.failed`) and native launch is not called, so the SDK is never started over a running one. The stop's code is used
+   * stop()). If the stop fails again, or a stop the launch waited for fails, launch() rejects with the stop's code (normally
+   * `bugsee.stop.failed`; `bugsee.launch.failed` for a launch made during a failed launch's clean-up while a later stop() was called, which then retries the stop) and native launch is not called, so the SDK is never started over a running one. The stop's code is used
    * rather than `bugsee.launch.failed` because stopping is what has to succeed before a retry.
    *
    * A blackout the app asked for that the SDK lost to a stop the facade made itself is asked for again just before the native launch; if that
@@ -345,7 +345,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * in use, it rejects `bugsee.deleteCollectedData.failed` and nothing is deleted. Crashes not yet reported are kept.
    */
   deleteCollectedDataOnDevice(options?: DeleteOptions): Promise<void>;
-  /** Last status derived from native events; undefined before a launch, after a failed launch whose clean-up stopped the SDK, and once a stop has completed (a failed native stop keeps the status of the SDK that still runs). */
+  /** Last status derived from native events; undefined before a launch, after a failed launch (unless its clean-up stop failed), and once a stop has completed (a failed native stop keeps the status of the SDK that still runs). */
   getStatus(): SdkStatus | undefined;
 }
 

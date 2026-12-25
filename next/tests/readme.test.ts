@@ -1,7 +1,7 @@
 // Drift guard for the root README.md. It checks: the rows of its version table and the version texts of its install section against
 // versions.json and the pinned build files; the minimums it states for the Gradle plugin against the setup command; the package state it states
 // (private, 0.0.0); that every `Bugsee.<name>(` of its API overview is a function of the facade; and that every relative link and every
-// code-formatted `next/` path exists. Other prose is not checked.
+// code-formatted `next/` path exists; and that version.txt (which example/README.md and MIGRATION_PLAN.md point to) still names the legacy Gradle plugin pin. Other prose is not checked.
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -40,8 +40,9 @@ describe('README.md matches the pinned files', () => {
     expect(row('Bugsee Android Gradle plugin (')).toContain(`| ${pins.android.gradlePlugin} |`);
     // Every dotted version number on a line that names the plugin (`com.bugsee.android.gradle`, "Gradle plugin") must be the pin; the
     // minimums on those lines (AGP 8.6.0, Gradle 8.7) are the setup command's and are checked in the next test.
-    const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Android Gradle plugin|Gradle plugin/.test(l) && !/8\.6\.0|8\.7/.test(l));
-    const versions = lines.flatMap((l) => [...l.matchAll(/\b\d+\.\d+\.\d+\b/g)].map((m) => m[0]));
+    const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Android Gradle plugin|Gradle plugin/.test(l));
+    const withoutMinimums = (l: string): string => l.replace(/(?:older than|Android Gradle plugin) 8\.6\.0|Gradle 8\.7(?![\d.])/g, '');
+    const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+\.\d+(?![\d.])/g)].map((m) => m[0]));
     expect(versions.length).toBeGreaterThan(1);
     for (const v of versions) expect(v).toBe(pins.android.gradlePlugin);
   });

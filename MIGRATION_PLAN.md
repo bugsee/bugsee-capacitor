@@ -1,6 +1,6 @@
 # Bugsee Cordova → Capacitor Migration Plan
 
-> **Historical.** This is the original plan for the legacy plugin at the repository root, written when it wrapped iOS SDK 6.1.2 and Android SDK 6.0.2;
+> **Historical.** This is the original plan for the legacy plugin at the repository root, written for migrating the Cordova plugin v7.0.1 (iOS SDK 6.1.2, Android SDK 6.0.2);
 > the versions below are those of that moment, not current ones. The legacy plugin's current pins are in [`version.txt`](version.txt). The current
 > SDK, its versions and its setup are in the [README](README.md) and under [`next/docs`](next/docs).
 

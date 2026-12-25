@@ -19,8 +19,9 @@ What the package does is described in [`next/docs/status.md`](next/docs/status.m
 
 ## Versions
 
-All pinned in [`next/versions.json`](next/versions.json), the one place they are set (`next/tests/pins.test.ts` fails when a copy disagrees,
-and `next/tests/readme.test.ts` fails when the versions, minimums and links in the tables, lists and API overview of this README disagree with the pinned files and the facade).
+All pinned in [`next/versions.json`](next/versions.json), the one source of truth (`next/tests/pins.test.ts` fails when a copy disagrees,
+and `next/tests/readme.test.ts` checks this version table, the version texts of the install section, the Gradle plugin minimums, the names in the API
+overview and the links against the pinned files and the facade; other prose is not checked).
 
 | What | Version |
 |---|---|
@@ -84,7 +85,8 @@ script build file); the docs below give the manual steps (the Bugsee Gradle plug
   [`next/docs/ios-dsym-upload.md`](next/docs/ios-dsym-upload.md) and [`next/docs/ios-build-registration.md`](next/docs/ios-build-registration.md).
 - **JavaScript source maps** (build plugins from the public `bugsee/bugsee-javascript` repository; stamp, upload, delete before `cap sync`):
   [`next/docs/source-maps.md`](next/docs/source-maps.md).
-- **Build token check** (a launch-time warning when the token you launch with differs from the one the build uploads for):
+- **Build token check** (the build records a fingerprint of the token it uploads for and `launch()` compares it with its own; the mismatch line goes only to a
+  diagnostic sink, which the default `Bugsee` import does not have, so read the doc for what is visible to an app today):
   [`next/docs/build-token-check.md`](next/docs/build-token-check.md).
 
 ## Use it

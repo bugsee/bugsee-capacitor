@@ -392,6 +392,11 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('/users/:id?@/assets/a.js:1:2')).toEqual([{ function: '/users/:id?', file: '/assets/a.js', line: 1, column: 2 }]);
     expect(parseStack('foo@/bar@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'foo@/bar', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
   });
+  it('a name that holds @ before a blob: or upper-case scheme file; documented limit: a path-only file with an @scheme:// in its query', () => {
+    expect(parseStack('x@y@blob:https://h/uuid:1:2')).toEqual([{ function: 'x@y', file: 'blob:https://h/uuid', line: 1, column: 2 }]);
+    expect(parseStack('x@y@CAPACITOR://localhost/a.js:1:2')).toEqual([{ function: 'x@y', file: 'CAPACITOR://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('f@/a.js?r=x@https://y:1:2')).toEqual([{ function: 'f@/a.js?r=x', file: 'https://y', line: 1, column: 2 }]);
+  });
   it('documented limit: a function name that holds @scheme:// is cut inside the name', () => {
     expect(parseStack('a@https://x@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a', file: 'https://x@capacitor://localhost/a.js', line: 1, column: 2 }]);
   });

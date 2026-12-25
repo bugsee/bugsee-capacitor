@@ -46,7 +46,10 @@ final class ReportHandlerState {
     static let after = 2
 
     private let lock = NSLock()
-    private var marker: ReportHandlerMarker
+    /// Serialises the marker writes, outside `lock`: the SDK's callback reads the phases under `lock` and must not wait for the preferences.
+    /// Two writes cannot interleave, and the later one always carries the newest value.
+    private let writeLock = NSLock()
+    private let marker: ReportHandlerMarker
     private var value: Int
     /// The page that last called `set`; 0 when none did in this process.
     private var registeredPage = 0
@@ -59,22 +62,29 @@ final class ReportHandlerState {
     }
 
     func set(_ mask: Int, page: Int) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         value = mask
         registeredPage = page
         sets += 1
-        marker.save(mask)
+        lock.unlock()
+        writeMarker()
+    }
+
+    /// Writes what the phases are now, outside `lock`.
+    private func writeMarker() {
+        writeLock.lock(); defer { writeLock.unlock() }
+        marker.save(phases)
     }
 
     /// The grace after a JS `launch` has ended: when no page set a handler in that time (neither the page that launched, as before the launch or
     /// since, nor a page it was reloaded into), none is wanted: the app has since removed it. Until then the phases of the run before stay, so a
     /// report made while the page is still setting its handler is stripped. `setsAtLaunch` is `setCount` when the launch was made.
     func clearUnless(page: Int, setsAtLaunch: Int) {
-        lock.lock(); defer { lock.unlock() }
-        if registeredPage != page && sets == setsAtLaunch && value != 0 {
-            value = 0
-            marker.save(0)
-        }
+        lock.lock()
+        guard registeredPage != page && sets == setsAtLaunch && value != 0 else { lock.unlock(); return }
+        value = 0
+        lock.unlock()
+        writeMarker()
     }
 
     var setCount: Int { lock.lock(); defer { lock.unlock() }; return sets }

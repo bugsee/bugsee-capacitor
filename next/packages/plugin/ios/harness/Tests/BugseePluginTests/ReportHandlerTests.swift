@@ -203,6 +203,32 @@ final class ReportHandlerTests: XCTestCase {
         XCTAssertEqual(sent.events[3].deadlineMs, 20_000)
     }
 
+    func testTheMarkerIsWrittenOutsideTheStateLock() {
+        final class Probe: ReportHandlerMarker {
+            var state: ReportHandlerState?
+            var phasesReadableDuringSave: [Bool] = []
+            var saved: [Int] = []
+            func load() -> Int { 0 }
+            func save(_ phases: Int) {
+                // The SDK's callback reads `phases` under the state's lock: it must not be held while the preferences are written.
+                let done = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async { _ = self.state?.phases; done.signal() }
+                phasesReadableDuringSave.append(done.wait(timeout: .now() + 5) == .success)
+                saved.append(phases)
+            }
+        }
+        let probe = Probe()
+        let fresh = ReportHandlerState(marker: probe)
+        probe.state = fresh
+        fresh.set(ReportHandlerState.before, page: 1)
+        fresh.set(3, page: 1)
+        XCTAssertEqual(probe.phasesReadableDuringSave, [true, true])
+        XCTAssertEqual(probe.saved, [ReportHandlerState.before, 3])
+        fresh.clearUnless(page: 2, setsAtLaunch: fresh.setCount)
+        XCTAssertEqual(probe.phasesReadableDuringSave, [true, true, true])
+        XCTAssertEqual(probe.saved.last, 0)
+    }
+
     func testADeliveryWhoseWindowIsUsedUpByTheOnesBeforeItIsStrippedNotAsked() {
         pipeline.setPhases(before: true, after: true)
         var done = 0

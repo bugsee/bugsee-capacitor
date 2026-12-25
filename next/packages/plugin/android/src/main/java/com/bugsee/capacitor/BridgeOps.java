@@ -1011,12 +1011,64 @@ final class BridgeOps {
         });
     }
 
-    /** What the pipeline reads for its deadline: the option the host or the SDK holds, or null when it cannot be read. */
+    private static final java.util.regex.Pattern PLAIN_NUMBER = java.util.regex.Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?");
+
+    /**
+     * What the pipeline reads for its deadline: the SDK's per-callback timeout in seconds: a number, or plain numeric text (a host may supply the option as text; a number that is not whole is read as the lower whole number, at least 1). Absent: null (the default).
+     * Present but neither (not a number, not plain numeric text, NaN): {@link ReportHandlerPipeline#OPTION_UNPARSEABLE}, because the SDK may then wait less than native assumes, so native takes a short window.
+     */
     private Integer handlerTimeoutSeconds() {
         final Map<String, ?> options = sdk.getLaunchOptions();
-        final Object value = options == null ? null : options.get(HANDLER_TIMEOUT_OPTION);
-        final Long whole = value instanceof Number ? PayloadJson.integral(value) : null;
-        return whole == null || whole > Integer.MAX_VALUE || whole < Integer.MIN_VALUE ? null : Integer.valueOf(whole.intValue());
+        final Object raw = options == null ? null : options.get(HANDLER_TIMEOUT_OPTION);
+        if (raw == null) {
+            return null;
+        }
+        final double d;
+        if (raw instanceof CharSequence) {
+            final String text = raw.toString().trim();
+            if (!PLAIN_NUMBER.matcher(text).matches()) {
+                return ReportHandlerPipeline.OPTION_UNPARSEABLE;
+            }
+            try {
+                d = Double.parseDouble(text);
+            } catch (final NumberFormatException e) {
+                return ReportHandlerPipeline.OPTION_UNPARSEABLE;
+            }
+        } else if (raw instanceof Number) {
+            d = ((Number) raw).doubleValue();
+        } else {
+            return ReportHandlerPipeline.OPTION_UNPARSEABLE;
+        }
+        if (Double.isNaN(d)) {
+            return ReportHandlerPipeline.OPTION_UNPARSEABLE;
+        }
+        double whole = d;
+        final boolean underflow = d == 0.0 && raw instanceof CharSequence && isPositiveText(raw.toString().trim());
+        if (underflow) {
+            whole = 1.0; // a positive text that underflows to 0 is a fraction of a second, like 0.5
+        } else if (!Double.isInfinite(d) && d != Math.rint(d)) {
+            // Not a whole number: the SDK may round it down, so native takes the lower whole number (an option under 2 s leaves under a second after its margin: stripped at once).
+            whole = d < 0 ? Math.floor(d) : Math.max(1.0, Math.floor(d)); // negative: the default, as for a whole negative
+        }
+        final Long integral = PayloadJson.integral(whole);
+        return integral == null || integral > Integer.MAX_VALUE || integral <= Integer.MIN_VALUE ? null : Integer.valueOf(integral.intValue());
+    }
+
+    /** Plain numeric text (already matched by {@link #PLAIN_NUMBER}) that is positive: no minus sign and a non-zero digit before any exponent. */
+    private static boolean isPositiveText(final String text) {
+        if (text.startsWith("-")) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            final char c = text.charAt(i);
+            if (c == 'e' || c == 'E') {
+                return false;
+            }
+            if (c >= '1' && c <= '9') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The shared deadline thread, for the pieces that arm a timer without owning a {@link BridgeOps}. */

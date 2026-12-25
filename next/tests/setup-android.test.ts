@@ -170,6 +170,22 @@ describe('patchAppGradle', () => {
     expect(out).not.toMatch(/appToken\(['"]/);
     expect(out).not.toContain('app_token');
   });
+  it('reads an optional endpoint from the environment, set only when present, and never writes one', () => {
+    const out = patchAppGradle(APP_GRADLE);
+    expect(out).toContain("def bugseeEndpoint = System.getenv('BUGSEE_ENDPOINT')");
+    expect(out).toContain('if (bugseeEndpoint != null && !bugseeEndpoint.trim().isEmpty()) endpoint = bugseeEndpoint.trim()');
+    expect(out).not.toMatch(/endpoint\s*=\s*['"]/);
+    expect(out).not.toMatch(/https?:\/\//);
+    expect(patchAppGradle(out)).toBe(out);
+    expect(unpatchAppGradle(out)).toBe(APP_GRADLE);
+  });
+  it('replaces a block an earlier version wrote (token only) with the current one, and undoes it', () => {
+    const out = patchAppGradle(APP_GRADLE);
+    const old = out.replace(/    \/\/ To upload to another[^\n]*\n.*bugseeEndpoint[^\n]*\n.*bugseeEndpoint[^\n]*\n/, '');
+    expect(old).not.toContain('BUGSEE_ENDPOINT');
+    expect(patchAppGradle(old)).toBe(out);
+    expect(unpatchAppGradle(old)).toBe(APP_GRADLE);
+  });
   it('refuses a file that is not an application build file, an unterminated block and an apply line on the last line', () => {
     expect(() => patchAppGradle("apply plugin: 'com.android.library'")).toThrow(SetupRefusal);
     expect(() => patchAppGradle("plugins { id 'com.android.application' }\n")).toThrow(/by hand/);

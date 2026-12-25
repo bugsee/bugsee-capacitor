@@ -145,6 +145,7 @@ describe.each(['capacitor6', 'capacitor8'] as const)('%s project', (name) => {
     expect(existsSync(join(root, 'android/bugsee.properties'))).toBe(false);
     expect(r.stdout).toContain('android/bugsee.properties');
     expect(r.stdout).toContain('BUGSEE_APP_TOKEN');
+    expect(r.stdout).toContain('BUGSEE_ENDPOINT');
   });
 
   it('writes the Gradle plugin lines and the post-action, no dSYM phase, by default', () => {

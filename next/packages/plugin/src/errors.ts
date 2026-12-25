@@ -114,10 +114,12 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * userinfo no longer puts part of the file into `function`. Any other line is cut at the first `@` followed by a `/` path when the text
  * before it holds no `?` or `#` (a query may hold `@/`), and otherwise at its first `@`. The userinfo of a URL is kept as written.
  *
- * Not told apart: an `@` in a relative or path-only file name (`a.js?u=a@b:1:2`, `/a.js?u=a@b:1:2`, `f@a.js?u=x@https://y:1:2`), in a URL without `//` (`data:`,
+ * Not told apart: an `@` in a relative or path-only file name (`a.js?u=a@b:1:2`, `/a.js?u=a@b:1:2`), in a URL without `//` (`data:`,
  * `about:`, `javascript:`) when no `@` comes before it, or in a line with leading whitespace or a BOM (engines do not indent these
- * frames); the text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped. Also not
- * told apart: in a file with no function, an `@` followed by a `scheme://` in the query or fragment (`https://h/a.js?r=a@https://x:1:2`, the query
+ * frames); the text before the `@` is then read as the function, so a query there reaches `function`, which is not stripped. A relative
+ * file name with an earlier `@` and an `@scheme://` in its query (`f@a.js?u=x@https://y:1:2`) is cut at that later `@`, so the query
+ * reaches `function` too. Also not told apart: in a file with no function, an `@` followed by a `scheme://` in the query or fragment
+ * (`https://h/a.js?r=a@https://x:1:2`, the query
  * then reaches `function`); a function name that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`), which is cut inside the
  * name; a function name that holds an `@` and then something that looks like a location with a `?` or `#`
  * (`a@b:c?d@capacitor://...`), which is cut at its first `@` (its file is then wrong too: `@/foo?bar@capacitor://localhost/a.js` gives the
@@ -146,9 +148,7 @@ function locationFrame(line: string): Frame | undefined {
   // name like `a@b?c`, the `?` is part of the name
   const fileLike = /^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(afterFirst) || matchesAt(SCHEME_AT, text, 0);
   const queryBoundary = queryAfterFirst < 0 || !fileLike ? Infinity : firstAt + 1 + queryAfterFirst;
-  for (let i = firstAt; i >= 0; i = text.indexOf('@', i + 1)) {
-    if (matchesAt(SCHEME_AT, text, i + 1) && i < queryBoundary) return cutAt(i);
-  }
+  for (let i = firstAt; i >= 0 && i < queryBoundary; i = text.indexOf('@', i + 1)) if (matchesAt(SCHEME_AT, text, i + 1)) return cutAt(i);
   // a line that starts with a `scheme://` and has no `@scheme://` is a file with no function of its own
   if (matchesAt(SCHEME_AT, text, 0)) return { function: '', file: cut(text, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
   // a query or fragment may hold `@/`: a `/` path counts only before the first `?` or `#`

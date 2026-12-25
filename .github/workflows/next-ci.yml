@@ -384,7 +384,7 @@ jobs:
             section "$t" | grep 'Connection refused' >/dev/null || { echo "$t did not try the unreachable endpoint"; exit 1; }
           done
           section uploadBugseeReleaseApk | grep '127.0.0.1:9' >/dev/null || { echo "uploadBugseeReleaseApk did not try the unreachable endpoint"; exit 1; }
-          if grep -oiE '[a-z0-9.-]*bugsee\.com[a-z0-9.-]*' "$RUNNER_TEMP/minified.log" | sed 's/\.$//' | grep -Eix '([a-z0-9-]+\.)*bugsee\.com' | grep -vix 'download\.bugsee\.com'; then echo "the build contacted a Bugsee host"; exit 1; fi
+          if grep -oiE '[a-z0-9.-]*bugsee\.com[a-z0-9.-]*' "$RUNNER_TEMP/minified.log" | sed 's/\.$//' | grep -Eix '([a-z0-9-]+\.)*bugsee\.com' | grep -vix 'download\.bugsee\.com'; then echo "the build log names a Bugsee host other than download.bugsee.com (above): a connection that bypassed the endpoint, or a message that mentions one"; exit 1; fi
 
   playground-ios:
     needs: changes

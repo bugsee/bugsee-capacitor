@@ -334,6 +334,12 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
   });
   it('documented limits: a relative or blob: file name with an @ is read with the text before it as the function', () => {
     expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('a.js#x@y:1:2')).toEqual([{ function: 'a.js#x', file: 'y', line: 1, column: 2 }]);
+    expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
+    // a name that starts like a location is read as the file
+    expect(parseStack('/x@https://h/a.js:1:2')).toEqual([{ function: '', file: '/x@https://h/a.js', line: 1, column: 2 }]);
+    // V8 lines never take this path
+    expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('blob:https://h/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:https://h/uuid?u=a', file: 'b', line: 1, column: 2 }]);
   });
   it('parseStack handles ?v=123, #hash and both together in V8 and JavaScriptCore stacks', () => {

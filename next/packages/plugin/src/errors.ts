@@ -111,6 +111,7 @@ function locationFrame(line: string): Frame | undefined {
   if (m === null) return undefined;
   const fn = m[1];
   if (fn !== undefined && LOCATION_START.test(fn)) {
+    // always matches when LOCATION_FRAME did (same tail); the null check is for the type only
     const bare = BARE_LOCATION_FRAME.exec(line);
     if (bare !== null) return { function: '', file: cut(bare[1] ?? '', MAX_FRAME_TEXT), line: position(bare[2]), column: position(bare[3]) };
   }

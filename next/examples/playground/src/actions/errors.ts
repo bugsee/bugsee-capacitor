@@ -29,7 +29,7 @@ export const errorActions: ReadonlyArray<Action<ErrorsApi>> = [
     id: 'unhandled',
     title: 'Log an unhandled exception',
     call: "Bugsee.logUnhandledException(new Error('Unhandled demo error'))",
-    expect: 'An ERROR report (not a crash report, so it never takes the run's single crash slot, #193) appears for the error, with the unhandled signature (always, whatever the global capture choice).',
+    expect: 'An ERROR report (not a crash report, so it never takes the single crash slot of the run, #193) appears for the error, with the unhandled signature (always, whatever the global capture choice).',
     run: async (api) => (await api.logUnhandledException(new Error('Unhandled demo error')), done()),
   },
   {

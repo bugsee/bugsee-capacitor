@@ -686,7 +686,8 @@ describe('Bugsee.logException and logUnhandledException', () => {
     await bugsee.logUnhandledException(e);
     const p = payload(mock, 'logException');
     expect(Object.keys(p).sort()).toEqual(['document']);
-    expect(JSON.parse(p.document).signature).toMatch(/^[0-9a-f]{40}$/);
+    expect(p.document).toBe(buildPayload(e, false).document);
+    expect(p.document).not.toBe(buildPayload(e, true).document);
   });
   it('logUnhandledException rejects with its own code, also when the bridge rejects as logException, and names itself in the diagnostic', async () => {
     const lines: string[] = [];

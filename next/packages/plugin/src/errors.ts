@@ -357,7 +357,7 @@ function documentText(subject: unknown, handled: boolean, skipFrames: number): s
   return toJsonText({ name: full.name, message: cut(full.message, 256), frames: [], signature: full.signature });
 }
 
-/** The bridge payload for any thrown value (A43). `handled` only separates the signatures; native learns it from the method called. */
+/** The bridge payload for any thrown value (A43). `handled` only separates the signatures; which SDK entry point is used (error or crash report) is decided by the bridge method called (A55). */
 export function buildPayload(subject: unknown, handled: boolean, options?: ExceptionOptions): ExceptionPayload {
   const domain = options?.domain;
   const skip = options?.skipFrames;

@@ -857,6 +857,7 @@ describe('Bugsee console capture (facade)', () => {
     }
   });
   it('a relaunch does not carry the dropped count of the earlier launch into the new one', async () => {
+    // The count is cleared when it is reported (at the stop), not at launch; the once-a-second window of the diagnostic is shared across launches.
     fakeTimers();
     try {
       quietConsole();

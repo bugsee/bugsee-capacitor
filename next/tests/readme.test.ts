@@ -40,7 +40,7 @@ describe('README.md matches the pinned files', () => {
     expect(row('Bugsee Gradle plugin for Android (')).toContain(`| ${pins.android.gradlePlugin} |`);
     // Every dotted version number on a line that names the plugin (`com.bugsee.android.gradle`, "Gradle plugin") must be the pin; the
     // minimums on those lines (AGP 8.6.0, Gradle 8.7) are the setup command's and are checked in the next test.
-    const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Gradle plugin/.test(l.replace(/Kotlin Gradle plugin/g, '')));
+    const lines = readme.split('\n').filter((l) => /com\.bugsee\.android\.gradle|Gradle plugin/i.test(l.replace(/Kotlin Gradle plugin/gi, '')));
     const withoutMinimums = (l: string): string => l.replace(/(?:older than|AGP) 8\.6\.0|Gradle 8\.7(?![\d.])/g, '');
     const versions = lines.flatMap((l) => [...withoutMinimums(l).matchAll(/(?<![\d.])\d+\.\d+(?:\.\d+)?(?![\d.])/g)].map((m) => m[0]));
     expect(versions.length).toBeGreaterThan(1);
@@ -74,6 +74,7 @@ describe('README.md matches the pinned files', () => {
     expect(readme).toContain('Node 22.12 or later');
     const pkg = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
     expect(pkg.private).toBe(true);
+    expect(readme).toContain('`"private": true`');
     expect(readme).toContain(`version \`${pkg.version}\``);
     expect(readme.match(/bugsee-capacitor-([0-9.]+)\.tgz/g)).toEqual([`bugsee-capacitor-${pkg.version}.tgz`, `bugsee-capacitor-${pkg.version}.tgz`]);
     expect(readFileSync(join(repo, 'version.txt'), 'utf8')).toContain('ANDROID_GRADLE_PLUGIN_VERSION');

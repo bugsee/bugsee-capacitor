@@ -166,7 +166,7 @@ options and then do nothing; the web platform as a whole is listed as not starte
   (`production` keeps logging on in every build; that this stops the native copy has not been checked on a device); see A13 in
   [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md).
 - Network filters: `setNetworkFilter` applies to the requests the wrapper records from the WebView (`fetch`, `XMLHttpRequest`, WebSocket). Traffic the native SDK
-  records itself (CapacitorHttp-routed requests, other plugins' native HTTP) passes the native filter if one is set, otherwise the SDK's default sanitizer (when `captureNetworkDefaultSanitizer` is on), and while the SDK's own
+  records itself (CapacitorHttp-routed requests, other plugins' native HTTP) is seen only by the native filter and the SDK's default sanitizer, and while the SDK's own
   in-page capture is active (Android) a page request is also recorded by it without passing the JS filter. For the same reason `captureWebviewNetwork: false` or
   `captureWebviewWebsocket: false` stops only the wrapper's capture and is not a privacy opt-out; `captureNetwork: false` is the off switch for all network capture.
 - Nothing has run against a real token yet; the current verification state is in [`next/docs/status.md`](next/docs/status.md).

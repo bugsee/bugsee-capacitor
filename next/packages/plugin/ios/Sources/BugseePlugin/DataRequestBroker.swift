@@ -6,7 +6,7 @@
 //     (JS measures its own deadline from it); the placement says where the web view sits. With no placement (the web view was
 //     not sampled, or not usably) the SDK is answered nil at once and nothing is emitted;
 //   * binds a request to the page generation (A21) it was placed under: a reply that arrives after the generation moved (a page start
-//     or renderer loss; a replaced web view's first page start) is answered nil, because the placement was sampled from the earlier
+//     or renderer loss; a replaced web view's first page start, when the commit hook is installed in time) is answered nil, because the placement was sampled from the earlier
 //     page or view and the tree would land in the wrong place. The bump comes from the document-start script's own message handler,
 //     which WebKit does not order against the reply's handler, so a reply from the new document can in principle slip through;
 //   * answers every request exactly once (the id is claimed by whoever removes it first);

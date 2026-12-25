@@ -499,6 +499,7 @@ describe('fetch wrapper', () => {
       xhr.open('GET', u);
       xhr.send();
     }
+    for (const u of ['data:text/plain,hi', 'blob:http://localhost/1', 'about:blank']) await (host.fetch as AnyFn)(new URL(u)); // URL objects too
     await settle();
     expect(events).toEqual([]);
     await (host.fetch as AnyFn)('https://ok.example/after'); // the same wrapper still records what it should

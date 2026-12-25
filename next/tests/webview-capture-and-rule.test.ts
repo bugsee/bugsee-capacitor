@@ -113,6 +113,13 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
     it('not opted in: nothing, whatever the keys say', async () => {
       expect(await (await up(platform, { captureBreadcrumbs: true, captureWebviewBreadcrumbs: true }, false)).crumb()).toBe(0);
     });
+    it('a relaunch with new options decides again', async () => {
+      const r = await up(platform, { captureWebviewBreadcrumbs: false }, true);
+      expect(await r.crumb()).toBe(0);
+      await r.bugsee.relaunch({} as never);
+      r.mock.emitLifecycle({ name: 'Launched', data: null });
+      expect(await r.crumb()).toBe(1);
+    });
     it('the WebView key false forbids it, typed and raw', async () => {
       expect(await (await up(platform, { captureWebviewBreadcrumbs: false }, true)).crumb()).toBe(0);
       expect(await (await up(platform, { [`${RAW}capture.webview.breadcrumbs`]: false }, true)).crumb()).toBe(0);
@@ -148,6 +155,17 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
       await r.bugsee.relaunch();
       expect(await r.error()).toBe(0);
     });
+    it('a relaunch with new options decides again, and tears a running capture down', async () => {
+      const r = await up(platform, {}, false);
+      expect(await r.error()).toBe(2);
+      await r.bugsee.relaunch({ captureWebviewErrors: false } as never);
+      r.mock.emitLifecycle({ name: 'Launched', data: null });
+      const before = r.mock.named('logException').length;
+      await r.error();
+      expect(r.mock.named('logException').length).toBe(before);
+      await r.bugsee.relaunch({} as never);
+      expect(await r.error()).toBeGreaterThan(before);
+    });
     it('the explicit logException call is not affected', async () => {
       const r = await up(platform, { captureWebviewErrors: false }, false);
       await r.bugsee.logException(new Error('handled'));
@@ -174,6 +192,11 @@ describe.each(['android', 'ios'] as const)('WebView keys, AND rule (%s)', (platf
       expect(sentOptions).not.toContain('capture.webview');
       await r.bugsee.startBlackout();
       expect(r.mock.named('startBlackout').length).toBeGreaterThan(0);
+      r.mock.calls.length = 0;
+      r.bugsee.setSecureRectangles([{ x: 5, y: 5, width: 1, height: 1 }]); // masking is never gated by the WebView keys
+      await flushMicrotasks();
+      expect(JSON.stringify(r.mock.calls)).toContain('5');
+      expect(r.mock.calls.length).toBeGreaterThan(0);
     });
   });
 });

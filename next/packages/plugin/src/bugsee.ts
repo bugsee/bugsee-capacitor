@@ -336,7 +336,7 @@ export interface BugseeApi extends DataApi, ErrorApi, CaptureApi, ReportApi, Rep
    * network and breadcrumb filters, user identifier (the SDK keeps it, inferred from the published iOS header, which says it is persisted across app restarts; Android not checked, nothing verified on a device). The runtime of the old launch is replaced, so
    * the secure regions the app asked for are applied to the new runtime before its native launch, and an SDK blackout the app asked for is asked for again before the new native launch (the stop ends it in the SDK, and the facade asks again, as a native relaunch would; if that fails the relaunch rejects `bugsee.startBlackout.failed`; an app `stop()` of the launched SDK before the relaunch ended the blackout, so that relaunch starts without one). The native relaunch calls are not used: they would bypass
    * the wrapper's own start and stop (the wrapper channel, the Android startup hold, the page's secure regions).
-   * The console capture is restored by the stop and patched again after the new launch succeeded (decided by the new set's `captureLogs` and level; the app's `setConsoleCapture` choice is kept).
+   * The console capture is restored by the stop and patched again after the new launch succeeded (decided by the new set's `captureLogs`, `captureWebviewLogs` and level; the app's `setConsoleCapture` choice is kept).
    * On a platform without a native SDK it checks the options as `launch()` does, then resolves and does nothing (the facade's one `unsupported` diagnostic, shared with `launch()`).
    */
   relaunch(options?: LaunchOptions): Promise<void>;
@@ -562,7 +562,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   let removeCapture: (() => void) | undefined;
   // The app's choice (A51), read when a captured error is reported, so a change applies to a launch already running.
   let globalErrorsAsCrash = false;
-  // Console capture: the runtime of the running launch (undefined: none), whether that launch allows it (`captureLogs` not false), the
+  // Console capture: the runtime of the running launch (undefined: none), whether that launch allows it (`captureLogs` and `captureWebviewLogs` not false), the
   // app's switch, and the restore function while patched.
   let consoleRuntime: Runtime | undefined;
   let consoleAllowed = true;

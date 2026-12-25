@@ -337,6 +337,8 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('a.js#x@y:1:2')).toEqual([{ function: 'a.js#x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
+    expect(parseStack('\ufeffhttps://h/a.js?u=a@b:1:2')).toEqual([{ function: '\ufeffhttps://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('BLOB:HTTPS://h/a.js?u=a@b:1:2')).toEqual([{ function: 'BLOB:HTTPS://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('blob:null/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:null/uuid?u=a', file: 'b', line: 1, column: 2 }]);
     expect(parseStack('  https://h/a.js?u=a@b:1:2')).toEqual([{ function: '  https://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
   });
@@ -351,6 +353,7 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
   });
   it('a no-function frame with trailing whitespace, and a //< name that is not a location', () => {
     expect(parseStack('https://h/a.js?u=a@b:1:2 \t')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('/</<@https://h/a.js:1:2')).toEqual([{ function: '/</<', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('//<@https://h/a.js:1:2')).toEqual([{ function: '//<', file: 'https://h/a.js', line: 1, column: 2 }]);
   });
   it('documented limit: a function name that starts like a location is read as part of the file', () => {

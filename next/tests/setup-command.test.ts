@@ -154,6 +154,10 @@ describe.each(['capacitor6', 'capacitor8'] as const)('%s project', (name) => {
     setup(root);
     expect(readFileSync(join(root, 'android/build.gradle'), 'utf8')).toContain('bugsee-android-gradle-plugin:4.1.2');
     expect(readFileSync(join(root, 'android/app/build.gradle'), 'utf8')).toContain("apply plugin: 'com.bugsee.android.gradle'");
+    // The generated comment gives the token order as the default one, and says it can be changed.
+    const appGradle = readFileSync(join(root, 'android/app/build.gradle'), 'utf8');
+    expect(appGradle).toContain("By default the plugin's token comes from this block, else android/bugsee.properties, else a com.bugsee.android.APP_TOKEN meta-data entry");
+    expect(appGradle).toContain('the plugin can be configured to read the settings file first');
     const pbx = readFileSync(join(root, 'ios/App/App.xcodeproj/project.pbxproj'), 'utf8');
     expect(pbx).not.toContain('Bugsee');
     expect(readFileSync(join(root, 'ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme'), 'utf8')).toContain('Bugsee: Register the build');

@@ -35,6 +35,7 @@ import org.junit.Test;
 public class TokenFingerprintTest {
     private static final String TOKEN = "BGSAPT:11111111-2222-3333-4444-555555555555";
     private static final String OTHER = "BGSAPT:99999999-8888-7777-6666-555555555555";
+    private static final String PLACEHOLDER = "00000000-0000-4000-8000-000000000000";
     private static final String ASSET = "bugsee_build_token_fingerprint.txt";
     private static final String TASK = ":bugsee-plugin:writeReleaseBugseeTokenFingerprint";
 
@@ -144,6 +145,33 @@ public class TokenFingerprintTest {
     public void anEmptyPerVariantTokenIsNotOne() throws IOException {
         properties("app_token=" + TOKEN + "\nvariant.staging.app_token=\nvariant.beta.app_token=   \n");
         assertEquals(fingerprint(TOKEN), run(true, env()));
+    }
+
+    @Test
+    public void thePlaceholderTokenCountsAsNoToken() throws IOException {
+        properties("app_token=" + PLACEHOLDER);
+        assertNull(run(true, env()));
+        properties("app_token=  " + PLACEHOLDER + "  ");
+        assertNull(run(true, env()));
+    }
+
+    @Test
+    public void aPlaceholderInThePerVariantKeysIsNotAPerVariantToken() throws IOException {
+        properties("app_token=" + TOKEN + "\nvariant.staging.app_token=" + PLACEHOLDER + "\n");
+        assertEquals(fingerprint(TOKEN), run(true, env()));
+    }
+
+    @Test
+    public void aPlaceholderEnvironmentTokenDoesNotSuppressTheFilesToken() throws IOException {
+        properties("app_token=" + TOKEN);
+        assertEquals(fingerprint(TOKEN), run(true, env("BUGSEE_APP_TOKEN", PLACEHOLDER)));
+    }
+
+    @Test
+    public void aRealTokenThatMerelyLooksLikeThePlaceholderIsStillRecorded() throws IOException {
+        String near = "00000000-0000-4000-8000-000000000001";
+        properties("app_token=" + near);
+        assertEquals(fingerprint(near), run(true, env()));
     }
 
     @Test

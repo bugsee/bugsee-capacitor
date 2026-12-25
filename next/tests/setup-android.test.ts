@@ -173,7 +173,8 @@ describe('patchAppGradle', () => {
   it('says in the block where the plugin finds a token, the manifest fallback included, and that it uploads nothing only without all of them', () => {
     const out = patchAppGradle(APP_GRADLE);
     const comments = out.split('\n').filter((l) => /^\s*\/\/ /.test(l) && !l.includes('bugsee gradle plugin') && !l.includes('BUGSEE_ENDPOINT')).join('\n');
-    expect(comments).toContain('this block, else android/bugsee.properties, else a com.bugsee.android.APP_TOKEN meta-data entry of the merged manifest');
+    expect(comments).toContain("By default the plugin's token comes from this block");
+    expect(comments).toContain('this block, else android/bugsee.properties, else a com.bugsee.android.APP_TOKEN meta-data entry of the merged manifest (the plugin can be configured to read the settings file first)');
     expect(comments).toMatch(/With none of them \(BUGSEE_APP_TOKEN unset or blank too\) the plugin uploads nothing\./);
     expect(comments).not.toMatch(/With no token \(this variable unset and no android\/bugsee\.properties\)/);
   });

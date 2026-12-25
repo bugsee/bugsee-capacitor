@@ -135,7 +135,7 @@ final class SpanBridge {
         final List<SpanHandles.Entry> evicted = new ArrayList<>();
         final String handle = table.add(span, owner, evicted);
         if (handle == null) {
-            // The instance that asked was destroyed while the start was running: the span is cancelled, nobody could ever finish it.
+            // The instance that asked was destroyed during the SDK call (only possible re-entrantly: a destruction from another thread waits for the lock): the span is cancelled, nobody could ever finish it.
             final List<SpanHandles.Entry> orphan = new ArrayList<>();
             orphan.add(new SpanHandles.Entry("", span, owner, 0));
             cancel(orphan);
@@ -204,9 +204,6 @@ final class SpanBridge {
             final SpanHandles.Entry parent = live(id);
             if (parent == null) {
                 return Outcome.fail(Outcome.Reason.STALE);
-            }
-            if (table.isReleased(parent.owner)) {
-                return Outcome.fail(Outcome.Reason.STALE); // the parent's instance was destroyed: the SDK is not asked
             }
             return BridgeOps.guarded("startChildSpan", () -> {
                 final Span child = hasDescription ? parent.span.startChildSpan(o, (String) description) : parent.span.startChildSpan(o);

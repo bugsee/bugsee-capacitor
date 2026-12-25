@@ -3,10 +3,13 @@ package com.bugsee.capacitor;
 import com.bugsee.library.contracts.performance.Span;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * The open spans (A40) this process holds, under opaque handles {@code sp-<n>}, numbered from 1 for the life of the process and never
@@ -43,7 +46,7 @@ final class SpanHandles {
     private long evictions;
 
     /** The plugin instances that were destroyed (compared by identity, weakly held so a destroyed instance can be collected). */
-    private final java.util.Set<Object> released = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Object, Boolean>());
+    private final Set<Object> released = Collections.newSetFromMap(new WeakHashMap<Object, Boolean>());
 
     /** True once {@link #removeOwned} ran for {@code owner}: a start for it is refused. */
     synchronized boolean isReleased(final Object owner) {

@@ -586,7 +586,7 @@ public class SpanBridgeTest {
         assertEquals(0, runtime.spans.size());
         assertTrue(started.get(0).finished);
         assertEquals(1, started.size());
-        assertEquals("a refused start is still validated first", Outcome.Reason.INVALID, reasonOf(spans.startTransaction(owner, "", "op", null)));
+        assertReason(Outcome.Reason.INVALID, spans.startTransaction(owner, "", "op", null)); // a refused start is still validated first
         final Object other = new Object();
         assertTrue("another instance is unaffected", spans.startTransaction(other, "n", "o", null).isOk());
     }
@@ -614,10 +614,6 @@ public class SpanBridgeTest {
         assertTrue(started.get(0).children.get(0).finished);
         assertEquals(SpanStatus.CANCELLED, started.get(0).children.get(0).status);
         assertEquals(0, runtime.spans.size());
-    }
-
-    private static Outcome.Reason reasonOf(final Outcome o) {
-        return o.reason;
     }
 
     @Test

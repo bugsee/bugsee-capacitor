@@ -64,7 +64,10 @@ stop_tree() {
   tree="$1 $(descendants "$1")"
   # shellcheck disable=SC2086 # a list of pids, word splitting intended
   kill -TERM $tree 2>/dev/null || true
-  if [ "${2:-0}" -gt 0 ]; then sleep "$2"; fi
+  if [ "${2:-0}" -gt 0 ]; then
+    sleep "$2"
+    tree=$(live $tree) # a pid that ended meanwhile may be someone else's now
+  fi
   # What the survivors started during the grace period is collected again, so that it does not escape the KILL.
   more=""
   for p in $tree; do more="$more $(descendants "$p")"; done
@@ -85,7 +88,10 @@ stage="" # "running" while the CLI is started and not yet reaped, then "finished
 cleanup() { if [ -n "$work" ]; then rm -rf "$work"; fi; }
 # Prints the CLI's output the way it is logged: its `error:` lines rewritten to `warning:`, like the dSYM phase does, so that Xcode does not
 # count them as build errors.
-emit() { printf '%s\n' "$1" | sed -e 's/^\([[:space:]]*\)error:/\1warning:/' -e 's/: error:/: warning:/g' | while IFS= read -r line; do say "$line"; done; }
+emit() {
+  text=$(printf '%s\n' "$1" | sed -e 's/^\([[:space:]]*\)error:/\1warning:/' -e 's/: error:/: warning:/g')
+  say "$text"
+}
 trap cleanup EXIT
 # Xcode's Stop or a CI job's cancellation (HUP, INT, TERM): take the CLI down with this script instead of leaving it (and its token) running,
 # keep what it had written in the log, and exit 0.
@@ -134,11 +140,11 @@ fi
 export BUGSEE_APP_TOKEN="$token"
 # The CLI runs in the background with its output in a file, so that a wall-clock limit can stop it (a hung upload would otherwise hold the
 # archive for ever, and a CI job with it). Nothing is piped: a child that outlives the CLI cannot keep this script waiting for the output.
-limit="${BUGSEE_POST_ACTION_TIMEOUT:-900}"
-limit=$(printf '%s' "$limit" | tr -d '[:space:]')
+given="${BUGSEE_POST_ACTION_TIMEOUT:-900}"
+limit=$(printf '%s' "$given" | tr -d '[:space:]')
 case "$limit" in
   '' | *[!0-9]*)
-    warn "BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds ('$limit' is not); using 900."
+    warn "BUGSEE_POST_ACTION_TIMEOUT must be a number of seconds ('$given' is not); using 900."
     limit=900
     ;;
 esac

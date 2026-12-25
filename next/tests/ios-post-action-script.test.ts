@@ -2,7 +2,10 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+
+// Every run of the script forks a few processes (`ps`, `awk`); under a loaded machine the default 5 s is too tight.
+vi.setConfig({ testTimeout: 30_000 });
 
 // The scheme post-action helper shipped in the package (#100): no token, no CLI and a failing registration are all non-events for the archive.
 const SCRIPT = resolve(__dirname, '../packages/plugin/scripts/bugsee-post-action.sh');
@@ -222,7 +225,7 @@ describe('bugsee-post-action.sh', () => {
     for (let i = 0; i < 30 && alive(pid); i++) spawnSync('/bin/sleep', ['0.1']);
     return !alive(pid);
   };
-  
+
   describe.each(shells)('the time limit under %s', (shell) => {
     it('stops a CLI that runs past BUGSEE_POST_ACTION_TIMEOUT, keeps its output and warns without failing the archive', () => {
       const s = setup();

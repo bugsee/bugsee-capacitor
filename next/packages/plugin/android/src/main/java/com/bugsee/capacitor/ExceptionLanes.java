@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 final class ExceptionLanes {
     /** Handled reports queued behind the one being filed; the JS layer does not throttle the customer's own calls (global capture, 10 per 60 s, files through this lane by default). */
     static final int HANDLED_CAPACITY = 64;
-    /** Unhandled reports; global capture files here only after setGlobalErrorsAsCrash(true) and is throttled in JS to 10 per 60 s, but the customer's own calls are not, so it is a bound, not a promise. */
+    /** Unhandled (crash-type) reports; since contract A55 only the global capture after setGlobalErrorsAsCrash(true) files here, throttled in JS to 10 per 60 s (the customer's own logUnhandledException goes through the handled lane). */
     static final int UNHANDLED_CAPACITY = 32;
 
     /**

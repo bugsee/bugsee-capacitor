@@ -693,11 +693,11 @@ describe('Bugsee.logException and logUnhandledException', () => {
     const lines: string[] = [];
     const mock = new MockBridge();
     const bugsee = createBugsee({ bridge: mock.bridge, platform: 'android', sink: (l: string) => lines.push(l), ready: () => Promise.resolve() });
-    for (const reason of ['failed', 'stale', 'invalid'] as const) {
+    for (const reason of ['failed', 'stale', 'invalid', 'unavailable'] as const) {
       mock.rejects['logException'] = { code: `bugsee.logException.${reason}`, message: 'native text' };
       await expect(bugsee.logUnhandledException(new Error('a'))).rejects.toMatchObject({ code: `bugsee.logUnhandledException.${reason}` });
     }
-    expect(lines).toEqual(['bugsee: logUnhandledException bugsee.logUnhandledException.failed', 'bugsee: logUnhandledException bugsee.logUnhandledException.stale', 'bugsee: logUnhandledException bugsee.logUnhandledException.invalid']);
+    expect(lines).toEqual(['bugsee: logUnhandledException bugsee.logUnhandledException.failed', 'bugsee: logUnhandledException bugsee.logUnhandledException.stale', 'bugsee: logUnhandledException bugsee.logUnhandledException.invalid', 'bugsee: logUnhandledException bugsee.logUnhandledException.unavailable']);
     const web = setup('web');
     await web.bugsee.logUnhandledException(new Error('a'));
     expect(web.mock.calls).toHaveLength(0);

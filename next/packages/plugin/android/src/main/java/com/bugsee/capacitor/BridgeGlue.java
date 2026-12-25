@@ -405,7 +405,7 @@ final class BridgeGlue implements EventEmitter {
 
     /**
      * A30: both calls leave the plugin thread at once and answer from their own lane, so a slow handled report cannot hold a
-     * later fatal one (see {@link ExceptionLanes}). The answer comes after the SDK call returns, as before; a payload that is not the documented shape
+     * later one on the unhandled lane (see {@link ExceptionLanes}; since contract A55 the public logUnhandledException uses the handled lane). The answer comes after the SDK call returns, as before; a payload that is not the documented shape
      * answers {@code invalid} at once on the plugin thread, and a valid call the lane refuses (queue full, or closed by a plugin destroy) answers {@code failed}.
      */
     void logException(final Call call) {

@@ -77,7 +77,6 @@ work=""
 pid=""
 watchdog=""
 output=""
-emitted="" # set when the CLI's output is being written to the log
 stage="" # "running" while the CLI is started and not yet reaped, then "finished"
 cleanup() { if [ -n "$work" ]; then rm -rf "$work"; fi; }
 # Prints the CLI's output the way it is logged: its `error:` lines rewritten to `warning:`, like the dSYM phase does, so that Xcode does not
@@ -102,10 +101,8 @@ trap '
   kill -KILL $first $(descendants "$$") $pid $watchdog 2>/dev/null || true # the recorded pids too: without ps the process table finds nothing
   # The record: what the CLI had printed and why the run ended. A run whose CLI was already reaped (the grace period of a timeout) has no
   # "stopped before it finished"; its timeout is what is told.
-  # (An output that was being written when the signal came is not written again: a log that ends early is better than one that repeats itself.)
-  if [ -z "$emitted" ] && [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
+  if [ -n "$work" ] && [ -f "$work/out" ]; then output=$(cat "$work/out" 2>/dev/null); if [ -n "$output" ]; then emit "$output"; fi; fi
   if [ -n "$work" ] && [ -e "$work/timeout" ]; then warn "bugsee-cli ran longer than BUGSEE_POST_ACTION_TIMEOUT (${limit}s) and was being stopped when the script itself received a stop signal."; fi
-  if [ "$stage" = finished ] && [ -n "$emitted" ] && [ ! -e "$work/timeout" ]; then warn "the script received a stop signal while it wrote the result; the log may end early."; fi
   if [ "$stage" = running ]; then warn "the build registration was stopped before it finished (the script received a stop signal); the build may not be registered."; fi
   cleanup
   exit 0
@@ -183,6 +180,9 @@ fi
 wait "$pid" 2>/dev/null || rc=$?
 pid="" # reaped: its number may be reused now
 stage=finished
+# The CLI is done: nothing is left to stop but the watchdog, which this script ends itself within moments. A stop signal from here on is ignored,
+# so that the result below is always logged completely (a run that is about to end cannot be cut in the middle of its record).
+trap '' HUP INT TERM
 timed_out=0
 if [ -n "$watchdog" ]; then
   if [ -e "$work/timeout" ]; then
@@ -202,7 +202,6 @@ if [ -n "$watchdog" ]; then
   watchdog="" # reaped: its number may be reused now
 fi
 output=$(cat "$out_file" 2>/dev/null)
-emitted=1
 if [ -n "$output" ]; then emit "$output"; fi
 # The CLI exits 0 when the network is down and ends the run with a one-line JSON summary (build_registered, dsym_uploaded, ...); a false in it is
 # a warning too. A run the CLI gates out (a Debug configuration, for example) prints no summary and gets no warning.

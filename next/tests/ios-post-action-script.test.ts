@@ -254,7 +254,7 @@ describe('bugsee-post-action.sh', () => {
       expect(s.leftovers()).toEqual([]);
     }, 30_000);
 
-    it('still forces what ignores TERM when the script is stopped during the grace period of a timeout', async () => {
+    it('still forces what ignores TERM, and logs the timeout, when the script is signalled during the grace period of a timeout', async () => {
       const s = setup();
       writeFileSync(join(s.bin, 'inner'), '#!/bin/sh\ntrap \'\' TERM\necho $$ > "$STUB_LOG.inner"\nwhile :; do /bin/sleep 1; done\n', { mode: 0o755 });
       stub(join(s.bin, 'bugsee-cli'), '"$(dirname "$0")/inner"');
@@ -270,10 +270,10 @@ describe('bugsee-post-action.sh', () => {
       await new Promise((r) => setTimeout(r, 500));
       child.kill('SIGTERM');
       expect(await exited).toBe(0);
-      // Dead when the script returns, not some seconds later (no polling): the stop waited for the watchdog's KILL.
-      expect(alive(Number(readFileSync(`${s.log}.inner`, 'utf8')))).toBe(false);
+      // Dead when the script is done: it waited for the watchdog's KILL (a signal once the CLI has ended is ignored).
+      expect(gone(Number(readFileSync(`${s.log}.inner`, 'utf8')))).toBe(true);
       expect(s.leftovers()).toEqual([]);
-      expect(readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8')).toContain('was being stopped when the script itself received a stop signal');
+      expect(readFileSync(join(s.temp, 'bugsee-post-action.log'), 'utf8')).toContain('ran longer than BUGSEE_POST_ACTION_TIMEOUT (1s) and was stopped');
     }, 30_000);
 
     it.each([

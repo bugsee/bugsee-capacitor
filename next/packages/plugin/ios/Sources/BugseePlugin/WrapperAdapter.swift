@@ -132,6 +132,12 @@ final class LifecycleForwarder {
         return status
     }
 
+    /// The status and the run counter (A54) read under one lock, so the pair is consistent.
+    var currentStatusAndRun: (status: String, run: Int) {
+        lock.lock(); defer { lock.unlock() }
+        return (status, run)
+    }
+
     /// The run counter (A54): the number of `Launching` events dispatched so far.
     var currentRun: Int {
         lock.lock(); defer { lock.unlock() }

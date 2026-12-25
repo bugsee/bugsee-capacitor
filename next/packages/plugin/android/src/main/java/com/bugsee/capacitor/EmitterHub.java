@@ -140,6 +140,13 @@ final class EmitterHub {
         }
     }
 
+    /** The status and the run counter (A54) read under one lock, so the pair is consistent. */
+    Object[] statusAndRun() {
+        synchronized (lock) {
+            return new Object[] {status, run};
+        }
+    }
+
     /** A54: the number of Launching events seen so far. */
     long run() {
         synchronized (lock) {

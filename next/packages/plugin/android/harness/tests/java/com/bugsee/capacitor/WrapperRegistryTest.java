@@ -382,6 +382,19 @@ public class WrapperRegistryTest {
     }
 
     @Test
+    public void statusAndRunAreReadAsOnePair() {
+        runtime.registry.register(WrapperIdentity.initial());
+        final BugseeWrapper w = sdk.wrappers.get(0);
+        assertEquals("unknown", runtime.hub.statusAndRun()[0]);
+        assertEquals(0L, runtime.hub.statusAndRun()[1]);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Stopped", null);
+        w.onLifecycleEvent("com.bugsee.lifecycle.Launching", null);
+        assertEquals("launching", runtime.hub.statusAndRun()[0]);
+        assertEquals(2L, runtime.hub.statusAndRun()[1]);
+    }
+
+    @Test
     public void aBufferedEventKeepsTheRunItWasSeenIn() {
         runtime.registry.register(WrapperIdentity.initial());
         final BugseeWrapper w = sdk.wrappers.get(0);

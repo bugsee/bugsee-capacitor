@@ -321,6 +321,28 @@ describe('detach and stop edges', () => {
     expect(events).toEqual(['Launched']);
   });
 
+  it('a filter set while a native stop is in flight applies to the runtime a failed stop gives back', async () => {
+    const { mock, bugsee } = setup();
+    await bugsee.launch(TOKEN);
+    mock.emitLifecycle({ name: 'Launched' });
+    const gate = deferred<void>();
+    mock.bridge.stop = async () => {
+      await gate.promise;
+      throw new Error('x');
+    };
+    const stopping = bugsee.stop();
+    stopping.catch(() => undefined);
+    await flushMicrotasks(); // the native stop is pending and the runtime is set aside
+    bugsee.setLogFilter(() => ({ drop: true }));
+    gate.resolve();
+    await expect(stopping).rejects.toBeDefined();
+    await bugsee.log('hello');
+    expect(mock.named('channelLog')).toHaveLength(0);
+    bugsee.setLogFilter(null);
+    await bugsee.log('hello');
+    expect(mock.named('channelLog')).toHaveLength(1); // the runtime does send once nothing filters it
+  });
+
   it('after a failed native stop launch() retries the stop first and then listens to the new run only', async () => {
     const { mock, bugsee } = setup();
     const seen: string[] = [];

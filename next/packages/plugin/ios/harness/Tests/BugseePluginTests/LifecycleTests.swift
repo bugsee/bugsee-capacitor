@@ -223,6 +223,18 @@ final class LifecycleTests: XCTestCase {
         XCTAssertEqual(seen, [1, 1, 2])
     }
 
+    func testStatusAndRunAreReadAsOnePair() {
+        let rig = Rig()
+        let w = rig.state.registry.current!
+        XCTAssertEqual(rig.state.lifecycle.currentStatusAndRun.status, "unknown")
+        XCTAssertEqual(rig.state.lifecycle.currentStatusAndRun.run, 0)
+        w.onLifecycleEvent(BGSLifecycleEventLaunching, data: nil)
+        w.onLifecycleEvent(BGSLifecycleEventStopped, data: nil)
+        w.onLifecycleEvent(BGSLifecycleEventLaunching, data: nil)
+        XCTAssertEqual(rig.state.lifecycle.currentStatusAndRun.status, "launching")
+        XCTAssertEqual(rig.state.lifecycle.currentStatusAndRun.run, 2)
+    }
+
     func testGetStatusAnswersTheRunCounter() {
         let rig = Rig()
         let w = rig.state.registry.current!

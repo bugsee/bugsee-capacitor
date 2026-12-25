@@ -296,9 +296,10 @@ final class BridgeGlue implements EventEmitter {
 
     void getStatus(final Call call) {
         final Map<String, Object> result = new LinkedHashMap<>();
-        result.put("status", runtime.hub.status());
+        final Object[] snapshot = runtime.hub.statusAndRun();
+        result.put("status", snapshot[0]);
         result.put("page", runtime.secure.page());
-        result.put("run", runtime.hub.run());
+        result.put("run", snapshot[1]);
         call.resolveWith(result);
     }
 

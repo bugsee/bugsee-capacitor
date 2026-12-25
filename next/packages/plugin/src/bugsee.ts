@@ -758,6 +758,12 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
   // Detaches the current runtime from the secure-region requests (after that runtime is stopped); the requests themselves stay on the facade.
   let detachSecure: (() => void) | undefined;
   const filterChoice: { log: LogFilter | null; network: NetworkFilter | null; breadcrumb: BreadcrumbFilter | null } = { log: null, network: null, breadcrumb: null };
+  // The app's current filter choices go to a runtime: at its launch, and again when a failed stop or clean-up stop gives it back (a setter called while it was set aside reached no runtime).
+  const applyFilters = (rt: Runtime): void => {
+    rt.filters.set('log', guardLogFilter(filterChoice.log));
+    rt.filters.set('network', guardNetworkFilter(filterChoice.network));
+    rt.filters.set('breadcrumb', filterChoice.breadcrumb);
+  };
 
   // The token and (a private copy of) the options of the most recent launch that passed option validation: what a bare relaunch() replays.
   let lastLaunch: { readonly token: string; readonly options: LaunchOptions | undefined; readonly webview: WebviewKeys } | undefined;
@@ -833,9 +839,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     // The SDK's `vh` request is answered from this page's DOM for as long as this runtime lives (A41).
     rt.dataRequests.setHandler('vh', viewHierarchyHandler);
     let launchCalled = false;
-    rt.filters.set('log', guardLogFilter(filterChoice.log));
-    rt.filters.set('network', guardNetworkFilter(filterChoice.network));
-    rt.filters.set('breadcrumb', filterChoice.breadcrumb);
+    applyFilters(rt);
     const detach = lifecycle.attach(rt.hub);
     detachLifecycle = detach;
     let detachS: (() => void) | undefined;
@@ -929,7 +933,10 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
           // The stop failed: the SDK keeps running held and this launch will never say ready. Give the hold up (A15): native masks main
           // until a page publishes, so nothing is exposed, and the recording is no longer blacked out for good. A failure here changes nothing.
           () => {
-            if (runtime === undefined) runtime = rt;
+            if (runtime === undefined) {
+              runtime = rt;
+              applyFilters(rt);
+            }
             return bridge.wrapperReady({ failed: true }).then(() => undefined, () => undefined);
           },
         );
@@ -1087,6 +1094,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       } catch (caught) {
         if (rt && runtime === undefined) {
           runtime = rt;
+          applyFilters(rt);
           detachLifecycle = detach;
           // The secure requests stay attached too: the SDK still records, so a released or new element must keep reaching the registry (detaching would publish an empty set).
           detachSecure = detachS;

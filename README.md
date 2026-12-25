@@ -3,25 +3,22 @@
 Bugsee SDK for Capacitor: crash and bug reporting with video, network and logs.
 Sign up at [https://www.bugsee.com](https://www.bugsee.com).
 
-## Which package is which
+## Status of the package
 
-This repository holds two implementations. Both are named `bugsee-capacitor` in their `package.json`.
+The package in [`packages/plugin`](packages/plugin) is marked `"private": true` (version `0.0.0`), so `npm publish` refuses it by design. The release
+workflow is tracked in [#20](https://github.com/bugsee/bugsee-capacitor/issues/20). Nothing from this repository was ever published, and the earlier plugin was removed
+(see [`docs/design.md`](docs/design.md), "Packaging decisions").
 
-| | Folder | State |
-|---|---|---|
-| **Next generation (this README)** | [`next/packages/plugin`](next/packages/plugin) | Marked `"private": true` (version `0.0.0`), so `npm publish` refuses it by design. It replaces the legacy plugin at a planned cut-over (see [`next/docs/design.md`](next/docs/design.md), "Packaging decisions"). The release workflow is tracked in [#20](https://github.com/bugsee/bugsee-capacitor/issues/20). |
-| Legacy plugin | repository root (`package.json`, `src/`, `ios/`, `android/`) | The earlier implementation, not documented here and not the one this README describes. The native versions it records are in `version.txt` (for iOS the legacy manifests use ranges that start at that version). |
-
-Until the cut-over there is no release of the next-generation package to install from a registry: when this README was
-last checked (2026-12-25), `npm view bugsee-capacitor` found no package on the npm registry. Build and install it from this repository, as below.
-What the package does is described in [`next/docs/status.md`](next/docs/status.md), including what has and has not been run
+There is no release to install from a registry: when this README was last checked (2026-12-25), `npm view bugsee-capacitor` found no package on the npm
+registry. Build and install it from this repository, as below.
+What the package does is described in [`docs/status.md`](docs/status.md), including what has and has not been run
 (nothing has run against a real token yet).
 
 ## Versions
 
-The native SDK versions and the host ranges are pinned in [`next/versions.json`](next/versions.json), the one source of truth for them (`next/tests/pins.test.ts` fails when a copy disagrees,
-and `next/tests/readme.test.ts` checks the version numbers of this table's rows (including the Node version CI runs, the Android minSdk of Capacitor 6 and the Capacitor 6 template's iOS target), the version texts of the install section, the Gradle plugin minimums, that the names in the API
-overview are facade functions, and that the relative links and code-formatted `next/` paths exist; other prose is not checked).
+The native SDK versions and the host ranges are pinned in [`versions.json`](versions.json), the one source of truth for them (`tests/pins.test.ts` fails when a copy disagrees,
+and `tests/readme.test.ts` checks the version numbers of this table's rows (including the Node version CI runs, the Android minSdk of Capacitor 6 and the Capacitor 6 template's iOS target), the version texts of the install section, the Gradle plugin minimums, that the names in the API
+overview are facade functions, and that the relative links and code-formatted repository paths exist; other prose is not checked).
 
 | What | Version |
 |---|---|
@@ -39,27 +36,27 @@ The package is not on the registry (see above), so pack it from a checkout and i
 
 ```sh
 git clone https://github.com/bugsee/bugsee-capacitor.git
-cd bugsee-capacitor/next
+cd bugsee-capacitor
 npm ci                            # workspace tooling needs Node 22.12 or later
 npx tsc -b packages/plugin        # builds packages/plugin/dist, which the tarball carries
 cd packages/plugin && npm pack    # writes bugsee-capacitor-0.0.0.tgz
 
 cd /path/to/your-app
-npm install /path/to/bugsee-capacitor/next/packages/plugin/bugsee-capacitor-0.0.0.tgz
+npm install /path/to/bugsee-capacitor/packages/plugin/bugsee-capacitor-0.0.0.tgz
 npx cap sync
 ```
 
 The package is ESM only: import it through your bundler (Vite, webpack, Rollup). The sample app in
-[`next/examples/playground`](next/examples/playground) uses the workspace folder directly (`"bugsee-capacitor": "file:../../packages/plugin"`).
+[`examples/playground`](examples/playground) uses the workspace folder directly (`"bugsee-capacitor": "file:../../packages/plugin"`).
 
 ### iOS: Swift Package Manager or CocoaPods
 
-- **SPM** (Capacitor 7 and 8 hosts, though per `next/docs/status.md` Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
+- **SPM** (Capacitor 7 and 8 hosts, though per `docs/status.md` Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
   `exact: "7.2.0"`. The wrapper uses an SDK interface that has no compatibility promise, so the SDK version is exact, not a range.
 - **CocoaPods** (Capacitor 6; CocoaPods on Capacitor 7 or 8 has not been tried here): `BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
   checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
   The plugin folder must be writable. `BUGSEE_IOS_SDK_ZIP` points it at a local copy of the zip to install offline.
-- Deployment target 15.0: the Capacitor 6 template defaults to 13.0 (and its Podfile has `platform :ios, '13.0'`), so raise it in your app (`next/docs/design.md` says the Capacitor 7 template defaults to 14; that was not checked here).
+- Deployment target 15.0: the Capacitor 6 template defaults to 13.0 (and its Podfile has `platform :ios, '13.0'`), so raise it in your app (`docs/design.md` says the Capacitor 7 template defaults to 14; that was not checked here).
 
 ### Android
 
@@ -80,15 +77,15 @@ script build file); the docs below give the manual steps (the Bugsee Gradle plug
 
 - **Bugsee Gradle plugin** (`com.bugsee.android.gradle` 4.1.2, required for build-time upload of the R8 mapping, native symbols and build
   registration; the app, not the Capacitor plugin, applies it; it needs AGP 8.6.0 or later and Gradle 8.7 or later, so a Capacitor 6
-  host must raise both): [`next/docs/android-gradle-plugin.md`](next/docs/android-gradle-plugin.md).
+  host must raise both): [`docs/android-gradle-plugin.md`](docs/android-gradle-plugin.md).
 - **iOS dSYM upload and build registration** (Run Script phase or Archive post-action, needs `@bugsee/cli` in your app's `devDependencies` or `bugsee-cli` on the build's `PATH`):
-  [`next/docs/ios-dsym-upload.md`](next/docs/ios-dsym-upload.md) and [`next/docs/ios-build-registration.md`](next/docs/ios-build-registration.md).
+  [`docs/ios-dsym-upload.md`](docs/ios-dsym-upload.md) and [`docs/ios-build-registration.md`](docs/ios-build-registration.md).
 - **JavaScript source maps** (build plugins from the public `bugsee/bugsee-javascript` repository; stamp, upload, delete before `cap sync`):
-  [`next/docs/source-maps.md`](next/docs/source-maps.md).
+  [`docs/source-maps.md`](docs/source-maps.md).
 - **Build token check** (some builds record a fingerprint of the token they upload for, and `launch()` compares it with its own; which builds record one depends on the
   setup mode and on where the token is given, and the mismatch line goes only to a diagnostic sink, which the default `Bugsee` import does not have; read the doc
   for what an app sees today):
-  [`next/docs/build-token-check.md`](next/docs/build-token-check.md).
+  [`docs/build-token-check.md`](docs/build-token-check.md).
 
 ## Use it
 
@@ -109,7 +106,7 @@ Failures reject, or throw for the synchronous methods, with a code only (`bugsee
 
 ### API at a glance
 
-`next/packages/plugin/src/index.ts` is the whole public API: the values `Bugsee`, `LogLevel`, `BugseeError`, `LIFECYCLE_EVENT_NAMES`, and the types of the facade.
+`packages/plugin/src/index.ts` is the whole public API: the values `Bugsee`, `LogLevel`, `BugseeError`, `LIFECYCLE_EVENT_NAMES`, and the types of the facade.
 (`bugsee-capacitor/testing` is a separate entry point for tests that inject a mock bridge.)
 
 ```ts
@@ -151,29 +148,27 @@ Bugsee.startBlackout()              Bugsee.endBlackout()           Bugsee.isBlac
 Bugsee.startTransaction(name, operation, attributes?)   // then span.startChild(...), span.finish()
 ```
 
-Every name above is in `BugseeApi` (`next/packages/plugin/src/bugsee.ts` and the `*Api` interfaces it extends). The bridge to the native
-plugins is documented in [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md) (the contract) and
-[`next/docs/bridge-semantics.md`](next/docs/bridge-semantics.md) (a measured experiment on how Capacitor carries nulls, numbers, lone surrogates and call order; it also lists which thread the plugin makes each iOS SDK call on); which calls are bridged and which run in
-JavaScript only is in [`next/docs/gap-audit.md`](next/docs/gap-audit.md) (its bridged-method list is pinned by a test; its notes lag behind `status.md`). In a browser (no native SDK) `launch()` and `relaunch()` check their
+Every name above is in `BugseeApi` (`packages/plugin/src/bugsee.ts` and the `*Api` interfaces it extends). The bridge to the native
+plugins is documented in [`docs/bridge-contract.md`](docs/bridge-contract.md) (the contract) and
+[`docs/bridge-semantics.md`](docs/bridge-semantics.md) (a measured experiment on how Capacitor carries nulls, numbers, lone surrogates and call order; it also lists which thread the plugin makes each iOS SDK call on); which calls are bridged and which run in
+JavaScript only is in [`docs/gap-audit.md`](docs/gap-audit.md) (its bridged-method list is pinned by a test; its notes lag behind `status.md`). In a browser (no native SDK) `launch()` and `relaunch()` check their
 options and then do nothing; the web platform as a whole is listed as not started in `status.md` (step P2-6), so treat other calls there as untested.
 
 ### Known limits
 
 - Console lines of the WebView can reach the native log capture as well, so a line can appear twice, and `setLogFilter` does not reach the native
-  copy (redaction gap, tracked as [#158](https://github.com/bugsee/bugsee-capacitor/issues/158) for Android and [#163](https://github.com/bugsee/bugsee-capacitor/issues/163) for the iOS copy; details in [`next/docs/design.md`](next/docs/design.md)).
+  copy (redaction gap, tracked as [#158](https://github.com/bugsee/bugsee-capacitor/issues/158) for Android and [#163](https://github.com/bugsee/bugsee-capacitor/issues/163) for the iOS copy; details in [`docs/design.md`](docs/design.md)).
 - Capacitor logs plugin payloads in debug builds, so a token passed to `launch` can show up in logcat or the Xcode console. On an iPhone those per-call lines reached the session log
   (the one that held a token was the result of a stored-value read), so a token can end up in a report. Set Capacitor's `loggingBehavior` to `none`
   (`production` keeps logging on in every build; that this stops the native copy has not been checked on a device); see A13 in
-  [`next/docs/bridge-contract.md`](next/docs/bridge-contract.md).
+  [`docs/bridge-contract.md`](docs/bridge-contract.md).
 - Network filters: `setNetworkFilter` applies to the requests the wrapper records from the WebView (`fetch`, `XMLHttpRequest`, WebSocket). Traffic the native SDK
   records itself (CapacitorHttp-routed requests, other plugins' native HTTP) is seen only by the native filter and the SDK's default sanitizer, and while the SDK's own
   in-page capture is active (Android) a page request is also recorded by it without passing the JS filter. For the same reason `captureWebviewNetwork: false` or
   `captureWebviewWebsocket: false` stops only the wrapper's capture and is not a privacy opt-out; `captureNetwork: false` is the off switch for all network capture.
-- Nothing has run against a real token yet; the current verification state is in [`next/docs/status.md`](next/docs/status.md).
+- Nothing has run against a real token yet; the current verification state is in [`docs/status.md`](docs/status.md).
 
 ## Contributing and the sample app
 
-[`next/examples/playground`](next/examples/playground) is a sample app and the device-verification tool (its README explains how to run it with a
-token pasted or scanned on the device). Run the tests with `cd next && npm ci && (cd examples/playground && npm ci) && npx vitest run` (the suite includes the Playground's tests).
-
-`MIGRATION_PLAN.md` is the historical Cordova to Capacitor plan for the legacy plugin; `example/` is the legacy plugin's example app.
+[`examples/playground`](examples/playground) is a sample app and the device-verification tool (its README explains how to run it with a
+token pasted or scanned on the device). Run the tests with `npm ci && (cd examples/playground && npm ci) && npx vitest run` (the suite includes the Playground's tests).

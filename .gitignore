@@ -1,8 +1,10 @@
 node_modules/
-node-compile-cache/
 dist/
-tmp/
-temp/
+*.tsbuildinfo
+build/
+.gradle/
+.build/
+Pods/
 
 # IDE
 .idea/
@@ -12,17 +14,5 @@ temp/
 # OS
 .DS_Store
 
-# iOS
-ios/Pods/
-ios/Podfile.lock
-ios/.build/
-.build/
-.swiftpm/
-ios/Sources/BugseePlugin/BugseePluginVersion.h
-
-# Android
-android/.gradle/
-android/build/
-android/local.properties
-android/captures/
-android/src/main/java/com/bugsee/capacitor/BugseePluginVersion.java
+# Scratch
+node-compile-cache/

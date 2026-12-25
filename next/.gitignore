@@ -1,7 +1,0 @@
-node_modules/
-dist/
-*.tsbuildinfo
-build/
-.gradle/
-.build/
-Pods/

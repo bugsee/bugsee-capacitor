@@ -318,6 +318,7 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
   });
   it('with a function the first @ still splits, and a function name with a ? is still a function', () => {
     expect(parseStack('f@https://h/c.js?u=a@b:5:6')).toEqual([{ function: 'f', file: 'https://h/c.js', line: 5, column: 6 }]);
+    // (a computed method name such as `obj['Foo?.bar']`)
     expect(parseStack('Foo?.bar@https://h/a.js:1:2')).toEqual([{ function: 'Foo?.bar', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('a/b<@https://h/e.js:1:1')).toEqual([{ function: 'a/b<', file: 'https://h/e.js', line: 1, column: 1 }]);
     expect(parseStack('f@x.js:1:2')).toEqual([{ function: 'f', file: 'x.js', line: 1, column: 2 }]);
@@ -337,6 +338,7 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('a.js#x@y:1:2')).toEqual([{ function: 'a.js#x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
     expect(parseStack('blob:https://h/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:https://h/uuid?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('  https://h/a.js?u=a@b:1:2')).toEqual([{ function: '  https://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
   });
   it('documented limit: a function name that starts like a location is read as part of the file', () => {
     expect(parseStack('/x@https://h/a.js:1:2')).toEqual([{ function: '', file: '/x@https://h/a.js', line: 1, column: 2 }]);

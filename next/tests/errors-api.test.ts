@@ -409,6 +409,7 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
   it('a function name that holds an @ and then a ? or # keeps its function before a scheme:// file; documented limit: when it then looks like a location', () => {
     expect(parseStack('a@b?c@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a@b?c', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
     expect(parseStack('/u/@me?tab@capacitor://localhost/a.js:1:2')).toEqual([{ function: '/u/@me?tab', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('@/foo?bar@capacitor://localhost/a.js:1:2')).toEqual([{ function: '', file: '/foo', line: 1, column: 2 }]);
     expect(parseStack('a@b:c?d@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a', file: 'b:c', line: 1, column: 2 }]);
   });
   it('documented limit: a function name that holds @scheme:// is cut inside the name', () => {

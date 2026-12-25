@@ -120,7 +120,7 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * told apart: in a file with no function, an `@` followed by a `scheme://` in the query (`https://h/a.js?r=a@https://x:1:2`, the query
  * then reaches `function`); a function name that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`), which is cut inside the
  * name; a function name that holds an `@` and then something that looks like a location with a `?` or `#` (`a@b:c?d@capacitor://...`),
- * which is cut at its first `@`; a URL-like function name that holds an `@` and then a `?` or `#`
+ * which is cut at its first `@` (its file is then wrong too, `@/foo?bar@capacitor://localhost/a.js` gives the file `/foo`); a URL-like function name that holds an `@` and then a `?` or `#`
  * (`https://a/x@y?z@capacitor://localhost/a.js`), read as a frame with no function; a URL-like function name before a path-only file; and
  * an opaque `blob:null/` URL.
  */
@@ -138,7 +138,7 @@ function locationFrame(line: string): Frame | undefined {
   });
   // an `@scheme://` inside a query or fragment that follows an earlier `@` (`f@/a.js?r=x@https://y`) is part of the file, not a boundary
   const firstAt = text.indexOf('@');
-  const afterFirst = firstAt < 0 ? '' : text.slice(firstAt + 1);
+  const afterFirst = text.slice(firstAt + 1);
   const queryAfterFirst = afterFirst.search(/[?#]/);
   // only a file that looks like a location (`/path` or `scheme:`, or a whole line that starts with a `scheme://`) can have a query: for a
   // name like `a@b?c`, the `?` is part of the name

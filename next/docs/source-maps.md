@@ -171,7 +171,8 @@ Assign first and `eval` on its own line, as above: `eval "$(...)"` alone hides t
 | iOS | the application target's Info.plist `CFBundleShortVersionString` (a literal, or `$(MARKETING_VERSION)`) | `CFBundleVersion` (a literal, or `$(CURRENT_PROJECT_VERSION)`) |
 
 The helper never guesses. It stops with a message, and a non-zero exit, when a value is not a literal it can read (a Gradle expression or property, a value in
-an `.xcconfig` file, which it does not read); when the installed value may depend on the variant (on Android: a `versionName`/`versionCode` outside
+an `.xcconfig` file, which it does not read, also when the target generates its Info.plist but an `.xcconfig` may name another one with `INFOPLIST_FILE`; Android string
+literals are read with their backslash escapes decoded, and one with an escape it does not know is refused); when the installed value may depend on the variant (on Android: a `versionName`/`versionCode` outside
 `defaultConfig`, in a product flavor or build type, a `versionNameSuffix` or an output `versionCodeOverride`; on iOS: Debug and Release that differ, use
 `--configuration Release`, or a setting conditional on the SDK); or when an iOS project has
 several application targets (use `--target`). Then set the two variables by hand. A version or build that the app computes at build time (for example a CI

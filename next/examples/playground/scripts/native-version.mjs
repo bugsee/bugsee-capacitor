@@ -47,6 +47,44 @@ function stripGradleComments(text) {
   return out;
 }
 
+/** `text` with the inside of every string replaced by spaces (same length), so a key scan does not match a word that only appears in a string. */
+function maskStrings(text) {
+  let out = '';
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      const end = Math.min(j + 1, text.length);
+      out += c + ' '.repeat(Math.max(0, end - i - 2)) + (text[j] === c ? c : ' ');
+      i = end;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+const ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '\\': '\\', '"': '"', "'": "'", $: '$' };
+/** The value of the body of a quoted Groovy or Kotlin string (`\"`, `\\`, `\$`, `\uXXXX` and the usual control escapes); undefined for any other escape. */
+function decodeEscapes(body) {
+  let out = '';
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '\\') {
+      out += body[i];
+      continue;
+    }
+    const n = body[++i];
+    if (n === 'u' && /^[0-9a-fA-F]{4}$/.test(body.slice(i + 1, i + 5))) {
+      out += String.fromCharCode(Number.parseInt(body.slice(i + 1, i + 5), 16));
+      i += 4;
+    } else if (n !== undefined && Object.hasOwn(ESCAPES, n)) out += ESCAPES[n];
+    else return undefined;
+  }
+  return out;
+}
+
 /** The name of the innermost block that holds `index` (`defaultConfig`, `free`, ...), or '' at the top level. */
 function enclosingBlock(text, index) {
   const stack = [];
@@ -77,15 +115,23 @@ function distinct(values, what, where) {
 /** `{ version, build }` from the text of an app module's build.gradle or build.gradle.kts. */
 export function androidVersion(gradleText, where = 'build.gradle') {
   const text = stripGradleComments(gradleText);
+  // Keys are looked for outside strings: `buildConfigField "String", "versionName", ...` is not an assignment.
+  const code = maskStrings(text);
   // An override replaces the value of one output (the ABI split pattern), so the installed code is not the one in defaultConfig.
-  if (/\bversion(?:Code|Name)Override\b/.test(text)) fail(`${where}: versionCodeOverride or versionNameOverride is set, so the installed version depends on the variant. ${HAND}`);
+  if (/\bversion(?:Code|Name)Override\b/.test(code)) fail(`${where}: versionCodeOverride or versionNameOverride is set, so the installed version depends on the variant. ${HAND}`);
   // The setter form can assign a value anywhere (`release { setVersionName("9.9") }`), and the key scan below does not see it.
-  if (/\bset(?:VersionCode|VersionName)\b/.test(text)) fail(`${where}: setVersionCode or setVersionName is called, so the installed version may depend on the variant. ${HAND}`);
+  if (/\bset(?:VersionCode|VersionName)\b/.test(code)) fail(`${where}: setVersionCode or setVersionName is called, so the installed version may depend on the variant. ${HAND}`);
   // A suffix is appended to the version of a build type or flavor, so the installed version is not the one in defaultConfig.
-  if (/\bversionNameSuffix\b/.test(text)) fail(`${where}: versionNameSuffix is set, so the installed version depends on the variant. ${HAND}`);
+  if (/\bversionNameSuffix\b/.test(code)) fail(`${where}: versionNameSuffix is set, so the installed version depends on the variant. ${HAND}`);
   const read = (key, literal, what) => {
     // Every assignment of the key: `versionName "1.0"`, `versionName = "1.0"`, `versionCode 7`, `versionCode = 7`.
-    const all = [...text.matchAll(new RegExp(`\\b${key}\\b\\s*(?:=|\\()?\\s*("[^"\\n]*"|'[^'\\n]*'|[^\\s;)}]*)(?=([^\\n]*))`, 'g'))];
+    const value = /\s*(?:=|\()?\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^\s;)}]*)(?=([^\n]*))/y;
+    const all = [];
+    for (const k of code.matchAll(new RegExp(`\\b${key}\\b`, 'g'))) {
+      value.lastIndex = k.index + key.length;
+      const m = value.exec(text);
+      if (m) all.push({ 0: m[0], 1: m[1], 2: m[2], index: k.index });
+    }
     // Whatever follows the value on its line must be a separator, a closing brace or nothing: `versionCode 3 + 1` is an expression, not 3.
     const found = all.filter((m) => m[1].trim() !== '');
     // Only defaultConfig is read: a value in a product flavor or build type applies to some variants, and a flavor without one inherits the default.
@@ -96,16 +142,19 @@ export function androidVersion(gradleText, where = 'build.gradle') {
     const values = found.map((m) => (/^\s*(?:$|[;)}])/.test(m[2]) ? m[1].trim() : `${m[1]}${m[2]}`.trim()));
     if (values.length === 0) fail(`${where}: no ${what} found. ${HAND}`);
     const parsed = values.map((v) => {
-      const m = literal.exec(v);
-      if (!m) fail(`${where}: ${what} is not a literal (${JSON.stringify(v)}), so it cannot be read without running Gradle. ${HAND}`);
-      return m[1] ?? m[2];
+      const lit = literal(v);
+      if (lit === undefined) fail(`${where}: ${what} is not a literal (${JSON.stringify(v)}), so it cannot be read without running Gradle. ${HAND}`);
+      return lit;
     });
     return distinct(parsed, what, where);
   };
-  return {
-    version: read('versionName', /^"([^"$]*)"$|^'([^']*)'$/, 'versionName'),
-    build: read('versionCode', /^(0|[1-9]\d*)$/, 'versionCode'),
+  // A quoted string: `$` starts an interpolation in a double-quoted one unless escaped, and an escape the helper does not know is refused.
+  const quoted = (v) => {
+    const m = /^"((?:[^"\\$]|\\.)*)"$/.exec(v) ?? /^'((?:[^'\\]|\\.)*)'$/.exec(v);
+    return m === null ? undefined : decodeEscapes(m[1]);
   };
+  const integer = (v) => (/^(?:0|[1-9]\d*)$/.test(v) ? v : undefined);
+  return { version: read('versionName', quoted, 'versionName'), build: read('versionCode', integer, 'versionCode') };
 }
 
 // ---- iOS ---------------------------------------------------------------------------------------------------------------------------
@@ -227,6 +276,10 @@ export function iosVersion(pbxText, readPlist, { target, configuration } = {}) {
       };
       const value = resolveSetting(fromPlist === undefined ? raw : xmlUnescape(raw), settings, `${what} (${plistKey})`, where2, check);
       if (value === '') fail(`${where2}: ${what} is empty. ${HAND}`);
+      // A generated value applies only to a key the plist lacks: an INFOPLIST_FILE that the target's .xcconfig sets (not read) could carry a literal for it.
+      if (fromPlist === undefined && own[name].base && own[name].settings.INFOPLIST_FILE === undefined) {
+        fail(`${where2}: the target uses an .xcconfig, which is not read, and sets no INFOPLIST_FILE in the project file; the .xcconfig may name an Info.plist whose ${plistKey} wins over the generated one. ${HAND}`);
+      }
       return value;
     };
     versions.push(pick('CFBundleShortVersionString', 'MARKETING_VERSION', 'the version'));

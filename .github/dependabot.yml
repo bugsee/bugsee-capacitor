@@ -1,10 +1,10 @@
 # Dependabot: grouped, weekly updates so one PR per directory replaces a PR per package (and per advisory).
-# Native Bugsee SDK versions are NOT managed here: they are pinned once in next/versions.json and every copy is
-# checked by next/tests/pins.test.ts, so a Gradle/SPM bump must go through that file.
+# Native Bugsee SDK versions are NOT managed here: they are pinned once in versions.json and every copy is
+# checked by tests/pins.test.ts, so a Gradle/SPM bump must go through that file.
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /next
+    directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -19,16 +19,16 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
     groups:
-      next-security:
+      workspace-security:
         applies-to: security-updates
         patterns: ["*"]
-      next-minor-patch:
+      workspace-minor-patch:
         applies-to: version-updates
         update-types: [minor, patch]
         patterns: ["*"]
 
   - package-ecosystem: npm
-    directory: /next/examples/playground
+    directory: /examples/playground
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -58,27 +58,6 @@ updates:
       playground-minor-patch:
         applies-to: version-updates
         update-types: [minor, patch]
-        patterns: ["*"]
-
-  # Legacy SDK and its sample: security fixes only (grouped), no routine version bumps.
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
-    groups:
-      legacy-root-security:
-        applies-to: security-updates
-        patterns: ["*"]
-
-  - package-ecosystem: npm
-    directory: /example
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 0
-    groups:
-      legacy-example-security:
-        applies-to: security-updates
         patterns: ["*"]
 
   - package-ecosystem: github-actions

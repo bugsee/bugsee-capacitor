@@ -1,0 +1,458 @@
+name: CI
+
+# Verifies the SDK in this repository. Independent jobs:
+#   js       vitest (pin guard, cross-package tests, integration tests), tsc, the raw-message scanner, the Playground source-map stamp check
+#   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + Lint NewApi at minSdk 22 + merged-manifest check + TestKit tests of the build-token fingerprint)
+#   ios      XCTest harness on a simulator + an SPM compile of the plugin
+#   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
+#   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK, then archives Release against an unreachable endpoint, once with the dSYM upload phase and once with the Archive post-action
+# No test launches the real SDK or contacts a Bugsee endpoint.
+#
+# The `changes` job decides which native jobs a pull request needs (path filters below). A job that is not needed is SKIPPED (job-level `if`), never
+# missing, so a required status check on it would still be satisfied. Every push to main and every manual run executes everything, and so does a
+# pull request when the filter itself fails. `js` always runs. The iOS jobs use the Intel macOS 15 image (`macos-15-intel`): it carries the pinned
+# Xcode 26.3 and the same simulator runtimes as the arm64 image.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Only a newer push to the same pull request supersedes a run; every main push keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Which parts of the workspace a pull request touches. Pinned by SHA like every action here. The playground jobs build the plugin from source,
+  # so they also depend on the plugin's TypeScript, setup command and package files (but not on the other platform's native code or the unit tests).
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+      ios: ${{ steps.filter.outputs.ios }}
+      playground-android: ${{ steps.filter.outputs.playground-android }}
+      playground-ios: ${{ steps.filter.outputs.playground-ios }}
+    steps:
+      # Only a pull request needs it: on push and workflow_dispatch the action would diff with git, which needs a checkout, and every job runs anyway.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            common: &common
+              - ".github/workflows/ci.yml"
+              - "versions.json"
+            workspace: &workspace
+              - "package.json"
+              - "package-lock.json"
+              - "tsconfig.base.json"
+              - ".nvmrc"
+              - "examples/playground/**"
+              - "packages/plugin/package.json"
+              - "packages/plugin/tsconfig.json"
+              - "packages/plugin/src/**"
+              - "packages/plugin/setup/**"
+              - "packages/plugin/bin/**"
+              - "packages/plugin/scripts/**"
+            android:
+              - *common
+              - "packages/plugin/package.json"
+              - "packages/plugin/android/**"
+              - "tests/fixtures/**"
+              - "packages/plugin/src/privacy/generated/**"
+              - "tools/options/**"
+              - "tools/ci/gradle-*.sh"
+            ios:
+              - *common
+              - "packages/plugin/package.json"
+              - "packages/plugin/Package.swift"
+              - "packages/plugin/BugseeCapacitor.podspec"
+              - "packages/plugin/ios/**"
+              - "tests/fixtures/**"
+              - "packages/plugin/src/privacy/generated/**"
+              - "tools/options/**"
+            playground-android:
+              - *common
+              - *workspace
+              - "packages/plugin/android/**"
+              - "tools/ci/gradle-*.sh"
+            playground-ios:
+              - *common
+              - *workspace
+              - "packages/plugin/Package.swift"
+              - "packages/plugin/BugseeCapacitor.podspec"
+              - "packages/plugin/ios/**"
+
+  js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Install the playground (its unit tests run with the workspace suite)
+        working-directory: examples/playground
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npx tsc -b packages/plugin
+      # The declared TypeScript floor is 5.0 (docs/status.md, owner decision 2): the plugin's sources must compile under its last patch release.
+      - name: Typecheck under the TypeScript floor (5.0.4)
+        run: |
+          floor="$(mktemp -d)"
+          npm install --prefix "$floor" --no-audit --no-fund typescript@5.0.4
+          "$floor/node_modules/.bin/tsc" -p packages/plugin --noEmit
+      # The routing drift test runs the REAL bridge script of the Capacitor floor (6.2.4) next to the installed 8.x one (contract A53); it fails, not skips, when these are missing.
+      - name: Fetch the Capacitor 6.2.4 bridge scripts (the floor) for the routing drift test
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          for p in android ios; do
+            mkdir "$d/$p"
+            (cd "$d/$p" && npm pack --silent "@capacitor/$p@6.2.4" && tar -xzf "capacitor-$p-6.2.4.tgz")
+          done
+          echo "CAP_BRIDGE_6_ANDROID=$d/android/package/capacitor/src/main/assets/native-bridge.js" >> "$GITHUB_ENV"
+          echo "CAP_BRIDGE_6_IOS=$d/ios/package/Capacitor/Capacitor/assets/native-bridge.js" >> "$GITHUB_ENV"
+      - name: Tests
+        run: npx vitest run
+      # The Playground build with the Bugsee Vite plugin and a dummy token. The endpoint refuses connections, so nothing is uploaded (and the maps stay,
+      # as after any failed upload); what is checked is that every bundle and map is stamped with a debug id and carries the registration stub.
+      # The same build fails if the bundle carries more than one @capacitor/core (singleCorePlugin in vite.config.ts, #155).
+      - name: "Playground build: debug ids (nothing uploaded) and a single @capacitor/core"
+        working-directory: examples/playground
+        env:
+          BUGSEE_APP_TOKEN: ci-dummy-token
+          BUGSEE_ENDPOINT: http://127.0.0.1:9
+        run: |
+          set -euo pipefail
+          # The upload carries the version and build of the native app (#102): read them with the helper from a stand-in Android project and
+          # check the upload command the plugin prints (the endpoint refuses the connection, so the command is printed as failed).
+          mkdir -p "$RUNNER_TEMP/native-root/android/app"
+          printf 'android {\n  defaultConfig {\n    versionCode 4207\n    versionName "7.8.9"\n  }\n}\n' > "$RUNNER_TEMP/native-root/android/app/build.gradle"
+          native="$(node scripts/native-version.mjs android --root "$RUNNER_TEMP/native-root")"
+          eval "$native"
+          npx vite build --outDir "$RUNNER_TEMP/pg-dist" --emptyOutDir 2>&1 | tee "$RUNNER_TEMP/pg-build.log"
+          grep -F -- '--type sourcemaps --version 7.8.9 --build 4207' "$RUNNER_TEMP/pg-build.log"
+          node scripts/check-sourcemaps.mjs stamped "$RUNNER_TEMP/pg-dist"
+      - name: Option tables equal a fresh generation from the committed manifest fixtures
+        run: node tools/options/generate.mjs --check
+      - name: Raw native error text never reaches a reject or a log (package as published)
+        run: node tools/privacy/raw-messages.mjs --strict --allow-absent --allow-gaps=.gradle,.podspec,.sh packages/plugin
+
+  android:
+    needs: changes
+    # Skipped (not missing) when the pull request does not touch what this job builds; see `changes`. Fails open when `changes` does.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.android == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          # Caches ~/.gradle/caches (resolved dependencies) and ~/.gradle/wrapper (the Gradle distribution), keyed by the build files.
+          cache: gradle
+          cache-dependency-path: |
+            packages/plugin/android/**/*.gradle
+            packages/plugin/android/**/gradle-wrapper.properties
+            packages/plugin/android/**/gradle.properties
+            versions.json
+      - name: Gradle network settings (timeouts, repository retries)
+        run: tools/ci/gradle-network.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.12"
+      - name: Fetch the Capacitor 6.2.4 Android module (the floor) for the harness
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/cap-android"; mkdir -p "$d"
+          (cd "$d" && npm pack --silent @capacitor/android@6.2.4 && tar -xzf capacitor-android-6.2.4.tgz)
+          echo "CAP_ANDROID_SRC=$d/package/capacitor" >> "$GITHUB_ENV"
+      - name: Gradle harness (JVM tests against the pinned artefacts + Lint NewApi at minSdk 22 + merged-manifest check + TestKit tests of the build-token fingerprint)
+        working-directory: packages/plugin/android/harness
+        run: |
+          set -euo pipefail
+          ./setup.sh
+          # Prime the Gradle wrapper (the pinned, checksum-verified distribution download is the only step that sometimes answers 403
+          # on hosted runners) with a bounded retry. The harness itself then runs ONCE: a flaky test must fail the job, not pass on retry.
+          "$GITHUB_WORKSPACE/tools/ci/gradle-prime.sh"
+          ./gradlew --no-daemon --stacktrace harnessCheck
+
+  ios:
+    needs: changes
+    # Skipped (not missing) when the pull request does not touch what this job builds; see `changes`. Fails open when `changes` does.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.ios == 'true') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      # Pinned: the image carries several Xcodes and its default may not target the newest simulator runtime installed.
+      XCODE_APP: /Applications/Xcode_26.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select the pinned Xcode
+        run: |
+          set -euo pipefail
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "::error::$XCODE_APP is not installed on this runner image; update XCODE_APP. Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+      - name: Boot an iPhone simulator whose runtime matches the selected SDK
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          UDID="$(SDK="$SDK" python3 - <<'PY'
+          import json, os, subprocess, sys
+          sdk = os.environ["SDK"]
+          def ver(s):
+              return tuple(int(p) for p in s.split(".") if p.isdigit())
+          def simctl(*args):
+              return json.loads(subprocess.check_output(["xcrun", "simctl", "list", "-j", *args]))
+          runtimes = [r for r in simctl("runtimes")["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
+          devices = simctl("devices", "available")["devices"]
+          def iphones(r):
+              return [d for d in devices.get(r["identifier"], []) if d["name"].startswith("iPhone")]
+          want = ver(sdk)
+          exact = [r for r in runtimes if ver(r["version"])[:2] == want[:2] and iphones(r)]
+          same_major = sorted((r for r in runtimes if ver(r["version"])[:1] == want[:1] and iphones(r)),
+                              key=lambda r: ver(r["version"]), reverse=True)
+          picked = (exact or same_major or [None])[0]
+          if picked is None:
+              sys.exit(f"no available iPhone simulator on an iOS {want[0]}.x runtime (SDK {sdk}); runtimes: "
+                       + ", ".join(r["version"] for r in runtimes))
+          device = iphones(picked)[0]
+          print(f"SDK {sdk}: picked {device['name']} on iOS {picked['version']} ({'exact' if exact else 'same major'})", file=sys.stderr)
+          print(device["udid"])
+          PY
+          )"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || echo "simctl boot returned non-zero (already booted?); bootstatus decides"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: XCTest harness on the simulator
+        working-directory: packages/plugin/ios/harness
+        # Allowances: every single wait in the harness (longest 45 s) is under the 60 s default, so a stuck wait fails with its own
+        # message. Tests that chain several long waits (the WebKit tests, 155 s worst case) raise executionTimeAllowance to the
+        # 180 s maximum themselves. XCTest rounds allowances up to whole minutes. AAUIKitWarmUpTests runs first (hence the serial run) and pays
+        # UIKit's suspected one-minute first-use cost in the host-less process with the maximum allowance (#112).
+        # Main Thread Checker: loaded into the test process, and a UIKit call off main ends it (ThreadingTests.swift, MainThreadCheckerTests).
+        # BUGSEE_REQUIRE_MTC makes a missing checker a test failure instead of a skip.
+        run: |
+          set -euo pipefail
+          MTC="$(xcode-select -p)/usr/lib/libMainThreadChecker.dylib"
+          test -f "$MTC" || { echo "::error::Main Thread Checker not found at $MTC"; exit 1; }
+          export TEST_RUNNER_DYLD_INSERT_LIBRARIES="$MTC"
+          export TEST_RUNNER_MTC_CRASH_ON_REPORT=1
+          export TEST_RUNNER_BUGSEE_REQUIRE_MTC=1
+          xcodebuild test -scheme BugseeHarness-Package \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180 \
+            -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/harness.xcresult"
+      - name: Upload the test result bundle
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-harness-xcresult
+          path: ${{ runner.temp }}/harness.xcresult
+          if-no-files-found: ignore
+      - name: SPM compile of the plugin (as an SPM host such as Capacitor 7/8 sees it)
+        working-directory: packages/plugin
+        run: xcodebuild build -scheme BugseeCapacitor -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+
+  playground-android:
+    needs: changes
+    # Skipped (not missing) when the pull request does not touch what this job builds; see `changes`. Fails open when `changes` does.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.playground-android == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          # The Android project is generated at build time, so the key comes from what generates it: the lockfile (Capacitor and plugin
+          # versions), the pins and the plugin's Gradle files.
+          cache: gradle
+          cache-dependency-path: |
+            examples/playground/package-lock.json
+            versions.json
+            packages/plugin/android/*.gradle
+            packages/plugin/android/consumer-rules.pro
+      - name: Gradle network settings (timeouts, repository retries)
+        run: tools/ci/gradle-network.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.12"
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --prefix examples/playground
+      - name: Typecheck the app
+        working-directory: examples/playground
+        run: npx tsc --noEmit
+      - name: Generate the Android project and build a debug APK
+        working-directory: examples/playground
+        run: |
+          set -euo pipefail
+          node scripts/prepare-native.mjs android
+          echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
+          (cd android && "$GITHUB_WORKSPACE/tools/ci/gradle-prime.sh")
+          (cd android && ./gradlew assembleDebug --console=plain)
+      # The generated project was set up with the code of `npx bugsee-capacitor setup`: running the command on it again must change nothing.
+      - name: The setup command finds nothing left to change (Android)
+        working-directory: examples/playground
+        run: |
+          node ../../packages/plugin/bin/bugsee-capacitor.mjs setup --android --dry-run | grep -F 'Dry run: nothing would change.'
+      # The generated project applies the Bugsee Gradle plugin. No token is set here, so it must be a no-op: the release build passes, nothing is
+      # uploaded, and the plugin still rewrites the merged manifest, which must keep the wrapper's early-registration provider and drop the NDK
+      # module's own provider (what that means for native crash capture: docs/status.md), while the native
+      # libraries stay in the APK. The build is not minified and has no token, so no mapping or symbol is actually uploaded: only that the upload
+      # tasks exist for the release variant is checked.
+      - name: Release build with the Bugsee Gradle plugin (no token), manifest, native libraries and SDK version checks
+        working-directory: examples/playground
+        run: |
+          set -euo pipefail
+          cd android
+          ./gradlew assembleRelease --console=plain
+          ./gradlew :app:tasks --all --console=plain -q > "$RUNNER_TEMP/tasks.txt"
+          for t in uploadBugseeReleaseMapping uploadBugseeReleaseNative uploadBugseeReleaseApk resolveBugseeReleaseBuildId; do
+            grep -q "^$t " "$RUNNER_TEMP/tasks.txt" || { echo "task $t is missing: the Bugsee Gradle plugin did not wire the release variant"; exit 1; }
+          done
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain -q > "$RUNNER_TEMP/deps.txt"
+          cd ..
+          SDK="$(node -p "require('../../versions.json').android.sdk")"
+          node scripts/check-android-integration.mjs android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$RUNNER_TEMP/deps.txt" "$SDK"
+          unzip -l android/app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/apk.lst"
+          grep -q 'assets/bugsee_build_id.properties' "$RUNNER_TEMP/apk.lst"
+          # The NDK module's provider is removed by the plugin, but the native Bugsee libraries (the core SDK's and the NDK module's) must still be packaged.
+          # The names are those of the pinned SDK artefacts (versions.json): update the list when a pin change renames or merges one of them.
+          # Only that each library is in the APK for at least one ABI is checked, not the set per ABI.
+          for lib in libbugsee-native libbugsee-crashcp libbugsee-crashpad-handler libbugsee-crashpad-trampoline; do
+            grep -Eq "lib/[^/]+/$lib\.so$" "$RUNNER_TEMP/apk.lst" || { echo "$lib.so is not in the release APK"; exit 1; }
+          done
+      # A minified release: R8 writes a mapping and the plugin's mapping upload runs. The upload goes to an address nothing listens on (the setup's block passes
+      # BUGSEE_ENDPOINT to the plugin), with a placeholder token that belongs to no application, so it fails with a refused connection and only warns:
+      # what is checked is that the mapping exists and that the plugin's mapping task ran on it and reached for the endpoint, not that anything was stored.
+      # The build file is edited here, after the checks above, because the Capacitor template builds release unminified.
+      - name: Minified release build, the mapping upload runs (placeholder token, unreachable endpoint)
+        working-directory: examples/playground/android
+        run: |
+          set -euo pipefail
+          # Never run with a token unless the generated block can redirect the uploads: otherwise they would go to the production API.
+          grep -Eq "^[[:space:]]*if \(bugseeEndpoint != null .*\) endpoint = bugseeEndpoint\.trim\(\)" app/build.gradle || { echo "the generated block does not read BUGSEE_ENDPOINT"; exit 1; }
+          grep -q 'minifyEnabled false' app/build.gradle || { echo "the template no longer says minifyEnabled false: update this step"; exit 1; }
+          perl -pi -e 's/minifyEnabled false/minifyEnabled true/' app/build.gradle
+          BUGSEE_APP_TOKEN=ci-placeholder-token BUGSEE_ENDPOINT=http://127.0.0.1:9 ./gradlew assembleRelease --console=plain 2>&1 | tee "$RUNNER_TEMP/minified.log"
+          test -s app/build/outputs/mapping/release/mapping.txt || { echo "no R8 mapping was written"; exit 1; }
+          section() { awk -v t="> Task :app:$1" '$0 == t { f = 1; next } /^> Task / { f = 0 } f' "$RUNNER_TEMP/minified.log"; }
+          # Every upload task of the release variant must have reached for the unreachable endpoint: the mapping (either uploader), the native symbols
+          # and the build registration. A refused connection is what a task that went to the production API could not have printed, which is why no
+          # host is redirected through /etc/hosts here: that would make a refused connection prove nothing. Nothing else may be contacted but the CLI's
+          # download and update check (download.bugsee.com).
+          grep -q '^> Task :app:uploadBugseeReleaseMapping$' "$RUNNER_TEMP/minified.log" || { echo "the mapping upload task did not run"; exit 1; }
+          for t in uploadBugseeReleaseMapping uploadBugseeReleaseNative; do
+            section "$t" | grep 'Connection refused' >/dev/null || { echo "$t did not try the unreachable endpoint"; exit 1; }
+          done
+          section uploadBugseeReleaseApk | grep '127.0.0.1:9' >/dev/null || { echo "uploadBugseeReleaseApk did not try the unreachable endpoint"; exit 1; }
+          if grep -oiE '[a-z0-9.-]*bugsee\.com[a-z0-9.-]*' "$RUNNER_TEMP/minified.log" | sed 's/\.$//' | grep -Eix '([a-z0-9-]+\.)*bugsee\.com' | grep -vix 'download\.bugsee\.com'; then echo "the build log names a Bugsee host other than download.bugsee.com (above): a connection that bypassed the endpoint, or a message that mentions one"; exit 1; fi
+
+  playground-ios:
+    needs: changes
+    # Skipped (not missing) when the pull request does not touch what this job builds; see `changes`. Fails open when `changes` does.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.playground-ios == 'true') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      # Pinned, same as the ios job.
+      XCODE_APP: /Applications/Xcode_26.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.12"
+      - name: Select the pinned Xcode
+        run: |
+          set -euo pipefail
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "::error::$XCODE_APP is not installed on this runner image; update XCODE_APP. Installed:"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --prefix examples/playground
+      - name: Typecheck the app
+        working-directory: examples/playground
+        run: npx tsc --noEmit
+      - name: Generate the iOS project and build it unsigned for the simulator
+        working-directory: examples/playground
+        run: |
+          set -euo pipefail
+          node scripts/prepare-native.mjs ios
+          cd ios/App
+          xcodebuild build -project App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+      - name: The setup command finds nothing left to change (iOS, phase and post-action)
+        working-directory: examples/playground
+        run: |
+          node ../../packages/plugin/bin/bugsee-capacitor.mjs setup --ios --ios-mode both --dry-run | grep -F 'Dry run: nothing would change.'
+      # The dSYM upload phase (#99): a Release archive with a throwaway token and an unreachable endpoint. The phase must find the CLI,
+      # reach the upload (exit status 31 is the CLI's network failure) and warn, and still leave a green archive that holds the Bugsee framework's dSYM. Nothing leaves the runner.
+      # The Playground also has the Archive post-action (#100) and tells the phase to leave archives to it; this step sets the phase back to
+      # uploading and switches the post-action off, so that only the phase runs.
+      - name: Archive in Release and run the dSYM upload phase
+        working-directory: examples/playground/ios/App
+        env:
+          BUGSEE_APP_TOKEN: not-a-real-token
+          BUGSEE_ENDPOINT: http://127.0.0.1:9
+          BUGSEE_BUILD_INFO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          xcodebuild archive -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" CODE_SIGNING_ALLOWED=NO BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE=NO | tee "$RUNNER_TEMP/archive.log"
+          grep -F 'note: Bugsee: uploading the dSYMs with' "$RUNNER_TEMP/archive.log"
+          grep -F 'warning: Bugsee: the dSYM upload did not complete (bugsee-cli exit status 31)' "$RUNNER_TEMP/archive.log"
+          test -d "$RUNNER_TEMP/App.xcarchive/dSYMs/Bugsee.framework.dSYM"
+      # The Archive post-action (#100): the same archive as the app has it by default. The phase must leave the archive to the post-action (so
+      # the dSYMs are sent once), and the post-action must run the CLI in the foreground, find the .app, collect the dependency graph and
+      # try the registration and the upload against the unreachable endpoint. xcodebuild does not print a post-action's output, so the result is read from its log file.
+      - name: Archive in Release and run the Archive post-action
+        working-directory: examples/playground/ios/App
+        env:
+          BUGSEE_APP_TOKEN: not-a-real-token
+          BUGSEE_ENDPOINT: http://127.0.0.1:9
+        run: |
+          set -euo pipefail
+          xcodebuild archive -project App.xcodeproj -scheme App -configuration Release -derivedDataPath "$RUNNER_TEMP/dd-post" \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Post.xcarchive" CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/post.log"
+          grep -F 'note: Bugsee: BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE is YES' "$RUNNER_TEMP/post.log"
+          if grep -F 'note: Bugsee: uploading the dSYMs with' "$RUNNER_TEMP/post.log"; then echo 'the dSYM phase uploaded in an archive that the post-action handles'; exit 1; fi
+          log=$(find "$RUNNER_TEMP/dd-post" -name bugsee-post-action.log | head -1)
+          test -n "$log"
+          cat "$log"
+          grep -F 'note: Bugsee: registering the build with' "$log"
+          grep -F 'located .app' "$log"
+          grep -F '"deps_collected":true' "$log"
+          grep -F 'warning: Bugsee: the build was not registered' "$log"
+          grep -F '"dsym_uploaded":false' "$log"
+          test -d "$RUNNER_TEMP/Post.xcarchive/dSYMs/Bugsee.framework.dSYM"

@@ -53,8 +53,11 @@ final class AttributeTests: XCTestCase {
         XCTAssertEqual(kind(NSNumber(value: Double(0.1))), "double")
         XCTAssertEqual(kind(NSNumber(value: Int64(1))), "int")
         XCTAssertEqual(kind(NSNumber(value: Int32(1))), "int")
-        XCTAssertEqual(kind(Float(0.1) as Any), "float") // plain Swift values handed over as Any (the form the real code uses for a Double or an Int)
+        XCTAssertEqual(kind(Float(0.1) as Any), "float") // plain Swift values handed over as Any (the form the real code uses for a Double or an Int64)
         XCTAssertEqual(kind(0.1 as Any), "double")
+        XCTAssertEqual(kind(Int64(1) as Any), "int")
+        XCTAssertEqual(kind("s" as Any), "string")
+        XCTAssertEqual(kind(NSNumber(value: UInt64.max)), "other") // an unsigned 64-bit value is not one of the kinds the code hands over
         XCTAssertEqual(kind(NSNumber(value: true)), "bool")
     }
 

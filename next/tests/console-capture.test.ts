@@ -834,7 +834,7 @@ describe('Bugsee console capture (facade)', () => {
       vi.useRealTimers();
     }
   });
-  it('names the dropped lines when the capture is switched off and at stop, and starts a new launch with no count', async () => {
+  it('names the dropped lines when the capture is switched off and at stop,', async () => {
     fakeTimers();
     try {
       quietConsole();

@@ -91,6 +91,7 @@ public class TokenFingerprintTest {
         properties("app_token=" + TOKEN);
         BuildResult result = build(true, env(), TASK);
         String fp = read();
+        assertNotNull("nothing was recorded", fp);
         assertTrue(fp.matches("[0-9a-f]{16}"));
         assertFalse(result.getOutput().contains(TOKEN));
         try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build"))) {
@@ -123,6 +124,13 @@ public class TokenFingerprintTest {
     @Test
     public void recordsNothingWhenThereIsNoAppToken() throws IOException {
         properties("app_token=\nendpoint=https://example.invalid\n");
+        assertNull(run(true, env()));
+    }
+
+    @Test
+    public void recordsNothingFromAFileThePluginCouldNotReadEither() throws IOException {
+        // java.util.Properties refuses a malformed unicode escape; the script then records nothing instead of failing the build.
+        properties("app_token=" + TOKEN + "\n" + "broken=\\u12\n");
         assertNull(run(true, env()));
     }
 
@@ -208,6 +216,8 @@ public class TokenFingerprintTest {
     private static BuildResult build(boolean applyPlugin, Map<String, String> env, String... args) {
         java.util.List<String> all = new java.util.ArrayList<>(java.util.List.of(args));
         all.add("--stacktrace");
+        // A user-level `org.gradle.configureondemand=true` would leave the app project unconfigured and hide the stand-in plugin.
+        all.add("--no-configure-on-demand");
         if (applyPlugin) all.add("-PapplyBugseePlugin");
         return GradleRunner.create()
             .withProjectDir(project.toFile())
@@ -222,6 +232,7 @@ public class TokenFingerprintTest {
     /** Runs the task; the recorded fingerprint, or null when the build recorded nothing. */
     private static String run(boolean applyPlugin, Map<String, String> env) {
         BuildResult result = build(applyPlugin, env, TASK);
+        assertNotNull("the task is not in the build", result.task(TASK));
         TaskOutcome outcome = result.task(TASK).getOutcome();
         assertTrue("task outcome " + outcome, outcome == TaskOutcome.SUCCESS || outcome == TaskOutcome.UP_TO_DATE);
         try {

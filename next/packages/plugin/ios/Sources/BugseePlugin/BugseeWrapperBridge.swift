@@ -74,6 +74,8 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
     deinit {
         // The runtime is process-wide and outlives the instance; touch it only if this instance ever asked for a report.
         if reportOwner.used { BridgeRuntime.shared.core.reports.releaseOwned(by: reportOwner.token) }
+        // A40: the spans this instance started are cancelled with it, as Android does on destroy; another instance's are left.
+        if reportOwner.spansUsed { BridgeRuntime.shared.core.spans.releaseOwned(by: reportOwner.token) }
     }
 
     /// Our own record of which events have JS listeners. Capacitor's listener storage is an
@@ -298,7 +300,8 @@ public class BugseeWrapperBridge: CAPPlugin, CAPBridgedPlugin {
 
     @objc func startTransaction(_ call: CAPPluginCall) {
         core.spans.startTransaction(name: call.getValue("name"), operation: call.getValue("operation"),
-                                    attributesJson: call.getValue("attributesJson")) { r in Self.finish(call, r) }
+                                    attributesJson: call.getValue("attributesJson"),
+                                    owner: reportOwner.claimSpans()) { r in Self.finish(call, r) }
     }
 
     @objc func startChildSpan(_ call: CAPPluginCall) {
@@ -443,7 +446,7 @@ final class WeakWebViewBox {
     }
 }
 
-/// A plugin instance's identity for the created report it asks for: a number never reused in the process (an object address could be).
+/// A plugin instance's identity for the created report (A37) it asks for and the spans (A40) it starts: a number never reused in the process (an object address could be).
 final class ReportOwner {
     private static let lock = NSLock()
     private static var last = 0
@@ -459,6 +462,14 @@ final class ReportOwner {
 
     /// Whether this instance ever asked for a report.
     var used: Bool { flag.lock(); defer { flag.unlock() }; return asked }
+
+    private var askedSpans = false
+
+    /// Whether this instance ever started a span.
+    var spansUsed: Bool { flag.lock(); defer { flag.unlock() }; return askedSpans }
+
+    /// The token, recording that the instance started a span (A40).
+    func claimSpans() -> Int { flag.lock(); askedSpans = true; flag.unlock(); return token }
 
     /// The token, recording that the instance asked for a report.
     func claim() -> Int { flag.lock(); asked = true; flag.unlock(); return token }

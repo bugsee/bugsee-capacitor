@@ -69,6 +69,52 @@ final class PluginTests: XCTestCase {
         withExtendedLifetime(plugin) {}
     }
 
+    /// The spans (A40) a plugin instance started are cancelled when the instance is deallocated; another instance's are not.
+    func testDeallocatingAPluginCancelsTheSpansItStartedAndOnlyThose() {
+        let table = BridgeRuntime.shared.state.spanHandles
+        _ = table.removeAll(endingPage: false)
+        let other: BugseeWrapperBridge? = BugseeWrapperBridge()
+        var plugin: BugseeWrapperBridge? = BugseeWrapperBridge()
+        var token = 0
+        autoreleasepool {
+            // a bad argument still marks the instance as one that started a span
+            _ = call(plugin!, "startTransaction", ["name": "", "operation": "o"])
+            token = plugin!.reportOwnerToken
+        }
+        let mine = FakeSpan(id: "m1", sampled: true)
+        let theirs = FakeSpan(id: "t1", sampled: true)
+        XCTAssertNotNil(table.add(mine, owner: token).handle)
+        XCTAssertNotNil(table.add(theirs, owner: other!.reportOwnerToken).handle)
+        autoreleasepool { plugin = nil }
+        let drained = expectation(description: "main")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 10)
+        XCTAssertTrue(mine.isFinished, "cancelled with the instance")
+        XCTAssertEqual(mine.status, 3)
+        XCTAssertFalse(theirs.isFinished)
+        XCTAssertEqual(table.count, 1)
+        _ = table.removeAll(endingPage: false)
+        withExtendedLifetime(other) {}
+        withExtendedLifetime(plugin) {}
+    }
+
+    /// An instance that never started a span leaves the span table alone when it is deallocated.
+    func testDeallocatingAPluginThatStartedNoSpanLeavesTheSpansAlone() {
+        let table = BridgeRuntime.shared.state.spanHandles
+        _ = table.removeAll(endingPage: false)
+        let span = FakeSpan(id: "u1", sampled: true)
+        XCTAssertNotNil(table.add(span, owner: 0).handle)
+        var plugin: BugseeWrapperBridge? = BugseeWrapperBridge()
+        autoreleasepool { plugin = nil }
+        let drained = expectation(description: "main")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 10)
+        XCTAssertFalse(span.isFinished)
+        XCTAssertEqual(table.count, 1)
+        _ = table.removeAll(endingPage: false)
+        withExtendedLifetime(plugin) {}
+    }
+
     func testRejectsCarryTheStableCodeOnlyAndNothingElse() {
         let plugin = BugseeWrapperBridge()
         let cases: [(String, [String: Any], String)] = [

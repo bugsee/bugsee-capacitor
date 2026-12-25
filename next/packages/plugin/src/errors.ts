@@ -104,7 +104,7 @@ const LOCATION_START = /^(?:(?:blob:)?[A-Za-z][A-Za-z0-9+.-]*:\/\/|\/(?!\/?<))/;
  * (`https://h/a.js?u=a@b:1:2`), path (`http://localhost:5173/@vite/client:1:2`), fragment or userinfo. The whole line before `:line:col` is
  * then the file, and the userinfo of a URL is kept as written.
  *
- * Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a `data:` URL, in a line with leading whitespace or
+ * Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a URL without `//` (`data:`, `about:`, `javascript:`), in a line with leading whitespace or
  * a BOM (engines do not indent these frames), behind an upper-case `BLOB:` or in an opaque `blob:null/` URL. The text before the `@` is
  * then read as the function, so a query there reaches `function`, which is not stripped.
  */

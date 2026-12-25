@@ -114,8 +114,9 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  * `about:`, `javascript:`) or in a line with leading whitespace or a BOM (engines do not indent these frames); the text before the `@`
  * is then read as the function, so a query there reaches `function`, which is not stripped. Also not told apart: in a file with no
  * function, an `@` followed by a `scheme://` in the query (`https://h/a.js?r=a@https://x:1:2`, the query then reaches `function`); a
- * function name that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`), which is cut inside the name; a URL-like function
- * name before a path-only file; and an opaque `blob:null/` URL.
+ * function name that holds `@scheme://` (`a@https://x@capacitor://localhost/a.js`), which is cut inside the name; a function with a
+ * `data:` / `about:` / `javascript:` file that holds `@scheme://` (`f@about:blank?x@https://y`); a URL-like function name before a path-only
+ * file; and an opaque `blob:null/` URL.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);

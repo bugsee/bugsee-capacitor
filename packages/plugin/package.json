@@ -5,6 +5,9 @@
   "description": "Bugsee SDK for Capacitor (next generation).",
   "type": "module",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",

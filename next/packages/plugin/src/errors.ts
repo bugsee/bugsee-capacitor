@@ -111,8 +111,9 @@ function matchesAt(pattern: RegExp, text: string, at: number): boolean {
  *
  * When there is no such `@`, a line that starts with a `scheme://` is the file with no function of its own (the form `file:1:2`), so an
  * `@` in its query (`https://h/a.js?u=a@b:1:2`), path (`http://localhost:5173/@vite/client:1:2`, `http://h/@/x.js:1:2`), fragment or
- * userinfo no longer puts part of the file into `function`. Any other line is cut at the first `@` followed by a `/` path (not `/<` or `//<`, SpiderMonkey markers) when the
- * text before it holds no `?` or `#` (a query may hold `@/`), and otherwise at its first `@`. The userinfo of a URL is kept as written.
+ * userinfo no longer puts part of the file into `function`. Any other line is cut at the first `@` followed by a `/` path (not `/<` or
+ * `//<`, SpiderMonkey markers) when the text before it holds no `?` or `#` (a query may hold `@/`), and otherwise at its first `@`. The
+ * userinfo of a URL is kept as written.
  *
  * The cases that are not told apart (relative or path-only file names, a function name that holds `@scheme://`, an `@` and a `?` before
  * a location, and others) are listed with examples in the Frame parsing bullet of `docs/bridge-contract.md`; each is pinned by a test.

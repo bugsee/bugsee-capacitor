@@ -382,7 +382,7 @@ jobs:
             section "$t" | grep 'Connection refused' >/dev/null || { echo "$t did not try the unreachable endpoint"; exit 1; }
           done
           section uploadBugseeReleaseApk | grep '127.0.0.1:9' >/dev/null || { echo "uploadBugseeReleaseApk did not try the unreachable endpoint"; exit 1; }
-          if grep -Eo 'https?://[A-Za-z0-9.-]*bugsee\.com' "$RUNNER_TEMP/minified.log" | grep -v '^https\?://download\.bugsee\.com$'; then echo "the build contacted a Bugsee host"; exit 1; fi
+          if grep -Eo '([A-Za-z0-9-]+\.)*bugsee\.com' "$RUNNER_TEMP/minified.log" | grep -vx 'download\.bugsee\.com'; then echo "the build contacted a Bugsee host"; exit 1; fi
 
   playground-ios:
     needs: changes

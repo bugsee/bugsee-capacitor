@@ -80,6 +80,8 @@ export function checkSdkConvergence(listing, pinned) {
   const seen = new Set();
   for (const m of listing.matchAll(/com\.bugsee:(bugsee-android(?:-ndk)?)(?![\w-])(?::(\{[^}\n]*\}|[^\s{]+))?([^\n]*)/g)) {
     const [, artefact, written, rest] = m;
+    // `(n)`: declared in a configuration that is never resolved (a plain `:app:dependencies` lists those): nothing was resolved, so nothing to judge.
+    if (/\(n\)/.test(rest)) continue;
     seen.add(artefact);
     const isRich = written?.startsWith('{') ?? false;
     // The version a rich constraint names: its preference when it has one (`{strictly [7.0,8.0[; prefer 7.7.0}`), else the first strictly/require/prefer.
@@ -91,7 +93,7 @@ export function checkSdkConvergence(listing, pinned) {
     const range = requested !== undefined && /[[\]()+,]/.test(requested);
     if (failed) problems.push(`${artefact}${requested ? `:${requested}` : ''} failed to resolve (FAILED in the dependency listing)`);
     const resolved = arrow ?? requested;
-    if (arrow !== undefined && requested !== undefined && !(range && isRich) && (!rich || arrow !== requested)) problems.push(`${artefact} was requested as ${requested} and resolved to ${arrow}`);
+    if (arrow !== undefined && requested !== undefined && !range && (!rich || arrow !== requested)) problems.push(`${artefact} was requested as ${requested} and resolved to ${arrow}`);
     if (resolved !== undefined && resolved !== pinned && !(failed && arrow === undefined)) problems.push(`${artefact} resolves to ${resolved}, the pin is ${pinned}`);
     if (resolved === undefined && !failed) problems.push(`${artefact} has no readable version in the dependency listing`);
   }

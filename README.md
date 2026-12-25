@@ -55,7 +55,7 @@ The package is ESM only: import it through your bundler (Vite, webpack, Rollup).
 
 ### iOS: Swift Package Manager or CocoaPods
 
-- **SPM** (Capacitor 7 and 8 hosts, though per `docs/status.md` Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
+- **SPM** (Capacitor 7 and 8 hosts, though per `docs/status.md` Capacitor 7 has only been compiled with SPM, not run; a Capacitor 6 host is CocoaPods-only): `packages/plugin/Package.swift` depends on `capacitor-swift-pm` (6.0.0 up to, not including, 9.0.0) and on the Bugsee SPM package with
   `exact: "7.2.0"`. The wrapper uses an SDK interface that has no compatibility promise, so the SDK version is exact, not a range.
 - **CocoaPods** (Capacitor 6; CocoaPods on Capacitor 7 or 8 has not been tried here): `packages/plugin/BugseeCapacitor.podspec` downloads the published Bugsee xcframework zip for 7.2.0,
   checks its SHA-256 against the pinned value, and installs it into the plugin folder (the Bugsee SDK itself is SPM-only).
@@ -68,7 +68,7 @@ The plugin declares `com.bugsee:bugsee-android` and `com.bugsee:bugsee-android-n
 
 ## Set up the build integrations
 
-Run the command from your app's root, after `npm install @bugsee/capacitor`. The package has one binary, named `bugsee-capacitor`, and `npx @bugsee/capacitor` runs it: use this form,
+Run the command from your app's root, after installing the package (see "Install" above). The package has one binary, named `bugsee-capacitor`, and `npx @bugsee/capacitor` runs it: use this form,
 because the unscoped name `bugsee-capacitor` is not this package and `npx` would look it up on the registry when the package is not installed locally.
 (With the package installed, `npx bugsee-capacitor setup` runs the same binary.)
 

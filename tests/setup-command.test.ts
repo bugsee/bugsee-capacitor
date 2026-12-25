@@ -662,7 +662,7 @@ describe('the shipped package', () => {
   const pkg = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
   it('declares the bin and ships it with the setup code, but no test or fixture', () => {
     expect(pkg.name).toBe('@bugsee/capacitor');
-    // One bin only: `npx @bugsee/capacitor setup` runs the sole bin of a package, so the documented command (`npx @bugsee/capacitor setup`) and the binary name (`npx bugsee-capacitor setup`) both work.
+    // One bin only: `npx @bugsee/capacitor setup` runs the sole bin of a package (run by hand on the packed tarball installed in a bare app), so the documented command (`npx @bugsee/capacitor setup`) and the binary name (`npx bugsee-capacitor setup`) both work.
     expect(pkg.bin).toEqual({ 'bugsee-capacitor': 'bin/bugsee-capacitor.mjs' });
     expect(pkg.files).toContain('bin/');
     expect(pkg.files).toContain('setup/');

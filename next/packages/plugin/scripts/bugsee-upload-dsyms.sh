@@ -1,7 +1,7 @@
 #!/bin/sh
 # Bugsee: upload the dSYMs of an Xcode build. Run it from a Run Script build phase of the app target (documented in next/docs/ios-dsym-upload.md of the bugsee-capacitor repository).
 #
-#   BUGSEE_APP_TOKEN   the app token. Unset or empty: nothing is uploaded and the build is unaffected (the phase only removes a token fingerprint an earlier build left in the app's Info.plist).
+#   BUGSEE_APP_TOKEN   the app token. Unset, empty or the template placeholder token (00000000-0000-4000-8000-000000000000): nothing is uploaded and the build is unaffected (the phase only removes a token fingerprint an earlier build left in the app's Info.plist).
 #   BUGSEE_SKIP_DSYM_PHASE_ON_ARCHIVE   a build setting; YES makes the phase upload nothing in an archive (the scheme's post-action uploads there); the fingerprint is still recorded.
 #   BUGSEE_NO_TOKEN_CHECK   any value: do not record the token fingerprint (below).
 #

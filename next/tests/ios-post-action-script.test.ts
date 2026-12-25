@@ -79,7 +79,7 @@ function setup() {
 }
 
 describe('bugsee-post-action.sh', () => {
-  it('is a no-op without a token (unset, empty or blank) and never calls the CLI', () => {
+  it('is a no-op without a token (unset, empty, blank or the placeholder) and never calls the CLI', () => {
     const s = setup();
     stub(join(s.bin, 'bugsee-cli'));
     for (const token of [undefined, '', '   ', '\n', PLACEHOLDER, ` ${PLACEHOLDER}\n`]) {

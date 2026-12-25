@@ -64,7 +64,7 @@ function setup(): Setup {
 const STAGING = '/dd/Build/Intermediates.noindex/ArchiveIntermediates/App/InstallationBuildProductsLocation';
 
 describe('bugsee-upload-dsyms.sh', () => {
-  it('never calls the CLI without a token (unset, empty or blank)', () => {
+  it('never calls the CLI without a token (unset, empty, blank or the placeholder)', () => {
     const s = setup();
     stub(join(s.bin, 'bugsee-cli'));
     for (const token of [undefined, '', '   ', '\n', PLACEHOLDER, ` ${PLACEHOLDER}\n`]) {

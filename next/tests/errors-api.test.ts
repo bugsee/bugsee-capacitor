@@ -305,6 +305,147 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
   it('removes the query of a V8 eval frame together with its tail, never keeping any of the query', () => {
     expect(fileOf('E\n    at eval (eval at run (https://localhost/a.js?sig=SECRET:1:1), <anonymous>:1:1)')).toEqual(['eval at run (https://localhost/a.js']);
   });
+  it('an @ in the query or path of a JavaScriptCore frame with no function does not split off a function (#188)', () => {
+    expect(parseStack('https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('capacitor://localhost/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('https://h/a.js?u=a@b@c:1:2')[0]?.file).toBe('https://h/a.js');
+    expect(parseStack('http://localhost:5173/@vite/client:1:2')).toEqual([{ function: '', file: 'http://localhost:5173/@vite/client', line: 1, column: 2 }]);
+    expect(fileOf('f@https://h/c.js?u=a@b:5:6\ng@https://h/d.js?u=x:7:8')).toEqual(['https://h/c.js', 'https://h/d.js']);
+  });
+  it('a frame with no function keeps its whole location when it has userinfo or a scoped package path', () => {
+    expect(parseStack('https://u:p@h/a.js:1:2')).toEqual([{ function: '', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('webpack-internal:///./src/@scope/a.js:1:2')).toEqual([{ function: '', file: 'webpack-internal:///./src/@scope/a.js', line: 1, column: 2 }]);
+  });
+  it('with a function the first @ still splits, and a function name with a ? is still a function', () => {
+    expect(parseStack('f@https://h/c.js?u=a@b:5:6')).toEqual([{ function: 'f', file: 'https://h/c.js', line: 5, column: 6 }]);
+    // (a computed method name such as `obj['Foo?.bar']`)
+    expect(parseStack('Foo?.bar@https://h/a.js:1:2')).toEqual([{ function: 'Foo?.bar', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('a/b<@https://h/e.js:1:1')).toEqual([{ function: 'a/b<', file: 'https://h/e.js', line: 1, column: 1 }]);
+    expect(parseStack('f@x.js:1:2')).toEqual([{ function: 'f', file: 'x.js', line: 1, column: 2 }]);
+  });
+  it('an empty function, async*, a fragment with @ and a /< marker', () => {
+    expect(parseStack('@https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('async*@https://h/a.js:1:2')).toEqual([{ function: 'async*', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('https://h/a.js#x@y:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('/<@https://h/a.js:1:2')).toEqual([{ function: '/<', file: 'https://h/a.js', line: 1, column: 2 }]);
+  });
+  it('a SpiderMonkey eval frame with an @ in the outer query is cut at the query', () => {
+    expect(parseStack('@https://h/a.js?x=a@b line 2 > eval:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+  });
+  it('a frame whose query holds an @ gets the signature of the same file without it', () => {
+    const sig = (stack: string) => buildDocument(errorWith('E', 'm', stack), true).signature;
+    expect(sig('https://h/a.js?u=a@b:1:2')).toBe(sig('https://h/a.js:1:2'));
+  });
+  it('documented limits: an @ in a relative file name, a URL without //, an indented line or an opaque blob URL is read with the text before it as the function', () => {
+    expect(parseStack('a.js?u=a@b:1:2')).toEqual([{ function: 'a.js?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('a.js#x@y:1:2')).toEqual([{ function: 'a.js#x', file: 'y', line: 1, column: 2 }]);
+    expect(parseStack('data:text/javascript,x@y:1:2')).toEqual([{ function: 'data:text/javascript,x', file: 'y', line: 1, column: 2 }]);
+    expect(parseStack('\ufeffhttps://h/a.js?u=a@b:1:2')).toEqual([{ function: '\ufeffhttps://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('javascript:void(0)?x=a@b:1:2')).toEqual([{ function: 'javascript:void(0)?x=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('about:srcdoc?x=a@b:1:2')).toEqual([{ function: 'about:srcdoc?x=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('blob:null/uuid?u=a@b:1:2')).toEqual([{ function: 'blob:null/uuid?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('  https://h/a.js?u=a@b:1:2')).toEqual([{ function: '  https://h/a.js?u=a', file: 'b', line: 1, column: 2 }]);
+  });
+  it('a blob: URL with an @ in its query or fragment is a location, whatever the case of the scheme', () => {
+    expect(parseStack('BLOB:HTTPS://h/a.js?u=a@b:1:2')[0]?.file).toBe('BLOB:HTTPS://h/a.js');
+    expect(parseStack('blob:https://h/uuid?u=a@b:1:2')[0]).toEqual({ function: '', file: 'blob:https://h/uuid', line: 1, column: 2 });
+    expect(parseStack('blob:https://h/uuid#a@b:1:2')[0]?.file).toBe('blob:https://h/uuid');
+  });
+  it('a no-function frame between frames that have functions keeps its own location', () => {
+    expect(parseStack('a@https://h/a.js:1:2\nhttps://h/b.js?u=x@y:3:4\nc@https://h/c.js:5:6').map((f) => [f.function, f.file])).toEqual([
+      ['a', 'https://h/a.js'], ['', 'https://h/b.js'], ['c', 'https://h/c.js'],
+    ]);
+  });
+  it('a no-function frame with trailing whitespace, and a //< name that is not a location', () => {
+    expect(parseStack('https://h/a.js?u=a@b:1:2 \t')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('/</<@https://h/a.js:1:2')).toEqual([{ function: '/</<', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('//<@https://h/a.js:1:2')).toEqual([{ function: '//<', file: 'https://h/a.js', line: 1, column: 2 }]);
+  });
+  it('a function named after a path-like object key keeps its function (JavaScriptCore names `{ \'/home\': () => {} }` that way)', () => {
+    expect(parseStack('/home@capacitor://localhost/assets/index-abc.js:1:50')).toEqual([{ function: '/home', file: 'capacitor://localhost/assets/index-abc.js', line: 1, column: 50 }]);
+    expect(parseStack('/api/:id@https://h/a.js:1:2')[0]).toEqual({ function: '/api/:id', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('https://api/x@https://h/a.js:1:2')[0]).toEqual({ function: 'https://api/x', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('/users/@me@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/users/@me', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('/@:user@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/@:user', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('a?b#c@d@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: 'a?b#c@d', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('@media@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '@media', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('user@host@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: 'user@host', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('/@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('https://h/a.js#x@/y:1:2')[0]).toEqual({ function: '', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('https://h/a.js?token=SECRET&n=a@/b:1:2')[0]).toEqual({ function: '', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('//cdn@https://h/a.js:1:2')[0]).toEqual({ function: '//cdn', file: 'https://h/a.js', line: 1, column: 2 });
+    expect(parseStack('/users/:id?@capacitor://localhost/a.js:1:51')[0]).toEqual({ function: '/users/:id?', file: 'capacitor://localhost/a.js', line: 1, column: 51 });
+    expect(parseStack('/s#t@capacitor://localhost/a.js:1:2')[0]).toEqual({ function: '/s#t', file: 'capacitor://localhost/a.js', line: 1, column: 2 });
+    expect(parseStack('https://api/x?y@https://h/a.js:1:2')[0]).toEqual({ function: 'https://api/x?y', file: 'https://h/a.js', line: 1, column: 2 });
+  });
+  it('a no-function frame with an @/ in its path is one file; documented limit: an @scheme:// in its query splits there', () => {
+    expect(parseStack('http://h/@/x.js:1:2')).toEqual([{ function: '', file: 'http://h/@/x.js', line: 1, column: 2 }]);
+    expect(parseStack('https://h/a.js#x@https://y:1:2')).toEqual([{ function: 'https://h/a.js#x', file: 'https://y', line: 1, column: 2 }]);
+    expect(parseStack('https://h/a.js?r=a@https://x/y:1:2')).toEqual([{ function: 'https://h/a.js?r=a', file: 'https://x/y', line: 1, column: 2 }]);
+    expect(parseStack('https://api/x@/assets/a.js:1:2')).toEqual([{ function: '', file: 'https://api/x@/assets/a.js', line: 1, column: 2 }]);
+  });
+  it('documented limit: a path-only file with an @ and no function is cut at the first @', () => {
+    expect(parseStack('/a.js?u=a@b:1:2')).toEqual([{ function: '/a.js?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('/@fs/x/a.js:1:2')).toEqual([{ function: '/', file: 'fs/x/a.js', line: 1, column: 2 }]);
+  });
+  it('a path-like name before a relative or path-only file, and a name that holds @/ before a scheme:// file', () => {
+    expect(parseStack('/home@x.js:1:2')).toEqual([{ function: '/home', file: 'x.js', line: 1, column: 2 }]);
+    expect(parseStack('/users/:id?@/assets/a.js:1:2')).toEqual([{ function: '/users/:id?', file: '/assets/a.js', line: 1, column: 2 }]);
+    expect(parseStack('foo@/bar@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'foo@/bar', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+  });
+  it('a name that holds @ before a blob: or upper-case scheme file, and a query or fragment with @scheme:// after the first @ stays in the file', () => {
+    expect(parseStack('x@y@blob:https://h/uuid:1:2')).toEqual([{ function: 'x@y', file: 'blob:https://h/uuid', line: 1, column: 2 }]);
+    expect(parseStack('x@y@CAPACITOR://localhost/a.js:1:2')).toEqual([{ function: 'x@y', file: 'CAPACITOR://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('f@about:blank?x@https://y:1:2')).toEqual([{ function: 'f', file: 'about:blank', line: 1, column: 2 }]);
+    expect(parseStack('f@data:text/javascript,x?y@https://z:1:2')).toEqual([{ function: 'f', file: 'data:text/javascript,x', line: 1, column: 2 }]);
+    expect(parseStack('f@about:srcdoc?x=a@/b:1:2')[0]).toEqual({ function: 'f', file: 'about:srcdoc', line: 1, column: 2 });
+    expect(parseStack('f@about:blank?r=x@https://y:1:2')).toEqual([{ function: 'f', file: 'about:blank', line: 1, column: 2 }]);
+    expect(parseStack('f@https://h/a.js?r=x@https://y:1:2')).toEqual([{ function: 'f', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('https://u:p@h/a.js?r=x@https://y:1:2')).toEqual([{ function: '', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
+  });
+  it('documented limit: a URL-like function name that holds an @ and then a ? is read as a frame with no function; a query on the file of a name with @ is stripped', () => {
+    expect(parseStack('https://a/x@y?z@capacitor://localhost/a.js:1:2')).toEqual([{ function: '', file: 'https://a/x@y', line: 1, column: 2 }]);
+    expect(parseStack('/users/@me@capacitor://localhost/a.js?v=1&u=a@b:1:2')).toEqual([{ function: '/users/@me', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+  });
+  it('a function name that holds an @ and then a ? or # keeps its function before a scheme:// file; documented limit: when it then starts with a scheme:', () => {
+    expect(parseStack('a@b?c@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a@b?c', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('/u/@me?tab@capacitor://localhost/a.js:1:2')).toEqual([{ function: '/u/@me?tab', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('@/foo?bar@capacitor://localhost/a.js:1:2')).toEqual([{ function: '@/foo?bar', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+    expect(parseStack('f@/a.js?r=x@https://y:1:2')).toEqual([{ function: 'f@/a.js?r=x', file: 'https://y', line: 1, column: 2 }]);
+    expect(parseStack('f@about:blank#x@https://y:1:2')).toEqual([{ function: 'f', file: 'about:blank', line: 1, column: 2 }]);
+    expect(parseStack('a@/</b@/c.js:1:2')).toEqual([{ function: 'a@/</b', file: '/c.js', line: 1, column: 2 }]);
+    expect(parseStack('f@./@/x.js:1:2')).toEqual([{ function: 'f@./', file: '/x.js', line: 1, column: 2 }]);
+    expect(parseStack('f@javascript:foo@https://y:1:2')).toEqual([{ function: 'f@javascript:foo', file: 'https://y', line: 1, column: 2 }]);
+    expect(parseStack('https://a/x@y#z@capacitor://localhost/a.js:1:2')).toEqual([{ function: '', file: 'https://a/x@y', line: 1, column: 2 }]);
+    expect(parseStack('f@data:text/javascript,foo@https://x:1:2')).toEqual([{ function: 'f@data:text/javascript,foo', file: 'https://x', line: 1, column: 2 }]);
+    expect(parseStack('f@a.js?u=x@https://y:1:2')).toEqual([{ function: 'f@a.js?u=x', file: 'https://y', line: 1, column: 2 }]);
+    expect(parseStack('x@y@/a.js?q=1@https://z:1:2')).toEqual([{ function: 'x@y@/a.js?q=1', file: 'https://z', line: 1, column: 2 }]);
+    expect(parseStack('a@b:c?d@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a', file: 'b:c', line: 1, column: 2 }]);
+  });
+  it('documented limit: a function name that holds @scheme:// is cut inside the name', () => {
+    expect(parseStack('a@https://x@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'a', file: 'https://x@capacitor://localhost/a.js', line: 1, column: 2 }]);
+  });
+  it('V8 lines never take the JavaScriptCore path', () => {
+    expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
+  });
+  it('file: locations, SpiderMonkey nested names and userinfo with a function', () => {
+    expect(parseStack('Ab+c.d-e://h/a.js?u=a@b:1:2')[0]?.file).toBe('Ab+c.d-e://h/a.js');
+    expect(parseStack('file:///var/app/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'file:///var/app/a.js', line: 1, column: 2 }]);
+    expect(parseStack('ionic://localhost/a.js?u=a@b:1:2\r\nf@ionic://localhost/b.js?u=c@d:3:4\r\n')).toEqual([
+      { function: '', file: 'ionic://localhost/a.js', line: 1, column: 2 },
+      { function: 'f', file: 'ionic://localhost/b.js', line: 3, column: 4 },
+    ]);
+    expect(parseStack('foo/<@https://h/a.js?u=a@b:1:2')).toEqual([{ function: 'foo/<', file: 'https://h/a.js', line: 1, column: 2 }]);
+    expect(parseStack('global code@https://u:p@h/a.js:1:2')).toEqual([{ function: 'global code', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
+  });
+  it('a function and a file are each cut at 512 characters when the frame is cut at a later @', () => {
+    const [frame] = parseStack(`${'k'.repeat(600)}@x@capacitor://localhost/${'a'.repeat(600)}.js:1:2`);
+    expect(frame?.function).toHaveLength(512);
+    expect(frame?.file).toHaveLength(512);
+  });
+  it('a no-function frame is cut at 512 characters', () => {
+    expect(parseStack(`https://h/${'a'.repeat(600)}@b:1:2`)[0]?.file).toHaveLength(512);
+  });
   it('parseStack handles ?v=123, #hash and both together in V8 and JavaScriptCore stacks', () => {
     expect(fileOf('E\n    at a (https://localhost/assets/app.js?v=123:10:5)\n    at b (capacitor://localhost/assets/app.js#hash:1:2)\n    at c (http://localhost:5173/src/m.ts?t=9#x:3:4)')).toEqual([
       'https://localhost/assets/app.js', 'capacitor://localhost/assets/app.js', 'http://localhost:5173/src/m.ts',
@@ -410,6 +551,29 @@ describe('debug ids', () => {
     // no registration for this query: the first one for the path
     expect(buildDocument(errorWith('E', 'm', at('?v=3')), true).frames[0]?.debug_id).toBe('id-v1');
     expect(buildDocument(errorWith('E', 'm', at('')), true).frames[0]?.debug_id).toBe('id-v1');
+  });
+  it('two files that differ only by a query: one debug_ids key (the first in frame order), each frame keeps its own id', () => {
+    registry._bugseeDebugIds = {
+      'Error\n    at x (https://localhost/assets/app.js?v=1:1:1)': 'id-v1',
+      'Error\n    at x (https://localhost/assets/app.js?v=2:1:1)': 'id-v2',
+    };
+    const d = buildDocument(errorWith('E', 'm', 'E\n    at a (https://localhost/assets/app.js?v=2:1:5)\n    at b (https://localhost/assets/app.js?v=1:2:5)'), true);
+    expect(d.frames.map((f) => f.debug_id)).toEqual(['id-v2', 'id-v1']);
+    expect(d.debug_ids).toEqual({ 'https://localhost/assets/app.js': 'id-v2' });
+  });
+  it('a registration whose top JavaScriptCore frame has no function and an @ in its URL matches a frame of the same file', () => {
+    registry._bugseeDebugIds = { 'https://localhost/a.js?u=a@b:1:1\nf@https://localhost/z.js:2:2': 'id-at' };
+    const d = buildDocument(errorWith('E', 'm', 'g@https://localhost/a.js?u=c@d:3:4'), true);
+    expect(d.frames[0]?.debug_id).toBe('id-at');
+    expect(d.debug_ids).toEqual({ 'https://localhost/a.js': 'id-at' });
+  });
+  it('a no-function frame with an @ in its query takes the id of its exact file before the one of another query', () => {
+    registry._bugseeDebugIds = {
+      'Error\n    at x (https://localhost/a.js?v=2:1:1)': 'id-v2',
+      'https://localhost/a.js?u=a@b:1:1': 'id-at',
+    };
+    const d = buildDocument(errorWith('E', 'm', 'g@https://localhost/z.js:9:9\nhttps://localhost/a.js?u=a@b:3:4'), true);
+    expect(d.frames[1]?.debug_id).toBe('id-at');
   });
   it('matches a registration without a query to frames that carry one, and the other way round', () => {
     registry._bugseeDebugIds = { 'Error\n    at x (https://localhost/a.js:1:1)': 'id-plain', 'Error\n    at x (https://localhost/b.js?t=9:1:1)': 'id-b' };
@@ -690,6 +854,16 @@ describe('query and fragment are stripped on every reporting path (#121)', () =>
     await bugsee.launch(TOKEN);
     win.fire('error', { error: errorWith('E', 'same', 'E\n    at a (https://localhost/app.js?v=1:1:5)') });
     win.fire('error', { error: errorWith('E', 'same', 'E\n    at a (https://localhost/app.js?v=2:1:5)') });
+    await flush();
+    expect(mock.named('logException')).toHaveLength(1);
+  });
+  it('the duplicate throttle also counts a no-function frame with an @ in its query as the same error', async () => {
+    const mock = new MockBridge();
+    const win = new FakeWindow();
+    const bugsee = createBugsee({ bridge: mock.bridge, platform: 'ios', window: win, eventTarget: win, ready: () => Promise.resolve() });
+    await bugsee.launch(TOKEN);
+    win.fire('error', { error: errorWith('E', 'same', 'https://localhost/app.js?u=a@b:1:5') });
+    win.fire('error', { error: errorWith('E', 'same', 'https://localhost/app.js:1:5') });
     await flush();
     expect(mock.named('logException')).toHaveLength(1);
   });

@@ -871,7 +871,7 @@ describe('Bugsee console capture (facade)', () => {
       expect(drops(lines)).toHaveLength(1); // nothing is left pending after the stop
       await up(bugsee, mock);
       for (let i = 0; i < 205; i += 1) console.log(`b ${i}`); // 5 dropped in the new launch, not 15
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(0); // the window of the stop's report is long over: the first notice is not delayed
       expect(drops(lines)).toEqual(['bugsee: consoleCapture dropped 10', 'bugsee: consoleCapture dropped 5']);
       await bugsee.stop();
       expect(drops(lines)).toHaveLength(2);

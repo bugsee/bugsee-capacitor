@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 
-/** The same break rule for a block of text that can hold a long unbroken token (the Expect line, a result or an error code): both properties are inherited. */
+/** The break rule for a block of text that can hold a long unbroken token (the Expect line, a result or an error code): both properties are inherited. */
 export const WRAP_STYLE: CSSProperties = { overflowWrap: 'anywhere', wordBreak: 'break-word' };
 
 /**

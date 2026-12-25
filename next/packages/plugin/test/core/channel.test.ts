@@ -1416,6 +1416,7 @@ describe('FlushWatch: what a held event reports once a later flush submits it', 
     await flushMicrotasks(50);
     expect(a.events).toEqual([]);
     expect(channel.stats().queued.log).toBe(1);
+    expect(logs(m)).toEqual([]); // nothing is sent while the status is closed
     await status('Stopped', 'Launching');
     await flushMicrotasks(100);
     expect(a.events).toEqual(['begin', 'submitted']);

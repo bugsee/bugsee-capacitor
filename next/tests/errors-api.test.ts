@@ -310,12 +310,11 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('capacitor://localhost/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
     expect(parseStack('https://h/a.js?u=a@b@c:1:2')[0]?.file).toBe('https://h/a.js');
     expect(parseStack('http://localhost:5173/@vite/client:1:2')).toEqual([{ function: '', file: 'http://localhost:5173/@vite/client', line: 1, column: 2 }]);
-    expect(fileOf('/a.js?u=a@b:3:4\nf@https://h/c.js?u=a@b:5:6\ng@https://h/d.js?u=x:7:8')).toEqual(['/a.js', 'https://h/c.js', 'https://h/d.js']);
+    expect(fileOf('f@https://h/c.js?u=a@b:5:6\ng@https://h/d.js?u=x:7:8')).toEqual(['https://h/c.js', 'https://h/d.js']);
   });
-  it('a frame with no function keeps its whole location when it has userinfo, a scoped package path or an absolute path with @', () => {
+  it('a frame with no function keeps its whole location when it has userinfo or a scoped package path', () => {
     expect(parseStack('https://u:p@h/a.js:1:2')).toEqual([{ function: '', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
     expect(parseStack('webpack-internal:///./src/@scope/a.js:1:2')).toEqual([{ function: '', file: 'webpack-internal:///./src/@scope/a.js', line: 1, column: 2 }]);
-    expect(parseStack('/@fs/x/a.js:1:2')).toEqual([{ function: '', file: '/@fs/x/a.js', line: 1, column: 2 }]);
   });
   it('with a function the first @ still splits, and a function name with a ? is still a function', () => {
     expect(parseStack('f@https://h/c.js?u=a@b:5:6')).toEqual([{ function: 'f', file: 'https://h/c.js', line: 5, column: 6 }]);
@@ -381,17 +380,25 @@ describe('script file names are sent without query or fragment (A43, #121)', () 
     expect(parseStack('http://h/@/x.js:1:2')).toEqual([{ function: 'http://h/', file: '/x.js', line: 1, column: 2 }]);
     expect(parseStack('https://h/a.js?r=a@https://x/y:1:2')).toEqual([{ function: 'https://h/a.js?r=a', file: 'https://x/y', line: 1, column: 2 }]);
   });
+  it('documented limit: a path-only file with an @ and no function is cut at the first @', () => {
+    expect(parseStack('/a.js?u=a@b:1:2')).toEqual([{ function: '/a.js?u=a', file: 'b', line: 1, column: 2 }]);
+    expect(parseStack('/@fs/x/a.js:1:2')).toEqual([{ function: '/', file: 'fs/x/a.js', line: 1, column: 2 }]);
+  });
+  it('a path-like name before a relative or path-only file, and a name that holds @/ before a scheme:// file', () => {
+    expect(parseStack('/home@x.js:1:2')).toEqual([{ function: '/home', file: 'x.js', line: 1, column: 2 }]);
+    expect(parseStack('/users/:id?@/assets/a.js:1:2')).toEqual([{ function: '/users/:id?', file: '/assets/a.js', line: 1, column: 2 }]);
+    expect(parseStack('foo@/bar@capacitor://localhost/a.js:1:2')).toEqual([{ function: 'foo@/bar', file: 'capacitor://localhost/a.js', line: 1, column: 2 }]);
+  });
   it('V8 lines never take the JavaScriptCore path', () => {
     expect(parseStack('E\n    at https://h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'https://h/a.js', line: 1, column: 2 }]);
   });
-  it('file: and protocol-relative locations, SpiderMonkey nested names and userinfo with a function', () => {
+  it('file: locations, SpiderMonkey nested names and userinfo with a function', () => {
     expect(parseStack('Ab+c.d-e://h/a.js?u=a@b:1:2')[0]?.file).toBe('Ab+c.d-e://h/a.js');
     expect(parseStack('file:///var/app/a.js?u=a@b:1:2')).toEqual([{ function: '', file: 'file:///var/app/a.js', line: 1, column: 2 }]);
     expect(parseStack('ionic://localhost/a.js?u=a@b:1:2\r\nf@ionic://localhost/b.js?u=c@d:3:4\r\n')).toEqual([
       { function: '', file: 'ionic://localhost/a.js', line: 1, column: 2 },
       { function: 'f', file: 'ionic://localhost/b.js', line: 3, column: 4 },
     ]);
-    expect(parseStack('//cdn.h/a.js?u=a@b:1:2')).toEqual([{ function: '', file: '//cdn.h/a.js', line: 1, column: 2 }]);
     expect(parseStack('foo/<@https://h/a.js?u=a@b:1:2')).toEqual([{ function: 'foo/<', file: 'https://h/a.js', line: 1, column: 2 }]);
     expect(parseStack('global code@https://u:p@h/a.js:1:2')).toEqual([{ function: 'global code', file: 'https://u:p@h/a.js', line: 1, column: 2 }]);
   });

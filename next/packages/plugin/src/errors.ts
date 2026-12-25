@@ -106,17 +106,18 @@ const QUERY_OR_FRAGMENT = /[?#]/;
 /**
  * A JavaScriptCore / SpiderMonkey frame line (#188). The first `@` normally separates the function from the file, but a function name
  * can hold an `@` too: JavaScriptCore names `{ '/users/@me': () => {} }` after its key (`/users/@me@capacitor://localhost/a.js:1:2`,
- * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a script location: a
- * `scheme://`, or a `/` path when the text before the `@` carries no `?` or `#` (a query may hold `@/`). When no `@` is, a line that
- * itself starts like a script location is the file with no function of its own, so an `@` in its query (`https://h/a.js?u=a@b:1:2`),
- * path (`http://localhost:5173/@vite/client:1:2`), fragment or userinfo no longer puts part of the file into `function`; any other line
- * is cut at its first `@`. The userinfo of a URL is kept as written.
+ * `?`, `#` and `@` included). So the line (before `:line:col`) is cut at the first `@` that is followed by a `scheme://`; failing that,
+ * at the first `@` followed by a `/` path when the text before it holds no `?` or `#` (a query may hold `@/`). When no `@` qualifies, a
+ * line that starts with a `scheme://` is the file with no function of its own (the form `file:1:2`), so an `@` in its query
+ * (`https://h/a.js?u=a@b:1:2`), path (`http://localhost:5173/@vite/client:1:2`), fragment or userinfo no longer puts part of the file
+ * into `function`; any other line is cut at its first `@`. The userinfo of a URL is kept as written.
  *
- * Not told apart: an `@` in a relative file name (`a.js?u=a@b:1:2`, `a.js#x@y:1:2`), in a URL without `//` (`data:`, `about:`,
- * `javascript:`) or in a line with leading whitespace or a BOM (engines do not indent these frames); the text before the `@` is then
- * read as the function, so a query there reaches `function`, which is not stripped. Also not told apart: in a file with no function,
- * an `@` followed by `/` in the path (`http://h/@/x.js:1:2`) or by a `scheme://` in the query (`https://h/a.js?r=a@https://x:1:2`, the
- * query then reaches `function`), and an opaque `blob:null/` URL.
+ * Not told apart: an `@` in a relative or path-only file name (`a.js?u=a@b:1:2`, `/a.js?u=a@b:1:2`), in a URL without `//` (`data:`,
+ * `about:`, `javascript:`) or in a line with leading whitespace or a BOM (engines do not indent these frames); the text before the `@`
+ * is then read as the function, so a query there reaches `function`, which is not stripped. Also not told apart: in a file with no
+ * function, an `@` followed by `/` in the path (`http://h/@/x.js:1:2`) or by a `scheme://` in the query (`https://h/a.js?r=a@https://x`,
+ * the query then reaches `function`); a function name that holds `@/` (`foo@/bar@capacitor://localhost/a.js`) before an `@` followed
+ * by a `scheme://` is cut correctly, one with a relative file is not; and an opaque `blob:null/` URL.
  */
 function locationFrame(line: string): Frame | undefined {
   const m = LOCATION_FRAME.exec(line);
@@ -124,13 +125,12 @@ function locationFrame(line: string): Frame | undefined {
   const fn = m[1];
   if (fn === undefined) return frameFrom(m);
   const text = `${fn}@${m[2] ?? ''}`;
+  const cutAt = (at: number): Frame => ({ function: cut(text.slice(0, at), MAX_FRAME_TEXT), file: cut(text.slice(at + 1), MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) });
+  for (let i = text.indexOf('@'); i >= 0; i = text.indexOf('@', i + 1)) if (SCHEME_START.test(text.slice(i + 1))) return cutAt(i);
   for (let i = text.indexOf('@'); i >= 0; i = text.indexOf('@', i + 1)) {
-    const rest = text.slice(i + 1);
-    if (SCHEME_START.test(rest) || (LOCATION_START.test(rest) && !QUERY_OR_FRAGMENT.test(text.slice(0, i)))) {
-      return { function: cut(text.slice(0, i), MAX_FRAME_TEXT), file: cut(rest, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
-    }
+    if (LOCATION_START.test(text.slice(i + 1)) && !QUERY_OR_FRAGMENT.test(text.slice(0, i))) return cutAt(i);
   }
-  if (!LOCATION_START.test(text)) return frameFrom(m);
+  if (!SCHEME_START.test(text)) return frameFrom(m);
   return { function: '', file: cut(text, MAX_FRAME_TEXT), line: position(m[3]), column: position(m[4]) };
 }
 

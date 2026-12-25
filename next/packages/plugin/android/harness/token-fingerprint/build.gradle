@@ -18,6 +18,7 @@ dependencies {
 tasks.withType(Test).configureEach {
     // The script under test and the SDK location the nested builds use; the tests fail (not skip) when either is missing.
     systemProperty 'bugsee.pluginAndroidDir', project(':bugsee-plugin').projectDir.absolutePath
+    systemProperty 'bugsee.gradleUserHome', gradle.gradleUserHomeDir.absolutePath
     systemProperty 'bugsee.localProperties', new File(rootProject.projectDir, 'local.properties').absolutePath
     inputs.file(new File(project(':bugsee-plugin').projectDir, 'build.gradle')).withPropertyName('scriptUnderTest')
     inputs.file(new File(rootProject.projectDir, 'local.properties')).withPropertyName('sdkLocation').optional()

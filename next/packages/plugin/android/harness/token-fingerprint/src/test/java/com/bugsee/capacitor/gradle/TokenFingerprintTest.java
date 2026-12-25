@@ -211,8 +211,8 @@ public class TokenFingerprintTest {
         if (applyPlugin) all.add("-PapplyBugseePlugin");
         return GradleRunner.create()
             .withProjectDir(project.toFile())
-            // The Gradle home of the build itself: its downloads are cached (the CI runner caches it) and it carries the network settings of tools/ci/gradle-network.sh.
-            .withTestKitDir(new File(System.getenv().getOrDefault("GRADLE_USER_HOME", System.getProperty("user.home") + "/.gradle")))
+            // The Gradle home of the build itself: its downloads are cached (the CI runner caches it) and it carries the network settings of tools/ci/gradle-network.sh. Settings and init scripts of the user's Gradle home apply to these builds too.
+            .withTestKitDir(new File(required("bugsee.gradleUserHome")))
             .withEnvironment(env)
             .withArguments(all)
             .forwardOutput()

@@ -8,8 +8,8 @@ import com.bugsee.library.BugseeExtensionInitProviderBase;
  * Application.onCreate. The name deliberately avoids {@code Bugsee<X>InitProvider}: the Bugsee
  * Gradle plugin strips providers it recognises by name (see ProviderNamingTest).
  *
- * <p>Registers type and version only; build is "unknown" and the context empty until JS refines
- * them through {@code setWrapperInfo}.
+ * <p>Registers type and version, and the Capacitor runtime version in the context; build is "unknown" and the rest of the context empty
+ * until JS refines them through {@code setWrapperInfo}.
  */
 public final class WrapperEarlyRegistrationProvider extends BugseeExtensionInitProviderBase {
     @Override
@@ -22,6 +22,12 @@ public final class WrapperEarlyRegistrationProvider extends BugseeExtensionInitP
             }
         } catch (final Throwable t) {
             Diag.failure("earlyRegistration.reportHandler", t.getClass());
+        }
+        try {
+            // The Capacitor runtime version the build recorded goes into the context from the first registration, whether or not JS ever runs.
+            WrapperRuntime.get().registry.setNativeFacts(CapacitorNativeVersion.facts(getContext()));
+        } catch (final Throwable t) {
+            Diag.failure("earlyRegistration.facts", t.getClass());
         }
         try {
             WrapperRuntime.get().registry.register(WrapperIdentity.initial());

@@ -58,7 +58,8 @@ final class BridgeState {
 
     init(registrar: WrapperRegistrar, rectangleSource: SurfaceGeometrySource?, dataRequests: DataRequestBroker,
          reportHandlerMarker: ReportHandlerMarker = NoReportHandlerMarker(),
-         reportHandlerScheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler) {
+         reportHandlerScheduler: @escaping CreatedReports.Scheduler = CreatedReports.realScheduler,
+         nativeFacts: [String: String] = [:]) {
         self.dataRequests = dataRequests
         let generation = PageGeneration()
         self.page = generation
@@ -66,7 +67,7 @@ final class BridgeState {
         self.reportHandlers = ReportHandlerPipeline(state: ReportHandlerState(marker: reportHandlerMarker), page: { generation.current },
                                                     scheduler: reportHandlerScheduler)
         self.rectangles = SecureRectangleStore(source: rectangleSource, generation: generation)
-        self.registry = WrapperRegistry(registrar: registrar)
+        self.registry = WrapperRegistry(registrar: registrar, nativeFacts: nativeFacts)
         let store = self.rectangles
         self.lifecycle.onRunning = { running in store.setSDKStopped(!running) }
     }

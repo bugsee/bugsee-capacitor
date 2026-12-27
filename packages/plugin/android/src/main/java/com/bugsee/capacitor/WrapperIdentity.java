@@ -17,6 +17,12 @@ final class WrapperIdentity {
 
     static final String UNKNOWN = "unknown";
 
+    /**
+     * Context key: the version of the native Capacitor runtime (@capacitor/android). Native adds it itself (the build records it); JS never
+     * sends it, and any JS value for it is replaced. A root test asserts the copies (TS, Android, iOS) agree.
+     */
+    static final String CONTEXT_CAPACITOR_NATIVE = "capacitor-native";
+
     final String type;
     final String version;
     final String build;
@@ -41,6 +47,16 @@ final class WrapperIdentity {
     /** What native registers at the earliest moment: type and version, build unknown, empty context. */
     static WrapperIdentity initial() {
         return new WrapperIdentity(WRAPPER_TYPE, WRAPPER_VERSION, UNKNOWN, null);
+    }
+
+    /** This identity with {@code facts} laid over its context: native-known facts win over what JS sent. */
+    WrapperIdentity withFacts(final Map<String, String> facts) {
+        if (facts == null || facts.isEmpty()) {
+            return this;
+        }
+        final Map<String, String> merged = new LinkedHashMap<>(context);
+        merged.putAll(facts);
+        return new WrapperIdentity(type, version, build, merged);
     }
 
     private static String orUnknown(final String value) {

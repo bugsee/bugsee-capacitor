@@ -107,6 +107,58 @@ androidComponents {
     }
 }
 
+// The version of the Capacitor Android runtime, recorded as one asset of EVERY variant so the wrapper can report it (wrapper context key
+// `capacitor-native`; docs/bridge-contract.md A12). Capacitor exports no version at run time, so it is read here, when the app is built, from
+// the package.json of the project that `:capacitor-android` points at (`node_modules/@capacitor/android/capacitor`, in Capacitor 6, 7 and 8 alike: the
+// package is the folder above). A host that does not have such a project or file, or a version that is not semver-shaped, records
+// nothing, and the wrapper then reports `unknown`. Read at configuration time through a provider, so a changed package is seen by the
+// next build; the version is the task's input, so a changed version re-runs it. Keep ASSET_NAME in CapacitorNativeVersion.java in step.
+def capacitorNativeVersion = providers.provider {
+    def capacitorAndroid = rootProject.findProject(':capacitor-android')
+    if (capacitorAndroid == null) return ''
+    def manifest = new File(capacitorAndroid.projectDir.parentFile, 'package.json')
+    if (!manifest.isFile()) return ''
+    try {
+        def parsed = new groovy.json.JsonSlurper().parse(manifest)
+        def version = (parsed instanceof Map ? parsed.version : null)
+        if (!(version instanceof String)) return ''
+        version = version.trim()
+        return (version.length() <= 64 && java.util.regex.Pattern.matches('[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.+-]*)?', version)) ? version : ''
+    } catch (Exception ignored) {
+        return ''
+    }
+}
+
+abstract class WriteBugseeCapacitorNativeVersion extends DefaultTask {
+    // Empty: record nothing.
+    @Input
+    abstract Property<String> getVersion()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void write() {
+        def dir = outputDir.get().asFile
+        dir.mkdirs()
+        def file = new File(dir, 'bugsee_capacitor_native_version.txt')
+        if (version.get().isEmpty()) {
+            file.delete()
+        } else {
+            file.text = version.get() + '\n'
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def write = tasks.register("write${variant.name.capitalize()}BugseeCapacitorNativeVersion", WriteBugseeCapacitorNativeVersion) {
+            it.version.set(capacitorNativeVersion)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(write, { it.outputDir })
+    }
+}
+
 repositories {
     google()
     mavenCentral()

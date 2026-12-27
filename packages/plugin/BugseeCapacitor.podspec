@@ -18,6 +18,7 @@
 # SUPPORTED: `:path` installs only (what `npx cap sync` writes). Installing this pod from a git or
 # http source would treat the Bugsee zip as the pod's own sources, which cannot work.
 require 'digest'
+require 'json'
 require 'fileutils'
 require 'tmpdir'
 
@@ -102,6 +103,39 @@ Pod::Spec.new do |s|
   rescue StandardError, SystemCallError
     fail_with.call('could not access the Bugsee iOS SDK install files; check that the plugin folder is readable and writable')
   end
+
+  # The version of Capacitor's iOS runtime (contract A12, wrapper context key `capacitor-native`). Capacitor exports none at run time, so it is read
+  # here, from the installed @capacitor/ios package, each time the Podfile is installed (a podspec is Ruby, evaluated by `pod install`), and written
+  # into the Info.plist of this pod's framework, where the plugin reads it. The package sits beside this one in node_modules (the folders are
+  # joined without resolving links, so a pnpm or workspace link finds its host's node_modules), or in a node_modules above the Podfile. Anything
+  # that is not found or not semver-shaped records nothing and the wrapper reports `unknown`. Never fails the install.
+  capacitor_ios_version = lambda do
+    begin
+      candidates = [File.expand_path('../../@capacitor/ios/package.json', root)]
+      installation_root = (Pod::Config.instance.installation_root.to_s if defined?(Pod::Config) && Pod::Config.respond_to?(:instance))
+      unless installation_root.nil? || installation_root.empty?
+        dir = File.expand_path(installation_root)
+        loop do
+          candidates << File.join(dir, 'node_modules', '@capacitor', 'ios', 'package.json')
+          parent = File.dirname(dir)
+          break if parent == dir
+          dir = parent
+        end
+      end
+      candidates.each do |manifest|
+        next unless File.file?(manifest)
+        version = JSON.parse(File.read(manifest, 65_536))['version']
+        next unless version.is_a?(String)
+        version = version.strip
+        return version if version.length <= 64 && version =~ /\A[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]*)?\z/
+        return nil
+      end
+    rescue StandardError, SystemCallError
+      nil
+    end
+    nil
+  end.call
+  s.info_plist = { 'BugseeCapacitorNativeVersion' => capacitor_ios_version } unless capacitor_ios_version.nil?
 
   s.swift_version = '5.9'
   s.source_files = 'ios/Sources/BugseePlugin/**/*.swift'

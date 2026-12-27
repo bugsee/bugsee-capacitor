@@ -100,7 +100,23 @@ tasks.register('verifyMergedManifest') {
     }
 }
 
-// One command: compile against the pinned artefacts, run the JVM tests, lint NewApi at minSdk 22, check the manifest merge, run the TestKit tests of the build-token fingerprint.
+// The Capacitor runtime version the library's script records (A12): the harness's Capacitor module is a copy of @capacitor/android, and setup.sh copies
+// the package.json of its package, so the merged assets of the bare host must carry exactly that version.
+tasks.register('verifyCapacitorNativeVersion') {
+    dependsOn ':app:mergeDebugAssets'
+    doLast {
+        def manifest = new File(rootProject.projectDir, '.cap/package.json')
+        if (!manifest.isFile()) throw new GradleException('.cap/package.json is missing (run setup.sh with the unpacked @capacitor/android package)')
+        def expected = new groovy.json.JsonSlurper().parse(manifest).version
+        def merged = new File(project(':app').buildDir, 'intermediates/assets/debug')
+        def found = merged.exists() ? fileTree(merged).matching { include '**/bugsee_capacitor_native_version.txt' }.files.toList() : []
+        if (found.size() != 1) throw new GradleException('expected one bugsee_capacitor_native_version.txt in the merged assets, found ' + found.size())
+        if (found[0].text.trim() != expected) throw new GradleException('recorded ' + found[0].text.trim() + ', the Capacitor package says ' + expected)
+        println 'Capacitor native version OK: the merged assets record ' + expected
+    }
+}
+
+// One command: compile against the pinned artefacts, run the JVM tests, lint NewApi at minSdk 22, check the manifest merge, check the recorded Capacitor version, run the TestKit tests of the Gradle script (build-token fingerprint, Capacitor version).
 tasks.register('harnessCheck') {
-    dependsOn ':bugsee-plugin:compileDebugJavaWithJavac', ':bugsee-plugin:testDebugUnitTest', ':bugsee-plugin:lintDebug', 'verifyMergedManifest', ':token-fingerprint:test'
+    dependsOn ':bugsee-plugin:compileDebugJavaWithJavac', ':bugsee-plugin:testDebugUnitTest', ':bugsee-plugin:lintDebug', 'verifyMergedManifest', 'verifyCapacitorNativeVersion', ':token-fingerprint:test'
 }

@@ -52,6 +52,8 @@ import { createReportHandlerApi } from './report-handler.js';
 import type { ReportHandlerApi } from './report-handler.js';
 import type { ReportApi } from './reports.js';
 import { checkBuildToken } from './build-token.js';
+import { capacitorContext } from './capacitor-version.js';
+import type { CoreModuleLoader } from './capacitor-version.js';
 import { createAppearanceApi } from './appearance.js';
 import type { AppearanceApi } from './appearance.js';
 import { createLaunchOptionsApi } from './launch-options.js';
@@ -250,6 +252,8 @@ export interface BugseeDeps {
   readonly navigation?: () => NavigationEnv;
   /** What the network capture wraps (`fetch`, `XMLHttpRequest`, `WebSocket`, `Capacitor`). Default: `globalThis`, read when the capture is installed. Tests inject fakes. */
   readonly network?: () => NetworkHost;
+  /** Loads @capacitor/core's package.json, where the Capacitor version sent to native is read. Default: a dynamic import of it. Tests inject a fake. */
+  readonly coreModule?: CoreModuleLoader;
   /** Runs a callback in a fresh task, for `testJsCrash`. Default: `setTimeout(fn, 0)`. Tests inject it to observe the throw. */
   readonly schedule?: (task: () => void) => void;
 }
@@ -837,6 +841,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
       if (off.length > 0) diag(sink, `${op}.options ${off.join(',')} false wrapperOnly`);
     }
     const optionsJson = JSON.stringify(nativeOptions);
+    // The version of Capacitor itself goes to native in the wrapper context (unknown when it cannot be read; never fails the launch).
+    const context = await capacitorContext(deps.coreModule);
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
     runtime = rt;
@@ -848,7 +854,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     detachLifecycle = detach;
     let detachS: (() => void) | undefined;
     try {
-      await rt.start();
+      await rt.start({ context });
       // Everything the app asked to secure so far goes to this runtime's registry now, before the SDK launches and before the Android
       // hold is lifted (which waits for the main surface to be confirmed); later requests and the DOM attribute are followed live.
       detachS = secure.attach(rt.registry);

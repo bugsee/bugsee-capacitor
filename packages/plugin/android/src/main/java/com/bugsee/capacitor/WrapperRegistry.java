@@ -26,6 +26,8 @@ final class WrapperRegistry {
     private final Factory factory;
     private volatile BugseeWrapperChannel channel;
     private volatile CapacitorWrapper current;
+    /** Facts only native knows (the Capacitor runtime version); laid over the context of every identity that is registered. Empty until the provider sets it. */
+    private volatile java.util.Map<String, String> nativeFacts = java.util.Collections.emptyMap();
     /** JS said it is ready: every channel, already delivered or arriving later, gets its startup hold released. */
     private volatile boolean readyRequested;
     /**
@@ -44,11 +46,16 @@ final class WrapperRegistry {
         this.factory = factory;
     }
 
+    /** Facts native adds to the context of every registered identity, over what JS sent. Set before the first registration. */
+    void setNativeFacts(final java.util.Map<String, String> facts) {
+        nativeFacts = facts == null ? java.util.Collections.<String, String>emptyMap() : new java.util.LinkedHashMap<>(facts);
+    }
+
     /** @return true when the SDK accepted the new wrapper without throwing. */
     boolean register(final WrapperIdentity identity) {
         synchronized (lock) {
             final CapacitorWrapper previous = current;
-            final CapacitorWrapper next = factory.create(identity);
+            final CapacitorWrapper next = factory.create(identity.withFacts(nativeFacts));
             current = next;
             try {
                 sink.setWrapper(next);

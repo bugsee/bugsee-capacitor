@@ -49,7 +49,7 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 
 | # | Action | Expected |
 |---|---|---|
-| 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists) |
+| 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists; seen working against staging on iOS, 2026-12-27) |
 | 20 | Log a thrown string | A report for a `CapacitorWebException` whose document carries the string as its `message`, with no frames |
 | 21 | Log an unhandled exception | An ERROR report with the unhandled signature, not a crash report (always, whatever the choice in 23b; #193) |
 | 22 | Throw an uncaught JavaScript error | App keeps running; an ERROR report (not a crash) for `Uncaught demo error`; the crash-free statistics do not count it |
@@ -405,7 +405,7 @@ Reports are kept in the app's own folder while the endpoint is unreachable. The 
 - #123 (attribute read-back), iOS part: rows 13, 13b and 14 pass; a double (2.5, 0.1), a negative integer and 2^53-1 and a boolean `false` read back with their types, so the strict comparison accepts valid writes. The Android getter was checked in the Android device run, not in this pass; the non-atomic write against a native write was not run.
 - #139 (navigation), iOS part: N3's real `popstate` passes. The Android back button was checked in the Android device run, not in this pass.
 - #91 item 4 (iOS teardown release): the plugin instance does go away. With a created report outstanding, the root view controller was replaced (by a new Capacitor view controller, and in a second run by a plain one); weak references to the `BugseeWrapperBridge` instance and to the bridge view controller were both released within a second. In the first case the new page's `createReport` worked (the page start released the held report). With no new page nothing was left to ask, so whether the handle stays held until its time to live was not observed; by the design (A37) it does. So the A37 note stays and a `deinit` release is a follow-up (#164).
-- #56 (network from the WebView): `CapacitorHttp` (URLSession) is captured; `fetch`, `XMLHttpRequest` and the `capacitor://` scheme are not (#161); WebSocket is not verified (the attempt errored, cause not established). Decision on a JS interceptor still open.
+- #56 (network from the WebView; later `fetch`, `XMLHttpRequest` and WebSocket were recorded on the iPhone against staging, see "iOS: staging run"): `CapacitorHttp` (URLSession) is captured; `fetch`, `XMLHttpRequest` and the `capacitor://` scheme are not (#161); WebSocket is not verified (the attempt errored, cause not established). Decision on a JS interceptor still open.
 - #103 (source maps) and #126 (dSYM symbolication): not run in this pass (run later against staging: see "iOS: staging run"), they need a real upload (staging token). Seen: the exception document's frames carry `capacitor://localhost/assets/index-<hash>.js` file names with line and column, which is the key shape a registration must match.
 - #140 (A49) rows R14 to R18: see the table; the Android thread-safety item is not iOS.
 
@@ -420,11 +420,12 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 | 3 (paste only, not the QR scan), 5a, 6 | pass | Token saved, launch without a signal choice gives `launched`, reports with their session data arrive |
 | 11, 13, 17 | pass | User and attributes (`plan`, `seats`, `beta`) with the right values on the report; the trace `cart_value` with 42.5 is in the report |
 | 12, 13b, 14, 15, 16 | not run / not read | Not re-run against staging; the `purchase` event of row 16 was not read |
-| R1, R2, R6 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video; a created report with the attachment `notes.txt` (arrived; its content was not read) |
+| R1, R2 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video |
+| R6 | partial | A created report arrived (severity 2) with the attachment `notes.txt`; its content (`hello`) was not read |
 | R3 | partial | The native dialog opened and its controls were tapped with real touches; a report arrived with empty text. R4, severity and closing without a report were not run |
 | R10, R11 | not run | no integration |
 | R13 | pass | Native view tree and the DOM tree of the page |
-| C1, C2, W1 to W4, N1 | pass (C1 partial: iOS keeps no tag, as before) | Wrapper console lines (info and error with stack), network records for `fetch`, `XMLHttpRequest`, WebSocket and `CapacitorHttp`, navigation and http breadcrumbs; Capacitor's native copy of console lines is also present (known) |
+| C1, C2, W1 to W4, N1 | pass (the redaction `token=<redacted>` of W1 was seen; C1 partial: iOS keeps no tag, as before) | Wrapper console lines (info and error with stack), network records for `fetch`, `XMLHttpRequest`, WebSocket and `CapacitorHttp`, navigation and http breadcrumbs; Capacitor's native copy of console lines is also present (known) |
 | 19, 20, 21, 22, 23, 23a | pass | Error reports; stacks symbolicated to TypeScript file and line (#103); a thrown string has a message and no frames. Function names are mostly unknown |
 | 23b | partial (#162) | Crash reports for global errors, but only the last unhandled one per run |
 | 25 | fail | `testNativeCrash` produced no crash report in three runs (the app stays alive, the page stops answering). It passed on 2026-12-23 on a build from `c8c1797f`; the builds differ, so a regression is not ruled out |

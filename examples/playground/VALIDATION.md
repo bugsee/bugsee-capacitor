@@ -360,10 +360,10 @@ Reports are kept in the app's own folder while the endpoint is unreachable. The 
 | 1, 2, 5b, 6a, 7, 8, 9 | pass | Texts and states as expected, the stored choices (signals, log level, auto-launch) survive a restart, auto-launch launches without a tap, Forget token clears the token and auto-launch. Row 6's "appears in the dashboard" needs a real token |
 | 5a | superseded (#153), old behaviour seen | On this build, launching without choosing signals stayed unlaunched ("Choose the crash signals in Setup before launching"); main has since changed 5a (launch without a mask), which was not re-run on the iPhone |
 | 5c | partial | Choosing Warning persisted across a restart; "SDK default" clearing it was not run |
-| 6 | partial (dashboard part needs a token) | Launch (always with the signal mask 63 chosen; main has since made the mask optional, #153) gives `launched`; the session in the dashboard was not checked |
+| 6 | partial (dashboard part needs a token; seen against staging on 2026-12-27, see "iOS: staging run") | Launch (always with the signal mask 63 chosen; main has since made the mask optional, #153) gives `launched`; the session in the dashboard was not checked |
 | 3, 4, 5 | not run | Need the camera and its permission prompt (a hand on the phone). Pasting a token (the part of row 3 that does not need the camera) passed: "Token saved on this device." and the last four characters |
 | 10 | n/a | Android only |
-| 11 to 15 | pass (dashboard part of row 11 not run) | User identifier, string/number/boolean attributes with the right types, read, clear one, clear all. The report's email field carries the user identifier (the run set `u1` itself). Only the oversize result and the read-all result were kept in the driver notes; the outputs of the row 11 read-back, 12, 14 and 15 were not kept |
+| 11 to 15 | pass (dashboard part of row 11 not run then; seen against staging on 2026-12-27, see "iOS: staging run") | User identifier, string/number/boolean attributes with the right types, read, clear one, clear all. The report's email field carries the user identifier (the run set `u1` itself). Only the oversize result and the read-all result were kept in the driver notes; the outputs of the row 11 read-back, 12, 14 and 15 were not kept |
 | 13b | pass | `bugsee.setAttribute.failed` for an oversized value; the earlier value is unchanged and the name is not in the list |
 | 16, 17 | pass | The report holds the `purchase` event with `sku` and `qty`, and the trace `cart_value` = 42.5 |
 | 18 | not run | Not tried |
@@ -426,9 +426,10 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 | R6 | partial | A created report arrived (severity 2) with the attachment `notes.txt`; its content (`hello`) was not read |
 | R3 | partial | The native dialog opened and its controls were tapped with real touches; a report arrived with empty text. R4, severity and closing without a report were not run |
 | R10, R11 | not run | no integration |
-| R13 | pass | Native view tree and the DOM tree of the page |
+| R13 | partial | Native view tree and the DOM tree of the page were read; the secured-element node part was not tried |
 | C1 | partial | iOS keeps no console tag, as before; the wrapper line is there |
-| C2, W1 to W4, N1 | pass (read: the `token=<redacted>` redaction of W1, the events and mechanisms of W1 to W4; not read: W1's `q=1`, fragment and credentials details, W3's message text) | Wrapper console lines (info and error with stack), network records for `fetch`, `XMLHttpRequest`, WebSocket and `CapacitorHttp`, navigation and http breadcrumbs; Capacitor's native copy of console lines is also present (known) |
+| C2, W2, W4, N1 | pass | Wrapper console error line with its stack; network records for `XMLHttpRequest` and `CapacitorHttp` (native `URLSession`); the navigation breadcrumb (`pushState`, from and to as paths, no query) and http breadcrumbs. Capacitor's native copy of console lines is also present (known) |
+| W1, W3 | partial | W1: `before` and `complete` events for `fetch`, status 200, mechanism `webview-fetch`, `token=<redacted>` and `q=1` in the URL; whether a fragment or credentials would be dropped was not tried. W3: the WebSocket events were recorded; the absence of message text and frame size was not read |
 | 23a | partial | One error report for "Bugsee test JS crash", symbolicated; the second tap within 30 s was not tried |
 | 19, 20, 21, 22, 23 | pass (not read: row 21's unhandled signature and row 22's crash-free statistic) | Error reports; stacks symbolicated to TypeScript file and line (#103: the debug ids in the bundles in the installed app match the uploaded maps, and no map ships in the app); a thrown string has a message and no frames. Function names are mostly unknown |
 | 23b | partial (the one-stored-crash limit behind #162) | Crash reports for global errors, but only the last unhandled one per run |

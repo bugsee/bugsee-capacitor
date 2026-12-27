@@ -357,8 +357,8 @@ Reports are kept in the app's own folder while the endpoint is unreachable. The 
 
 | Row | Result | What was seen |
 |---|---|---|
-| 1, 2, 5b, 6a, 7, 8, 9 | pass | Texts and states as expected, the stored choices (signals, log level, auto-launch) survive a restart, auto-launch launches without a tap, Forget token clears the token and auto-launch. Row 6's "appears in the dashboard" needs a real token |
-| 5a | superseded (#153), old behaviour seen | On this build, launching without choosing signals stayed unlaunched ("Choose the crash signals in Setup before launching"); main has since changed 5a (launch without a mask), which was not re-run on the iPhone |
+| 1, 2, 5b, 6a, 7, 8, 9 | pass | Texts and states as expected, the stored choices (signals, log level, auto-launch) survive a restart, auto-launch launches without a tap, Forget token clears the token and auto-launch. Row 6's "appears in the dashboard" needed a real token (seen against staging on 2026-12-27, see "iOS: staging run") |
+| 5a | superseded (#153), old behaviour seen | On this build, launching without choosing signals stayed unlaunched ("Choose the crash signals in Setup before launching"); main has since changed 5a (launch without a mask), which was not re-run on the iPhone then (run against staging on 2026-12-27: pass, see "iOS: staging run") |
 | 5c | partial | Choosing Warning persisted across a restart; "SDK default" clearing it was not run |
 | 6 | partial (dashboard part needs a token; seen against staging on 2026-12-27, see "iOS: staging run") | Launch (always with the signal mask 63 chosen; main has since made the mask optional, #153) gives `launched`; the session in the dashboard was not checked |
 | 3, 4, 5 | not run | Need the camera and its permission prompt (a hand on the phone). Pasting a token (the part of row 3 that does not need the camera) passed: "Token saved on this device." and the last four characters |
@@ -405,7 +405,7 @@ Reports are kept in the app's own folder while the endpoint is unreachable. The 
 - #123 (attribute read-back), iOS part: rows 13, 13b and 14 pass; a double (2.5, 0.1), a negative integer and 2^53-1 and a boolean `false` read back with their types, so the strict comparison accepts valid writes. The Android getter was checked in the Android device run, not in this pass; the non-atomic write against a native write was not run.
 - #139 (navigation), iOS part: N3's real `popstate` passes. The Android back button was checked in the Android device run, not in this pass.
 - #91 item 4 (iOS teardown release): the plugin instance does go away. With a created report outstanding, the root view controller was replaced (by a new Capacitor view controller, and in a second run by a plain one); weak references to the `BugseeWrapperBridge` instance and to the bridge view controller were both released within a second. In the first case the new page's `createReport` worked (the page start released the held report). With no new page nothing was left to ask, so whether the handle stays held until its time to live was not observed; by the design (A37) it does. So the A37 note stays and a `deinit` release is a follow-up (#164).
-- #56 (network from the WebView; later `fetch`, `XMLHttpRequest` and WebSocket were recorded on the iPhone against staging, see "iOS: staging run"): in this pass `CapacitorHttp` (URLSession) was captured; `fetch`, `XMLHttpRequest` and the `capacitor://` scheme were not (#161, since closed); WebSocket was not verified (the attempt errored, cause not established). Superseded by the staging run: W1 to W4 pass against staging; #56 stays open for the interceptor decision.
+- #56 (network from the WebView; later `fetch`, `XMLHttpRequest` and WebSocket were recorded on the iPhone against staging, see "iOS: staging run"): in this pass `CapacitorHttp` (URLSession) was captured; `fetch`, `XMLHttpRequest` and the `capacitor://` scheme were not (#161, since closed); WebSocket was not verified (the attempt errored, cause not established). Superseded by the staging run: W2 and W4 pass, W1 and W3 partly (see "iOS: staging run"); #56 stays open for the interceptor decision.
 - #103 (source maps) and #126 (dSYM symbolication): not run in this pass (run later against staging: see "iOS: staging run"), they need a real upload (staging token). Seen: the exception document's frames carry `capacitor://localhost/assets/index-<hash>.js` file names with line and column, which is the key shape a registration must match.
 - #140 (A49) rows R14 to R18: see the table; the Android thread-safety item is not iOS.
 
@@ -425,7 +425,7 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 | R1, R2 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video |
 | R6 | partial | A created report arrived (severity 2) with the attachment `notes.txt`; its content (`hello`) was not read |
 | R3 | partial | The native dialog opened and its controls were tapped with real touches; a report arrived with empty text. R4, severity and closing without a report were not run |
-| R10, R11 | not run | no integration |
+| R10, R11 | not run | No messaging integration |
 | R13 | partial | Native view tree and the DOM tree of the page were read; the secured-element node part was not tried |
 | C1 | partial | iOS keeps no console tag, as before; the wrapper line is there |
 | C2, W2, W4, N1 | pass | Wrapper console error line with its stack; network records for `XMLHttpRequest` and `CapacitorHttp` (native `URLSession`); the navigation breadcrumb (`pushState`, from and to as paths, no query) and http breadcrumbs. Capacitor's native copy of console lines is also present (known) |
@@ -438,7 +438,7 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 | Build registration | pass | A separate Release archive of the same commit, Archive post-action: the build appears with commit and branch |
 | Touches | pass | Taps, swipes, a double tap and a long press on the web view and taps in the native report dialog arrive as an input record; a session driven only by script clicks has none |
 | P1 to P5 | not verified (blocked) | `startTransaction` returned `sampled: false`; no spans arrived (performance monitoring probably off for that application, not checked) |
-| Build-token warning | not run | The Playground registers no diagnostic sink; the fingerprint is in the built `Info.plist` |
+| Build-token warning | not run | The Playground registers no diagnostic sink; the fingerprint is in the built debug app's `Info.plist` |
 
 Notes: `bugsee-cli xcode upload-dsyms` skipped the Debug build's dSYM bundle because the app's own DWARF file in it was already known, although the debug dylib's DWARF file had changed (frames stayed unsymbolicated until the bundle was uploaded with `debug-files upload --type dsym`); upload the bundle that way for a debug device run (building with `ENABLE_DEBUG_DYLIB=NO` was used for the native crash rows, which then have one DWARF file per bundle).
 

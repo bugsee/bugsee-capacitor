@@ -73,24 +73,24 @@ public class CapacitorNativeVersionTest {
 
     @Test
     public void recordsTheVersionOfTheInstalledCapacitorAndroidPackageForDebugAndRelease() throws IOException {
-        pkg("{\"name\":\"@capacitor/android\",\"version\":\"8.7.1\",\"dependencies\":{}}");
+        pkg("{\"name\":\"@capacitor/android\",\"name\":\"@capacitor/android\",\"version\":\"8.7.1\",\"dependencies\":{}}");
         assertEquals("8.7.1", run(DEBUG));
         assertEquals("8.7.1", run(RELEASE));
     }
 
     @Test
     public void followsAnUpgradeOnTheNextBuildAndKeepsAPrereleaseTag() throws IOException {
-        pkg("{\"version\":\"6.2.4\"}");
+        pkg("{\"name\":\"@capacitor/android\",\"version\":\"6.2.4\"}");
         assertEquals("6.2.4", run(DEBUG));
-        pkg("{\"version\":\"8.0.0-rc.1\"}");
+        pkg("{\"name\":\"@capacitor/android\",\"version\":\"8.0.0-rc.1\"}");
         assertEquals("8.0.0-rc.1", run(DEBUG));
-        pkg("{\"version\":\" 7.4.0 \"}");
+        pkg("{\"name\":\"@capacitor/android\",\"version\":\" 7.4.0 \"}");
         assertEquals("7.4.0", run(DEBUG));
     }
 
     @Test
     public void recordsNothingWhenThePackageIsMissingOrUnreadable() throws IOException {
-        pkg("{\"version\":\"8.7.1\"}");
+        pkg("{\"name\":\"@capacitor/android\",\"version\":\"8.7.1\"}");
         assertEquals("8.7.1", run(DEBUG));
         Files.delete(manifest());
         assertNull(run(DEBUG));
@@ -101,9 +101,20 @@ public class CapacitorNativeVersionTest {
     }
 
     @Test
+    public void recordsNothingFromAPackageThatIsNotCapacitorAndroid() throws IOException {
+        // A host that maps :capacitor-android to a copy: the folder above may hold the app's own package.json.
+        pkg("{\"name\":\"my-app\",\"version\":\"1.2.3\"}");
+        assertNull(run(DEBUG));
+        pkg("{\"version\":\"1.2.3\"}");
+        assertNull(run(DEBUG));
+        pkg("{\"name\":\"@capacitor/ios\",\"version\":\"1.2.3\"}");
+        assertNull(run(DEBUG));
+    }
+
+    @Test
     public void recordsNothingForAVersionThatIsNotSemverShaped() throws IOException {
         for (String bad : new String[] {"\"latest\"", "\"8.7\"", "\"v8.7.1\"", "\"8.7.1 beta\"", "\"8.7.1-\"", "\"8.7.1+\"", "8", "null", "[\"8.7.1\"]", "{}", "\"8.7.1\\n9.0.0\"", "\"1.2.3-" + "a".repeat(80) + "\""}) {
-            pkg("{\"version\":" + bad + "}");
+            pkg("{\"name\":\"@capacitor/android\",\"version\":" + bad + "}");
             assertNull(bad, run(DEBUG));
         }
         pkg("[\"8.7.1\"]");
@@ -115,13 +126,13 @@ public class CapacitorNativeVersionTest {
     @Test
     public void anUpgradeIsSeenByTheNextBuildWithTheConfigurationCacheOn() throws IOException {
         // A file read the build cannot see would leave the old version in a reused configuration cache.
-        pkg("{\"version\":\"6.2.4\"}");
+        pkg("{\"name\":\"@capacitor/android\",\"version\":\"6.2.4\"}");
         build(DEBUG, "--configuration-cache");
         assertEquals("6.2.4", recorded(DEBUG));
         BuildResult again = build(DEBUG, "--configuration-cache");
         assertTrue(again.getOutput(), again.getOutput().contains("Reusing configuration cache"));
         assertEquals("6.2.4", recorded(DEBUG));
-        pkg("{\"version\":\"8.7.1\"}");
+        pkg("{\"name\":\"@capacitor/android\",\"version\":\"8.7.1\"}");
         build(DEBUG, "--configuration-cache");
         assertEquals("8.7.1", recorded(DEBUG));
         Files.delete(manifest());
@@ -131,7 +142,7 @@ public class CapacitorNativeVersionTest {
 
     @Test
     public void theAssetReachesThePackagedLibraryAssetsOfEveryVariant() throws IOException {
-        pkg("{\"version\":\"8.7.1\"}");
+        pkg("{\"name\":\"@capacitor/android\",\"version\":\"8.7.1\"}");
         for (String variant : new String[] {"Debug", "Release"}) {
             build(":bugsee-plugin:package" + variant + "Assets");
             try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build/intermediates"))) {
@@ -147,7 +158,7 @@ public class CapacitorNativeVersionTest {
         // The host's node_modules/@capacitor/android is a link to the real package (pnpm, npm link, a workspace).
         Path real = Files.createTempDirectory("bugsee-capver-real-");
         try {
-            Files.writeString(real.resolve("package.json"), "{\"version\":\"7.6.11\"}", StandardCharsets.UTF_8);
+            Files.writeString(real.resolve("package.json"), "{\"name\":\"@capacitor/android\",\"version\":\"7.6.11\"}", StandardCharsets.UTF_8);
             Path link = project.resolve("node_modules/@capacitor/android");
             Path moved = project.resolve("node_modules/@capacitor/android-real");
             Files.move(link, moved);

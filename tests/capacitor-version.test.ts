@@ -125,6 +125,19 @@ describe('launch sends the Capacitor version in the wrapper context', () => {
     expect(mock.named('launch')).toHaveLength(1);
     await bugsee.stop();
   });
+  it('what the app does right after an un-awaited launch() reaches the runtime, however slow the version load is', async () => {
+    let release!: (m: unknown) => void;
+    const { mock, bugsee } = setup(() => new Promise((r) => (release = r)));
+    const launched = bugsee.launch(TOKEN);
+    await flushMicrotasks();
+    bugsee.log('right after launch');
+    await flushMicrotasks();
+    // The runtime took the line (it asks native for the time to stamp it); it used to be dropped while the version was loading.
+    expect(mock.named('channelNow').length).toBeGreaterThan(0);
+    release({ version: '8.7.1' });
+    await launched;
+    await bugsee.stop();
+  });
   it('a stop() made while the version is still loading waits for the launch and then stops it', async () => {
     let release!: (m: unknown) => void;
     const { mock, bugsee } = setup(() => new Promise((r) => (release = r)));

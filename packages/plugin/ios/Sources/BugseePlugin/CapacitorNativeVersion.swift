@@ -4,7 +4,8 @@
 // the `@capacitor/ios` package version, as CFBundleShortVersionString (seen on a Capacitor 6.0.0 pod build). The Swift Package Manager build of
 // Capacitor is a prebuilt framework whose bundle version is a fixed "1.0" (checked in the published 6.0.0 to 8.7.2 binaries), and a pod linked
 // statically has no bundle of its own (the lookup then lands on the app's own bundle, whose version is the APP's). So the bundle is used only
-// when it is not the main bundle and its version is semver-shaped with three parts; anything else is "unknown", never a guess.
+// when it is not the main bundle, is Capacitor's own framework, and its version is semver-shaped with three parts; anything else is
+// "unknown", never a guess. CocoaPods writes the version as major.minor.patch only, so a pre-release package reads as its release number.
 import Foundation
 
 enum CapacitorNativeVersion {
@@ -15,7 +16,10 @@ enum CapacitorNativeVersion {
 
     /// The context facts native adds: the runtime version, or "unknown". Never empty.
     static func facts(info: [String: Any]?, isMainBundle: Bool) -> [String: String] {
-        let recorded = isMainBundle ? "" : parse(info?["CFBundleShortVersionString"])
+        // The bundle must be Capacitor's own framework (executable "Capacitor", under CocoaPods and the SwiftPM binaries alike): Capacitor linked
+        // into some other framework would give that framework's version.
+        let ownFramework = (info?["CFBundleExecutable"] as? String) == "Capacitor"
+        let recorded = isMainBundle || !ownFramework ? "" : parse(info?["CFBundleShortVersionString"])
         return [contextKey: recorded.isEmpty ? WrapperConstants.unknownFact : recorded]
     }
 

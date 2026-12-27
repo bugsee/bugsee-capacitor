@@ -5,7 +5,7 @@ import XCTest
 
 /// The Capacitor runtime version in the wrapper context (A12): what is read from Capacitor's own bundle and how it reaches the SDK.
 final class CapacitorNativeVersionTests: XCTestCase {
-    private func info(_ version: Any) -> [String: Any] { ["CFBundleShortVersionString": version] }
+    private func info(_ version: Any, executable: String = "Capacitor") -> [String: Any] { ["CFBundleShortVersionString": version, "CFBundleExecutable": executable] }
 
     func testTheKeyIsTheOneTheFacadeUses() {
         XCTAssertEqual(CapacitorNativeVersion.contextKey, "capacitor-native")
@@ -26,6 +26,13 @@ final class CapacitorNativeVersionTests: XCTestCase {
         XCTAssertEqual(CapacitorNativeVersion.fromCapacitorBundle(Bundle.main), ["capacitor-native": "unknown"])
     }
 
+    func testAFrameworkThatIsNotCapacitorsOwnIsNeverUsed() {
+        // Capacitor linked into another framework of the host: that framework's version is not Capacitor's.
+        let unknown = ["capacitor-native": "unknown"]
+        XCTAssertEqual(CapacitorNativeVersion.facts(info: info("1.2.3", executable: "AppCore"), isMainBundle: false), unknown)
+        XCTAssertEqual(CapacitorNativeVersion.facts(info: ["CFBundleShortVersionString": "1.2.3"], isMainBundle: false), unknown)
+    }
+
     func testNothingRecordedOrNotAVersionIsUnknown() {
         let unknown = ["capacitor-native": "unknown"]
         XCTAssertEqual(CapacitorNativeVersion.facts(info: nil, isMainBundle: false), unknown)
@@ -42,7 +49,9 @@ final class CapacitorNativeVersionTests: XCTestCase {
 
     func testTheProductionReaderGivesTheKeyAndNeverTheAppsOwnVersion() {
         // The harness links Capacitor through Swift Package Manager, whose prebuilt framework reports "1.0": unknown, never empty or missing.
-        let facts = CapacitorNativeVersion.fromCapacitorBundle(Bundle(for: CAPPlugin.self))
+        let bundle = Bundle(for: CAPPlugin.self)
+        XCTAssertEqual(bundle.infoDictionary?["CFBundleShortVersionString"] as? String, "1.0")
+        let facts = CapacitorNativeVersion.fromCapacitorBundle(bundle)
         XCTAssertEqual(Array(facts.keys), ["capacitor-native"])
         XCTAssertEqual(facts["capacitor-native"], "unknown")
     }

@@ -842,7 +842,8 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     }
     const optionsJson = JSON.stringify(nativeOptions);
     // The version of Capacitor itself goes to native in the wrapper context (unknown when it cannot be read; never fails the launch).
-    const context = await capacitorContext(deps.coreModule);
+    // Started here and awaited only when the runtime starts, so that nothing the app calls right after launch() meets a missing runtime. It never rejects.
+    const contextRead = capacitorContext(deps.coreModule);
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });
     runtime = rt;
@@ -854,7 +855,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     detachLifecycle = detach;
     let detachS: (() => void) | undefined;
     try {
-      await rt.start({ context });
+      await rt.start({ context: await contextRead });
       // Everything the app asked to secure so far goes to this runtime's registry now, before the SDK launches and before the Android
       // hold is lifted (which waits for the main surface to be confirmed); later requests and the DOM attribute are followed live.
       detachS = secure.attach(rt.registry);

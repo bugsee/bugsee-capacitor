@@ -125,7 +125,9 @@ def capacitorNativeVersion = capacitorAndroidProject == null ? providers.provide
         .map { String text ->
             try {
                 def parsed = new groovy.json.JsonSlurper().parseText(text)
-                def version = (parsed instanceof Map ? parsed.version : null)
+                // Only the Capacitor Android package counts: a host may map `:capacitor-android` to a copy whose folder above holds the app's own package.json.
+                if (!(parsed instanceof Map) || parsed.name != '@capacitor/android') return ''
+                def version = parsed.version
                 if (!(version instanceof String)) return ''
                 version = version.trim()
                 return (version.length() <= 64 && java.util.regex.Pattern.matches('[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?', version)) ? version : ''

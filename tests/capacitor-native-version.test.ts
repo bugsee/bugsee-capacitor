@@ -38,7 +38,9 @@ describe('the context key and the record names agree everywhere', () => {
     expect(read('android/build.gradle').replace(/\\\\/g, '\\')).toContain(shape);
     expect(read(`${javaDir}/CapacitorNativeVersion.java`).replace(/\\\\/g, '\\')).toContain(shape);
     expect(read('src/capacitor-version.ts')).toContain('/^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.+-]+)?$/');
-    for (const text of [read('android/build.gradle'), read(`${javaDir}/CapacitorNativeVersion.java`)]) expect(text).toMatch(/\b64\b/);
+    for (const text of [read('android/build.gradle'), read(`${javaDir}/CapacitorNativeVersion.java`)]) expect(text).toMatch(/length\(\) <= (64|MAX_LENGTH)/);
+    expect(read(`${javaDir}/CapacitorNativeVersion.java`)).toContain('MAX_LENGTH = 64');
+    expect(read('android/build.gradle')).toContain('length() <= 64');
     expect(read(`${swiftDir}/CapacitorNativeVersion.swift`)).toContain('maxLength = 64');
   });
 });

@@ -49,7 +49,7 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 
 | # | Action | Expected |
 |---|---|---|
-| 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists; processed on staging as of 2026-12-27, iOS only, other environments not checked) |
+| 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists) |
 | 20 | Log a thrown string | A report for a `CapacitorWebException` whose document carries the string as its `message`, with no frames |
 | 21 | Log an unhandled exception | An ERROR report with the unhandled signature, not a crash report (always, whatever the choice in 23b; #193) |
 | 22 | Throw an uncaught JavaScript error | App keeps running; an ERROR report (not a crash) for `Uncaught demo error`; the crash-free statistics do not count it |
@@ -409,18 +409,19 @@ Reports are kept in the app's own folder while the endpoint is unreachable. The 
 - #103 (source maps) and #126 (dSYM symbolication): not run in this pass (run later against staging: see "iOS: staging run"), they need a real upload (staging token). Seen: the exception document's frames carry `capacitor://localhost/assets/index-<hash>.js` file names with line and column, which is the key shape a registration must match.
 - #140 (A49) rows R14 to R18: see the table; the Android thread-safety item is not iOS.
 
-Not covered by this pass (the staging run below covered upload, dashboard side and symbolication): rows 23b (partly, see "iOS: staging run") and 23c (crash opt-in for global errors, the 10 per 60 s limit), any upload, dashboard side, symbolication, the messaging integration, the camera rows, `wss` capture, other iOS versions, other devices, a Release build (the native console mirror and Capacitor's per-call log lines are debug-build behavior per Capacitor's sources; no Release build was run, not checked on a device), the first frames of a video, and iPad or multi-window.
+Not covered by this pass (the staging run below covered upload, dashboard side and symbolication, and row 23b partly): rows 23b and 23c (crash opt-in for global errors, the 10 per 60 s limit), any upload, dashboard side, symbolication, the messaging integration, the camera rows, `wss` capture, other iOS versions, other devices, a Release build (the native console mirror and Capacitor's per-call log lines are debug-build behavior per Capacitor's sources; no Release build was run, not checked on a device), the first frames of a video, and iPad or multi-window.
 
 ## iOS: staging run (2026-12-27)
 
-Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at 6b4f5e32 (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token typed into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app; the native crash rows ran on a second debug build with `ENABLE_DEBUG_DYLIB=NO`. Results are what the backend showed afterwards, except where a row says it was seen on the device.
+Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at 6b4f5e32 (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token pasted into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app; the native crash rows ran on a second debug build with `ENABLE_DEBUG_DYLIB=NO`. Results are what the backend showed afterwards, except where a row says it was seen on the device.
 
 | Row | Result | What was seen |
 |---|---|---|
 | 3 | not run (QR scan); pasting passes | Token saved on this device. Not the camera or QR part |
 | 5a, 6 | pass | Launch without a signal choice gives `launched`, reports with their session data arrive |
 | 11, 13, 17 | pass | User and attributes (`plan`, `seats`, `beta`) with the right values on the report; the trace `cart_value` with 42.5 is in the report |
-| 12, 13b, 14, 15, 16 | not run / not read | Not re-run against staging; the `purchase` event of row 16 was not read |
+| 12, 13b, 14, 15 | not run | Not re-run against staging |
+| 16 | partial | The event was sent; the `purchase` event was not read on the backend |
 | R1, R2 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video |
 | R6 | partial | A created report arrived (severity 2) with the attachment `notes.txt`; its content (`hello`) was not read |
 | R3 | partial | The native dialog opened and its controls were tapped with real touches; a report arrived with empty text. R4, severity and closing without a report were not run |

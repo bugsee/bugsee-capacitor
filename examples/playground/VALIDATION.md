@@ -49,7 +49,7 @@ Playground release build, SDK 7.7.0, Android 15 arm64 `google_apis` emulator, ai
 
 | # | Action | Expected |
 |---|---|---|
-| 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists; processed on staging as of 2026-12-27 (iOS; other environments not checked)) |
+| 19 | Log a handled exception | A report with the domain `playground`, whose exception is named `CapacitorWebException` and whose reason is a JSON document with the error name, message, JavaScript frames (with columns) and a signature; same shape on Android and iOS (the backend renders it once its processor exists; processed on staging as of 2026-12-27, iOS only, other environments not checked) |
 | 20 | Log a thrown string | A report for a `CapacitorWebException` whose document carries the string as its `message`, with no frames |
 | 21 | Log an unhandled exception | An ERROR report with the unhandled signature, not a crash report (always, whatever the choice in 23b; #193) |
 | 22 | Throw an uncaught JavaScript error | App keeps running; an ERROR report (not a crash) for `Uncaught demo error`; the crash-free statistics do not count it |
@@ -413,7 +413,7 @@ Not covered by this pass (the staging run below covered upload, dashboard side a
 
 ## iOS: staging run (2026-12-27)
 
-Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at 6b4f5e32 (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token typed into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app; the native crash rows ran on a second debug build with `ENABLE_DEBUG_DYLIB=NO`. Results are what the backend showed afterwards.
+Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at 6b4f5e32 (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token typed into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app; the native crash rows ran on a second debug build with `ENABLE_DEBUG_DYLIB=NO`. Results are what the backend showed afterwards, except where a row says it was seen on the device.
 
 | Row | Result | What was seen |
 |---|---|---|
@@ -429,7 +429,7 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 | C1 | partial | iOS keeps no console tag, as before; the wrapper line is there |
 | C2, W1 to W4, N1 | pass (read: the `token=<redacted>` redaction of W1, the events and mechanisms of W1 to W4; not read: W1's `q=1`, fragment and credentials details, W3's message text) | Wrapper console lines (info and error with stack), network records for `fetch`, `XMLHttpRequest`, WebSocket and `CapacitorHttp`, navigation and http breadcrumbs; Capacitor's native copy of console lines is also present (known) |
 | 23a | partial | One error report for "Bugsee test JS crash", symbolicated; the second tap within 30 s was not tried |
-| 19, 20, 21, 22, 23 | pass (row 22's crash-free statistic was not read) | Error reports; stacks symbolicated to TypeScript file and line (#103: the debug ids in the bundles in the installed app match the uploaded maps, and no map ships in the app); a thrown string has a message and no frames. Function names are mostly unknown |
+| 19, 20, 21, 22, 23 | pass (not read: row 21's unhandled signature and row 22's crash-free statistic) | Error reports; stacks symbolicated to TypeScript file and line (#103: the debug ids in the bundles in the installed app match the uploaded maps, and no map ships in the app); a thrown string has a message and no frames. Function names are mostly unknown |
 | 23b | partial (#162) | Crash reports for global errors, but only the last unhandled one per run |
 | 25 | fail | `testNativeCrash` produced no crash report in three runs (the app stays alive, the page stops answering). It passed on 2026-12-23 on a build from `c8c1797f`; the builds differ, so a regression is not ruled out |
 | Native crash kinds (#126) | pass | `NSException`, `fatalError`, force unwrap, SIGSEGV, `abort()` from app code: one crash report each after the next launch, symbolicated with function and file:line from the uploaded dSYM |

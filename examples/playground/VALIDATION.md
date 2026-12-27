@@ -426,7 +426,7 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 | R10, R11 | not run | no integration |
 | R13 | pass | Native view tree and the DOM tree of the page |
 | C1, C2, W1 to W4, N1 | pass (the redaction `token=<redacted>` of W1 was seen; C1 partial: iOS keeps no tag, as before) | Wrapper console lines (info and error with stack), network records for `fetch`, `XMLHttpRequest`, WebSocket and `CapacitorHttp`, navigation and http breadcrumbs; Capacitor's native copy of console lines is also present (known) |
-| 19, 20, 21, 22, 23, 23a | pass | Error reports; stacks symbolicated to TypeScript file and line (#103); a thrown string has a message and no frames. Function names are mostly unknown |
+| 19, 20, 21, 22, 23, 23a | pass | Error reports; stacks symbolicated to TypeScript file and line (#103: the debug ids in the bundles in the installed app match the uploaded maps, and no map ships in the app); the second tap of 23a was not tried; a thrown string has a message and no frames. Function names are mostly unknown |
 | 23b | partial (#162) | Crash reports for global errors, but only the last unhandled one per run |
 | 25 | fail | `testNativeCrash` produced no crash report in three runs (the app stays alive, the page stops answering). It passed on 2026-12-23 on a build from `c8c1797f`; the builds differ, so a regression is not ruled out |
 | Native crash kinds (#126) | pass | `NSException`, `fatalError`, force unwrap, SIGSEGV, `abort()` from app code: one crash report each after the next launch, symbolicated with function and file:line from the uploaded dSYM |

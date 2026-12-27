@@ -413,13 +413,14 @@ Not covered by this pass (the staging run below covered upload, dashboard side a
 
 ## iOS: staging run (2026-12-27)
 
-Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at `6b4f5e32` (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token pasted into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app (not committed); the native crash rows ran on a second debug build with `ENABLE_DEBUG_DYLIB=NO`. Results are what the backend showed afterwards, except for rows about the device itself (3, 5a, 25, R3) and the build-token row, which were judged on the device or in the built app.
+Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at `6b4f5e32` (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token pasted into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app (not committed); the native crash rows ran on a second debug build with `ENABLE_DEBUG_DYLIB=NO`. Results are what the backend showed afterwards, except row 3, row 25, the dialog part of R3, the `launched` result of 5a and the build-token row, which were judged on the device or in the built app.
 
 | Row | Result | What was seen |
 |---|---|---|
 | 3 | not run (QR scan); pasting passes | Token saved on this device. Not the camera or QR part |
 | 5a, 6 | pass | Launch without a signal choice gives `launched`, reports with their session data arrive |
-| 11, 13, 17 | pass | User and attributes (`plan`, `seats`, `beta`) with the right values on the report (the value types were not read: row 13 is partial on that point); the trace `cart_value` with 42.5 is in the report |
+| 11, 17 | pass | The user and the trace `cart_value` with 42.5 are in the report |
+| 13 | partial | Attributes (`plan`, `seats`, `beta`) with the right values on the report; the value types were not read |
 | 12, 13b, 14, 15 | not run | Not re-run against staging |
 | 16 | partial | The event was sent; the `purchase` event was not read on the backend |
 | R1, R2 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video |
@@ -428,7 +429,8 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 | R10, R11 | not run | No messaging integration |
 | R13 | partial | Native view tree and the DOM tree of the page were read; the secured-element node part was not tried |
 | C1 | partial | iOS keeps no console tag, as before; the wrapper line is there |
-| C2, W2, W4, N1 | pass | Wrapper console error line with its stack; network records for `XMLHttpRequest` (mechanism `webview-xhr`, status 200) and `CapacitorHttp` (one native `URLSession` record; the breadcrumbs had no wrapper record for it, the network records were not checked for a wrapper copy); the navigation breadcrumb (`pushState`, from and to as paths, no query; a fragment was not tried: N1 is partial on that point) and http breadcrumbs. Capacitor's native copy of console lines is also present (known) |
+| C2, W2, W4 | pass | Wrapper console error line with its stack; network records for `XMLHttpRequest` (mechanism `webview-xhr`, status 200) and `CapacitorHttp` (one native `URLSession` record; the breadcrumbs had no wrapper record for it, the network records were not checked for a wrapper copy); the navigation breadcrumb (`pushState`, from and to as paths, no query; a fragment was not tried) and http breadcrumbs. Capacitor's native copy of console lines is also present (known) |
+| N1 | partial | The navigation breadcrumb is there as paths without a query; a fragment was not tried |
 | W1, W3 | partial | W1: `before` and `complete` events for `fetch`, status 200, mechanism `webview-fetch`, `token=<redacted>` and `q=1` in the URL; whether a fragment or credentials would be dropped was not tried. W3: the WebSocket events were recorded; the absence of message text and frame size was not read |
 | 23a | partial | One error report for "Bugsee test JS crash", symbolicated; the second tap within 30 s was not tried |
 | 19, 20, 21, 22, 23 | pass (not read: row 21's unhandled signature and row 22's crash-free statistic) | Error reports; stacks symbolicated to TypeScript file and line (#103: the debug ids in the bundles in the installed app match the uploaded maps, and no map ships in the app); a thrown string has a message and no frames. Function names are mostly unknown |

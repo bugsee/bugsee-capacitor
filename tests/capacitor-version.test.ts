@@ -107,6 +107,18 @@ describe('createCoreVersionReader', () => {
   });
 });
 
+describe('createCoreVersionReader after a failure', () => {
+  it('forgets a failed load, so the next launch tries again', async () => {
+    vi.useRealTimers();
+    const loader = vi.fn().mockRejectedValueOnce(new Error('chunk load failed')).mockResolvedValue({ version: '8.7.1' });
+    const read = createCoreVersionReader(loader);
+    await expect(read()).resolves.toBe('unknown');
+    await expect(read()).resolves.toBe('8.7.1');
+    await expect(read()).resolves.toBe('8.7.1');
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('the default loader', () => {
   it('reads the installed @capacitor/core package.json (the same value a bundler gives the app)', async () => {
     vi.useRealTimers();

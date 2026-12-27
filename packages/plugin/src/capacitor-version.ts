@@ -64,17 +64,25 @@ function within(pending: Promise<string>, timeoutMs: number): Promise<string> {
   });
 }
 
-/** A reader that calls `loader` once, on first use, and keeps the load: a caller that gave up on a slow load does not poison later callers. */
+/**
+ * A reader that calls `loader` once and keeps the load while it is pending or succeeded: a caller that gave up on a slow load does not poison later
+ * callers. A load that failed is forgotten, so the next launch tries again.
+ */
 export function createCoreVersionReader(loader: CoreModuleLoader): (timeoutMs?: number) => Promise<string> {
   let once: Promise<string> | undefined;
-  return (timeoutMs = CORE_VERSION_TIMEOUT_MS) => within((once ??= load(loader)), timeoutMs);
+  const start = (): Promise<string> =>
+    load(loader).then((version) => {
+      if (version === UNKNOWN) once = undefined;
+      return version;
+    });
+  return (timeoutMs = CORE_VERSION_TIMEOUT_MS) => within((once ??= start()), timeoutMs);
 }
 
 const defaultReader = createCoreVersionReader(defaultLoader);
 
 /**
  * The version of the @capacitor/core the app runs, or "unknown". Never rejects, and waits at most `timeoutMs`. `loader` and `timeoutMs`
- * are injected by tests (a given loader is called on every call). The default import is made once per page and kept.
+ * are injected by tests (a given loader is called on every call). The default import is made once per page and kept (a failed one is tried again by the next launch).
  */
 export function capacitorCoreVersion(loader?: CoreModuleLoader, timeoutMs: number = CORE_VERSION_TIMEOUT_MS): Promise<string> {
   return loader === undefined ? defaultReader(timeoutMs) : within(load(loader), timeoutMs);

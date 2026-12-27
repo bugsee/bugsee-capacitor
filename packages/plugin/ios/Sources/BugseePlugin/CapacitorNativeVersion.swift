@@ -27,7 +27,7 @@ enum CapacitorNativeVersion {
 
     /// What the production wiring uses: the bundle Capacitor's own classes live in.
     static func fromCapacitorBundle(_ bundle: Bundle) -> [String: String] {
-        facts(info: bundle.infoDictionary, isMainBundle: bundle == Bundle.main)
+        facts(info: bundle.infoDictionary, isMainBundle: bundle.bundleURL == Bundle.main.bundleURL)
     }
 
     /// A semver-shaped string (surrounding whitespace tolerated, with an optional pre-release or build part), else the empty string.

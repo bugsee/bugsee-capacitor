@@ -26,7 +26,7 @@ final class WrapperRegistry {
     private final Factory factory;
     private volatile BugseeWrapperChannel channel;
     private volatile CapacitorWrapper current;
-    /** Facts only native knows (the Capacitor runtime version); laid over the context of every identity that is registered. Empty until the provider sets it. */
+    /** Facts only native knows (the Capacitor runtime version); laid over the context of every identity that is registered. Empty until the early provider sets it (or, if the host removed it, the plugin's load). */
     private volatile java.util.Map<String, String> nativeFacts = java.util.Collections.emptyMap();
     /** JS said it is ready: every channel, already delivered or arriving later, gets its startup hold released. */
     private volatile boolean readyRequested;

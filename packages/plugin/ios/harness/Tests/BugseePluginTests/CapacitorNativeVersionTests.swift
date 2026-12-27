@@ -33,6 +33,15 @@ final class CapacitorNativeVersionTests: XCTestCase {
         XCTAssertEqual(CapacitorNativeVersion.facts(info: ["CFBundleShortVersionString": "1.2.3"], isMainBundle: false), unknown)
     }
 
+    func testTheSwiftPMBinaryIsUnknownWhateverItsBundleVersionSays() {
+        var swiftPM = info("8.7.2")
+        swiftPM["CFBundleIdentifier"] = "com.capacitorjs.ios.Capacitor"
+        XCTAssertEqual(CapacitorNativeVersion.facts(info: swiftPM, isMainBundle: false), ["capacitor-native": "unknown"])
+        var pod = info("6.0.0")
+        pod["CFBundleIdentifier"] = "org.cocoapods.Capacitor"
+        XCTAssertEqual(CapacitorNativeVersion.facts(info: pod, isMainBundle: false), ["capacitor-native": "6.0.0"])
+    }
+
     func testNothingRecordedOrNotAVersionIsUnknown() {
         let unknown = ["capacitor-native": "unknown"]
         XCTAssertEqual(CapacitorNativeVersion.facts(info: nil, isMainBundle: false), unknown)
@@ -50,6 +59,7 @@ final class CapacitorNativeVersionTests: XCTestCase {
     func testTheProductionReaderGivesTheKeyAndNeverTheAppsOwnVersion() {
         // The harness links Capacitor through Swift Package Manager, whose prebuilt framework reports "1.0": unknown, never empty or missing.
         let bundle = Bundle(for: CAPPlugin.self)
+        // Pinned on purpose, as an early warning: if Capacitor ever fixes its SwiftPM bundle version this fails, and the rule above wants a second look.
         XCTAssertEqual(bundle.infoDictionary?["CFBundleShortVersionString"] as? String, "1.0")
         let facts = CapacitorNativeVersion.fromCapacitorBundle(bundle)
         XCTAssertEqual(Array(facts.keys), ["capacitor-native"])

@@ -151,6 +151,15 @@ describe('launch sends the Capacitor version in the wrapper context', () => {
     await launched;
     await bugsee.stop();
   });
+  it('a relaunch sends capacitor-core again', async () => {
+    const loader = vi.fn(() => Promise.resolve({ version: '8.7.1' }));
+    const { mock, bugsee } = setup(loader);
+    await bugsee.launch(TOKEN);
+    await bugsee.relaunch();
+    const contexts = mock.named('setWrapperInfo').map((c) => JSON.parse((c.args as { json: string }).json).context);
+    expect(contexts).toEqual([{ 'capacitor-core': '8.7.1' }, { 'capacitor-core': '8.7.1' }]);
+    await bugsee.stop();
+  });
   it('a stop() made while the version is still loading waits for the launch and then stops it', async () => {
     let release!: (m: unknown) => void;
     const { mock, bugsee } = setup(() => new Promise((r) => (release = r)));

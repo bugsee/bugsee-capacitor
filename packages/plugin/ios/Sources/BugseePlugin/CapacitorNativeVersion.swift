@@ -19,7 +19,9 @@ enum CapacitorNativeVersion {
         // The bundle must be Capacitor's own framework (executable "Capacitor", under CocoaPods and the SwiftPM binaries alike): Capacitor linked
         // into some other framework would give that framework's version.
         let ownFramework = (info?["CFBundleExecutable"] as? String) == "Capacitor"
-        let recorded = isMainBundle || !ownFramework ? "" : parse(info?["CFBundleShortVersionString"])
+        // The SwiftPM binary is told apart by its two-part "1.0" and by its bundle id, in case a fixed three-part value ever ships.
+        let swiftPMBinary = (info?["CFBundleIdentifier"] as? String) == "com.capacitorjs.ios.Capacitor"
+        let recorded = isMainBundle || !ownFramework || swiftPMBinary ? "" : parse(info?["CFBundleShortVersionString"])
         return [contextKey: recorded.isEmpty ? WrapperConstants.unknownFact : recorded]
     }
 

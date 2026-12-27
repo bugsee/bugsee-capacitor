@@ -108,7 +108,7 @@ tasks.register('verifyCapacitorNativeVersion') {
         def manifest = new File(rootProject.projectDir, '.cap/package.json')
         if (!manifest.isFile()) throw new GradleException('.cap/package.json is missing (run setup.sh with the unpacked @capacitor/android package)')
         def expected = new groovy.json.JsonSlurper().parse(manifest).version
-        def merged = new File(project(':app').buildDir, 'intermediates/assets/debug')
+        def merged = new File(project(':app').layout.buildDirectory.get().asFile, 'intermediates/assets/debug')
         def found = merged.exists() ? fileTree(merged).matching { include '**/bugsee_capacitor_native_version.txt' }.files.toList() : []
         if (found.size() != 1) throw new GradleException('expected one bugsee_capacitor_native_version.txt in the merged assets, found ' + found.size())
         if (found[0].text.trim() != expected) throw new GradleException('recorded ' + found[0].text.trim() + ', the Capacitor package says ' + expected)

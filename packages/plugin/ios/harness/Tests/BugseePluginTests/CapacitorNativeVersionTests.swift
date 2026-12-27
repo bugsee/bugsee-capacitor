@@ -23,6 +23,7 @@ final class CapacitorNativeVersionTests: XCTestCase {
     func testTheMainBundleIsNeverUsedBecauseItsVersionIsTheAppsOwn() {
         // A pod linked statically has no bundle of its own: the lookup lands on the app, whose version is not Capacitor's.
         XCTAssertEqual(CapacitorNativeVersion.facts(info: info("1.2.3"), isMainBundle: true), ["capacitor-native": "unknown"])
+        // The test process's own bundle is never reported either (it is not Capacitor's framework).
         XCTAssertEqual(CapacitorNativeVersion.fromCapacitorBundle(Bundle.main), ["capacitor-native": "unknown"])
     }
 
@@ -61,6 +62,7 @@ final class CapacitorNativeVersionTests: XCTestCase {
         let bundle = Bundle(for: CAPPlugin.self)
         // Pinned on purpose, as an early warning: if Capacitor ever fixes its SwiftPM bundle version this fails, and the rule above wants a second look.
         XCTAssertEqual(bundle.infoDictionary?["CFBundleShortVersionString"] as? String, "1.0")
+        XCTAssertEqual(bundle.infoDictionary?["CFBundleIdentifier"] as? String, "com.capacitorjs.ios.Capacitor")
         let facts = CapacitorNativeVersion.fromCapacitorBundle(bundle)
         XCTAssertEqual(Array(facts.keys), ["capacitor-native"])
         XCTAssertEqual(facts["capacitor-native"], "unknown")

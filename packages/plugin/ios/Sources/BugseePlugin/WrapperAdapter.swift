@@ -14,6 +14,14 @@ struct WrapperIdentity: Equatable {
     var build: String
     var context: [String: String]
 
+    /// This identity with `facts` laid over its context: native-known facts win over what JS sent.
+    func withFacts(_ facts: [String: String]) -> WrapperIdentity {
+        guard !facts.isEmpty else { return self }
+        var copy = self
+        copy.context.merge(facts) { _, native in native }
+        return copy
+    }
+
     static let initial = WrapperIdentity(type: WrapperConstants.wrapperType,
                                          version: WrapperConstants.wrapperVersion,
                                          build: WrapperConstants.unknownFact,
@@ -202,9 +210,13 @@ final class WrapperRegistry {
     private let lock = NSLock()
     private let registrar: WrapperRegistrar
     private(set) var current: BugseeWrapperAdapter?
+    /// Facts only native knows (the Capacitor runtime version), laid over the context of every identity registered. The production wiring
+    /// passes them; the default adds nothing.
+    private let nativeFacts: [String: String]
 
-    init(registrar: WrapperRegistrar) {
+    init(registrar: WrapperRegistrar, nativeFacts: [String: String] = [:]) {
         self.registrar = registrar
+        self.nativeFacts = nativeFacts
     }
 
     /// Early registration: only if nothing is registered yet, so a second plugin instance
@@ -213,7 +225,7 @@ final class WrapperRegistry {
         lock.lock()
         defer { lock.unlock() }
         guard current == nil else { return }
-        let adapter = BugseeWrapperAdapter(identity: .initial, state: state)
+        let adapter = BugseeWrapperAdapter(identity: WrapperIdentity.initial.withFacts(nativeFacts), state: state)
         current = adapter
         registrar.setWrapper(adapter)
     }
@@ -229,9 +241,10 @@ final class WrapperRegistry {
     /// window does not exist: `+setWrapper:` is documented in the shipped SPI header to hand the new
     /// channel over on the registering thread before it returns, and every forwarder runs on the
     /// bridge queue, the same serial queue as setWrapperInfo, so none can run in between.
-    func replace(identity: WrapperIdentity, state: BridgeState) {
+    func replace(identity requested: WrapperIdentity, state: BridgeState) {
         lock.lock()
         defer { lock.unlock() }
+        let identity = requested.withFacts(nativeFacts)
         if current?.identity == identity { return }
         let adapter = BugseeWrapperAdapter(identity: identity, state: state)
         current = adapter

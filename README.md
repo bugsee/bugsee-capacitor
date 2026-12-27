@@ -51,7 +51,7 @@ Capacitor CLI 6.2.4 and 8.7.1 (`docs/status.md` records both). `tests/package-na
 The Gradle project is `:bugsee-capacitor` (the Capacitor CLI drops the `@` and turns the `/` into `-`), the CocoaPods pod and the Swift package and product are `BugseeCapacitor`
 (the CLI camel-cases the package name, which is why `packages/plugin/BugseeCapacitor.podspec` and `packages/plugin/Package.swift` keep that name), and the plugin is found at `node_modules/@bugsee/capacitor`.
 
-The package is ESM only: import it through your bundler (Vite, webpack, Rollup). The sample app in
+The package is ESM only: import it through your bundler (Vite, webpack, Rollup). Rollup needs `@rollup/plugin-json`: the package imports `@capacitor/core/package.json` to report the Capacitor version to Bugsee. The sample app in
 [`examples/playground`](examples/playground) uses the workspace folder directly (`"@bugsee/capacitor": "file:../../packages/plugin"`).
 
 ### iOS: Swift Package Manager or CocoaPods

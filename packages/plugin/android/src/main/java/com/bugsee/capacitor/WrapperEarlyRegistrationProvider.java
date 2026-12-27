@@ -8,8 +8,8 @@ import com.bugsee.library.BugseeExtensionInitProviderBase;
  * Application.onCreate. The name deliberately avoids {@code Bugsee<X>InitProvider}: the Bugsee
  * Gradle plugin strips providers it recognises by name (see ProviderNamingTest).
  *
- * <p>Registers type and version only; build is "unknown" and the context empty until JS refines
- * them through {@code setWrapperInfo}.
+ * <p>Registers type and version, and the Capacitor runtime version in the context; build is "unknown" and the rest of the context empty
+ * until JS refines them through {@code setWrapperInfo}.
  */
 public final class WrapperEarlyRegistrationProvider extends BugseeExtensionInitProviderBase {
     @Override
@@ -24,11 +24,28 @@ public final class WrapperEarlyRegistrationProvider extends BugseeExtensionInitP
             Diag.failure("earlyRegistration.reportHandler", t.getClass());
         }
         try {
-            WrapperRuntime.get().registry.register(WrapperIdentity.initial());
+            registerEarly(WrapperRuntime.get(), getContext());
         } catch (final Throwable t) {
-            // A provider must never take the process down at startup.
+            // A provider must never take the process down at startup (the runtime itself failing to come up lands here).
             Diag.failure("earlyRegistration", t.getClass());
         }
         return false;
+    }
+
+    /**
+     * The facts native knows (the Capacitor runtime version the build recorded) and the first registration, whether or not JS ever runs.
+     * Each step is guarded: a provider must never take the process down at startup.
+     */
+    static void registerEarly(final WrapperRuntime runtime, final android.content.Context context) {
+        try {
+            runtime.registry.setNativeFacts(CapacitorNativeVersion.facts(context));
+        } catch (final Throwable t) {
+            Diag.failure("earlyRegistration.facts", t.getClass());
+        }
+        try {
+            runtime.registry.register(WrapperIdentity.initial());
+        } catch (final Throwable t) {
+            Diag.failure("earlyRegistration", t.getClass());
+        }
     }
 }

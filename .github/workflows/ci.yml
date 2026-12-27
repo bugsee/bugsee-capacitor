@@ -2,7 +2,7 @@ name: CI
 
 # Verifies the SDK in this repository. Independent jobs:
 #   js       vitest (pin guard, cross-package tests, integration tests), tsc, the raw-message scanner, the Playground source-map stamp check
-#   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + Lint NewApi at minSdk 22 + merged-manifest check + TestKit tests of the build-token fingerprint)
+#   android  Gradle harness against the pinned Bugsee artefacts (JVM tests + Lint NewApi at minSdk 22 + merged-manifest check + TestKit tests of the Gradle script, build-token fingerprint and Capacitor version)
 #   ios      XCTest harness on a simulator + an SPM compile of the plugin
 #   playground-android  the sample app builds a debug APK against the workspace plugin and the pinned SDK
 #   playground-ios      the sample app builds unsigned for the iOS simulator against the workspace plugin and the pinned SDK, then archives Release against an unreachable endpoint, once with the dSYM upload phase and once with the Archive post-action
@@ -182,7 +182,7 @@ jobs:
           d="$RUNNER_TEMP/cap-android"; mkdir -p "$d"
           (cd "$d" && npm pack --silent @capacitor/android@6.2.4 && tar -xzf capacitor-android-6.2.4.tgz)
           echo "CAP_ANDROID_SRC=$d/package/capacitor" >> "$GITHUB_ENV"
-      - name: Gradle harness (JVM tests against the pinned artefacts + Lint NewApi at minSdk 22 + merged-manifest check + TestKit tests of the build-token fingerprint)
+      - name: Gradle harness (JVM tests against the pinned artefacts + Lint NewApi at minSdk 22 + merged-manifest check + TestKit tests of the Gradle script, build-token fingerprint and Capacitor version)
         working-directory: packages/plugin/android/harness
         run: |
           set -euo pipefail
@@ -315,6 +315,15 @@ jobs:
           echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > android/local.properties
           (cd android && "$GITHUB_WORKSPACE/tools/ci/gradle-prime.sh")
           (cd android && ./gradlew assembleDebug --console=plain)
+      # The Capacitor runtime version the library's script records (wrapper context `capacitor-native`, A12) is the version of the installed @capacitor/android.
+      - name: The debug APK records the Capacitor Android version
+        working-directory: examples/playground
+        run: |
+          set -euo pipefail
+          expected="$(node -p "require('@capacitor/android/package.json').version")"
+          recorded="$(unzip -p android/app/build/outputs/apk/debug/app-debug.apk assets/bugsee_capacitor_native_version.txt | tr -d '[:space:]' || true)"
+          echo "installed $expected, recorded $recorded"
+          test -n "$expected" && test "$recorded" = "$expected"
       # The generated project was set up with the code of `npx @bugsee/capacitor setup`: running the command on it again must change nothing.
       - name: The setup command finds nothing left to change (Android)
         working-directory: examples/playground

@@ -405,11 +405,11 @@ Reports are kept in the app's own folder while the endpoint is unreachable. The 
 - #123 (attribute read-back), iOS part: rows 13, 13b and 14 pass; a double (2.5, 0.1), a negative integer and 2^53-1 and a boolean `false` read back with their types, so the strict comparison accepts valid writes. The Android getter was checked in the Android device run, not in this pass; the non-atomic write against a native write was not run.
 - #139 (navigation), iOS part: N3's real `popstate` passes. The Android back button was checked in the Android device run, not in this pass.
 - #91 item 4 (iOS teardown release): the plugin instance does go away. With a created report outstanding, the root view controller was replaced (by a new Capacitor view controller, and in a second run by a plain one); weak references to the `BugseeWrapperBridge` instance and to the bridge view controller were both released within a second. In the first case the new page's `createReport` worked (the page start released the held report). With no new page nothing was left to ask, so whether the handle stays held until its time to live was not observed; by the design (A37) it does. So the A37 note stays and a `deinit` release is a follow-up (#164).
-- #56 (network from the WebView; later `fetch`, `XMLHttpRequest` and WebSocket were recorded on the iPhone against staging, see "iOS: staging run"): `CapacitorHttp` (URLSession) is captured; `fetch`, `XMLHttpRequest` and the `capacitor://` scheme are not (#161); WebSocket is not verified (the attempt errored, cause not established). Decision on a JS interceptor still open.
+- #56 (network from the WebView; later `fetch`, `XMLHttpRequest` and WebSocket were recorded on the iPhone against staging, see "iOS: staging run"): in this pass `CapacitorHttp` (URLSession) was captured; `fetch`, `XMLHttpRequest` and the `capacitor://` scheme were not (#161, since closed); WebSocket was not verified (the attempt errored, cause not established). Superseded by the staging run: W1 to W4 pass.
 - #103 (source maps) and #126 (dSYM symbolication): not run in this pass (run later against staging: see "iOS: staging run"), they need a real upload (staging token). Seen: the exception document's frames carry `capacitor://localhost/assets/index-<hash>.js` file names with line and column, which is the key shape a registration must match.
 - #140 (A49) rows R14 to R18: see the table; the Android thread-safety item is not iOS.
 
-Not covered by this pass: rows 23b and 23c (crash opt-in for global errors, the 10 per 60 s limit), any upload, dashboard side, symbolication, the messaging integration, the camera rows, `wss` capture, other iOS versions, other devices, a Release build (the native console mirror and Capacitor's per-call log lines are debug-build behavior per Capacitor's sources; no Release build was run, not checked on a device), the first frames of a video, and iPad or multi-window.
+Not covered by this pass (the staging run below covered upload, dashboard side and symbolication): rows 23b and 23c (crash opt-in for global errors, the 10 per 60 s limit), any upload, dashboard side, symbolication, the messaging integration, the camera rows, `wss` capture, other iOS versions, other devices, a Release build (the native console mirror and Capacitor's per-call log lines are debug-build behavior per Capacitor's sources; no Release build was run, not checked on a device), the first frames of a video, and iPad or multi-window.
 
 ## iOS: staging run (2026-12-27)
 
@@ -417,7 +417,8 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 
 | Row | Result | What was seen |
 |---|---|---|
-| 3 (paste only, not the QR scan), 5a, 6 | pass | Token saved, launch without a signal choice gives `launched`, reports with their session data arrive |
+| 3 | not run (QR scan); pasting passes | Token saved on this device. Not the camera or QR part |
+| 5a, 6 | pass | Launch without a signal choice gives `launched`, reports with their session data arrive |
 | 11, 13, 17 | pass | User and attributes (`plan`, `seats`, `beta`) with the right values on the report; the trace `cart_value` with 42.5 is in the report |
 | 12, 13b, 14, 15, 16 | not run / not read | Not re-run against staging; the `purchase` event of row 16 was not read |
 | R1, R2 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video |

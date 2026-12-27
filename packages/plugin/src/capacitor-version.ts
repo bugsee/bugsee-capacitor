@@ -82,7 +82,7 @@ const defaultReader = createCoreVersionReader(defaultLoader);
 
 /**
  * The version of the @capacitor/core the app runs, or "unknown". Never rejects, and waits at most `timeoutMs`. `loader` and `timeoutMs`
- * are injected by tests (a given loader is called on every call). The default import is made once per page and kept (a failed one is tried again by the next launch).
+ * are injected by tests (a given loader is called on every call). The default import is made once per page and kept (after a failed one the import is called again at the next launch; a WebView may answer from its record of the failure).
  */
 export function capacitorCoreVersion(loader?: CoreModuleLoader, timeoutMs: number = CORE_VERSION_TIMEOUT_MS): Promise<string> {
   return loader === undefined ? defaultReader(timeoutMs) : within(load(loader), timeoutMs);

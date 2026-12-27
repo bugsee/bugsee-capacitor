@@ -1,6 +1,6 @@
 # Validation checklist
 
-Run on a real device or emulator with a real token entered at run time. Record the date, platform, OS version and SDK versions with each pass. Runs so far: row 10 and the Android section titled "Android: native crash capture with the Bugsee Gradle plugin" on an emulator (2026-12-23, dummy token), and the Android rows of every table on a physical Android 14 device (the section "Android device run"; dummy token, nothing reached the real API, so rows not run or needing a real upload are marked there). The iOS rows were run on a physical iPhone XS with a dummy token (the section "iOS: device run": a result per row, driven as that section describes) and again on 2026-12-27 against a real backend (staging; the section "iOS: staging run").
+Run on a real device or emulator with a real token entered at run time. Record the date, platform, OS version and SDK versions with each pass. Runs so far: row 10 and the Android section titled "Android: native crash capture with the Bugsee Gradle plugin" on an emulator (2026-12-23, dummy token), and the Android rows of every table on a physical Android 14 device (the section "Android device run"; dummy token, nothing reached the real API, so rows not run or needing a real upload are marked there). The iOS rows were run on a physical iPhone XS with a dummy token (the section "iOS: device run": a result per row, driven as that section describes) and a subset again on 2026-12-27 against a real backend (staging; the section "iOS: staging run").
 
 | # | Screen | Action | Expected |
 |---|---|---|---|
@@ -406,21 +406,21 @@ Reports are kept in the app's own folder while the endpoint is unreachable. The 
 - #139 (navigation), iOS part: N3's real `popstate` passes. The Android back button was checked in the Android device run, not in this pass.
 - #91 item 4 (iOS teardown release): the plugin instance does go away. With a created report outstanding, the root view controller was replaced (by a new Capacitor view controller, and in a second run by a plain one); weak references to the `BugseeWrapperBridge` instance and to the bridge view controller were both released within a second. In the first case the new page's `createReport` worked (the page start released the held report). With no new page nothing was left to ask, so whether the handle stays held until its time to live was not observed; by the design (A37) it does. So the A37 note stays and a `deinit` release is a follow-up (#164).
 - #56 (network from the WebView): `CapacitorHttp` (URLSession) is captured; `fetch`, `XMLHttpRequest` and the `capacitor://` scheme are not (#161); WebSocket is not verified (the attempt errored, cause not established). Decision on a JS interceptor still open.
-- #103 (source maps) and #126 (dSYM symbolication): not run, they need a real upload (staging token). Seen: the exception document's frames carry `capacitor://localhost/assets/index-<hash>.js` file names with line and column, which is the key shape a registration must match.
+- #103 (source maps) and #126 (dSYM symbolication): not run in this pass (run later against staging: see "iOS: staging run"), they need a real upload (staging token). Seen: the exception document's frames carry `capacitor://localhost/assets/index-<hash>.js` file names with line and column, which is the key shape a registration must match.
 - #140 (A49) rows R14 to R18: see the table; the Android thread-safety item is not iOS.
 
 Not covered by this pass: rows 23b and 23c (crash opt-in for global errors, the 10 per 60 s limit), any upload, dashboard side, symbolication, the messaging integration, the camera rows, `wss` capture, other iOS versions, other devices, a Release build (the native console mirror and Capacitor's per-call log lines are debug-build behavior per Capacitor's sources; no Release build was run, not checked on a device), the first frames of a video, and iPad or multi-window.
 
 ## iOS: staging run (2026-12-27)
 
-Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at 6b4f5e32 (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token typed into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app. Results are what the backend showed afterwards.
+Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at 6b4f5e32 (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token typed into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app; the native crash rows ran on a second debug build with `ENABLE_DEBUG_DYLIB=NO`. Results are what the backend showed afterwards.
 
 | Row | Result | What was seen |
 |---|---|---|
 | 3 (paste only, not the QR scan), 5a, 6 | pass | Token saved, launch without a signal choice gives `launched`, reports with their session data arrive |
-| 11, 13, 17 | pass | User and attributes (`plan`, `seats`, `beta`) with the right values on the report; the trace `cart_value` is in the report |
+| 11, 13, 17 | pass | User and attributes (`plan`, `seats`, `beta`) with the right values on the report; the trace `cart_value` with 42.5 is in the report |
 | 12, 13b, 14, 15, 16 | not run / not read | Not re-run against staging; the `purchase` event of row 16 was not read |
-| R1, R2, R6 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video; a created report with the attachment `notes.txt` |
+| R1, R2, R6 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video; a created report with the attachment `notes.txt` (arrived; its content was not read) |
 | R3 | partial | The native dialog opened and its controls were tapped with real touches; a report arrived with empty text. R4, severity and closing without a report were not run |
 | R10, R11 | not run | no integration |
 | R13 | pass | Native view tree and the DOM tree of the page |
@@ -434,6 +434,6 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 | P1 to P5 | not verified (blocked) | `startTransaction` returned `sampled: false`; no spans arrived (performance monitoring probably off for that application, not checked) |
 | Build-token warning | not run | The Playground registers no diagnostic sink; the fingerprint is in the built `Info.plist` |
 
-Notes: `bugsee-cli xcode upload-dsyms` skipped the Debug build's dSYM bundle whose first slice it already knew, although the debug dylib slice had changed (frames stayed unsymbolicated until the bundle was uploaded with `debug-files upload --type dsym`); upload the bundle that way for a debug device run (building with `ENABLE_DEBUG_DYLIB=NO` was used for the native crash rows, which then have one DWARF file per bundle).
+Notes: `bugsee-cli xcode upload-dsyms` skipped the Debug build's dSYM bundle because the app's own DWARF file in it was already known, although the debug dylib's DWARF file had changed (frames stayed unsymbolicated until the bundle was uploaded with `debug-files upload --type dsym`); upload the bundle that way for a debug device run (building with `ENABLE_DEBUG_DYLIB=NO` was used for the native crash rows, which then have one DWARF file per bundle).
 
 Rows not named above (for example 24, 26 to 30, the privacy rows and the lifecycle rows) were not re-run against staging.

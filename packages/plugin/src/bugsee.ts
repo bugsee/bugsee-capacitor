@@ -842,7 +842,7 @@ export function createBugsee(deps: BugseeDeps = {}): BugseeApi {
     }
     const optionsJson = JSON.stringify(nativeOptions);
     // The version of Capacitor itself goes to native in the wrapper context (unknown when it cannot be read; never fails the launch).
-    // Started here and awaited only when the runtime starts, so that nothing the app calls right after launch() meets a missing runtime. It never rejects.
+    // Started here and awaited only when the runtime starts, so that nothing the app calls right after launch() meets a missing runtime. It never rejects, and waits at most one second (an import that never answers costs each launch that second).
     const contextRead = capacitorContext(deps.coreModule);
     const bridge = deps.bridge ?? nativeBridge();
     const rt = createRuntime({ bridge, ...(sink ? { sink } : {}), ...(deps.window ? { window: deps.window } : {}) });

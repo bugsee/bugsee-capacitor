@@ -238,6 +238,12 @@ public class BugseeWrapperBridge extends Plugin {
     public void load() {
         final AndroidDisplayEnvironment environment = WrapperRuntime.androidEnvironment();
         try {
+            // Normally set by the early provider. A host that removed the provider gets the Capacitor version in the context from the next registration on.
+            WrapperRuntime.get().registry.setNativeFactsIfAbsent(CapacitorNativeVersion.facts(getContext()));
+        } catch (final Throwable t) {
+            Diag.failure("load.facts", t.getClass());
+        }
+        try {
             environment.bindSurface(BridgeGlue.MAIN_SURFACE, getBridge().getWebView());
             // Capacitor replaces the bridge's listener list after load(): register again after construction.
             pageListener = new PageListenerRegistration(new PageListenerRegistration.Target() {

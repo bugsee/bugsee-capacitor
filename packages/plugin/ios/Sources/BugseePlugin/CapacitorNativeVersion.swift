@@ -1,29 +1,28 @@
-// The version of the Capacitor iOS runtime the app was built with (wrapper context key `capacitor-native`, contract A12).
+// The version of the Capacitor iOS runtime the app runs (wrapper context key `capacitor-native`, contract A12).
 //
-// Capacitor exports no version at run time, and the Capacitor framework's own bundle version is a fixed "1.0" (checked in the published
-// 6.0.0 to 8.7.2 binaries), so the only source is the installed `@capacitor/ios` package. A CocoaPods host gets it from this plugin's podspec,
-// which reads the package when the Podfile is installed and writes it into the Info.plist of the plugin framework under `infoKey`.
-// A Swift Package Manager host has no such step (SwiftPM caches a package manifest by its own text, so a version a manifest reads from
-// disk could be stale after an upgrade), so there the fact is "unknown" rather than possibly wrong.
+// Capacitor exports no version constant, but a Capacitor built by CocoaPods is a framework whose Info.plist carries the pod's version, which is
+// the `@capacitor/ios` package version, as CFBundleShortVersionString (seen on a Capacitor 6.0.0 pod build). The Swift Package Manager build of
+// Capacitor is a prebuilt framework whose bundle version is a fixed "1.0" (checked in the published 6.0.0 to 8.7.2 binaries), and a pod linked
+// statically has no bundle of its own (the lookup then lands on the app's own bundle, whose version is the APP's). So the bundle is used only
+// when it is not the main bundle and its version is semver-shaped with three parts; anything else is "unknown", never a guess.
 import Foundation
 
 enum CapacitorNativeVersion {
-    /// The key in the plugin framework's Info.plist that the podspec writes.
-    static let infoKey = "BugseeCapacitorNativeVersion"
     /// Context key: the version of the native Capacitor runtime. Native adds it, JS never sends it (any JS value is replaced).
     static let contextKey = "capacitor-native"
 
     private static let maxLength = 64
 
     /// The context facts native adds: the runtime version, or "unknown". Never empty.
-    static func facts(info: [String: Any]?) -> [String: String] {
-        let recorded = parse(info?[infoKey])
+    static func facts(info: [String: Any]?, isMainBundle: Bool) -> [String: String] {
+        let recorded = isMainBundle ? "" : parse(info?["CFBundleShortVersionString"])
         return [contextKey: recorded.isEmpty ? WrapperConstants.unknownFact : recorded]
     }
 
-    /// What the production wiring uses: the Info.plist of the bundle this plugin's code is in (the plugin framework under CocoaPods; the app
-    /// itself when the plugin is linked statically, which has no such entry).
-    static func fromPluginBundle() -> [String: String] { facts(info: Bundle(for: BundleToken.self).infoDictionary) }
+    /// What the production wiring uses: the bundle Capacitor's own classes live in.
+    static func fromCapacitorBundle(_ bundle: Bundle) -> [String: String] {
+        facts(info: bundle.infoDictionary, isMainBundle: bundle == Bundle.main)
+    }
 
     /// A semver-shaped string (surrounding whitespace tolerated, with an optional pre-release or build part), else the empty string.
     static func parse(_ value: Any?) -> String {
@@ -43,10 +42,8 @@ enum CapacitorNativeVersion {
             }
         }
         if let first = chars.first {
-            guard first == "-" || first == "+", chars.allSatisfy({ tail.contains($0) }) else { return "" }
+            guard first == "-" || first == "+", chars.count > 1, chars.allSatisfy({ tail.contains($0) }) else { return "" }
         }
         return trimmed
     }
-
-    private final class BundleToken {}
 }

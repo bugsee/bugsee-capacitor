@@ -23,7 +23,7 @@ final class CapacitorNativeVersion {
 
     private static final int MAX_BYTES = 128;
     private static final int MAX_LENGTH = 64;
-    private static final Pattern SHAPE = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.+-]*)?");
+    private static final Pattern SHAPE = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?");
 
     private CapacitorNativeVersion() {}
 

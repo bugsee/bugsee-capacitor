@@ -2,8 +2,9 @@
 //
 // Capacitor has no runtime constant for it: neither @capacitor/core's JS nor the Android or iOS runtime exports one (the iOS framework's
 // bundle version is a fixed "1.0"). The only source of the JS package's version is its package.json, which the app's bundler resolves
-// from the dynamic import below. Anything that goes wrong (a bundler without JSON support, a host that runs the plugin in plain Node ESM, a
-// slow or failed chunk load) reads as the unknown fact: it never fails or delays a launch for long.
+// from the dynamic import below (a bundler without JSON support, such as plain Rollup without its JSON plugin, fails the app's BUILD on it:
+// nothing is read at run time then). Anything that goes wrong at run time (a host that runs the plugin in plain Node ESM, a slow or failed chunk
+// load) reads as the unknown fact: it never fails a launch, and delays it by one second at most.
 //
 // The native runtime's version (`capacitor-native`) is a different fact: @capacitor/android and @capacitor/ios are installed separately and
 // can differ from @capacitor/core. Native records it at build time and adds it to the context itself; JS never sends that key.
@@ -18,7 +19,7 @@ export const CONTEXT_CAPACITOR_NATIVE = 'capacitor-native';
 export const CORE_VERSION_TIMEOUT_MS = 1000;
 
 const MAX_LENGTH = 64;
-const SHAPE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]*)?$/;
+const SHAPE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 
 /** `text` when it looks like a version (semver, with an optional pre-release or build part), else the unknown fact. */
 export function versionFact(text: unknown): string {
@@ -45,36 +46,34 @@ export type CoreModuleLoader = () => Promise<unknown>;
 
 const defaultLoader: CoreModuleLoader = () => import('@capacitor/core/package.json');
 
-let cachedDefault: Promise<string> | undefined;
+let importOnce: Promise<string> | undefined;
 
-/**
- * The version of the @capacitor/core the app runs, or "unknown". Never rejects. `loader` and `timeoutMs` are injected by tests; the default
- * load is made once per page and kept.
- */
-export function capacitorCoreVersion(loader?: CoreModuleLoader, timeoutMs: number = CORE_VERSION_TIMEOUT_MS): Promise<string> {
-  if (loader === undefined) {
-    cachedDefault ??= read(defaultLoader, timeoutMs);
-    return cachedDefault;
-  }
-  return read(loader, timeoutMs);
+/** The version a loader gives. Never rejects: a throw, a rejection or a bad module is the unknown fact. */
+function load(loader: CoreModuleLoader): Promise<string> {
+  return Promise.resolve()
+    .then(loader)
+    .then(versionOfModule, () => UNKNOWN);
 }
 
-function read(loader: CoreModuleLoader, timeoutMs: number): Promise<string> {
+/**
+ * The version of the @capacitor/core the app runs, or "unknown". Never rejects, and waits at most `timeoutMs`. `loader` and `timeoutMs`
+ * are injected by tests. The default import is made once per page and kept: a launch that gave up on a slow first load does not make the
+ * answer of a later launch unknown, because the load itself is not cancelled.
+ */
+export function capacitorCoreVersion(loader?: CoreModuleLoader, timeoutMs: number = CORE_VERSION_TIMEOUT_MS): Promise<string> {
+  let pending: Promise<string>;
+  if (loader === undefined) {
+    importOnce ??= load(defaultLoader);
+    pending = importOnce;
+  } else {
+    pending = load(loader);
+  }
   return new Promise<string>((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const done = (value: string): void => {
-      if (timer !== undefined) clearTimeout(timer);
+    const timer = setTimeout(() => resolve(UNKNOWN), timeoutMs);
+    void pending.then((value) => {
+      clearTimeout(timer);
       resolve(value);
-    };
-    try {
-      timer = setTimeout(() => done(UNKNOWN), timeoutMs);
-      Promise.resolve(loader()).then(
-        (module) => done(versionOfModule(module)),
-        () => done(UNKNOWN),
-      );
-    } catch {
-      done(UNKNOWN);
-    }
+    });
   });
 }
 

@@ -102,7 +102,7 @@ public class CapacitorNativeVersionTest {
 
     @Test
     public void recordsNothingForAVersionThatIsNotSemverShaped() throws IOException {
-        for (String bad : new String[] {"\"latest\"", "\"8.7\"", "\"v8.7.1\"", "\"8.7.1 beta\"", "8", "null", "[\"8.7.1\"]", "{}", "\"8.7.1\\n9.0.0\"", "\"1.2.3-" + "a".repeat(80) + "\""}) {
+        for (String bad : new String[] {"\"latest\"", "\"8.7\"", "\"v8.7.1\"", "\"8.7.1 beta\"", "\"8.7.1-\"", "\"8.7.1+\"", "8", "null", "[\"8.7.1\"]", "{}", "\"8.7.1\\n9.0.0\"", "\"1.2.3-" + "a".repeat(80) + "\""}) {
             pkg("{\"version\":" + bad + "}");
             assertNull(bad, run(DEBUG));
         }
@@ -110,6 +110,23 @@ public class CapacitorNativeVersionTest {
         assertNull(run(DEBUG));
         pkg("{\"name\":\"x\"}");
         assertNull(run(DEBUG));
+    }
+
+    @Test
+    public void anUpgradeIsSeenByTheNextBuildWithTheConfigurationCacheOn() throws IOException {
+        // A file read the build cannot see would leave the old version in a reused configuration cache.
+        pkg("{\"version\":\"6.2.4\"}");
+        build(DEBUG, "--configuration-cache");
+        assertEquals("6.2.4", recorded(DEBUG));
+        BuildResult again = build(DEBUG, "--configuration-cache");
+        assertTrue(again.getOutput(), again.getOutput().contains("Reusing configuration cache"));
+        assertEquals("6.2.4", recorded(DEBUG));
+        pkg("{\"version\":\"8.7.1\"}");
+        build(DEBUG, "--configuration-cache");
+        assertEquals("8.7.1", recorded(DEBUG));
+        Files.delete(manifest());
+        build(DEBUG, "--configuration-cache");
+        assertNull(recorded(DEBUG));
     }
 
     @Test
@@ -194,6 +211,11 @@ public class CapacitorNativeVersionTest {
         assertNotNull("the task is not in the build", result.task(task));
         TaskOutcome outcome = result.task(task).getOutcome();
         assertTrue("task outcome " + outcome, outcome == TaskOutcome.SUCCESS || outcome == TaskOutcome.UP_TO_DATE);
+        return recorded(task);
+    }
+
+    /** The asset the task last wrote, or null when it wrote none. */
+    private static String recorded(String task) {
         try (Stream<Path> files = Files.walk(project.resolve("bugsee-plugin/build"))) {
             String variant = task.contains("writeDebug") ? "Debug" : "Release";
             File[] found = files.filter(p -> p.getFileName().toString().equals(ASSET) && p.toString().contains("/build/generated/") && p.toString().contains("/write" + variant + "BugseeCapacitorNativeVersion/")).map(Path::toFile).toArray(File[]::new);

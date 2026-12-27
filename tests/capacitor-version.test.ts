@@ -38,7 +38,7 @@ describe('versionFact', () => {
     expect(versionFact(' 8.7.1\n')).toBe('8.7.1');
   });
   it('turns anything else into unknown', () => {
-    for (const bad of [undefined, null, 8, {}, ['8.7.1'], '', '  ', '8', '8.7', 'v8.7.1', '8.7.1 beta', '8.7.x', 'latest', '8.7.1\n9.0.0', `1.2.3-${'a'.repeat(70)}`]) expect(versionFact(bad)).toBe('unknown');
+    for (const bad of [undefined, null, 8, {}, ['8.7.1'], '', '  ', '8', '8.7', 'v8.7.1', '8.7.1 beta', '8.7.x', '8.7.1-', '8.7.1+', 'latest', '8.7.1\n9.0.0', `1.2.3-${'a'.repeat(70)}`]) expect(versionFact(bad)).toBe('unknown');
   });
 });
 
@@ -124,6 +124,22 @@ describe('launch sends the Capacitor version in the wrapper context', () => {
     expect(sentContext(mock)).toEqual({ 'capacitor-core': 'unknown' });
     expect(mock.named('launch')).toHaveLength(1);
     await bugsee.stop();
+  });
+  it('a stop() made while the version is still loading waits for the launch and then stops it', async () => {
+    let release!: (m: unknown) => void;
+    const { mock, bugsee } = setup(() => new Promise((r) => (release = r)));
+    const launched = bugsee.launch(TOKEN);
+    const stopped = bugsee.stop();
+    await flushMicrotasks();
+    expect(mock.named('launch')).toHaveLength(0);
+    release({ version: '8.7.1' });
+    await launched;
+    await stopped;
+    const order = mock.calls.map((c) => c.method);
+    expect(order.indexOf('setWrapperInfo')).toBeLessThan(order.indexOf('launch'));
+    expect(order.indexOf('launch')).toBeLessThan(order.indexOf('stop'));
+    expect(mock.named('launch')).toHaveLength(1);
+    expect(mock.named('stop')).toHaveLength(1);
   });
   it('does not read it when the options are invalid, or on a platform without a native SDK', async () => {
     const loader = vi.fn(() => Promise.resolve({ version: '8.7.1' }));

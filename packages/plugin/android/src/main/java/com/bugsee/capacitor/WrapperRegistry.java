@@ -51,6 +51,15 @@ final class WrapperRegistry {
         nativeFacts = facts == null ? java.util.Collections.<String, String>emptyMap() : new java.util.LinkedHashMap<>(facts);
     }
 
+    /** Sets the facts only when none were set yet (the provider normally has, a host that removed it leaves it to the plugin's load). */
+    void setNativeFactsIfAbsent(final java.util.Map<String, String> facts) {
+        synchronized (lock) {
+            if (nativeFacts.isEmpty()) {
+                setNativeFacts(facts);
+            }
+        }
+    }
+
     /** @return true when the SDK accepted the new wrapper without throwing. */
     boolean register(final WrapperIdentity identity) {
         synchronized (lock) {

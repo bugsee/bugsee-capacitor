@@ -380,7 +380,7 @@ final class BridgeRuntime {
     /// answered nil). A separate function so a test can build it over a fake source.
     static func makeState(registrar: WrapperRegistrar, source: SurfaceGeometrySource) -> BridgeState {
         BridgeState(registrar: registrar, rectangleSource: source, dataRequests: DataRequestBroker.placed(by: source),
-                    reportHandlerMarker: DefaultsReportHandlerMarker(), nativeFacts: CapacitorNativeVersion.fromPluginBundle())
+                    reportHandlerMarker: DefaultsReportHandlerMarker(), nativeFacts: CapacitorNativeVersion.fromCapacitorBundle(Bundle(for: CAPPlugin.self)))
     }
 
     private init() {

@@ -44,7 +44,7 @@ final class WrapperIdentity {
         this.context = Collections.unmodifiableMap(copy);
     }
 
-    /** What native registers at the earliest moment: type and version, build unknown, empty context. */
+    /** What native registers at the earliest moment: type and version, build unknown, an empty context (the registry adds the native-known facts). */
     static WrapperIdentity initial() {
         return new WrapperIdentity(WRAPPER_TYPE, WRAPPER_VERSION, UNKNOWN, null);
     }

@@ -1,5 +1,5 @@
 // Wrapper identity. Native registers type + version at the earliest moment
-// with `context` empty; JS refines the full identity later through setWrapperInfo.
+// with a `context` that holds only the native-known `capacitor-native` fact; JS refines the full identity later through setWrapperInfo.
 import type { BugseeWrapperBridge } from './bridge.js';
 import type { DiagnosticSink, Safety } from './deps.js';
 import { BugseeError, codeOf, diag } from './errors.js';
@@ -22,7 +22,7 @@ export interface IdentityFacts {
   /** Overrides WRAPPER_VERSION when a non-empty string. */
   version?: unknown;
   build?: unknown;
-  /** Host facts (framework version, engine, ...). Non-string values are dropped, never stringified. */
+  /** Host facts (`capacitor-core`, the Capacitor version; see capacitor-version.ts). Non-string values are dropped, never stringified. */
   context?: unknown;
 }
 

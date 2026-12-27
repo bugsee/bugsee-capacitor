@@ -67,7 +67,7 @@ public class CapacitorNativeVersionTest {
         assertEquals(only("unknown"), CapacitorNativeVersion.facts(null));
         final Context noAssets = mock(Context.class);
         assertEquals(only("unknown"), CapacitorNativeVersion.facts(noAssets));
-        for (final String bad : new String[] {"", "  \n", "8", "8.7", "v8.7.1", "8.7.1 beta", "8.7.x", "8.7.1\n9.0.0", "\u0668.7.1", "8.7.1-" + "a".repeat(80)}) {
+        for (final String bad : new String[] {"", "  \n", "8", "8.7", "v8.7.1", "8.7.1 beta", "8.7.x", "8.7.1-", "8.7.1+", "8.7.1\n9.0.0", "\u0668.7.1", "8.7.1-" + "a".repeat(80)}) {
             assertEquals(bad, "", CapacitorNativeVersion.parse(bad));
             assertEquals(bad, only("unknown"), CapacitorNativeVersion.facts(appWith(bad)));
         }
@@ -93,6 +93,24 @@ public class CapacitorNativeVersionTest {
         expected.put("capacitor-native", "8.7.1");
         expected.put("a", "b");
         assertEquals(expected, w.getContext());
+    }
+
+    @Test
+    public void factsSetLaterByThePluginLoadNeverReplaceTheProvidersAndAreInTheNextRegistration() {
+        final FakeSdk sdk = new FakeSdk();
+        final WrapperRuntime runtime = TestSupport.runtime(new FakeEnv(), sdk);
+        // The provider never ran (a host removed it): the plugin's load supplies the facts, and the next registration has them.
+        runtime.registry.setNativeFactsIfAbsent(only("6.2.4"));
+        final BridgeOps ops = new BridgeOps(runtime, null, null);
+        assertTrue(ops.setWrapperInfo("{\"context\":{\"capacitor-core\":\"6.2.4\"}}").isOk());
+        final Map<String, String> expected = new HashMap<>();
+        expected.put("capacitor-core", "6.2.4");
+        expected.put("capacitor-native", "6.2.4");
+        assertEquals(expected, sdk.wrappers.get(0).getContext());
+        // Facts that are already there win over a later offer.
+        runtime.registry.setNativeFactsIfAbsent(only("9.9.9"));
+        assertTrue(ops.setWrapperInfo("{\"build\":\"2\"}").isOk());
+        assertEquals(only("6.2.4"), sdk.wrappers.get(1).getContext());
     }
 
     @Test

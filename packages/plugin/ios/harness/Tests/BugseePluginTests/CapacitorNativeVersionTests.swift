@@ -1,40 +1,50 @@
 @testable import BugseePlugin
 import Bugsee.SPI
+import Capacitor
 import XCTest
 
-/// The Capacitor runtime version in the wrapper context (A12): what is read from the plugin framework's Info.plist and how it reaches the SDK.
+/// The Capacitor runtime version in the wrapper context (A12): what is read from Capacitor's own bundle and how it reaches the SDK.
 final class CapacitorNativeVersionTests: XCTestCase {
-    func testTheKeysAreTheOnesThePodspecAndTheFacadeUse() {
-        XCTAssertEqual(CapacitorNativeVersion.infoKey, "BugseeCapacitorNativeVersion")
+    private func info(_ version: Any) -> [String: Any] { ["CFBundleShortVersionString": version] }
+
+    func testTheKeyIsTheOneTheFacadeUses() {
         XCTAssertEqual(CapacitorNativeVersion.contextKey, "capacitor-native")
     }
 
-    func testTheRecordedVersionIsRead() {
-        for good in ["6.2.4", "8.7.1", "10.0.0", "8.0.0-rc.1", "7.0.0-alpha.3+build.5"] {
+    func testTheVersionOfAFrameworkBundleIsRead() {
+        // A CocoaPods build of Capacitor is a framework whose bundle version is the pod (package) version.
+        for good in ["6.0.0", "6.2.4", "8.7.1", "10.0.0", "8.0.0-rc.1", "7.0.0-alpha.3+build.5"] {
             XCTAssertEqual(CapacitorNativeVersion.parse(good), good)
-            XCTAssertEqual(CapacitorNativeVersion.facts(info: [CapacitorNativeVersion.infoKey: good]), ["capacitor-native": good])
+            XCTAssertEqual(CapacitorNativeVersion.facts(info: info(good), isMainBundle: false), ["capacitor-native": good])
         }
         XCTAssertEqual(CapacitorNativeVersion.parse(" 8.7.1\r\n"), "8.7.1")
     }
 
+    func testTheMainBundleIsNeverUsedBecauseItsVersionIsTheAppsOwn() {
+        // A pod linked statically has no bundle of its own: the lookup lands on the app, whose version is not Capacitor's.
+        XCTAssertEqual(CapacitorNativeVersion.facts(info: info("1.2.3"), isMainBundle: true), ["capacitor-native": "unknown"])
+        XCTAssertEqual(CapacitorNativeVersion.fromCapacitorBundle(Bundle.main), ["capacitor-native": "unknown"])
+    }
+
     func testNothingRecordedOrNotAVersionIsUnknown() {
         let unknown = ["capacitor-native": "unknown"]
-        XCTAssertEqual(CapacitorNativeVersion.facts(info: nil), unknown)
-        XCTAssertEqual(CapacitorNativeVersion.facts(info: [:]), unknown)
-        XCTAssertEqual(CapacitorNativeVersion.facts(info: [CapacitorNativeVersion.infoKey: 8]), unknown)
-        let bad = ["", "  \n", "8", "8.7", "v8.7.1", "8.7.1 beta", "8.7.x", "8.7.1\n9.0.0", "\u{0668}.7.1", "8..1", ".7.1", "8.7.1-" + String(repeating: "a", count: 80), "8.7.1_x", "8.7.1-\u{00E9}"]
+        XCTAssertEqual(CapacitorNativeVersion.facts(info: nil, isMainBundle: false), unknown)
+        XCTAssertEqual(CapacitorNativeVersion.facts(info: [:], isMainBundle: false), unknown)
+        XCTAssertEqual(CapacitorNativeVersion.facts(info: info(8), isMainBundle: false), unknown)
+        // "1.0" is what the Swift Package Manager build of Capacitor reports whatever its version.
+        let bad = ["1.0", "", "  \n", "8", "8.7", "v8.7.1", "8.7.1 beta", "8.7.x", "8.7.1\n9.0.0", "\u{0668}.7.1", "8..1", ".7.1", "8.7.1-", "8.7.1+", "8.7.1-" + String(repeating: "a", count: 80), "8.7.1_x", "8.7.1-\u{00E9}"]
         for text in bad {
             XCTAssertEqual(CapacitorNativeVersion.parse(text), "", text)
-            XCTAssertEqual(CapacitorNativeVersion.facts(info: [CapacitorNativeVersion.infoKey: text]), unknown, text)
+            XCTAssertEqual(CapacitorNativeVersion.facts(info: info(text), isMainBundle: false), unknown, text)
         }
         XCTAssertEqual(CapacitorNativeVersion.parse(nil), "")
     }
 
-    func testTheProductionReaderAlwaysGivesTheKey() {
-        // Under test the code is not in a CocoaPods framework, so nothing was recorded: unknown, never missing or empty.
-        let facts = CapacitorNativeVersion.fromPluginBundle()
+    func testTheProductionReaderGivesTheKeyAndNeverTheAppsOwnVersion() {
+        // The harness links Capacitor through Swift Package Manager, whose prebuilt framework reports "1.0": unknown, never empty or missing.
+        let facts = CapacitorNativeVersion.fromCapacitorBundle(Bundle(for: CAPPlugin.self))
         XCTAssertEqual(Array(facts.keys), ["capacitor-native"])
-        XCTAssertFalse(facts["capacitor-native"]!.isEmpty)
+        XCTAssertEqual(facts["capacitor-native"], "unknown")
     }
 
     func testNativeFactsAreInTheEarlyRegistrationAndWinOverWhatJsSends() {

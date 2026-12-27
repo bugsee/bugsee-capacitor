@@ -1,6 +1,6 @@
 # Validation checklist
 
-Run on a real device or emulator with a real token entered at run time. Record the date, platform, OS version and SDK versions with each pass. Runs so far: row 10 and the Android section titled "Android: native crash capture with the Bugsee Gradle plugin" on an emulator (2026-12-23, dummy token), and the Android rows of every table on a physical Android 14 device (the section "Android device run"; dummy token, nothing reached the real API, so rows not run or needing a real upload are marked there). The iOS rows were run on a physical iPhone XS (the last section, "iOS: device run": a result per row, driven as that section describes).
+Run on a real device or emulator with a real token entered at run time. Record the date, platform, OS version and SDK versions with each pass. Runs so far: row 10 and the Android section titled "Android: native crash capture with the Bugsee Gradle plugin" on an emulator (2026-12-23, dummy token), and the Android rows of every table on a physical Android 14 device (the section "Android device run"; dummy token, nothing reached the real API, so rows not run or needing a real upload are marked there). The iOS rows were run on a physical iPhone XS with a dummy token (the section "iOS: device run": a result per row, driven as that section describes) and again on 2026-12-27 against a real backend (staging; the section "iOS: staging run").
 
 | # | Screen | Action | Expected |
 |---|---|---|---|
@@ -417,21 +417,23 @@ Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): 
 
 | Row | Result | What was seen |
 |---|---|---|
-| 3 (paste), 5a, 6 | pass | Token saved, launch without a signal choice gives `launched`, reports with their session data arrive |
-| 11 to 17 | pass (event and trace values partly read) | User and attributes (`plan`, `seats`, `beta`) with the right values on the report; the trace `cart_value` is in the report; the `purchase` event was not read |
-| R1, R2, R6 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, performance and view hierarchy; one without video; a created report with the attachment `notes.txt` |
+| 3 (paste only, not the QR scan), 5a, 6 | pass | Token saved, launch without a signal choice gives `launched`, reports with their session data arrive |
+| 11, 13, 17 | pass | User and attributes (`plan`, `seats`, `beta`) with the right values on the report; the trace `cart_value` is in the report |
+| 12, 13b, 14, 15, 16 | not run / not read | Not re-run against staging; the `purchase` event of row 16 was not read |
+| R1, R2, R6 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, device performance metrics and view hierarchy; one without video; a created report with the attachment `notes.txt` |
 | R3 | partial | The native dialog opened and its controls were tapped with real touches; a report arrived with empty text. R4, severity and closing without a report were not run |
 | R10, R11 | not run | no integration |
 | R13 | pass | Native view tree and the DOM tree of the page |
-| C1, C2, W1 to W4, N1 | pass | Wrapper console lines (info and error with stack), network records for `fetch`, `XMLHttpRequest`, WebSocket and `CapacitorHttp`, navigation and http breadcrumbs; Capacitor's native copy of console lines is also present (known) |
+| C1, C2, W1 to W4, N1 | pass (C1 partial: iOS keeps no tag, as before) | Wrapper console lines (info and error with stack), network records for `fetch`, `XMLHttpRequest`, WebSocket and `CapacitorHttp`, navigation and http breadcrumbs; Capacitor's native copy of console lines is also present (known) |
 | 19, 20, 21, 22, 23, 23a | pass | Error reports; stacks symbolicated to TypeScript file and line (#103); a thrown string has a message and no frames. Function names are mostly unknown |
-| 23b | pass | Crash reports for global errors; only the last unhandled one per run (#162) |
-| 25 | fail | `testNativeCrash` produced no crash report in three runs (the app stays alive, the page stops answering) |
+| 23b | partial (#162) | Crash reports for global errors, but only the last unhandled one per run |
+| 25 | fail | `testNativeCrash` produced no crash report in three runs (the app stays alive, the page stops answering). It passed on 2026-12-23 on a build from `c8c1797f`; the builds differ, so a regression is not ruled out |
 | Native crash kinds (#126) | pass | `NSException`, `fatalError`, force unwrap, SIGSEGV, `abort()` from app code: one crash report each after the next launch, symbolicated with function and file:line from the uploaded dSYM |
-| Build registration | pass | Archive post-action: the build appears with commit and branch |
+| Build registration | pass | A separate Release archive of the same commit, Archive post-action: the build appears with commit and branch |
 | Touches | pass | Taps, swipes, a double tap and a long press on the web view and taps in the native report dialog arrive as an input record; a session driven only by script clicks has none |
-| P1 to P5 | partial | `startTransaction` returned `sampled: false`; no spans arrived (performance monitoring probably off for that application) |
+| P1 to P5 | not verified (blocked) | `startTransaction` returned `sampled: false`; no spans arrived (performance monitoring probably off for that application, not checked) |
 | Build-token warning | not run | The Playground registers no diagnostic sink; the fingerprint is in the built `Info.plist` |
 
-Notes: `bugsee-cli xcode upload-dsyms` skipped the Debug build's dSYM bundle whose first slice it already knew, although the debug dylib slice had changed (frames stayed unsymbolicated until the bundle was uploaded with `debug-files upload --type dsym`); build with `ENABLE_DEBUG_DYLIB=NO` or upload the bundle that way for a debug device run.
+Notes: `bugsee-cli xcode upload-dsyms` skipped the Debug build's dSYM bundle whose first slice it already knew, although the debug dylib slice had changed (frames stayed unsymbolicated until the bundle was uploaded with `debug-files upload --type dsym`); upload the bundle that way for a debug device run (building with `ENABLE_DEBUG_DYLIB=NO` was used for the native crash rows, which then have one DWARF file per bundle).
 
+Rows not named above (for example 24, 26 to 30, the privacy rows and the lifecycle rows) were not re-run against staging.

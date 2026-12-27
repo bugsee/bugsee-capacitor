@@ -9,6 +9,7 @@ import {
   CORE_VERSION_TIMEOUT_MS,
   capacitorContext,
   capacitorCoreVersion,
+  createCoreVersionReader,
   versionFact,
   versionOfModule,
 } from '../packages/plugin/src/capacitor-version';
@@ -91,6 +92,18 @@ describe('capacitorCoreVersion', () => {
     expect(Object.keys(context)).not.toContain(CONTEXT_CAPACITOR_NATIVE);
     expect(CONTEXT_CAPACITOR_CORE).toBe('capacitor-core');
     expect(CONTEXT_CAPACITOR_NATIVE).toBe('capacitor-native');
+  });
+});
+
+describe('createCoreVersionReader', () => {
+  it('calls its loader once, however many launches ask, and keeps the answer', async () => {
+    vi.useRealTimers();
+    const loader = vi.fn(() => Promise.resolve({ version: '8.7.1' }));
+    const read = createCoreVersionReader(loader);
+    await expect(read()).resolves.toBe('8.7.1');
+    await expect(read()).resolves.toBe('8.7.1');
+    await Promise.all([read(), read()]);
+    expect(loader).toHaveBeenCalledTimes(1);
   });
 });
 

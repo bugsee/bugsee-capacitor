@@ -23,18 +23,24 @@ public final class WrapperEarlyRegistrationProvider extends BugseeExtensionInitP
         } catch (final Throwable t) {
             Diag.failure("earlyRegistration.reportHandler", t.getClass());
         }
+        registerEarly(WrapperRuntime.get(), getContext());
+        return false;
+    }
+
+    /**
+     * The facts native knows (the Capacitor runtime version the build recorded) and the first registration, whether or not JS ever runs.
+     * Each step is guarded: a provider must never take the process down at startup.
+     */
+    static void registerEarly(final WrapperRuntime runtime, final android.content.Context context) {
         try {
-            // The Capacitor runtime version the build recorded goes into the context from the first registration, whether or not JS ever runs.
-            WrapperRuntime.get().registry.setNativeFacts(CapacitorNativeVersion.facts(getContext()));
+            runtime.registry.setNativeFacts(CapacitorNativeVersion.facts(context));
         } catch (final Throwable t) {
             Diag.failure("earlyRegistration.facts", t.getClass());
         }
         try {
-            WrapperRuntime.get().registry.register(WrapperIdentity.initial());
+            runtime.registry.register(WrapperIdentity.initial());
         } catch (final Throwable t) {
-            // A provider must never take the process down at startup.
             Diag.failure("earlyRegistration", t.getClass());
         }
-        return false;
     }
 }

@@ -73,7 +73,7 @@ public class CapacitorNativeVersionTest {
 
     @Test
     public void recordsTheVersionOfTheInstalledCapacitorAndroidPackageForDebugAndRelease() throws IOException {
-        pkg("{\"name\":\"@capacitor/android\",\"name\":\"@capacitor/android\",\"version\":\"8.7.1\",\"dependencies\":{}}");
+        pkg("{\"name\":\"@capacitor/android\",\"version\":\"8.7.1\",\"dependencies\":{}}");
         assertEquals("8.7.1", run(DEBUG));
         assertEquals("8.7.1", run(RELEASE));
     }

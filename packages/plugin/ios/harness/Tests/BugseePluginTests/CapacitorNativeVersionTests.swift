@@ -56,6 +56,14 @@ final class CapacitorNativeVersionTests: XCTestCase {
         XCTAssertEqual(facts["capacitor-native"], "unknown")
     }
 
+    func testTheProductionStateRegistersWithTheCapacitorVersionFactInTheContext() {
+        let registrar = FakeRegistrar()
+        let state = BridgeRuntime.makeState(registrar: registrar, source: FakeGeometry())
+        state.registry.registerEarly(state: state)
+        // SwiftPM hosts (this harness) cannot tell: unknown, but the key is there from the first registration.
+        XCTAssertEqual(registrar.lastWrapper!.context, ["capacitor-native": "unknown"])
+    }
+
     func testNativeFactsAreInTheEarlyRegistrationAndWinOverWhatJsSends() {
         let registrar = FakeRegistrar()
         let state = BridgeState(registrar: registrar, rectangleSource: nil, dataRequests: DataRequestBroker(placement: { nil }),

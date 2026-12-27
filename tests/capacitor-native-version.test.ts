@@ -44,3 +44,17 @@ describe('the context key and the record names agree everywhere', () => {
     expect(read(`${swiftDir}/CapacitorNativeVersion.swift`)).toContain('maxLength = 64');
   });
 });
+
+describe('the production wiring is in place', () => {
+  it('the plugin load offers the facts when the early provider has not set them', () => {
+    expect(read(`${javaDir}/BugseeWrapperBridge.java`)).toContain('registry.setNativeFactsIfAbsent(CapacitorNativeVersion.facts(getContext()))');
+  });
+  it('the early provider registers through the helper that sets the facts first', () => {
+    const provider = read(`${javaDir}/WrapperEarlyRegistrationProvider.java`);
+    expect(provider).toContain('registerEarly(WrapperRuntime.get(), getContext())');
+    expect(provider.indexOf('setNativeFacts(CapacitorNativeVersion.facts(context))')).toBeLessThan(provider.indexOf('register(WrapperIdentity.initial())'));
+  });
+  it('the iOS production state passes the facts of Capacitor\'s own bundle', () => {
+    expect(read(`${swiftDir}/BugseeWrapperBridge.swift`)).toContain('nativeFacts: CapacitorNativeVersion.fromCapacitorBundle(Bundle(for: CAPPlugin.self))');
+  });
+});

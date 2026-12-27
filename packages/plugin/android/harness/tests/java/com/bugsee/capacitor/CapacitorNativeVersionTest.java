@@ -96,6 +96,18 @@ public class CapacitorNativeVersionTest {
     }
 
     @Test
+    public void theEarlyProviderRegistersWithTheRecordedVersionInTheContext() throws Exception {
+        final FakeSdk sdk = new FakeSdk();
+        final WrapperRuntime runtime = TestSupport.runtime(new FakeEnv(), sdk);
+        WrapperEarlyRegistrationProvider.registerEarly(runtime, appWith("7.6.11"));
+        assertEquals(only("7.6.11"), sdk.wrappers.get(0).getContext());
+
+        final FakeSdk bare = new FakeSdk();
+        WrapperEarlyRegistrationProvider.registerEarly(TestSupport.runtime(new FakeEnv(), bare), null);
+        assertEquals(only("unknown"), bare.wrappers.get(0).getContext());
+    }
+
+    @Test
     public void factsSetLaterByThePluginLoadNeverReplaceTheProvidersAndAreInTheNextRegistration() {
         final FakeSdk sdk = new FakeSdk();
         final WrapperRuntime runtime = TestSupport.runtime(new FakeEnv(), sdk);

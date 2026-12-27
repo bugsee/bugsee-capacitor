@@ -51,7 +51,7 @@ describe('the production wiring is in place', () => {
   });
   it('the early provider registers through the helper that sets the facts first', () => {
     const provider = read(`${javaDir}/WrapperEarlyRegistrationProvider.java`);
-    expect(provider).toContain('registerEarly(WrapperRuntime.get(), getContext())');
+    expect(provider).toMatch(/try \{\s*registerEarly\(WrapperRuntime\.get\(\), getContext\(\)\);\s*\} catch \(final Throwable t\)/);
     expect(provider.indexOf('setNativeFacts(CapacitorNativeVersion.facts(context))')).toBeLessThan(provider.indexOf('register(WrapperIdentity.initial())'));
   });
   it('the iOS production state passes the facts of Capacitor\'s own bundle', () => {

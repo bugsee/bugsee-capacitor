@@ -321,7 +321,7 @@ jobs:
         run: |
           set -euo pipefail
           expected="$(node -p "require('@capacitor/android/package.json').version")"
-          recorded="$(unzip -p android/app/build/outputs/apk/debug/app-debug.apk assets/bugsee_capacitor_native_version.txt | tr -d '[:space:]')"
+          recorded="$(unzip -p android/app/build/outputs/apk/debug/app-debug.apk assets/bugsee_capacitor_native_version.txt | tr -d '[:space:]' || true)"
           echo "installed $expected, recorded $recorded"
           test -n "$expected" && test "$recorded" = "$expected"
       # The generated project was set up with the code of `npx @bugsee/capacitor setup`: running the command on it again must change nothing.

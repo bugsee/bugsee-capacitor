@@ -23,7 +23,12 @@ public final class WrapperEarlyRegistrationProvider extends BugseeExtensionInitP
         } catch (final Throwable t) {
             Diag.failure("earlyRegistration.reportHandler", t.getClass());
         }
-        registerEarly(WrapperRuntime.get(), getContext());
+        try {
+            registerEarly(WrapperRuntime.get(), getContext());
+        } catch (final Throwable t) {
+            // A provider must never take the process down at startup (the runtime itself failing to come up lands here).
+            Diag.failure("earlyRegistration", t.getClass());
+        }
         return false;
     }
 

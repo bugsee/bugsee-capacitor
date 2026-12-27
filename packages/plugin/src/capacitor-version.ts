@@ -1,7 +1,7 @@
 // The version of Capacitor itself (not the app's), sent to the native SDK in the wrapper context beside the wrapper's own version.
 //
 // Capacitor has no runtime constant for it: neither @capacitor/core's JS nor the Android or iOS runtime exports one (under SwiftPM the iOS
-// framework's bundle version is a fixed "1.0"; under CocoaPods it is the pod version, which native reads). The only source of the JS package's version is its package.json, which the app's bundler resolves
+// framework's bundle version is a fixed "1.0"; under CocoaPods with dynamic frameworks it is the pod version, which native reads). The only source of the JS package's version is its package.json, which the app's bundler resolves
 // from the dynamic import below (a bundler without JSON support, such as Rollup with node-resolve but without its JSON plugin, fails the app's BUILD on it:
 // nothing is read at run time then). Anything that goes wrong at run time (a host that runs the plugin in plain Node ESM, a slow or failed chunk
 // load) reads as the unknown fact: it never fails a launch, and delays it by one second at most.

@@ -2,7 +2,7 @@
 //
 // Capacitor exports no version constant, but a Capacitor built by CocoaPods is a framework whose Info.plist carries the pod's version, which is
 // the `@capacitor/ios` package version, as CFBundleShortVersionString (seen on a Capacitor 6.0.0 pod build). The Swift Package Manager build of
-// Capacitor is a prebuilt framework whose bundle version is a fixed "1.0" (checked in the published 6.0.0 to 8.7.2 binaries), and a pod linked
+// Capacitor is a prebuilt framework whose bundle version is a fixed "1.0" (checked in the published binaries 6.0.0, 6.2.4, 7.0.0, 7.6.11, 8.0.0, 8.6.3 and 8.7.2), and a pod linked
 // statically has no bundle of its own (the lookup then lands on the app's own bundle, whose version is the APP's). So the bundle is used only
 // when it is not the main bundle, is Capacitor's own framework, and its version is semver-shaped with three parts; anything else is
 // "unknown", never a guess. CocoaPods writes the version as major.minor.patch only, so a pre-release package reads as its release number.

@@ -410,3 +410,28 @@ Reports are kept in the app's own folder while the endpoint is unreachable. The 
 - #140 (A49) rows R14 to R18: see the table; the Android thread-safety item is not iOS.
 
 Not covered by this pass: rows 23b and 23c (crash opt-in for global errors, the 10 per 60 s limit), any upload, dashboard side, symbolication, the messaging integration, the camera rows, `wss` capture, other iOS versions, other devices, a Release build (the native console mirror and Capacitor's per-call log lines are debug-build behavior per Capacitor's sources; no Release build was run, not checked on a device), the first frames of a video, and iPad or multi-window.
+
+## iOS: staging run (2026-12-27)
+
+Run on the same iPhone XS (iOS 18.7.9) against a real Bugsee backend (staging): Playground debug build from main at 6b4f5e32 (no debugger attached; Xcode 27.3, iOS SDK 7.2.0, Capacitor 8.7), the build-time dSYM and source-map uploads and the development endpoint pointed at staging, the token typed into Setup. Driven by a local helper that runs scripts in the web view (not committed), plus a local XCUITest project for real touches, plus a native-crash helper in the generated app. Results are what the backend showed afterwards.
+
+| Row | Result | What was seen |
+|---|---|---|
+| 3 (paste), 5a, 6 | pass | Token saved, launch without a signal choice gives `launched`, reports with their session data arrive |
+| 11 to 17 | pass (event and trace values partly read) | User and attributes (`plan`, `seats`, `beta`) with the right values on the report; the trace `cart_value` is in the report; the `purchase` event was not read |
+| R1, R2, R6 | pass | Reports with severity, labels, logs, network, breadcrumbs, screenshot, video, performance and view hierarchy; one without video; a created report with the attachment `notes.txt` |
+| R3 | partial | The native dialog opened and its controls were tapped with real touches; a report arrived with empty text. R4, severity and closing without a report were not run |
+| R10, R11 | not run | no integration |
+| R13 | pass | Native view tree and the DOM tree of the page |
+| C1, C2, W1 to W4, N1 | pass | Wrapper console lines (info and error with stack), network records for `fetch`, `XMLHttpRequest`, WebSocket and `CapacitorHttp`, navigation and http breadcrumbs; Capacitor's native copy of console lines is also present (known) |
+| 19, 20, 21, 22, 23, 23a | pass | Error reports; stacks symbolicated to TypeScript file and line (#103); a thrown string has a message and no frames. Function names are mostly unknown |
+| 23b | pass | Crash reports for global errors; only the last unhandled one per run (#162) |
+| 25 | fail | `testNativeCrash` produced no crash report in three runs (the app stays alive, the page stops answering) |
+| Native crash kinds (#126) | pass | `NSException`, `fatalError`, force unwrap, SIGSEGV, `abort()` from app code: one crash report each after the next launch, symbolicated with function and file:line from the uploaded dSYM |
+| Build registration | pass | Archive post-action: the build appears with commit and branch |
+| Touches | pass | Taps, swipes, a double tap and a long press on the web view and taps in the native report dialog arrive as an input record; a session driven only by script clicks has none |
+| P1 to P5 | partial | `startTransaction` returned `sampled: false`; no spans arrived (performance monitoring probably off for that application) |
+| Build-token warning | not run | The Playground registers no diagnostic sink; the fingerprint is in the built `Info.plist` |
+
+Notes: `bugsee-cli xcode upload-dsyms` skipped the Debug build's dSYM bundle whose first slice it already knew, although the debug dylib slice had changed (frames stayed unsymbolicated until the bundle was uploaded with `debug-files upload --type dsym`); build with `ENABLE_DEBUG_DYLIB=NO` or upload the bundle that way for a debug device run.
+
